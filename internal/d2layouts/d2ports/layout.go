@@ -4,12 +4,16 @@ package d2ports
 import (
 	"context"
 	"math"
+	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // NeedsProjection reports whether the layout engine needs a shape-only
@@ -70,12 +74,28 @@ func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 	}
 	p.collect(g)
 	p.project(g.Root, 0)
+	p.sanitizeNearKeys(g)
 	p.connect(g, strings.EqualFold(engine, "tala") && p.fixedPortBoard(g))
 	for i := len(p.scopes) - 1; i >= 0; i-- {
 		s := p.scopes[i]
+		var maxTabL, maxTabR, maxTabT, maxTabB float64
 		for _, o := range s.graph.Objects {
 			if h := p.owners[s.objects[o.AbsID()]]; h != nil {
 				h.measure(o)
+				if s.graph.Root.IsGridDiagram() && o.Parent == s.graph.Root {
+					maxTabL = max(maxTabL, h.tabProtrusion("left"))
+					maxTabR = max(maxTabR, h.tabProtrusion("right"))
+					maxTabT = max(maxTabT, h.tabProtrusion("top"))
+					maxTabB = max(maxTabB, h.tabProtrusion("bottom"))
+				}
+			}
+		}
+		if s.graph.Root.IsGridDiagram() {
+			if maxTabH := maxTabL + maxTabR; maxTabH > 0 && s.graph.Root.HorizontalGap == nil && s.graph.Root.GridGap == nil {
+				s.graph.Root.HorizontalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabH)) + 48)}
+			}
+			if maxTabV := maxTabT + maxTabB; maxTabV > 0 && s.graph.Root.VerticalGap == nil && s.graph.Root.GridGap == nil {
+				s.graph.Root.VerticalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabV)) + 48)}
 			}
 		}
 		if err := layout(ctx, s.graph); err != nil {
@@ -187,6 +207,15 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 			s.objects[o.AbsID()] = child
 			if p.owners[child] != nil {
 				if child.IsContainer() {
+					// Preserve container title FontSize and default outside-top-left icon
+					// placement on the leaf proxy so outer layout measures and spaces them accurately.
+					if child.Style.FontSize == nil && child.OuterSequenceDiagram() == nil && child.Shape.Value != d2target.ShapeText {
+						o.Style.FontSize = &d2graph.Scalar{Value: strconv.Itoa(child.Level().LabelSize())}
+					}
+					if child.HasIcon() && child.Attributes.IconPosition == nil {
+						o.Attributes.IconPosition = &d2graph.Scalar{Value: "outside-top-left"}
+						o.IconPosition = new(label.OutsideTopLeft.String())
+					}
 					p.project(child, depth+1)
 				}
 			} else {
@@ -195,6 +224,69 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 		}
 	}
 	visit(owner, part.Root)
+}
+
+func relKeyPath(o *d2graph.Object) *d2ast.KeyPath {
+	var parts []*d2ast.StringBox
+	for cur := o; cur != nil && cur.Parent != nil; cur = cur.Parent {
+		var s d2ast.String
+		if cur.ID != cur.IDVal {
+			s = d2ast.FlatDoubleQuotedString(cur.IDVal)
+		} else {
+			s = d2ast.RawString(cur.IDVal, true)
+		}
+		parts = append(parts, d2ast.MakeValueBox(s).StringBox())
+	}
+	slices.Reverse(parts)
+	return &d2ast.KeyPath{Path: parts}
+}
+
+// Rewrite or drop NearKey references on projected proxies so inner and outer
+// scopes never pass missing or cross-boundary object keys to the layout engine.
+func (p *plan) sanitizeNearKeys(g *d2graph.Graph) {
+	for _, orig := range g.Objects {
+		if orig.NearKey == nil {
+			continue
+		}
+		proxy := p.proxy[orig]
+		if proxy == nil {
+			continue
+		}
+		origTarget, ok := g.Root.HasChild(d2graph.Key(orig.NearKey))
+		if !ok || origTarget == nil {
+			continue
+		}
+		target := ownerOf(origTarget)
+		srcScope := p.at[orig]
+		dstScope := p.at[target]
+		if srcScope == nil || dstScope == nil {
+			proxy.NearKey = nil
+			continue
+		}
+		if srcScope == dstScope {
+			if target == orig {
+				proxy.NearKey = nil
+			} else if srcScope.depth > 0 || target != origTarget {
+				if tp := p.proxy[target]; tp != nil {
+					proxy.NearKey = relKeyPath(tp)
+				}
+			}
+			continue
+		}
+		// Lift deeper targets up to srcScope's proxy when possible; otherwise drop
+		// the cross-boundary constraint during inner layout so the engine does not fail.
+		anc := target
+		for p.at[anc] != nil && p.at[anc].depth > srcScope.depth {
+			anc = p.at[anc].owner
+		}
+		if anc != nil && p.at[anc] == srcScope && anc != orig {
+			if ap := p.proxy[anc]; ap != nil {
+				proxy.NearKey = relKeyPath(ap)
+				continue
+			}
+		}
+		proxy.NearKey = nil
+	}
 }
 
 func ownerOf(o *d2graph.Object) *d2graph.Object {
@@ -341,15 +433,27 @@ func (s *scope) restore(p *plan) {
 		}
 		orig.LabelPosition, orig.IconPosition = o.LabelPosition, o.IconPosition
 		orig.LabelDimensions = o.LabelDimensions
-		orig.Style.FontSize = o.Style.FontSize
+		if h := p.owners[orig]; h != nil && h.body != nil {
+			// Restore container defaults instead of letting leaf-proxy values overwrite them.
+			if orig.Style.FontSize != nil {
+				orig.Style.FontSize = o.Style.FontSize
+			}
+			if orig.Attributes.IconPosition == nil && orig.HasIcon() {
+				orig.IconPosition = new(label.OutsideTopLeft.String())
+			}
+		} else {
+			orig.Style.FontSize = o.Style.FontSize
+			if o.HasLayoutFontSize() {
+				orig.MarkLayoutFontSize()
+			}
+		}
 		orig.ZIndex, orig.ContentAspectRatio = o.ZIndex, o.ContentAspectRatio
 		orig.MotionOffset = o.MotionOffset
-		if o.HasLayoutFontSize() {
-			orig.MarkLayoutFontSize()
-		}
 	}
+	kept := make(map[*d2graph.Edge]bool, len(s.edges))
 	for _, edge := range s.graph.Edges {
 		if e := s.edges[edge.AbsID()]; e != nil {
+			kept[e] = true
 			// The layout engine attached the route to the outer box.
 			// Reconnect it to the visible face, clear of protruding tabs.
 			if p.padded(e.Src) || p.padded(e.Dst) {
@@ -370,6 +474,18 @@ func (s *scope) restore(p *plan) {
 			g := s.owner.Graph
 			g.Edges = append(g.Edges, &line)
 		}
+	}
+	if len(kept) < len(s.edges) {
+		pruned := make(map[*d2graph.Edge]bool, len(s.edges)-len(kept))
+		for _, orig := range s.edges {
+			if !kept[orig] {
+				pruned[orig] = true
+			}
+		}
+		g := s.owner.Graph
+		g.Edges = slices.DeleteFunc(g.Edges, func(e *d2graph.Edge) bool {
+			return pruned[e]
+		})
 	}
 }
 

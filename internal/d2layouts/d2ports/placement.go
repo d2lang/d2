@@ -107,7 +107,7 @@ func (p *plan) collect(g *d2graph.Graph) {
 			continue
 		}
 		flow := "bottom"
-		for ancestor := o.Parent; ancestor != nil; ancestor = ancestor.Parent {
+		for ancestor := o; ancestor != nil; ancestor = ancestor.Parent {
 			switch ancestor.Direction.Value {
 			case "left", "right":
 				flow = ancestor.Direction.Value
@@ -219,10 +219,15 @@ func (h *host) measure(o *d2graph.Object) {
 	}
 	w := max(o.Width, float64(o.LabelDimensions.Width)+48, t, b, left+innerW+right+40, 144)
 	ht := max(o.Height, max(l, r)+h.header+12, innerH+top+bottom+h.header)
+	if h.body == nil && o.HasIcon() {
+		iconSz := float64(d2target.MAX_ICON_SIZE)
+		w = max(w, left+right+iconSz+24)
+		ht = max(ht, top+bottom+h.header+iconSz+24)
+	}
 	if h.body == nil && t+b > 0 {
 		if l+r > 0 {
 			w = max(w, left+right+float64(o.LabelDimensions.Width)+32)
-			ht = max(ht, max(l, r)+top+bottom)
+			ht = max(ht, max(l, r)+h.header+top+bottom)
 		}
 		ht = max(ht, top+bottom+float64(o.LabelDimensions.Height)+24)
 		// A centered title needs clearance on both sides even when
@@ -248,6 +253,10 @@ func (h *host) measure(o *d2graph.Object) {
 			ht = max(ht, 2*(top+bottom)+contentH)
 			w = max(w, 2*max(t, b))
 		}
+		if len(h.sides["top"]) == 1 || len(h.sides["bottom"]) == 1 {
+			w = max(w, 2*max(t, b))
+			ht = max(ht, 1.4*max(top+bottom, contentH)+40)
+		}
 		if h.body != nil {
 			w, ht = max(w, 2*(innerW+left+right)), max(ht, 2*(innerH+top+bottom+h.header))
 		}
@@ -256,8 +265,9 @@ func (h *host) measure(o *d2graph.Object) {
 		w, ht = max(w, ht), max(w, ht)
 	}
 	// Reserve the halves of tabs that protrude beyond the owner and
-	// space for parallel tracks. Keep explicit coordinates fixed.
-	if o.Left == nil && o.Top == nil {
+	// space for parallel tracks. Keep explicit coordinates and grid cells fixed.
+	gridCell := o.Parent != nil && o.Parent.IsGridDiagram()
+	if o.Left == nil && o.Top == nil && !gridCell {
 		tracks := func(side string) float64 {
 			n := 0
 			var protrusion float64
@@ -296,6 +306,21 @@ func (h *host) measure(o *d2graph.Object) {
 	}
 }
 
+func (h *host) tabProtrusion(side string) float64 {
+	var protrusion float64
+	for _, pin := range h.sides[side] {
+		if pin.node.Port.Marker == "tab" {
+			w, ht := pin.size()
+			if lateral(side) {
+				protrusion = max(protrusion, w/2)
+			} else {
+				protrusion = max(protrusion, ht/2)
+			}
+		}
+	}
+	return protrusion
+}
+
 func (h *host) place() {
 	o := h.node
 	if o.Attributes.LabelPosition == nil && o.HasLabel() {
@@ -320,9 +345,14 @@ func (h *host) place() {
 		}
 		if lateral(side) {
 			base, length = o.TopLeft.Y+h.header, o.Height-h.header
-			if h.body == nil && len(h.sides["top"]) > 0 && o.Shape.Value != d2target.ShapeDiamond {
-				_, top := h.measureSide("top")
-				_, bottom := h.measureSide("bottom")
+			if h.body == nil && (len(h.sides["top"]) > 0 || len(h.sides["bottom"]) > 0) && o.Shape.Value != d2target.ShapeDiamond {
+				var top, bottom float64
+				if len(h.sides["top"]) > 0 {
+					_, top = h.measureSide("top")
+				}
+				if len(h.sides["bottom"]) > 0 {
+					_, bottom = h.measureSide("bottom")
+				}
 				base += top
 				length -= top + bottom
 			}
@@ -330,13 +360,14 @@ func (h *host) place() {
 		if o.Shape.Value == d2target.ShapeDiamond {
 			base, length = base+length/4, length/2
 		}
-		// Align a port with its internal peer whenever the order and
-		// minimum spacing of all the ports on this side permit it.
-		slots := make([]float64, len(pins))
+		// Solve monotonic port positions globally with PAVA (Pool Adjacent Violators)
+		// so downstream ports pulling up slide earlier ports up instead of bunching low.
+		n := len(pins)
 		span, _ := h.measureSide(side)
-		gap := min(length, span) / float64(len(pins))
+		gap := min(length, span) / float64(n)
+		desired := make([]float64, n)
 		for i, pin := range pins {
-			v := base + length*(float64(i)+.5)/float64(len(pins))
+			v := base + length*(float64(i)+.5)/float64(n)
 			if len(pin.inside) == 1 && (pin.inside[0].Port == nil || pin.inside[0].Parent != o) {
 				c := pin.inside[0].Center()
 				if lateral(side) {
@@ -345,11 +376,35 @@ func (h *host) place() {
 					v = c.X
 				}
 			}
-			lower := base + gap/2
-			if i > 0 {
-				lower = slots[i-1] + gap
+			desired[i] = v - float64(i)*gap
+		}
+		loBound := base + gap/2
+		hiBound := base + length - gap*(float64(n)-.5)
+		type block struct {
+			sum   float64
+			count int
+		}
+		var blocks []block
+		for _, u := range desired {
+			blocks = append(blocks, block{sum: u, count: 1})
+			for len(blocks) >= 2 {
+				b1 := blocks[len(blocks)-2]
+				b2 := blocks[len(blocks)-1]
+				if b1.sum/float64(b1.count) <= b2.sum/float64(b2.count) {
+					break
+				}
+				blocks[len(blocks)-2] = block{sum: b1.sum + b2.sum, count: b1.count + b2.count}
+				blocks = blocks[:len(blocks)-1]
 			}
-			slots[i] = max(lower, min(v, base+length-gap*(float64(len(pins)-i)-.5)))
+		}
+		slots := make([]float64, n)
+		idx := 0
+		for _, blk := range blocks {
+			avg := max(loBound, min(hiBound, blk.sum/float64(blk.count)))
+			for range blk.count {
+				slots[idx] = avg + float64(idx)*gap
+				idx++
+			}
 		}
 		for i, pin := range pins {
 			x, y := o.TopLeft.X, o.TopLeft.Y
@@ -394,6 +449,12 @@ func (pin *pin) caption() label.Position {
 		default:
 			return label.OutsideCornerNE
 		}
+	}
+	if pin.node.Parent != nil && pin.node.Parent.Shape.Value == d2target.ShapeDiamond && !lateral(pin.side) {
+		if pin.side == "top" {
+			return label.OutsideCornerNE
+		}
+		return label.OutsideCornerSE
 	}
 	switch pin.side {
 	case "left":

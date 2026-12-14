@@ -170,6 +170,29 @@ func TestDeletePortOwner(t *testing.T) {
 	}
 }
 
+func TestDeleteMixedPortOwnerWithPortGlob(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, glob string
+	}{
+		{"map", "*: {shape: port}"},
+		{"dotted", "*.shape: port"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "svc: {\n  in\n  out\n  " + tc.glob + "\n  worker: {shape: rectangle}\n  in -> worker -> out\n}\nclient -> svc.in\n"
+			g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
+			require.NoError(t, err)
+			g, err = d2oracle.Delete(g, nil, "svc")
+			require.NoError(t, err)
+			require.Nil(t, d2oracle.GetObj(g, nil, "svc"))
+			require.NotNil(t, d2oracle.GetObj(g, nil, "worker"))
+			require.NotNil(t, d2oracle.GetObj(g, nil, "client"))
+			require.Nil(t, d2oracle.GetObj(g, nil, "worker").Port)
+			require.Nil(t, d2oracle.GetObj(g, nil, "client").Port)
+		})
+	}
+}
+
 func TestMovePort(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ key, target, endpoint string }{

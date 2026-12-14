@@ -100,6 +100,50 @@ side -> marker -> port
 	require.Equal(t, &d2graph.PortOptions{Side: "right", Marker: "square"}, findObject(t, g.Scenarios[0], "svc.charge").Port)
 }
 
+func TestPortLeafGlobFilter(t *testing.T) {
+	t.Parallel()
+	const source = `
+classes.pin.shape: port
+plain: Plain
+port_only: {
+  in.shape: port
+  out: Out {shape: port {marker: tab}}
+}
+port_class: {
+  in.class: pin
+}
+port_glob: {
+  in
+  out
+  *: {shape: port}
+}
+mixed: {
+  in.shape: port
+  worker
+}
+*: {
+  &leaf: true
+  style.fill: "#e0f2fe"
+}
+*: {
+  &leaf: false
+  style.fill: "#fef3c7"
+}
+`
+	g, _, err := d2compiler.Compile("leaf.d2", strings.NewReader(source), nil)
+	require.NoError(t, err)
+	for _, id := range []string{"plain", "port_only", "port_class", "port_glob"} {
+		obj := findObject(t, g, id)
+		require.False(t, obj.IsContainer(), id)
+		require.NotNil(t, obj.Style.Fill, id)
+		require.Equal(t, "#e0f2fe", obj.Style.Fill.Value, id)
+	}
+	mixed := findObject(t, g, "mixed")
+	require.True(t, mixed.IsContainer())
+	require.NotNil(t, mixed.Style.Fill)
+	require.Equal(t, "#fef3c7", mixed.Style.Fill.Value)
+}
+
 func TestPortImport(t *testing.T) {
 	t.Parallel()
 	files := fstest.MapFS{"worker.d2": {Data: []byte(`

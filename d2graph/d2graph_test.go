@@ -9,6 +9,8 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/label"
 )
 
 func TestKey(t *testing.T) {
@@ -132,5 +134,31 @@ func TestStyleApplyDecimalStrokeWidth(t *testing.T) {
 		if err := s.Apply("stroke-width", invalid); err == nil {
 			t.Errorf("stroke-width %q: expected error, got nil", invalid)
 		}
+	}
+}
+
+func TestSpacingOptOutsideCorners(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		pos        label.Position
+		wantTop    float64
+		wantBottom float64
+	}{
+		{label.OutsideCornerNW, 24, 0},
+		{label.OutsideCornerNE, 24, 0},
+		{label.OutsideCornerSW, 0, 24},
+		{label.OutsideCornerSE, 0, 24},
+	} {
+		posStr := tc.pos.String()
+		obj := &d2graph.Object{
+			Attributes: d2graph.Attributes{
+				Label: d2graph.Scalar{Value: "port"},
+			},
+			LabelPosition: &posStr,
+		}
+		obj.LabelDimensions = d2target.TextDimensions{Width: 40, Height: 16}
+		margin, _ := obj.SpacingOpt(8, 8, true)
+		assert.Equal(t, tc.wantTop, margin.Top)
+		assert.Equal(t, tc.wantBottom, margin.Bottom)
 	}
 }

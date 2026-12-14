@@ -2041,9 +2041,15 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 				targetShape.Underline, targetShape.UnderlineProgress,
 			))
 		} else if targetShape.Language != "" {
-			origin := targetShape.CodeBlockBounds().TopLeft
-			if err := writeCode(writer, targetShape.Text, origin, &targetShape, inlineTheme, markdown); err != nil {
-				return labelMask, err
+			if targetShape.PortMarker != "" {
+				if err := writeCode(writer, targetShape.Text, labelTL, nil, inlineTheme, markdown); err != nil {
+					return labelMask, err
+				}
+			} else {
+				origin := targetShape.CodeBlockBounds().TopLeft
+				if err := writeCode(writer, targetShape.Text, origin, &targetShape, inlineTheme, markdown); err != nil {
+					return labelMask, err
+				}
 			}
 		} else {
 			textEl := svgtheme.NewThemableElement("text", inlineTheme)
@@ -3383,12 +3389,26 @@ type DiagramObject interface {
 	GetZIndex() int
 }
 
+// objectPaintRank orders objects within the same zIndex so normal shapes
+// paint first, connections paint above them, and visible port markers paint
+// above same-zIndex connections without thick wire endcaps bleeding across
+// socket/tab borders.
+func objectPaintRank(obj DiagramObject) int {
+	if s, ok := obj.(d2target.Shape); ok {
+		if s.PortMarker != "" && s.PortMarker != "none" {
+			return 2
+		}
+		return 0
+	}
+	return 1
+}
+
 // sortObjects sorts all diagrams objects (shapes and connections) in the desired drawing order
 // the sorting criteria is:
 // 1. zIndex, lower comes first
-// 2. two shapes with the same zIndex are sorted by their level (container nesting), containers come first
-// 3. two shapes with the same zIndex and same level, are sorted in the order they were exported
-// 4. shape and edge, shapes come first
+// 2. within the same zIndex: normal shapes, then connections, then visible port markers
+// 3. two shapes in the same layer are sorted by their level (container nesting), containers come first
+// 4. ties preserve export order
 func sortObjects(allObjects []DiagramObject) {
 	sort.SliceStable(allObjects, func(i, j int) bool {
 		// first sort by zIndex
@@ -3398,15 +3418,18 @@ func sortObjects(allObjects []DiagramObject) {
 			return iZIndex < jZIndex
 		}
 
-		// then, if both are shapes, parents come before their children
-		iShape, iIsShape := allObjects[i].(d2target.Shape)
-		jShape, jIsShape := allObjects[j].(d2target.Shape)
-		if iIsShape && jIsShape {
-			return iShape.Level < jShape.Level
+		iRank := objectPaintRank(allObjects[i])
+		jRank := objectPaintRank(allObjects[j])
+		if iRank != jRank {
+			return iRank < jRank
 		}
 
-		// then, shapes come before connections
-		return iIsShape && !jIsShape
+		// within the same layer, parents come before their children
+		if iShape, ok := allObjects[i].(d2target.Shape); ok {
+			jShape := allObjects[j].(d2target.Shape)
+			return iShape.Level < jShape.Level
+		}
+		return false
 	})
 }
 

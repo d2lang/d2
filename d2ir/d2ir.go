@@ -1238,6 +1238,72 @@ func (m *Map) FieldCountRecursive() int {
 	return acc
 }
 
+func fieldDeclaresPort(f *Field) bool {
+	if f == nil || f.Map() == nil {
+		return false
+	}
+	if sf := f.Map().GetField(d2ast.FlatUnquotedString("shape")); sf != nil && sf.Primary() != nil {
+		return d2target.CanonicalShape(sf.Primary().Value.ScalarString()) == d2target.ShapePort
+	}
+	if cf := f.Map().GetField(d2ast.FlatUnquotedString("class")); cf != nil {
+		checkClass := func(name string) bool {
+			cm := f.Map().GetClassMap(name)
+			if cm == nil {
+				return false
+			}
+			sf := cm.GetField(d2ast.FlatUnquotedString("shape"))
+			return sf != nil && sf.Primary() != nil && d2target.CanonicalShape(sf.Primary().Value.ScalarString()) == d2target.ShapePort
+		}
+		if cf.Primary() != nil {
+			return checkClass(cf.Primary().Value.ScalarString())
+		}
+		if arr, ok := cf.Composite.(*Array); ok {
+			for _, v := range arr.Values {
+				if sc, ok := v.(*Scalar); ok && checkClass(sc.Value.ScalarString()) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func astMapKeyShape(mk *d2ast.Key) (string, bool) {
+	if mk == nil {
+		return "", false
+	}
+	if mk.Key != nil && len(mk.Key.Path) >= 2 && d2ast.Keyword(mk.Key.Path[len(mk.Key.Path)-1].Unbox()) == "shape" {
+		if mk.Primary.Unbox() != nil {
+			return d2target.CanonicalShape(mk.Primary.Unbox().ScalarString()), true
+		}
+		if mk.Value.ScalarBox().Unbox() != nil {
+			return d2target.CanonicalShape(mk.Value.ScalarBox().Unbox().ScalarString()), true
+		}
+	}
+	if mk.Value.Map != nil {
+		for _, cn := range mk.Value.Map.Nodes {
+			if cn.MapKey == nil || cn.MapKey.Key == nil || len(cn.MapKey.Key.Path) != 1 {
+				continue
+			}
+			if d2ast.Keyword(cn.MapKey.Key.Path[0].Unbox()) != "shape" {
+				continue
+			}
+			if cn.MapKey.Primary.Unbox() != nil {
+				return d2target.CanonicalShape(cn.MapKey.Primary.Unbox().ScalarString()), true
+			}
+			if cn.MapKey.Value.ScalarBox().Unbox() != nil {
+				return d2target.CanonicalShape(cn.MapKey.Value.ScalarBox().Unbox().ScalarString()), true
+			}
+		}
+	}
+	return "", false
+}
+
+func astMapKeyDeclaresPortShape(mk *d2ast.Key) bool {
+	s, ok := astMapKeyShape(mk)
+	return ok && s == d2target.ShapePort
+}
+
 func (c *compiler) IsContainer(m *Map) bool {
 	if m == nil {
 		return false
@@ -1246,13 +1312,29 @@ func (c *compiler) IsContainer(m *Map) bool {
 	f := m.Parent().(*Field)
 	for _, ref := range f.References {
 		if ref.Primary() && ref.context.Key != nil && ref.context.Key.Value.Map != nil {
-			for _, n := range ref.context.Key.Value.Map.Nodes {
+			nodes := ref.context.Key.Value.Map.Nodes
+			portNames := map[string]bool{}
+			hasWildcardPortGlob := false
+			for _, n := range nodes {
+				if n.MapKey == nil || n.MapKey.Key == nil || len(n.MapKey.Key.Path) == 0 {
+					continue
+				}
+				if astMapKeyDeclaresPortShape(n.MapKey) {
+					if !n.MapKey.Key.HasGlob() {
+						name := m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)
+						portNames[strings.ToLower(name.ScalarString())] = true
+					} else if n.MapKey.Key.Path[0].Unbox().ScalarString() == "*" {
+						hasWildcardPortGlob = true
+					}
+				}
+			}
+			for _, n := range nodes {
 				if n.MapKey == nil {
 					if n.Import != nil {
 						impn, ok := c.peekImport(n.Import)
 						if ok {
 							for _, f := range impn.Fields {
-								if d2ast.Keyword(f.Name) == "" {
+								if d2ast.Keyword(f.Name) == "" && !fieldDeclaresPort(f) {
 									return true
 								}
 							}
@@ -1264,7 +1346,19 @@ func (c *compiler) IsContainer(m *Map) bool {
 					return true
 				}
 				if n.MapKey.Key != nil {
-					if d2ast.Keyword(m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)) == "" {
+					if n.MapKey.Key.HasGlob() && astMapKeyDeclaresPortShape(n.MapKey) {
+						continue
+					}
+					name := m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)
+					if d2ast.Keyword(name) == "" {
+						if portNames[strings.ToLower(name.ScalarString())] || fieldDeclaresPort(m.GetField(name)) {
+							continue
+						}
+						if hasWildcardPortGlob {
+							if s, ok := astMapKeyShape(n.MapKey); !ok || s == d2target.ShapePort {
+								continue
+							}
+						}
 						return true
 					}
 				}
@@ -1272,7 +1366,7 @@ func (c *compiler) IsContainer(m *Map) bool {
 		}
 	}
 	for _, f := range m.Fields {
-		if d2ast.Keyword(f.Name) == "" {
+		if d2ast.Keyword(f.Name) == "" && !fieldDeclaresPort(f) {
 			return true
 		}
 	}

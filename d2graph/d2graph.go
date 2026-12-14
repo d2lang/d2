@@ -2750,9 +2750,9 @@ func (obj *Object) SpacingOpt(labelPadding, iconPadding float64, maxIconSize boo
 		}
 
 		switch position {
-		case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight:
+		case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight, label.OutsideCornerNW, label.OutsideCornerNE:
 			margin.Top = labelHeight
-		case label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight:
+		case label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight, label.OutsideCornerSW, label.OutsideCornerSE:
 			margin.Bottom = labelHeight
 		case label.OutsideLeftTop, label.OutsideLeftMiddle, label.OutsideLeftBottom:
 			margin.Left = labelWidth
