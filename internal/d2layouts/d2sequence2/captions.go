@@ -152,6 +152,18 @@ func messageObstacles(obstacles []captionObstacle, c *d2target.Connection, i int
 			obstacles = append(obstacles, captionObstacle{leg, i, slope})
 		}
 	}
+	obstacles = messageCaptionObstacles(obstacles, c, i)
+	for k, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
+		if t == nil {
+			continue
+		}
+		p := c.GetArrowheadLabelPosition(k == 1)
+		obstacles = append(obstacles, captionObstacle{bounds{p.X, p.Y, p.X + float64(t.LabelWidth), p.Y + float64(t.LabelHeight)}, i, 0})
+	}
+	return obstacles
+}
+
+func messageCaptionObstacles(obstacles []captionObstacle, c *d2target.Connection, i int) []captionObstacle {
 	if c.HasLabel() {
 		p := c.GetLabelTopLeft()
 		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
@@ -160,13 +172,6 @@ func messageObstacles(obstacles []captionObstacle, c *d2target.Connection, i int
 	if icon := c.GetIconPosition(); icon != nil {
 		size := float64(c.IconSize())
 		obstacles = append(obstacles, captionObstacle{bounds{icon.X, icon.Y, icon.X + size, icon.Y + size}, i, 0})
-	}
-	for k, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
-		if t == nil {
-			continue
-		}
-		p := c.GetArrowheadLabelPosition(k == 1)
-		obstacles = append(obstacles, captionObstacle{bounds{p.X, p.Y, p.X + float64(t.LabelWidth), p.Y + float64(t.LabelHeight)}, i, 0})
 	}
 	return obstacles
 }
@@ -848,4 +853,79 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 		d.laneGaps = append(d.laneGaps, laneConstraint{before.lane, after.lane, distance + missing})
 	}
 	return position((before.right+after.left)/2, label.Unset)
+}
+
+// Reserve the neighboring wires, arrowheads and fixed text. An automatic
+// caption on the next row can still move when we reach that row.
+func (d *diagram) shortRowObstacles(dst []captionObstacle, i int, next bool) []captionObstacle {
+	it := d.timeline[i]
+	if it.edge == nil {
+		if d.owner[it.object] != nil {
+			dst = append(dst, captionObstacle{bounds: objectBounds(it.object), row: i})
+		}
+		return dst
+	}
+	c := d2exporter.ToConnection(it.edge, d.graph.Theme)
+	if next && it.edge.Attributes.LabelPosition == nil && !it.edge.IsSequenceSeparator() && !it.captionBelow && !it.betweenTurns {
+		c.Label, c.SequenceNumber = "", 0
+	}
+	return arrowheadObstacles(messageObstacles(dst, &c, i), &c, i)
+}
+
+// Consecutive sends can share a stretch of wire without forming a
+// request/reply pair. Try below the arrow, then inline between two
+// close neighbors. Never change an explicit anchor or the message times.
+func (d *diagram) clearShortCaptions() bool {
+	moved := false
+	for i, it := range d.timeline {
+		e := it.edge
+		if i == 0 || !it.fixedGap || e == nil || it.captionBelow || it.betweenTurns ||
+			it.previous != nil || e.Attributes.LabelPosition != nil || e.IsSequenceSeparator() ||
+			(e.Label.Value == "" && e.SequenceNumber == 0) {
+			continue
+		}
+		prev := d.timeline[i-1]
+		if prev.frame != it.frame || prev.afterGap == nil || it.y <= prev.y+prev.drop ||
+			it.y-it.above > prev.y+prev.below+label.PADDING {
+			continue
+		}
+		var marks [20]captionObstacle
+		obstacles := d.shortRowObstacles(marks[:0], i-1, false)
+		clear := func() bool {
+			c := d2exporter.ToConnection(e, d.graph.Theme)
+			if c.Opacity == 0 {
+				return true
+			}
+			var a [2]captionObstacle
+			for _, part := range messageCaptionObstacles(a[:0], &c, i) {
+				for _, m := range obstacles {
+					if part.overlaps(m.at(part.bounds)) {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		if clear() {
+			continue
+		}
+		if it.afterGap != nil && i+1 < len(d.timeline) && d.timeline[i+1].frame == it.frame {
+			obstacles = d.shortRowObstacles(obstacles, i+1, true)
+		}
+		it.captionBelow = true
+		d.positionMessageLabel(it)
+		if !clear() {
+			it.captionBelow = false
+			it.betweenTurns = it.drop == 0
+			d.positionMessageLabel(it)
+			if !it.betweenTurns || !clear() {
+				it.betweenTurns = false
+				d.positionMessageLabel(it)
+				continue
+			}
+		}
+		it.below = max(it.below, edgeBounds(e).maxY-it.y)
+		moved = true
+	}
+	return moved
 }

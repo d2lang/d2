@@ -185,6 +185,7 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 		}
 		// Measure the frame before checking pinned text and neighboring
 		// lifelines. Only the final placement emits branch dividers.
+		adjusted = d.clearShortCaptions() || adjusted
 		d.placeMessageGroups(false)
 		adjusted = d.clearMiddleTitles() || adjusted
 		if !d.clearSpanCaptions() && !adjusted && len(d.laneGaps) == previousGaps {

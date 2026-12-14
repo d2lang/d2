@@ -156,3 +156,57 @@ func TestQuickHorizontalTurnaround(t *testing.T) {
 		t.Fatal("pinned reply moved")
 	}
 }
+
+func TestQuickSuccessiveSends(t *testing.T) {
+	for _, tc := range []struct {
+		first, second string
+	}{
+		{"Shop -> Bank: Authorize", "Shop -> Bank: Capture"},
+		{"Bank <- Shop: Authorize", "Bank <- Shop: Capture"},
+		{"Shop -> Bank: Authorize", "Shop -> Ledger: Record"},
+		{"Shop -> Bank.hold: Authorize", "Bank -> Shop: Confirm"},
+		{"Shop -> Bank: Authorize", "Shop -> Shop: Save"},
+		{"Shop -> Bank: Authorize", "Shop -> Bank: Capture {icon.shape: circle}"},
+		{"Shop -> Bank: Authorize", "Shop -> Bank: |md **Capture** |"},
+	} {
+		for _, gap := range []int{8, 16, 48} {
+			src := fmt.Sprintf("Shop; Bank; Ledger\n%s {vertical-gap: %d}\n%s\nShop -> Bank: Check", tc.first, gap, tc.second)
+			g := compile(t, src)
+			finiteBounds(t, g)
+			es := messages(g)
+			c := d2exporter.ToConnection(es[1], nil)
+			if c.Route[0].Y-es[0].Route[0].Y != float64(gap) {
+				t.Fatalf("changed the requested interval in %s", src)
+			}
+			y := c.GetLabelTopLeft().Y
+			if gap < 48 && y <= c.Route[len(c.Route)-1].Y || gap == 48 && y >= c.Route[0].Y {
+				t.Fatalf("incorrect caption side at %v on %v for %s", y, c.Route[0], src)
+			}
+			next := d2exporter.ToConnection(es[2], nil)
+			if y+float64(c.LabelHeight) >= next.GetLabelTopLeft().Y {
+				t.Fatalf("next caption overlaps in %s", src)
+			}
+		}
+	}
+}
+
+func TestShortBurstKeepsMiddleCaptionOnItsOwnArrow(t *testing.T) {
+	g := compile(t, "Shop -> Bank: Authorize {vertical-gap: 16}\nShop -> Bank: Capture {vertical-gap: 16}\nShop -> Bank: Refund")
+	finiteBounds(t, g)
+	es := messages(g)
+	for i, e := range es {
+		c := d2exporter.ToConnection(e, nil)
+		at := c.GetLabelTopLeft()
+		top, bottom := at.Y, at.Y+float64(c.LabelHeight)
+		if y := c.Route[0].Y; y != es[0].Route[0].Y+16*float64(i) || (i == 0 && bottom > y) || (i == 1 && (top <= y-16 || bottom >= y+16)) || (i == 2 && top < y) {
+			t.Fatalf("step %d, label %.1f–%.1f, wire %.1f", i+1, top, bottom, y)
+		}
+	}
+	for _, second := range []string{"Log -> DB: Save", "Shop -> Bank: Charge {label.near: outside-top-center}"} {
+		g := compile(t, "Shop; Bank; Log; DB\nShop -> Bank: Authorize {vertical-gap: 16}\n"+second)
+		c := d2exporter.ToConnection(messages(g)[1], nil)
+		if c.GetLabelTopLeft().Y >= c.Route[0].Y {
+			t.Fatalf("moved disjoint or pinned caption %s", second)
+		}
+	}
+}
