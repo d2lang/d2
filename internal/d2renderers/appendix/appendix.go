@@ -320,7 +320,7 @@ func numberIcons(diagram *d2target.Diagram, markers map[int]appendixplan.Numbers
 
 	// replace each rendered svg icon
 	for _, icon := range renderOrder {
-		// The clip-path has a unique ID, so this won't replace any user icons
+		// Each badge includes the diagram and shape IDs to avoid replacing user icons.
 		// In the existing SVG, the transform places it top-left, so we adjust
 		var iconStr string
 		if icon.isTooltip {
