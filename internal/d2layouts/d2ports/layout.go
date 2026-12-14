@@ -78,24 +78,32 @@ func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 	p.connect(g, strings.EqualFold(engine, "tala") && p.fixedPortBoard(g))
 	for i := len(p.scopes) - 1; i >= 0; i-- {
 		s := p.scopes[i]
-		var maxTabL, maxTabR, maxTabT, maxTabB float64
+		var grids []*d2graph.Object
+		var overhangs [][4]float64
 		for _, o := range s.graph.Objects {
 			if h := p.owners[s.objects[o.AbsID()]]; h != nil {
 				h.measure(o)
-				if s.graph.Root.IsGridDiagram() && o.Parent == s.graph.Root {
-					maxTabL = max(maxTabL, h.tabProtrusion("left"))
-					maxTabR = max(maxTabR, h.tabProtrusion("right"))
-					maxTabT = max(maxTabT, h.tabProtrusion("top"))
-					maxTabB = max(maxTabB, h.tabProtrusion("bottom"))
+				if o.Parent != nil && o.Parent.IsGridDiagram() {
+					idx := slices.Index(grids, o.Parent)
+					if idx < 0 {
+						idx = len(grids)
+						grids = append(grids, o.Parent)
+						overhangs = append(overhangs, [4]float64{})
+					}
+					overhangs[idx][0] = max(overhangs[idx][0], h.tabProtrusion("left"))
+					overhangs[idx][1] = max(overhangs[idx][1], h.tabProtrusion("right"))
+					overhangs[idx][2] = max(overhangs[idx][2], h.tabProtrusion("top"))
+					overhangs[idx][3] = max(overhangs[idx][3], h.tabProtrusion("bottom"))
 				}
 			}
 		}
-		if s.graph.Root.IsGridDiagram() {
-			if maxTabH := maxTabL + maxTabR; maxTabH > 0 && s.graph.Root.HorizontalGap == nil && s.graph.Root.GridGap == nil {
-				s.graph.Root.HorizontalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabH)) + 48)}
+		for idx, grid := range grids {
+			ov := overhangs[idx]
+			if maxTabH := ov[0] + ov[1]; maxTabH > 0 && grid.HorizontalGap == nil && grid.GridGap == nil {
+				grid.HorizontalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabH)) + 48)}
 			}
-			if maxTabV := maxTabT + maxTabB; maxTabV > 0 && s.graph.Root.VerticalGap == nil && s.graph.Root.GridGap == nil {
-				s.graph.Root.VerticalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabV)) + 48)}
+			if maxTabV := ov[2] + ov[3]; maxTabV > 0 && grid.VerticalGap == nil && grid.GridGap == nil {
+				grid.VerticalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabV)) + 48)}
 			}
 		}
 		if err := layout(ctx, s.graph); err != nil {
@@ -207,10 +215,14 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 			s.objects[o.AbsID()] = child
 			if p.owners[child] != nil {
 				if child.IsContainer() {
-					// Preserve container title FontSize and default outside-top-left icon
-					// placement on the leaf proxy so outer layout measures and spaces them accurately.
+					// Preserve container title FontSize, non-bold weight, and default
+					// outside-top-left icon placement on the leaf proxy so outer layout
+					// measures and spaces them accurately.
 					if child.Style.FontSize == nil && child.OuterSequenceDiagram() == nil && child.Shape.Value != d2target.ShapeText {
 						o.Style.FontSize = &d2graph.Scalar{Value: strconv.Itoa(child.Level().LabelSize())}
+					}
+					if child.Style.Bold == nil {
+						o.Style.Bold = &d2graph.Scalar{Value: "false"}
 					}
 					if child.HasIcon() && child.Attributes.IconPosition == nil {
 						o.Attributes.IconPosition = &d2graph.Scalar{Value: "outside-top-left"}
@@ -450,10 +462,10 @@ func (s *scope) restore(p *plan) {
 		orig.ZIndex, orig.ContentAspectRatio = o.ZIndex, o.ContentAspectRatio
 		orig.MotionOffset = o.MotionOffset
 	}
-	kept := make(map[*d2graph.Edge]bool, len(s.edges))
 	for _, edge := range s.graph.Edges {
-		if e := s.edges[edge.AbsID()]; e != nil {
-			kept[e] = true
+		id := edge.AbsID()
+		if e := s.edges[id]; e != nil {
+			delete(s.edges, id)
 			// The layout engine attached the route to the outer box.
 			// Reconnect it to the visible face, clear of protruding tabs.
 			if p.padded(e.Src) || p.padded(e.Dst) {
@@ -475,17 +487,20 @@ func (s *scope) restore(p *plan) {
 			g.Edges = append(g.Edges, &line)
 		}
 	}
-	if len(kept) < len(s.edges) {
-		pruned := make(map[*d2graph.Edge]bool, len(s.edges)-len(kept))
+	if len(s.edges) > 0 {
+		pruned := make([]*d2graph.Edge, 0, len(s.edges))
 		for _, orig := range s.edges {
-			if !kept[orig] {
-				pruned[orig] = true
-			}
+			pruned = append(pruned, orig)
 		}
 		g := s.owner.Graph
-		g.Edges = slices.DeleteFunc(g.Edges, func(e *d2graph.Edge) bool {
-			return pruned[e]
-		})
+		kept := g.Edges[:0]
+		for _, e := range g.Edges {
+			if !slices.Contains(pruned, e) {
+				kept = append(kept, e)
+			}
+		}
+		clear(g.Edges[len(kept):])
+		g.Edges = kept
 	}
 }
 

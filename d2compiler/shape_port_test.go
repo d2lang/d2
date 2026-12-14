@@ -121,6 +121,18 @@ mixed: {
   in.shape: port
   worker
 }
+nested_child_port: {
+  db.query.shape: port
+}
+port_overridden: {
+  in.shape: port
+  in.shape: rectangle
+}
+glob_overridden: {
+  in
+  *: {shape: port}
+  *: {shape: rectangle}
+}
 *: {
   &leaf: true
   style.fill: "#e0f2fe"
@@ -138,10 +150,12 @@ mixed: {
 		require.NotNil(t, obj.Style.Fill, id)
 		require.Equal(t, "#e0f2fe", obj.Style.Fill.Value, id)
 	}
-	mixed := findObject(t, g, "mixed")
-	require.True(t, mixed.IsContainer())
-	require.NotNil(t, mixed.Style.Fill)
-	require.Equal(t, "#fef3c7", mixed.Style.Fill.Value)
+	for _, id := range []string{"mixed", "nested_child_port", "port_overridden", "glob_overridden"} {
+		obj := findObject(t, g, id)
+		require.True(t, obj.IsContainer(), id)
+		require.NotNil(t, obj.Style.Fill, id)
+		require.Equal(t, "#fef3c7", obj.Style.Fill.Value, id)
+	}
 }
 
 func TestPortImport(t *testing.T) {

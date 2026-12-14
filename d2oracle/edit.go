@@ -1557,11 +1557,15 @@ func bumpChildrenUnderscores(m *d2ast.Map) {
 	}
 }
 
+// isPortGlobMapKey reports whether mk is a direct-child glob on the container
+// being deleted that declares shape: port (e.g. `*: { shape: port }` or
+// `*.shape: port`). Deeper globs like `sub.*.shape: port` stay attached to
+// their hoisted sub-container and remain valid.
 func isPortGlobMapKey(mk *d2ast.Key) bool {
-	if mk == nil || mk.Key == nil || !mk.Key.HasGlob() {
+	if mk == nil || mk.Key == nil || mk.Key.FirstGlob() != 0 {
 		return false
 	}
-	if len(mk.Key.Path) >= 2 && d2ast.Keyword(mk.Key.Path[len(mk.Key.Path)-1].Unbox()) == "shape" {
+	if len(mk.Key.Path) == 2 && d2ast.Keyword(mk.Key.Path[1].Unbox()) == "shape" {
 		if mk.Primary.Unbox() != nil && d2target.CanonicalShape(mk.Primary.Unbox().ScalarString()) == d2target.ShapePort {
 			return true
 		}
@@ -1569,7 +1573,7 @@ func isPortGlobMapKey(mk *d2ast.Key) bool {
 			return true
 		}
 	}
-	if mk.Value.Map != nil {
+	if len(mk.Key.Path) == 1 && mk.Value.Map != nil {
 		for _, cn := range mk.Value.Map.Nodes {
 			if cn.MapKey == nil || cn.MapKey.Key == nil || len(cn.MapKey.Key.Path) != 1 {
 				continue

@@ -191,6 +191,18 @@ func TestDeleteMixedPortOwnerWithPortGlob(t *testing.T) {
 			require.Nil(t, d2oracle.GetObj(g, nil, "client").Port)
 		})
 	}
+
+	t.Run("preserve_nested_subcontainer_port_glob", func(t *testing.T) {
+		src := "outer: {\n  in.shape: port\n  sub: { p; q }\n  sub.*.shape: port\n}\n"
+		g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
+		require.NoError(t, err)
+		g, err = d2oracle.Delete(g, nil, "outer")
+		require.NoError(t, err)
+		require.Nil(t, d2oracle.GetObj(g, nil, "outer"))
+		require.NotNil(t, d2oracle.GetObj(g, nil, "sub"))
+		require.NotNil(t, d2oracle.GetObj(g, nil, "sub.p").Port)
+		require.NotNil(t, d2oracle.GetObj(g, nil, "sub.q").Port)
+	})
 }
 
 func TestMovePort(t *testing.T) {

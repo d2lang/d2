@@ -39,6 +39,15 @@ func TestPortCompletions(t *testing.T) {
 		{"classes: {a: {class: b; p.shape: port}; b: {class: a; q.shape: port}}\nsvc.class: a\nx -> svc.|", []string{"p", "q"}},
 		{"svc: {in; out; *: {shape: port}}\nx -> svc.|", []string{"in", "out"}},
 		{"svc: {in; out; *.shape: port}\nx -> svc.o|", []string{"out"}},
+		// Scenario null clears inherited base-board ports; layers do not inherit root classes.
+		{"svc.api.shape: port\nscenarios: {s1: {svc: null; x -> svc.|}}", nil},
+		{"classes: {api: {in.shape: port}}\nlayers: {b: {svc.class: api; x -> svc.|}}", nil},
+		// Quoted port name partial prefix and wildcard glob override.
+		{"svc.\"api.v2\".shape: port\nx -> svc.ap|", []string{`"api.v2"`}},
+		{"svc: {in; *: {shape: port}; *: {shape: rectangle}}\nx -> svc.|", nil},
+		// Exact unquoted keywords are not hijacked by similarly prefixed port names.
+		{"svc: {style_in.shape: port}\nsvc.style|", nil},
+		{"svc: {style_in.shape: port}\nsvc.shape.|", []string{}},
 	} {
 		before, after, _ := strings.Cut(tc.source, "|")
 		last := before[strings.LastIndexByte(before, '\n')+1:]

@@ -140,14 +140,13 @@ func TestStyleApplyDecimalStrokeWidth(t *testing.T) {
 func TestSpacingOptOutsideCorners(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		pos        label.Position
-		wantTop    float64
-		wantBottom float64
+		pos                                      label.Position
+		wantTop, wantBottom, wantLeft, wantRight float64
 	}{
-		{label.OutsideCornerNW, 24, 0},
-		{label.OutsideCornerNE, 24, 0},
-		{label.OutsideCornerSW, 0, 24},
-		{label.OutsideCornerSE, 0, 24},
+		{label.OutsideCornerNW, 24, 0, 48, 0},
+		{label.OutsideCornerNE, 24, 0, 0, 48},
+		{label.OutsideCornerSW, 0, 24, 48, 0},
+		{label.OutsideCornerSE, 0, 24, 0, 48},
 	} {
 		posStr := tc.pos.String()
 		obj := &d2graph.Object{
@@ -160,5 +159,7 @@ func TestSpacingOptOutsideCorners(t *testing.T) {
 		margin, _ := obj.SpacingOpt(8, 8, true)
 		assert.Equal(t, tc.wantTop, margin.Top)
 		assert.Equal(t, tc.wantBottom, margin.Bottom)
+		assert.Equal(t, tc.wantLeft, margin.Left)
+		assert.Equal(t, tc.wantRight, margin.Right)
 	}
 }

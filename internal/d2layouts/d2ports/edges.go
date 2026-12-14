@@ -1,11 +1,12 @@
 package d2ports
 
 import (
+	"cmp"
 	"context"
 	"math"
-	"sort"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
 )
@@ -84,9 +85,11 @@ func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*g
 			// and emit an inward departure normal so the route stays inside.
 			pc := peer.Center()
 			if lateral(side) {
-				pt.Y = max(o.TopLeft.Y+16, min(o.TopLeft.Y+o.Height-16, pc.Y))
+				pad := min(16.0, o.Height/4)
+				pt.Y = max(o.TopLeft.Y+pad, min(o.TopLeft.Y+o.Height-pad, pc.Y))
 			} else {
-				pt.X = max(o.TopLeft.X+16, min(o.TopLeft.X+o.Width-16, pc.X))
+				pad := min(16.0, o.Width/4)
+				pt.X = max(o.TopLeft.X+pad, min(o.TopLeft.X+o.Width-pad, pc.X))
 			}
 			return pt, opposite(side)
 		}
@@ -152,78 +155,75 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 	}
 	// Precompute parallel/bidirectional port pairs and non-port fan-out groups
 	// so multi-edges and fan-outs split onto distinct lanes instead of overlapping.
-	type edgePair struct{ a, b *d2graph.Object }
-	canonPair := func(a, b *d2graph.Object) edgePair {
+	canonPair := func(a, b *d2graph.Object) [2]*d2graph.Object {
 		if a.AbsID() > b.AbsID() {
-			return edgePair{b, a}
+			return [2]*d2graph.Object{b, a}
 		}
-		return edgePair{a, b}
+		return [2]*d2graph.Object{a, b}
 	}
-	pairMembers := map[edgePair][]*d2graph.Edge{}
-	type faceKey struct {
-		obj  *d2graph.Object
-		side string
+	pairCount := map[[2]*d2graph.Object]int{}
+	type faceGroup struct {
+		obj   *d2graph.Object
+		side  string
+		edges []*d2graph.Edge
 	}
-	fanoutGroups := map[faceKey][]*d2graph.Edge{}
-	canFanout := func(obj, peer *d2graph.Object, col *int, side string) bool {
-		if obj.Port != nil || col != nil || peer.IsDescendantOf(obj) {
-			return false
+	var fanouts []*faceGroup
+	addFanout := func(obj, peer *d2graph.Object, col *int, side string, e *d2graph.Edge) {
+		if obj.Port != nil || col != nil || peer.IsDescendantOf(obj) || obj.IsDescendantOf(peer) {
+			return
 		}
 		if h := p.owners[obj]; h != nil && len(h.sides[side]) > 0 {
-			return false
+			return
 		}
-		return true
+		for _, fg := range fanouts {
+			if fg.obj == obj && fg.side == side {
+				fg.edges = append(fg.edges, e)
+				return
+			}
+		}
+		fanouts = append(fanouts, &faceGroup{obj: obj, side: side, edges: []*d2graph.Edge{e}})
 	}
 	for _, e := range p.wires {
-		pk := canonPair(e.Src, e.Dst)
-		pairMembers[pk] = append(pairMembers[pk], e)
-		srcSide := p.face(e.Src, e.Dst)
-		if canFanout(e.Src, e.Dst, e.SrcTableColumnIndex, srcSide) {
-			fk := faceKey{e.Src, srcSide}
-			fanoutGroups[fk] = append(fanoutGroups[fk], e)
-		}
-		dstSide := p.face(e.Dst, e.Src)
-		if canFanout(e.Dst, e.Src, e.DstTableColumnIndex, dstSide) {
-			fk := faceKey{e.Dst, dstSide}
-			fanoutGroups[fk] = append(fanoutGroups[fk], e)
-		}
+		pairCount[canonPair(e.Src, e.Dst)]++
+		addFanout(e.Src, e.Dst, e.SrcTableColumnIndex, p.face(e.Src, e.Dst), e)
+		addFanout(e.Dst, e.Src, e.DstTableColumnIndex, p.face(e.Dst, e.Src), e)
 	}
-	for fk, grp := range fanoutGroups {
-		if len(grp) <= 1 {
+	for _, fg := range fanouts {
+		if len(fg.edges) <= 1 {
 			continue
 		}
-		sort.SliceStable(grp, func(i, j int) bool {
-			peerOf := func(e *d2graph.Edge) *d2graph.Object {
-				if e.Src == fk.obj {
-					return e.Dst
-				}
-				return e.Src
+		xsort.StableFunc(fg.edges, func(a, b *d2graph.Edge) int {
+			pa, pb := a.Dst, b.Dst
+			if a.Src != fg.obj {
+				pa = a.Src
 			}
-			ci, cj := peerOf(grp[i]).Center(), peerOf(grp[j]).Center()
-			if lateral(fk.side) {
-				return ci.Y < cj.Y
+			if b.Src != fg.obj {
+				pb = b.Src
 			}
-			return ci.X < cj.X
+			ca, cb := pa.Center(), pb.Center()
+			if lateral(fg.side) {
+				return cmp.Compare(ca.Y, cb.Y)
+			}
+			return cmp.Compare(ca.X, cb.X)
 		})
 	}
 	fanoutOffset := func(o *d2graph.Object, side string, e *d2graph.Edge) float64 {
-		grp := fanoutGroups[faceKey{o, side}]
-		if len(grp) <= 1 {
-			return 0
-		}
-		idx := 0
-		for i, ge := range grp {
-			if ge == e {
-				idx = i
-				break
+		for _, fg := range fanouts {
+			if fg.obj != o || fg.side != side || len(fg.edges) <= 1 {
+				continue
+			}
+			for i, ge := range fg.edges {
+				if ge == e {
+					span := o.Width
+					if lateral(side) {
+						span = o.Height
+					}
+					step := min(18.0, max(10.0, (span-16)/float64(len(fg.edges))))
+					return (float64(i) - float64(len(fg.edges)-1)/2) * step
+				}
 			}
 		}
-		span := o.Width
-		if lateral(side) {
-			span = o.Height
-		}
-		step := min(18.0, max(10.0, (span-16)/float64(len(grp))))
-		return (float64(idx) - float64(len(grp)-1)/2) * step
+		return 0
 	}
 	sameWireStyle := func(a, b *d2graph.Edge) bool {
 		val := func(s *d2graph.Scalar) string {
@@ -236,7 +236,7 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 			val(a.Style.StrokeDash) == val(b.Style.StrokeDash) &&
 			val(a.Style.StrokeWidth) == val(b.Style.StrokeWidth)
 	}
-	pairSeen := map[edgePair]int{}
+	pairSeen := map[[2]*d2graph.Object]int{}
 	for _, e := range p.wires {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -285,33 +285,20 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 		end, to := p.attachment(e.Dst, e.Src, to, e.DstTableColumnIndex)
 		if off := fanoutOffset(e.Src, from, e); off != 0 {
 			if lateral(from) {
-				start.Y = max(e.Src.TopLeft.Y+8, min(e.Src.TopLeft.Y+e.Src.Height-8, start.Y+off))
+				pad := min(8.0, e.Src.Height/4)
+				start.Y = max(e.Src.TopLeft.Y+pad, min(e.Src.TopLeft.Y+e.Src.Height-pad, start.Y+off))
 			} else {
-				start.X = max(e.Src.TopLeft.X+8, min(e.Src.TopLeft.X+e.Src.Width-8, start.X+off))
+				pad := min(8.0, e.Src.Width/4)
+				start.X = max(e.Src.TopLeft.X+pad, min(e.Src.TopLeft.X+e.Src.Width-pad, start.X+off))
 			}
 		}
 		if off := fanoutOffset(e.Dst, to, e); off != 0 {
 			if lateral(to) {
-				end.Y = max(e.Dst.TopLeft.Y+8, min(e.Dst.TopLeft.Y+e.Dst.Height-8, end.Y+off))
+				pad := min(8.0, e.Dst.Height/4)
+				end.Y = max(e.Dst.TopLeft.Y+pad, min(e.Dst.TopLeft.Y+e.Dst.Height-pad, end.Y+off))
 			} else {
-				end.X = max(e.Dst.TopLeft.X+8, min(e.Dst.TopLeft.X+e.Dst.Width-8, end.X+off))
-			}
-		}
-		// Spread parallel/bidirectional wires between the same pair of ports onto
-		// clean parallel channels instead of stacking them on the same pixel line.
-		pk := canonPair(e.Src, e.Dst)
-		pCount := len(pairMembers[pk])
-		pIdx := pairSeen[pk]
-		pairSeen[pk] = pIdx + 1
-		if pCount > 1 && from == opposite(to) && ((lateral(from) && math.Abs(start.Y-end.Y) <= 1) || (!lateral(from) && math.Abs(start.X-end.X) <= 1)) {
-			if cand := parallelLaneRoute(start, end, from, pIdx, pCount); cand != nil && routeClearOfBoxes(cand, obstacles) && routeClearOfBoxes(cand, sockets) {
-				e.Route = cand
-				traceEndpoint(e.Src, e.Route[0], e.Route[1])
-				n := len(e.Route)
-				traceEndpoint(e.Dst, e.Route[n-1], e.Route[n-2])
-				e.IsCurve = false
-				routed = append(routed, e)
-				continue
+				pad := min(8.0, e.Dst.Width/4)
+				end.X = max(e.Dst.TopLeft.X+pad, min(e.Dst.TopLeft.X+e.Dst.Width-pad, end.X+off))
 			}
 		}
 		// Exported markers use integer coordinates. Absorb their rounding
@@ -328,6 +315,23 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 				if !lateral(from) && math.Abs(fixed.X-free.X) <= 1 {
 					free.X = fixed.X
 				}
+			}
+		}
+		// Spread parallel/bidirectional wires between the same pair of ports onto
+		// clean parallel channels instead of stacking them on the same pixel line.
+		pk := canonPair(e.Src, e.Dst)
+		pCount := pairCount[pk]
+		pIdx := pairSeen[pk]
+		pairSeen[pk] = pIdx + 1
+		if pCount > 1 && from == opposite(to) && ((lateral(from) && math.Abs(start.Y-end.Y) <= 1) || (!lateral(from) && math.Abs(start.X-end.X) <= 1)) {
+			if cand := parallelLaneRoute(start, end, from, pIdx, pCount); cand != nil && parallelLaneClear(cand, obstacles, sockets, existing) {
+				e.Route = cand
+				traceEndpoint(e.Src, e.Route[0], e.Route[1])
+				n := len(e.Route)
+				traceEndpoint(e.Dst, e.Route[n-1], e.Route[n-2])
+				e.IsCurve = false
+				routed = append(routed, e)
+				continue
 			}
 		}
 		e.Route = route(start, end, from, to, obstacles, sockets, existing)
@@ -364,7 +368,11 @@ func parallelLaneRoute(start, end *geo.Point, from string, idx, count int) []*ge
 			return nil
 		}
 		if laneIdx == 0 {
-			return []*geo.Point{start, end}
+			if start.Y == end.Y {
+				return []*geo.Point{start, end}
+			}
+			midX := (start.X + end.X) / 2
+			return []*geo.Point{start, geo.NewPoint(midX, start.Y), geo.NewPoint(midX, end.Y), end}
 		}
 		lead := min(22.0, math.Abs(dx)/4)
 		if from == "left" {
@@ -385,7 +393,11 @@ func parallelLaneRoute(start, end *geo.Point, from string, idx, count int) []*ge
 		return nil
 	}
 	if laneIdx == 0 {
-		return []*geo.Point{start, end}
+		if start.X == end.X {
+			return []*geo.Point{start, end}
+		}
+		midY := (start.Y + end.Y) / 2
+		return []*geo.Point{start, geo.NewPoint(start.X, midY), geo.NewPoint(end.X, midY), end}
 	}
 	lead := min(22.0, math.Abs(dy)/4)
 	if from == "top" {
@@ -402,14 +414,16 @@ func parallelLaneRoute(start, end *geo.Point, from string, idx, count int) []*ge
 	}
 }
 
-func routeClearOfBoxes(pts []*geo.Point, boxes []*geo.Box) bool {
-	for i := 1; i < len(pts); i++ {
-		a, b := pts[i-1], pts[i]
+// parallelLaneClear checks that a candidate parallel channel does not pierce
+// obstacles or sockets, maintains clearance on interior segments, and does not
+// overlap collinearly with previously routed wires on interior segments.
+func parallelLaneClear(pts []*geo.Point, obstacles, sockets []*geo.Box, existing [][]*geo.Point) bool {
+	checkBoxes := func(a, b *geo.Point, boxes []*geo.Box, margin float64) bool {
 		minX, maxX := min(a.X, b.X), max(a.X, b.X)
 		minY, maxY := min(a.Y, b.Y), max(a.Y, b.Y)
 		for _, box := range boxes {
-			bx1, bx2 := box.TopLeft.X, box.TopLeft.X+box.Width
-			by1, by2 := box.TopLeft.Y, box.TopLeft.Y+box.Height
+			bx1, bx2 := box.TopLeft.X-margin, box.TopLeft.X+box.Width+margin
+			by1, by2 := box.TopLeft.Y-margin, box.TopLeft.Y+box.Height+margin
 			if a.Y == b.Y {
 				if a.Y > by1 && a.Y < by2 && maxX > bx1 && minX < bx2 {
 					return false
@@ -417,6 +431,37 @@ func routeClearOfBoxes(pts []*geo.Point, boxes []*geo.Box) bool {
 			} else if a.X == b.X {
 				if a.X > bx1 && a.X < bx2 && maxY > by1 && minY < by2 {
 					return false
+				}
+			}
+		}
+		return true
+	}
+	for i := 1; i < len(pts); i++ {
+		a, b := pts[i-1], pts[i]
+		interior := i > 1 && i < len(pts)-1
+		margin := 0.0
+		if interior {
+			margin = 6.0
+		}
+		if !checkBoxes(a, b, obstacles, margin) || !checkBoxes(a, b, sockets, margin) {
+			return false
+		}
+		if !interior && len(pts) > 2 {
+			continue
+		}
+		minX, maxX := min(a.X, b.X), max(a.X, b.X)
+		minY, maxY := min(a.Y, b.Y), max(a.Y, b.Y)
+		for _, line := range existing {
+			for j := 1; j < len(line); j++ {
+				p1, p2 := line[j-1], line[j]
+				if a.Y == b.Y && p1.Y == p2.Y && math.Abs(a.Y-p1.Y) < 1 {
+					if min(maxX, max(p1.X, p2.X))-max(minX, min(p1.X, p2.X)) > 1 {
+						return false
+					}
+				} else if a.X == b.X && p1.X == p2.X && math.Abs(a.X-p1.X) < 1 {
+					if min(maxY, max(p1.Y, p2.Y))-max(minY, min(p1.Y, p2.Y)) > 1 {
+						return false
+					}
 				}
 			}
 		}

@@ -254,8 +254,13 @@ func (h *host) measure(o *d2graph.Object) {
 			w = max(w, 2*max(t, b))
 		}
 		if len(h.sides["top"]) == 1 || len(h.sides["bottom"]) == 1 {
-			w = max(w, 2*max(t, b))
-			ht = max(ht, 1.4*max(top+bottom, contentH)+40)
+			hasVisibleTB := func(pins []*pin) bool {
+				return len(pins) == 1 && (pins[0].node.HasLabel() || pins[0].node.Port.Marker == "tab")
+			}
+			if hasVisibleTB(h.sides["top"]) || hasVisibleTB(h.sides["bottom"]) {
+				w = max(w, 2*max(t, b))
+				ht = max(ht, 1.4*max(top+bottom, contentH)+40)
+			}
 		}
 		if h.body != nil {
 			w, ht = max(w, 2*(innerW+left+right)), max(ht, 2*(innerH+top+bottom+h.header))
@@ -354,9 +359,10 @@ func (h *host) place() {
 					_, bottom = h.measureSide("bottom")
 				}
 				base += top
-				length -= top + bottom
+				length = max(0, length-top-bottom)
 			}
 		}
+		length = max(0, length)
 		if o.Shape.Value == d2target.ShapeDiamond {
 			base, length = base+length/4, length/2
 		}

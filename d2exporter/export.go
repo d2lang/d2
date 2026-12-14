@@ -545,7 +545,12 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	if obj.Shape.Value == d2target.ShapePort && shape.PortMarker == "none" {
 		shape.Fill, shape.Stroke = "transparent", "transparent"
 		shape.StrokeWidth = 0
+		shape.StrokeDash = 0
+		shape.BorderRadius = 0
 		shape.Shadow = false
+		shape.DoubleBorder = false
+		shape.ThreeDee = false
+		shape.Multiple = false
 		shape.FillPattern = ""
 	}
 

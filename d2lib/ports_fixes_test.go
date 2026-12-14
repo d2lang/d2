@@ -259,6 +259,22 @@ a.out -> b.in
 	if aOut.Pos.X+aOut.Width >= bIn.Pos.X {
 		t.Errorf("facing grid tabs overlap: a.out right=%d >= b.in left=%d", aOut.Pos.X+aOut.Width, bIn.Pos.X)
 	}
+
+	nested := compileTALAPorts(t, `panel: {
+  grid-rows: 2
+  grid-columns: 2
+  a: Alpha {out: "export.v1/records" {shape: port {side: right; marker: tab}}}
+  b: Beta {in: "ingest.v2/records" {shape: port {side: left; marker: tab}}}
+  c: Gamma
+  d: Delta
+  a.out -> b.in
+}
+`)
+	naOut := shapeByID(t, nested, "panel.a.out")
+	nbIn := shapeByID(t, nested, "panel.b.in")
+	if naOut.Pos.X+naOut.Width >= nbIn.Pos.X {
+		t.Errorf("nested facing grid tabs overlap: panel.a.out right=%d >= panel.b.in left=%d", naOut.Pos.X+naOut.Width, nbIn.Pos.X)
+	}
 }
 
 // Realigning a freely movable peer with its port must co-translate an attached

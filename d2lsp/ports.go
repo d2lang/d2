@@ -46,19 +46,36 @@ func portCompletions(root *d2ast.Map, line, column int) []CompletionItem {
 		cur = next
 	}
 
-	portClasses := collectPortClasses(root, owners)
+	var classBoards [][]*d2ast.StringBox
+	for _, ow := range owners {
+		bp := boardPrefixOf(ow)
+		dup := false
+		for _, existing := range classBoards {
+			if slices.EqualFunc(existing, bp, sameOwnerPart) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			classBoards = append(classBoards, bp)
+		}
+	}
+	portClasses := collectPortClasses(root, classBoards)
 
 	var items []CompletionItem
 	seen := make(map[string]bool)
 	visitedClasses := make(map[string]bool)
 	for _, ow := range owners {
-		collectPortsForOwner(root, ow, portClasses, seen, visitedClasses, &items)
+		if collectPortsForOwner(root, ow, classBoards, portClasses, seen, visitedClasses, &items) {
+			break
+		}
 	}
 	if filterPrefix != "" {
 		low := strings.ToLower(filterPrefix)
 		filtered := items[:0]
 		for _, it := range items {
-			if strings.HasPrefix(strings.ToLower(it.Label), low) {
+			lowLabel := strings.ToLower(it.Label)
+			if strings.HasPrefix(lowLabel, low) || strings.HasPrefix(strings.Trim(lowLabel, `"'`), low) {
 				filtered = append(filtered, it)
 			}
 		}
@@ -97,12 +114,12 @@ func classNamesFromKey(k *d2ast.Key) []string {
 
 // collectPortClasses finds class names whose own shape is port across the
 // active board and any inherited base boards.
-func collectPortClasses(root *d2ast.Map, owners [][]*d2ast.StringBox) map[string]bool {
+func collectPortClasses(root *d2ast.Map, classBoards [][]*d2ast.StringBox) map[string]bool {
 	out := make(map[string]bool)
 	seen := make(map[string]bool)
 	classesKey := d2ast.MakeValueBox(d2ast.FlatUnquotedString("classes")).StringBox()
-	for _, ow := range owners {
-		clsPrefix := append(slices.Clone(boardPrefixOf(ow)), classesKey)
+	for _, bp := range classBoards {
+		clsPrefix := append(bp[:len(bp):len(bp)], classesKey)
 		cleared := false
 		var walk func(*d2ast.Map, []*d2ast.StringBox)
 		walk = func(m *d2ast.Map, prefix []*d2ast.StringBox) {
@@ -111,7 +128,7 @@ func collectPortClasses(root *d2ast.Map, owners [][]*d2ast.StringBox) map[string
 				if k == nil || k.Key == nil || k.Key.HasGlob() || len(k.Edges) != 0 || k.Ampersand || k.NotAmpersand {
 					continue
 				}
-				path := append(slices.Clone(prefix), k.Key.Path...)
+				path := append(prefix[:len(prefix):len(prefix)], k.Key.Path...)
 				n := min(len(path), len(clsPrefix))
 				if !slices.EqualFunc(path[:n], clsPrefix[:n], sameOwnerPart) {
 					continue
@@ -148,9 +165,10 @@ func collectPortClasses(root *d2ast.Map, owners [][]*d2ast.StringBox) map[string
 	return out
 }
 
-func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, portClasses, seen, visitedClasses map[string]bool, out *[]CompletionItem) {
+func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, classBoards [][]*d2ast.StringBox, portClasses, seen, visitedClasses map[string]bool, out *[]CompletionItem) bool {
 	var localItems []CompletionItem
 	cleared := false
+	globSeen := false
 	globPort := false
 	var globCandidates []*d2ast.StringBox
 	var ownerClasses []string
@@ -164,20 +182,25 @@ func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, portClasses
 			if k == nil || k.Key == nil || len(k.Edges) != 0 || k.Ampersand || k.NotAmpersand {
 				continue
 			}
-			path := append(slices.Clone(prefix), k.Key.Path...)
+			path := append(prefix[:len(prefix):len(prefix)], k.Key.Path...)
 			if k.Key.HasGlob() {
-				// Check for owner.*: {shape: port} or owner.*.shape: port
-				if len(path) >= len(owner)+1 && slices.EqualFunc(path[:len(owner)], owner, sameOwnerPart) {
+				// Check for owner.*: {shape: port} or owner.*.shape: port.
+				// Since we walk in reverse, the first wildcard shape glob seen wins.
+				if !globSeen && len(path) >= len(owner)+1 && slices.EqualFunc(path[:len(owner)], owner, sameOwnerPart) {
 					if path[len(owner)].Unbox().ScalarString() == "*" {
 						if len(path) == len(owner)+2 && d2ast.Keyword(path[len(path)-1].Unbox()) == "shape" {
-							if s := shapeScalar(k); s != nil && d2target.CanonicalShape(s.ScalarString()) == d2target.ShapePort {
-								globPort = true
+							if s := shapeScalar(k); s != nil {
+								globSeen = true
+								globPort = d2target.CanonicalShape(s.ScalarString()) == d2target.ShapePort
 							}
 						} else if len(path) == len(owner)+1 && k.Value.Map != nil {
-							for _, gn := range k.Value.Map.Nodes {
+							for j := len(k.Value.Map.Nodes) - 1; j >= 0; j-- {
+								gn := k.Value.Map.Nodes[j]
 								if gn.MapKey != nil && gn.MapKey.Key != nil && len(gn.MapKey.Key.Path) == 1 && d2ast.Keyword(gn.MapKey.Key.Path[0].Unbox()) == "shape" {
-									if s := shapeScalar(gn.MapKey); s != nil && d2target.CanonicalShape(s.ScalarString()) == d2target.ShapePort {
-										globPort = true
+									if s := shapeScalar(gn.MapKey); s != nil {
+										globSeen = true
+										globPort = d2target.CanonicalShape(s.ScalarString()) == d2target.ShapePort
+										break
 									}
 								}
 							}
@@ -216,6 +239,9 @@ func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, portClasses
 			port := path[len(owner)]
 			id := strings.ToLower(port.Unbox().ScalarString())
 			kw := d2ast.Keyword(path[len(path)-1].Unbox())
+			if d2ast.Keyword(port.Unbox()) == "" {
+				globCandidates = append(globCandidates, port)
+			}
 			if kw == "shape" {
 				shape := shapeScalar(k)
 				if shape == nil || seen[id] {
@@ -253,8 +279,8 @@ func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, portClasses
 	slices.Reverse(localItems)
 	*out = append(*out, localItems...)
 
-	// Inherit ports declared on any same-file class applied to owner.
-	bp := boardPrefixOf(owner)
+	// Inherit ports declared on any same-file class applied to owner within its
+	// active board and inherited base boards (never leaking across layers).
 	classesKey := d2ast.MakeValueBox(d2ast.FlatUnquotedString("classes")).StringBox()
 	for _, cls := range ownerClasses {
 		clsKey := strings.ToLower(cls)
@@ -263,13 +289,14 @@ func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, portClasses
 		}
 		visitedClasses[clsKey] = true
 		clsBox := d2ast.MakeValueBox(d2ast.FlatUnquotedString(cls)).StringBox()
-		if len(bp) > 0 {
-			scopedCls := append(slices.Clone(bp), classesKey, clsBox)
-			collectPortsForOwner(root, scopedCls, portClasses, seen, visitedClasses, out)
+		for _, bp := range classBoards {
+			scopedCls := append(bp[:len(bp):len(bp)], classesKey, clsBox)
+			if collectPortsForOwner(root, scopedCls, classBoards, portClasses, seen, visitedClasses, out) {
+				break
+			}
 		}
-		rootCls := []*d2ast.StringBox{classesKey, clsBox}
-		collectPortsForOwner(root, rootCls, portClasses, seen, visitedClasses, out)
 	}
+	return cleared
 }
 
 // A quoted "style" is a different owner from the reserved style key.
@@ -295,7 +322,7 @@ func portOwnerAt(m *d2ast.Map, scope []*d2ast.StringBox, line, column int) ([]*d
 			if k.Key == nil || len(k.Edges) != 0 {
 				return nil, ""
 			}
-			return portOwnerAt(k.Value.Map, append(slices.Clone(scope), k.Key.Path...), line, column)
+			return portOwnerAt(k.Value.Map, append(scope[:len(scope):len(scope)], k.Key.Path...), line, column)
 		}
 		var owner *d2ast.KeyPath
 		partial := false
@@ -321,7 +348,11 @@ func portOwnerAt(m *d2ast.Map, scope []*d2ast.StringBox, line, column int) ([]*d
 		path := owner.Path
 		var prefix string
 		if partial {
-			prefix = path[len(path)-1].Unbox().ScalarString()
+			last := path[len(path)-1]
+			if d2ast.Keyword(last.Unbox()) != "" {
+				return nil, ""
+			}
+			prefix = last.Unbox().ScalarString()
 			path = path[:len(path)-1]
 		}
 		for len(path) > 0 && path[0].Unbox().IsUnquoted() && path[0].ScalarString() == "_" {
@@ -330,7 +361,7 @@ func portOwnerAt(m *d2ast.Map, scope []*d2ast.StringBox, line, column int) ([]*d
 			}
 			scope, path = scope[:len(scope)-1], path[1:]
 		}
-		return append(slices.Clone(scope), path...), prefix
+		return append(scope[:len(scope):len(scope)], path...), prefix
 	}
 	return nil, ""
 }
