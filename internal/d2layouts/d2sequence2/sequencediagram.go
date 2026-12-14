@@ -44,6 +44,8 @@ type item struct {
 	above, below float64
 	drop         float64 // Vertical distance from dispatch to receipt, including self-call returns.
 	waitRadius   float64 // Half the rule width for a wait on a single lifeline.
+	lostMinimum  float64 // Shortest legible run for a message ending in flight.
+	turnaround   bool    // The preceding diagonal arrives where this reply starts.
 	spanMinimums []spanMinimum
 	repeats      []*d2graph.Object
 	captionGap   float64
@@ -106,7 +108,11 @@ type diagram struct {
 // Layout places a single sequence diagram after graph text dimensions have been
 // measured. The caller is responsible for extracting nested sequence diagrams.
 func Layout(ctx context.Context, g *d2graph.Graph) error {
-	return layoutStep(ctx, g, defaultLaneStep)
+	if err := layoutStep(ctx, g, defaultLaneStep); err != nil {
+		return err
+	}
+	warnLostMessageWidths(ctx, g)
+	return nil
 }
 
 func layoutStep(ctx context.Context, g *d2graph.Graph, step float64) error {
@@ -388,9 +394,20 @@ func (d *diagram) buildTimeline() error {
 			it.drop = selfDrop(e)
 		} else if e.SrcArrow != e.DstArrow {
 			it.drop = gap(e.HeightAttr, 0)
+			if it.drop > 0 && len(d.timeline) > 1 && e.Attributes.LabelPosition == nil {
+				prev := d.timeline[len(d.timeline)-2]
+				if prev.drop > 0 && prev.frame == it.frame && gap(prev.afterGap, -1) == 0 {
+					from, turn := prev.edge.SequenceEndpoints()
+					start, to := e.SequenceEndpoints()
+					// Keep the inside of the turn clear, even for very shallow
+					// slopes. Straight-through forwarding keeps its usual side.
+					a, b, c := d.rank[d.owner[from]], d.rank[d.owner[turn]], d.rank[d.owner[to]]
+					it.turnaround = start == turn && (b < min(a, c) || b > max(a, c))
+				}
+			}
 		}
 		it.above, it.below = h, it.drop+h
-		if position := messageLabelPosition(e); position.IsOutside() && (e.Label.Value != "" || e.SequenceNumber > 0) {
+		if position := it.labelPosition(); position.IsOutside() && (e.Label.Value != "" || e.SequenceNumber > 0) {
 			extent := max(float64(e.LabelDimensions.Height), messageIconSize(e)) + label.PADDING + e.StrokeWidth()/2
 			if bottomMessageLabel(position) {
 				it.above, it.below = 0, it.drop+extent
@@ -415,7 +432,7 @@ func (d *diagram) buildTimeline() error {
 			} else {
 				reversed := d.rank[d.owner[e.Src]] > d.rank[d.owner[e.Dst]]
 				run := messageLabelRun(e, reversed, 0, 0)
-				pos := messageLabelPosition(e)
+				pos := it.labelPosition()
 				if reversed {
 					run = -run
 					pos = pos.Mirrored()
@@ -536,10 +553,7 @@ func (d *diagram) reserveSpanExtents() {
 		// its full return leg below the initial attachment.
 		if it := d.timeline[end]; start == end && it.frame != nil && it.edge != nil {
 			e := it.edge
-			sender := e.Src
-			if it.reversed() {
-				sender = e.Dst
-			}
+			sender, _ := e.SequenceEndpoints()
 			if it.drop == 0 || d.owner[e.Src] != d.owner[e.Dst] || !sender.IsDescendantOf(s) {
 				_, inset := s.Spacing()
 				bottom += max(0, minSpanHeight-2*spanPadding-inset.Top-inset.Bottom)
@@ -566,10 +580,7 @@ func (d *diagram) spanOffset(it *item, span *d2graph.Object) float64 {
 	if it.drop == 0 {
 		return 0
 	}
-	receiver := it.edge.Dst
-	if it.reversed() {
-		receiver = it.edge.Src
-	}
+	_, receiver := it.edge.SequenceEndpoints()
 	if d.owner[receiver] == d.owner[span] {
 		return it.drop
 	}
@@ -805,7 +816,14 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 			want += inset[0] + inset[1]
 			inset = [2]float64{}
 		}
-		want += max(minimumRun, messageLabelRun(e, d.rank[d.owner[e.Src]] == hi, inset[0], inset[1]))
+		run := messageLabelRun(e, d.rank[d.owner[e.Src]] == hi, inset[0], inset[1])
+		if e.IsLostSequenceMessage() {
+			// Keep the caption on the visible leg, with clear space beyond
+			// the cross. A large requested width must not push lanes apart.
+			it.lostMinimum = run
+			run += lostMessageGap(e)
+		}
+		want += max(minimumRun, run)
 		incoming[hi] = append(incoming[hi], laneConstraint{lo, hi, want})
 	}
 	automatic := d.graph.Root.HorizontalGap == nil && d.graph.Root.GridGap == nil
@@ -841,6 +859,11 @@ func messageIconSize(e *d2graph.Edge) float64 {
 // An off-center label sits a quarter of the way along the message. Reserve
 // enough horizontal space for its near half to clear the participant.
 func messageLabelRun(e *d2graph.Edge, reversed bool, left, right float64) float64 {
+	margin := padding
+	if e.IsLostSequenceMessage() {
+		// Some of the ordinary endpoint padding belongs beyond the cross.
+		margin = lostMessageGap(e)
+	}
 	mainWidth := float64(e.LabelDimensions.Width)
 	fraction := label.CENTER_LABEL_POSITION
 	if near := e.Attributes.LabelPosition; near != nil {
@@ -865,9 +888,9 @@ func messageLabelRun(e *d2graph.Edge, reversed bool, left, right float64) float6
 		} else {
 			// Default captions sit above the wire and endpoint labels
 			// below it. On a loop each endpoint gets its own leg.
-			endpointRun = src + dst + 2*padding
+			endpointRun = src + dst + 2*margin
 			if e.Src.SequenceDiagramActor() == e.Dst.SequenceDiagramActor() {
-				endpointRun = max(src, dst) + 2*padding
+				endpointRun = max(src, dst) + 2*margin
 			}
 		}
 	}
@@ -876,7 +899,7 @@ func messageLabelRun(e *d2graph.Edge, reversed bool, left, right float64) float6
 	}
 	if e.Label.Value == "" && e.SequenceNumber == 0 {
 		// Standalone icons occupy the wire even when numbering is off.
-		return max(endpointRun, left+right+2*padding+messageIconSize(e))
+		return max(endpointRun, left+right+2*margin+messageIconSize(e))
 	}
 	// A fixed icon stays on the page-left side even for a reply.
 	if size := messageIconSize(e); size > 0 {
@@ -890,7 +913,7 @@ func messageLabelRun(e *d2graph.Edge, reversed bool, left, right float64) float6
 			left += run
 		}
 	}
-	return max(endpointRun, (left+mainWidth/2+padding)/fraction, (right+mainWidth/2+padding)/(1-fraction))
+	return max(endpointRun, (left+mainWidth/2+margin)/fraction, (right+mainWidth/2+margin)/(1-fraction))
 }
 
 func selfDrop(e *d2graph.Edge) float64 {
@@ -1556,9 +1579,22 @@ func (d *diagram) routeEndpoints() {
 			x := math.Max(e.Route[0].X, e.Route[len(e.Route)-1].X) + selfTravel(e)
 			e.Route[1].X = x
 			e.Route[2].X = x
+		} else if it.lostMinimum > 0 {
+			from, to := e.Route[0], e.Route[1]
+			if it.reversed() {
+				from, to = to, from
+			}
+			to.X = from.X + math.Copysign(d.lostMessageWidth(it, from, to), to.X-from.X)
 		}
 		d.positionMessageLabel(it)
 	}
+}
+
+func (it *item) labelPosition() label.Position {
+	if it.turnaround {
+		return label.OutsideBottomCenter
+	}
+	return messageLabelPosition(it.edge)
 }
 
 func messageLabelPosition(e *d2graph.Edge) label.Position {
@@ -1575,7 +1611,7 @@ func messageLabelPosition(e *d2graph.Edge) label.Position {
 // the page: a return message's "top" must still be above its arrow.
 func (d *diagram) positionMessageLabel(it *item) {
 	e := it.edge
-	position := messageLabelPosition(e)
+	position := it.labelPosition()
 	if len(e.Route) == 2 && e.Attributes.LabelPosition == nil && it.waitRadius == 0 && it.captionShift == 0 {
 		e.LabelPercentage = nil
 		position = d.automaticMessagePosition(it, position)

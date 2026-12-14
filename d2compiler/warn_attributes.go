@@ -18,7 +18,7 @@ func (c *compiler) warnConnectionAttributes(edge *d2graph.Edge) {
 		c.warnUnmarkedEnd("target", edge.DstArrowhead)
 	}
 
-	if c.directLiteralSetting(edge.WidthAttr) != nil {
+	if c.directLiteralSetting(edge.WidthAttr) != nil && !edge.IsLostSequenceMessage() {
 		width, _ := strconv.Atoi(edge.WidthAttr.Value)
 		if width != 0 {
 			help := "Set style.stroke-width to a value from 0 to 15 to change line thickness."

@@ -178,10 +178,12 @@ type Diagram struct {
 	Name   string  `json:"name"`
 	Config *Config `json:"config,omitempty"`
 	// See docs on the same field in d2graph to understand what it means.
-	IsFolderOnly   bool                `json:"isFolderOnly"`
-	Description    string              `json:"description,omitempty"`
-	FontFamily     *d2fonts.FontFamily `json:"fontFamily,omitempty"`
-	MonoFontFamily *d2fonts.FontFamily `json:"monoFontFamily,omitempty"`
+	IsFolderOnly bool   `json:"isFolderOnly"`
+	Description  string `json:"description,omitempty"`
+	// SequenceDescription is an SVG fallback, separate from an authored description.
+	SequenceDescription string              `json:"sequenceDescription,omitempty"`
+	FontFamily          *d2fonts.FontFamily `json:"fontFamily,omitempty"`
+	MonoFontFamily      *d2fonts.FontFamily `json:"monoFontFamily,omitempty"`
 
 	Shapes      []Shape      `json:"shapes"`
 	Connections []Connection `json:"connections"`
@@ -913,7 +915,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 		}
 	}
 	for _, c := range diagram.Connections {
-		corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
+		corpus.WriteString(SequenceCaption(c.SequenceOrdinal(), c.Label))
 		if c.Annotation != nil {
 			corpus.WriteString(c.Annotation.Label)
 		}
@@ -938,7 +940,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 			corpus.WriteString(s.Label)
 		}
 		for _, c := range diagram.Legend.Connections {
-			corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
+			corpus.WriteString(SequenceCaption(c.SequenceOrdinal(), c.Label))
 		}
 	}
 }
@@ -1480,6 +1482,7 @@ type Connection struct {
 	ID string `json:"id"`
 
 	SequenceNumber      int          `json:"sequenceNumber,omitempty"`
+	SequenceNumberText  string       `json:"sequenceNumberText,omitempty"`
 	SequenceNumberStyle string       `json:"sequenceNumberStyle,omitempty"`
 	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
 	SequenceRole        string       `json:"sequenceRole,omitempty"`
@@ -1548,10 +1551,14 @@ const SequenceNumberGap = 4
 
 // NumberedCaption formats an ordinal for plain text renderers without changing the authored label.
 func NumberedCaption(number int, label string) string {
-	if number <= 0 {
+	return SequenceCaption(SequenceOrdinal(number, ""), label)
+}
+
+// SequenceCaption combines a display ordinal with its plain text message.
+func SequenceCaption(n, label string) string {
+	if n == "" {
 		return label
 	}
-	n := strconv.Itoa(number)
 	if label == "" {
 		return n
 	}
@@ -1561,7 +1568,7 @@ func NumberedCaption(number int, label string) string {
 // PlainCaption inserts a message number and uses layout line breaks without
 // changing the authored Label exposed in the render target.
 func (c Connection) PlainCaption() string {
-	return NumberedCaption(c.SequenceNumber, c.displayLabel())
+	return SequenceCaption(c.SequenceOrdinal(), c.displayLabel())
 }
 
 func (c *Connection) displayLabel() string {
@@ -1578,7 +1585,7 @@ func (c Connection) RichNumber() string {
 	if c.SequenceNumber <= 0 || c.Language == "" || IsSequenceBadge(c.SequenceNumberStyle) {
 		return ""
 	}
-	return strconv.Itoa(c.SequenceNumber) + "."
+	return c.SequenceOrdinal() + "."
 }
 
 const ConnectionIconTriangle = "triangle"

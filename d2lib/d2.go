@@ -183,6 +183,11 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		applyGraphData(g, config.Data)
 	}
 
+	// Layout replaces authored endpoints and adds synthetic lifelines.
+	var reading string
+	if standaloneSequence(g) && strings.TrimSpace(config.Title) != "" && strings.TrimSpace(config.Description) == "" {
+		reading = sequenceDescription(g)
+	}
 	d, tweenPlanned, err := compile(ctx, g, compileOpts, config)
 	animated := config.AnimateInterval != nil && *config.AnimateInterval > 0
 	if compileOpts.AnimateTweens != nil {
@@ -226,6 +231,7 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 	}
 	if d != nil {
 		d.Config = config
+		d.SequenceDescription = reading
 	}
 	return d, g, err
 }

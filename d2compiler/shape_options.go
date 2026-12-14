@@ -56,11 +56,16 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			continue
 		}
 		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, f.Primary().Value.ScalarString()) {
+			// A glob that sets a diagram style can also reach its frames.
+			// Keep ignoring that style on shapes that do not support it.
+			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && spec.Name == "numbered" && isImplicitShapeOption(entry, f) {
+				continue
+			}
 			values := spec.Values.Allowed
 			c.errorf(f.LastRef().AST(), "%s shape.%s must be %s or %s", owner, spec.Name, strings.Join(values[:len(values)-1], ", "), values[len(values)-1])
 			continue
 		}
-		if spec.Name == "numbered" {
+		if spec.Name == "numbered" && obj.IsSequenceDiagramV2() {
 			style := d2target.CanonicalSequenceNumbering(f.Primary().Value.ScalarString())
 			obj.Sequence.Numbered = style != "false"
 			obj.Sequence.NumberStyle = ""

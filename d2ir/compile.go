@@ -2415,7 +2415,10 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 	case "constraint":
 		match = matchesConstraintFilterValue
 	}
-	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "shape" && strings.EqualFold(keyPath.Path[1].ScalarString(), "numbered") {
+	// Only diagrams use "true" as an alias for "paired". On a branched
+	// edge-group numbered is a boolean, independent of the diagram style.
+	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "shape" &&
+		strings.EqualFold(keyPath.Path[1].ScalarString(), "numbered") && c.sequenceShapeValue(scope, false) == d2target.ShapeSequenceDiagramV2 {
 		match = matchesNumberingFilterValue
 	}
 	for _, f := range fa {
@@ -2496,7 +2499,7 @@ func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar
 		return false
 	}
 	option := d2target.FindShapeOption(shape.Primary().Value.ScalarString(), path[1].ScalarString())
-	if option != nil && option.Name == "numbered" {
+	if option != nil && option.Name == "numbered" && option.Values.Type != "boolean" {
 		return matchesNumberingFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)
 	}
 	return option != nil && matchesFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)

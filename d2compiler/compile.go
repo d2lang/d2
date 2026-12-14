@@ -285,6 +285,12 @@ func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map) *d2graph.Graph {
 		return g
 	}
 	c.compileSequenceDiagrams(g)
+	// Width on a cross depends on whether its endpoint is a lifetime event.
+	if c.authored != nil {
+		for _, edge := range g.Edges {
+			c.warnConnectionAttributes(edge)
+		}
+	}
 	c.validateGridDimensions(g)
 	if c.stopped() {
 		return g
@@ -581,6 +587,7 @@ type compiler struct {
 	sequenceScopes      map[string][]d2ast.String
 	sequenceClassValues d2ir.SequenceShapeCache
 	sequenceRefScopes   map[d2ir.Reference][]d2ast.String
+	sequenceOccurrences map[d2ast.String][]d2ast.String
 	err                 *d2parser.ParseError
 	errorCount          int
 	warn                func(d2ast.Error)
@@ -1005,6 +1012,16 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 
 	parent := obj
 	obj = obj.EnsureChild(([]d2ast.String{f.Name}))
+	if original := c.sequenceOccurrences[f.Name]; original != nil {
+		// Preserve quoting of literal names that would otherwise be keywords.
+		path := &d2ast.KeyPath{}
+		for _, part := range original {
+			path.Path = append(path.Path, d2ast.MakeValueBox(part).StringBox())
+		}
+		obj.SequencePath = d2graph.Key(path)
+		obj.IDVal = original[len(original)-1].ScalarString()
+		obj.Label.Value = obj.IDVal
+	}
 	if f.Primary() != nil {
 		c.compileLabel(&obj.Attributes, f)
 	}
@@ -1021,7 +1038,7 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 	if obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
 		obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.DeclarationOrder(f)
 	}
-	for _, fr := range f.References {
+	for i, fr := range f.References {
 		if c.stopped() {
 			return
 		}
@@ -1041,7 +1058,11 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 			ScopeObj:        parent,
 			IsVar:           d2ir.IsVar(fr.Context().ScopeMap),
 		}
-		if scopeObjIDA, ok := c.sequenceScope(fr); ok {
+		if obj.SequencePath != nil && i == obj.SequenceDeclarationIndex {
+			// A re-declaration can use a dotted path from outside the frame.
+			frame := c.sequenceScopes[sequencePathKey(c.sequenceOccurrences[f.Name])]
+			r.ScopeObj = obj.Graph.Root.EnsureChild(frame)
+		} else if scopeObjIDA, ok := c.sequenceScope(fr); ok {
 			r.ScopeObj = obj.Graph.Root.EnsureChild(scopeObjIDA)
 		}
 		obj.References = append(obj.References, r)
@@ -1750,9 +1771,6 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 			r.ScopeObj = edge.Src.Graph.Root.EnsureChild(scopeObjIDA)
 		}
 		edge.References = append(edge.References, r)
-	}
-	if c.authored != nil {
-		c.warnConnectionAttributes(edge)
 	}
 }
 

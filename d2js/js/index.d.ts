@@ -211,6 +211,8 @@ export interface Diagram {
    */
   isFolderOnly: boolean;
   description?: string;
+  /** Ordered text for a short, titled sequence when no description was supplied. */
+  sequenceDescription?: string;
   fontFamily?: any /* d2fonts.FontFamily */;
   monoFontFamily?: string /* d2fonts.FontFamily */;
   shapes: Shape[];
@@ -417,6 +419,8 @@ export interface Connection extends Text {
   wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
+  /** Display ordinal in or after a numbered branch, such as "2b". Defaults to sequenceNumber. */
+  sequenceNumberText?: string;
   /** Numbering style for this message. Older diagrams without a style use inline numbers. */
   sequenceNumberStyle?: SequenceNumberStyle;
   /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
@@ -595,6 +599,8 @@ export interface GraphObject {
 export interface Edge {
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
+  /** Display ordinal in or after a numbered branch, such as "2b". Defaults to sequenceNumber. */
+  sequenceNumberText?: string;
   sequenceNumberStyle?: SequenceNumberStyle;
   /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;

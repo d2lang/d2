@@ -321,3 +321,25 @@ b.work -> a.work: Done`)
 	}
 	t.Fatalf("missing shared note:\n%s", out)
 }
+
+func TestSequenceBranchNumbers(t *testing.T) {
+	board := compileSequence(t, `shape: sequence-diagram
+client; service
+result: {
+ shape: edge-group {branched: true; numbered: true}
+ yes: {service -> client: Approved}
+ no: {service -> client: Declined}
+}
+client -> service: Done`)
+	for _, charset := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
+		output, err := d2ascii.Render(log.WithDefault(t.Context()), board, &d2ascii.RenderOpts{Charset: charset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"1a. Approved", "1b. Declined", "2. Done"} {
+			if !strings.Contains(string(output), want) {
+				t.Fatalf("missing %q in\n%s", want, output)
+			}
+		}
+	}
+}

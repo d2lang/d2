@@ -18,7 +18,9 @@ type sequenceDeletion struct {
 	order    fieldOrder
 	// Retain only the shape selectors of a removed object. A nested frame
 	// may have the same ID as an actor on the enclosing diagram.
-	selectors []*Field
+	selectors  []*Field
+	imported   bool
+	hasImports bool // Includes earlier clears and nested import histories.
 }
 
 func combineSequenceDeletions(previous, included *sequenceDeletion, site *fieldOrder) *sequenceDeletion {
@@ -29,6 +31,7 @@ func combineSequenceDeletions(previous, included *sequenceDeletion, site *fieldO
 		return included
 	}
 	d := &sequenceDeletion{previous: previous, included: included}
+	d.hasImports = included.hasImports || previous != nil && previous.hasImports
 	if site != nil {
 		d.order = *site
 	}
@@ -54,6 +57,7 @@ func (m *Map) rememberSequenceDeletion(f *Field, order fieldOrder) {
 	slices.Reverse(path)
 	deletion := sequenceDeletion{path: path, order: order}
 	if len(path) == 1 && f.Map() != nil {
+		deletion.imported = f.ImportAST() != nil
 		for _, name := range []string{"shape", "class"} {
 			if attr := f.Map().GetField(d2ast.FlatUnquotedString(name)); attr != nil {
 				selector := &Field{Name: attr.Name}
@@ -80,6 +84,7 @@ func (m *Map) rememberSequenceDeletion(f *Field, order fieldOrder) {
 		previous = previous.previous
 	}
 	deletion.previous = previous
+	deletion.hasImports = deletion.imported || previous != nil && previous.hasImports
 	m.sequenceDeletes = &deletion
 }
 
@@ -133,6 +138,21 @@ func (d *sequenceDeletion) walk(ctx context.Context, budget *variableExpansionBu
 	return nil
 }
 
+// VisitDeletedSequenceImports recovers the shape of a removed import before
+// deciding whether its name is shared across participant declarations.
+func (m *Map) VisitDeletedSequenceImports(ctx context.Context, visit func(*Field)) error {
+	if m.sequenceDeletes == nil || !m.sequenceDeletes.hasImports {
+		return nil
+	}
+	return m.sequenceDeletes.walk(ctx, ensureVariableExpansionBudget(m), func(d *sequenceDeletion, _ fieldOrder) {
+		if d.imported && len(d.selectors) != 0 {
+			original := &Field{Name: d.path[0], parent: m}
+			original.Composite = &Map{parent: original, Fields: d.selectors}
+			visit(original)
+		}
+	})
+}
+
 // ApplySequenceDeletions shares null assignments among maps that declare the
 // same participant or timeline item. The maps still have their original edges,
 // which lets removal of an endpoint also remove its earlier messages.
@@ -148,7 +168,7 @@ func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Fi
 	budget := ensureVariableExpansionBudget(scopes[0])
 	for _, m := range scopes {
 		err := m.sequenceDeletes.walk(ctx, budget, func(deletion *sequenceDeletion, order fieldOrder) {
-			if accepts != nil && len(deletion.selectors) != 0 {
+			if accepts != nil && (len(deletion.selectors) != 0 || m.sequenceDeletes.hasImports && len(deletion.path) == 1) {
 				original := &Field{Name: deletion.path[0], parent: m}
 				original.Composite = &Map{parent: original, Fields: deletion.selectors}
 				if !accepts(original) {

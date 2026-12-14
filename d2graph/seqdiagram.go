@@ -1,6 +1,8 @@
 package d2graph
 
 import (
+	"strconv"
+
 	"github.com/d2lang/d2/d2target"
 )
 
@@ -216,6 +218,30 @@ func (e *Edge) isSequenceMessage() bool {
 // arrowhead styling or words in the caption.
 func (e *Edge) IsSequenceSeparator() bool {
 	return !e.SrcArrow && !e.DstArrow && e.isSequenceMessage()
+}
+
+// SequenceEndpoints returns the sender and receiver in time order for
+// one-way messages. Other connections keep their written order.
+func (e *Edge) SequenceEndpoints() (sender, receiver *Object) {
+	if e.SrcArrow && !e.DstArrow {
+		return e.Dst, e.Src
+	}
+	return e.Src, e.Dst
+}
+
+// IsLostSequenceMessage reports whether width sets the horizontal distance
+// to a receiving cross. Bare crosses and lifetime events reach the actor.
+func (e *Edge) IsLostSequenceMessage() bool {
+	if e.WidthAttr == nil || e.SrcArrow == e.DstArrow || e.Src.SequenceBoundary || e.Dst.SequenceBoundary {
+		return false
+	}
+	head := e.DstArrowhead
+	if e.SrcArrow {
+		head = e.SrcArrowhead
+	}
+	width, _ := strconv.Atoi(e.WidthAttr.Value)
+	return width > 0 && head != nil && head.Shape.Value == string(d2target.CrossArrowhead) &&
+		e.isSequenceMessage() && e.Src.SequenceDiagramActor() != e.Dst.SequenceDiagramActor()
 }
 
 func (e *Edge) isRichMessage() bool {

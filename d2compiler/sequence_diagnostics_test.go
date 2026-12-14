@@ -41,6 +41,11 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		{"horizontal time", "direction: right\na -> b", "direction must be down", 2},
 		{"negative message height", "a -> b: Approve {height: -1}", "height must be a non-negative integer", 2},
 		{"overlap at slant arrival", "a -> b: Ask {height: 24; vertical-gap: 0}\nb -> a: Reply", "overlap on a shared row", 3},
+		{"flat request at slant departure", "a -> b {vertical-gap: 0}\nb -> a {height: 40}", "overlap on a shared row", 3},
+		{"wrong direction at slant arrival", "a -> b {height: 24; vertical-gap: 0}\nb <- a {height: 40}", "overlap on a shared row", 3},
+		{"different activation at slant arrival", "a -> b.one {height: 24; vertical-gap: 0}\nb.two -> a {height: 40}", "overlap on a shared row", 3},
+		{"missing arrival", "a -> b {height: 24; vertical-gap: 0; target-arrowhead.shape: cross; width: 60}\nb -> a {height: 40}", "overlap on a shared row", 3},
+		{"overlap after valid turn", "a -> b {height: 24; vertical-gap: 0}\nb -> a {height: 40; vertical-gap: 0}\na -> b", "overlap on a shared row", 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := d2compiler.Compile("review.d2", strings.NewReader("shape: sequence-diagram\n"+tc.source), nil)

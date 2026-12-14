@@ -36,10 +36,17 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 	last := make(map[*d2graph.Object]int)
 	var previous *d2graph.Object
 	var share bool
-	type interval struct{ left, right int }
+	type interval struct {
+		left, right int
+		arrival     *d2graph.Object
+	}
 	var row []interval
 	timeline := d2graph.SequenceTimeline(edges, events, spans, frames)
+	if c.warn != nil && (len(events) > 0 || (len(spans) > 0 && len(frames) > 0)) {
+		c.warnReusedSequenceIDs(timeline, events)
+	}
 	c.resolveSharedNotes(timeline, lanes)
+	assignBranchNumbers(timeline, frames)
 	for i, it := range timeline {
 		for f := it.Frame; f != nil && f != diagram; f = f.Parent {
 			if end, ok := last[f]; ok && i > end+1 {
@@ -74,6 +81,7 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 		// A message may meet another message at a participant. Only shared
 		// wire segments collide. An event occupies the participant itself.
 		var current interval
+		var departure *d2graph.Object
 		var descends bool
 		if it.Edge != nil {
 			src, dst := it.Edge.Src.SequenceDiagramActor(), it.Edge.Dst.SequenceDiagramActor()
@@ -93,7 +101,13 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 				}
 				descends = n > 0
 			}
-			current = interval{min(left, right), max(left, right)}
+			current.left, current.right = min(left, right), max(left, right)
+			if descends && !self && !it.Edge.Src.SequenceBoundary && !it.Edge.Dst.SequenceBoundary {
+				departure, current.arrival = it.Edge.SequenceEndpoints()
+				if it.Edge.IsLostSequenceMessage() {
+					current.arrival = nil
+				}
+			}
 			if len(lifetimes) != 0 {
 				sender, receiver, target := src, dst, it.Edge.Dst
 				if it.Edge.SrcArrow {
@@ -116,16 +130,21 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 				}
 			}
 		} else if it.Object.IsSequenceDiagramCheckpoint() {
-			current = interval{-1, 2*len(lanes) + 1}
+			current.left, current.right = -1, 2*len(lanes)+1
 		} else {
 			actor := it.Object.SequenceDiagramActor()
 			if len(lifetimes) != 0 {
 				c.checkSequenceLifetime(lifetimes[actor], actor, "", it)
 			}
 			lane := 2 * lanes[actor]
-			current = interval{lane, lane}
+			current.left, current.right = lane, lane
 		}
 		for _, other := range row {
+			// Two descending legs can share a turn, even if their horizontal
+			// projections overlap. Activations on a lane are distinct endpoints.
+			if departure != nil && departure == other.arrival {
+				continue
+			}
 			left, right := max(current.left, other.left), min(current.right, other.right)
 			if left < right || left == right && (current.left == current.right || other.left == other.right) {
 				c.errorf(it.Key, "sequence timeline items overlap on a shared row; give them separate rows or use disjoint participants")

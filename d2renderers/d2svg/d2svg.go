@@ -3036,7 +3036,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		if strings.TrimSpace(desc) == "" {
 			desc = diagram.Description
 		}
-		a11yAttrs, a11yElements := svg.AccessibleMetadata(diagramHash, opts.Title, desc)
+		a11yAttrs, a11yElements := svg.AccessibleFigure(diagramHash, opts.Title, desc, diagram.SequenceDescription)
 		fitToScreenWrapperOpening = `<svg xmlns="http://www.w3.org/2000/svg"` + xlink + versionAttr +
 			svg.RenderAttributes(a11yAttrs...) +
 			` preserveAspectRatio="` + alignment + ` meet" viewBox="0 0 ` + strconv.Itoa(w) + " " + strconv.Itoa(h) + `"` + dimensions + ">" +

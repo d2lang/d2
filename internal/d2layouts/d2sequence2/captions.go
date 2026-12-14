@@ -494,6 +494,9 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 		if wait || iconOnly {
 			return label.UnlockedMiddle
 		}
+		if it.turnaround {
+			return label.UnlockedBottom
+		}
 		return label.UnlockedTop
 	}
 	lo, hi := d.rank[d.owner[e.Src]], d.rank[d.owner[e.Dst]]

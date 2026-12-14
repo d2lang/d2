@@ -35,7 +35,12 @@ type FitOptions struct {
 // LayoutToWidth measures candidate breaks with the ordinary sequence layout. This
 // includes activation offsets, displaced notes, frames, and self-message loops
 // without a second, approximate implementation of those geometry rules.
-func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, constantNears []*d2graph.Graph) error {
+func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, constantNears []*d2graph.Graph) (err error) {
+	defer func() {
+		if err == nil {
+			warnLostMessageWidths(ctx, g)
+		}
+	}()
 	sequenceEdges, objects := g.Edges, g.Objects
 	reset := beforeLayout(g)
 	step := int(defaultLaneStep)
@@ -310,7 +315,7 @@ func (m *sequenceLines) measure(s string, first bool) d2target.TextDimensions {
 	t := m.text
 	t.Text = s
 	if e := m.edge; e != nil && first && !d2target.IsSequenceBadge(e.SequenceNumberStyle) {
-		t.Text = d2target.NumberedCaption(e.SequenceNumber, s)
+		t.Text = d2target.SequenceCaption(e.SequenceOrdinal(), s)
 	}
 	return *d2graph.GetTextDimensions(m.opts.MeasuredTexts, m.opts.Ruler, &t, m.font)
 }
@@ -354,7 +359,7 @@ func (m *sequenceLines) wrap(limit int, finish bool) {
 	e := m.edge
 	e.WrappedLabel, e.LabelDimensions = s, dims
 	if e.SequenceNumberWidth > 0 {
-		_, height := d2target.SequenceBadgeSize(e.SequenceNumber, m.text.FontSize, true)
+		_, height := d2target.SequenceBadgeTextSize(e.SequenceOrdinal(), m.text.FontSize, true)
 		e.LabelDimensions.Width += e.SequenceNumberWidth
 		e.LabelDimensions.Height = max(e.LabelDimensions.Height, height)
 	}

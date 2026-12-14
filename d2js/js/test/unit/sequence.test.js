@@ -158,3 +158,49 @@ test("wait markers use the dotted separator style without consuming a number", a
     await d2.dispose();
   }
 }, 20000);
+
+test("branch numbers preserve the global sequence in the graph and target", async () => {
+  const d2 = new D2();
+  try {
+    const { diagram, graph } = await d2.compile(`${sequence}
+result: {
+  shape: edge-group {branched: true; numbered: true}
+  hit: {b -> a: Found}
+  miss: {b -> a: Missing}
+}
+a -> b: Done`);
+    const messages = diagram.connections.filter((c) => c.sequenceRole === "message");
+    for (const edges of [graph.edges.filter((e) => e.sequenceNumber), messages]) {
+      expect(edges.map((e) => e.sequenceNumber)).toEqual([1, 2, 3, 4]);
+      expect(edges.map((e) => e.sequenceNumberText)).toEqual([
+        undefined,
+        "2a",
+        "2b",
+        "3",
+      ]);
+    }
+    expect(await d2.render(diagram)).toContain(">2b</text>");
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
+
+test("the ordered SVG description survives serialization and accepts an override", async () => {
+  const d2 = new D2();
+  try {
+    const { diagram } = await d2.compile(
+      "shape: sequence-diagram\nShop <- Bank: Done",
+      { title: "Payment" }
+    );
+    const restored = JSON.parse(JSON.stringify(diagram));
+    expect(restored.sequenceDescription).toBe("Bank sends “Done” to Shop.");
+    const svg = await d2.render(restored);
+    expect(svg).toContain('aria-describedby="');
+    expect(svg).toContain(">Bank sends “Done” to Shop.</desc>");
+    const custom = await d2.render(restored, { description: "Paid" });
+    expect(custom).toContain(">Paid</desc>");
+    expect(custom).not.toContain("Bank sends");
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);

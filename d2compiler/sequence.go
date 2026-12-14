@@ -3,9 +3,11 @@ package d2compiler
 import (
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2target"
@@ -33,6 +35,15 @@ func (c *compiler) sequenceShapeValue(m *d2ir.Map, branched bool) string {
 func sequenceObjectField(f *d2ir.Field) bool {
 	_, reserved := d2ast.ReservedKeywords[strings.ToLower(f.Name.ScalarString())]
 	return !(reserved && f.Name.IsUnquoted())
+}
+
+func sequenceItemShape(shape string) bool {
+	switch shape {
+	case "", d2target.ShapeSequenceDiagramActor, d2target.ShapeSequenceDiagramActorGroup,
+		d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramCheckpoint:
+		return false
+	}
+	return true
 }
 
 // Normalize v2 message groups only after imports, variables, and boards have
@@ -66,6 +77,8 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 		branched     bool
 	}
 	var scopes []scope
+	var importedItems []int
+	actorGroups := make(map[string]bool)
 	branches := make(map[*d2ir.Field]bool)
 	invalid := false
 	paths := make(map[string][]d2ast.String)
@@ -153,6 +166,13 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 			}
 			originalChild := append(append([]d2ast.String(nil), original...), f.Name)
 			paths[sequencePathKey(originalChild)] = childPath
+			if childShape == d2target.ShapeSequenceDiagramActorGroup {
+				actorGroups[sequencePathKey(childPath)] = true
+			} else if group != nil && !isGroup && sequenceItemShape(childShape) && (f.ImportAST() != nil || m.HasSequenceDeletions()) {
+				// A shaped descendant of a participant is a note or event.
+				// Its participant's actor-group may be declared in a different frame.
+				importedItems = append(importedItems, len(scopes))
+			}
 			if f.Map() != nil {
 				collect(f.Map(), childPath, childGroup, childIsGroup)
 			}
@@ -161,6 +181,62 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 	collect(diagram, base, nil, false)
 	if invalid {
 		return nil
+	}
+
+	// Null removes the original field from the IR. Remember its identity for
+	// subsequent clears and re-declarations in the same occurrence.
+	removed := make(map[*d2ir.Map]map[string]bool)
+	for _, s := range scopes {
+		if !s.m.HasSequenceDeletions() || len(s.original) <= len(s.canonical) || actorGroups[sequencePathKey(s.canonical)] {
+			continue
+		}
+		err := s.m.VisitDeletedSequenceImports(c.ctx, func(f *d2ir.Field) {
+			if sequenceItemShape(c.sequenceShape(f.Map())) {
+				if removed[s.m] == nil {
+					removed[s.m] = make(map[string]bool)
+				}
+				removed[s.m][strings.ToLower(f.Name.ScalarString())] = true
+			}
+		})
+		if err != nil {
+			return err
+		}
+	}
+	wasImported := func(f *d2ir.Field) bool {
+		return sequenceObjectField(f) && removed[d2ir.ParentMap(f)][strings.ToLower(f.Name.ScalarString())]
+	}
+
+	// Imports have already received their local edits. Separate their timeline
+	// items before reconciling deletions or overlaying the shared participants.
+	// Use private child keys that cannot collide with authored names. The graph
+	// exposes the source path and original label, never the private spelling.
+	if len(importedItems) != 0 {
+		taken := make(map[string]bool, len(paths))
+		for _, path := range paths {
+			taken[sequencePathKey(path)] = true
+		}
+		if c.sequenceOccurrences == nil {
+			c.sequenceOccurrences = make(map[d2ast.String][]d2ast.String)
+		}
+		for _, i := range importedItems {
+			s := scopes[i]
+			last := len(s.canonical) - 1
+			if actorGroups[sequencePathKey(s.canonical[:last])] {
+				continue // An actor with a custom header shape.
+			}
+			f := d2ir.ParentField(s.m)
+			if f.ImportAST() == nil && !wasImported(f) {
+				continue
+			}
+			id := d2format.FormatKeyPath(s.original[len(base):])
+			s.canonical[last] = d2ast.FlatDoubleQuotedString(id)
+			for n := 2; taken[sequencePathKey(s.canonical)]; n++ {
+				s.canonical[last] = d2ast.FlatDoubleQuotedString(id + " " + strconv.Itoa(n))
+			}
+			taken[sequencePathKey(s.canonical)] = true
+			f.Name = s.canonical[last]
+			c.sequenceOccurrences[f.Name] = s.original
+		}
 	}
 
 	// Deleting an actor or one of its attributes must also clear preceding
@@ -183,8 +259,11 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 		}); err != nil {
 			return err
 		}
+		// An imported note removed by a scoped null no longer appears in
+		// the collected items. Its deletion must stay in that occurrence too.
+		sharedField := func(f *d2ir.Field) bool { return !wasImported(f) }
 		for _, parts := range shared {
-			if err := d2ir.ApplySequenceDeletions(c.ctx, parts, nil); err != nil {
+			if err := d2ir.ApplySequenceDeletions(c.ctx, parts, sharedField); err != nil {
 				return err
 			}
 		}
@@ -337,6 +416,13 @@ func hasExplicitShape(m *d2ir.Map) bool {
 func (c *compiler) compileSequenceDiagrams(g *d2graph.Graph) {
 	unused := make(map[*d2graph.Object]bool)
 	for _, obj := range append([]*d2graph.Object{g.Root}, g.Objects...) {
+		if obj.SequencePath != nil {
+			// Endpoint resolution is complete. Retire the private IR name and
+			// index the item under its unique frame-qualified path.
+			delete(obj.Parent.Children, strings.ToLower(obj.ID))
+			obj.ID = obj.SequencePath[len(obj.SequencePath)-1]
+			obj.Parent.Children[strings.ToLower(obj.AbsID())] = obj
+		}
 		if obj.IsSequenceDiagramBranch() && obj.Shape.Value != "" && c.isImplicitShape(&obj.Attributes) {
 			obj.Shape = d2graph.Scalar{}
 		}
