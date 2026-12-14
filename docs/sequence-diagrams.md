@@ -148,6 +148,12 @@ Second: @attempt
 Second.(API -> Client)[0].label: Stored
 ```
 
+Each imported frame also owns its notes and events. Add
+`API.log: Save attempt {shape: page}` to `attempt.d2`, then set
+`Second.API.log.label: Save retry` in the importing diagram. The first
+page still says **Save attempt**. Both attempts use the same API lifeline.
+A named activation such as `API.work` can still span both frames.
+
 For a group assigned from a map variable such as `handshake: ${template}`,
 D2 resolves indexed message styles before expanding the variable. Put the
 style in the template, or import the group from a D2 file when each instance
@@ -175,7 +181,38 @@ usual geometry.
 
 The next gap starts at receipt. For example, `a -> b: Send {height: 24; vertical-gap: 0}`
 followed by `b -> c: Forward` puts the start of Forward at the tip of Send.
+An immediate reply can turn back at the same instant when both arrows
+descend. For example, follow Send with `b -> a: Reply {height: 24}`.
+The reply caption goes below the turn by default. Two horizontal messages
+still cannot share a wire.
 Use `vertical-gap` alone to change the space after a horizontal message.
+
+### Lost messages
+
+To show a response that never reached the client, put a cross on the
+receiving end and set the distance from the sender in pixels.
+
+```d2
+shape: sequence-diagram
+Client -> Server: Place order
+Server -> Client: 201 {
+  style.stroke-dash: 3
+  target-arrowhead.shape: cross
+  width: 90
+}
+Client -- Client: Timeout
+Client -> Server: Retry
+Server -> Client: Already saved
+```
+
+![A lost 201 response followed by a timeout and retry](examples/sequence-v2/lost-reply.svg)
+
+The distance is horizontal, even on a slant. For `Client <- Server` use
+`source-arrowhead.shape: cross`. If the label needs more room or the cross
+would land on a lifeline, D2 adjusts the distance and warns during layout.
+Omit `width` to put the cross at the receiving actor. Only a one-way
+message between different actors can stop in transit. Both actors keep
+their lifelines and the connection keeps its intended destination.
 
 ### Self-calls
 
@@ -291,6 +328,11 @@ the second caption. `d2 validate` points to both declarations when two
 branches declare the same labeled page or give the same event conflicting
 captions or shapes. You can still override individual properties.
 
+A single `DB.write` activation runs through both alternatives if each one
+uses it for a request and reply. D2 warns about this when the calls are
+otherwise independent. Use separate names such as `DB.write` and `DB.log`
+to show two bars. Declare `DB.write` explicitly to share one bar.
+
 The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
 inside a branch still has its own frame. A plain frame has a one-pixel
 outline and a title centered on its top edge. If the title needs more room
@@ -312,6 +354,13 @@ An actor's descendants have an explicit role:
 | `shape: page` | Note on the actor's timeline |
 | `shape: actor` | Repeat of the containing actor |
 | Another ordinary shape | Event on the actor's timeline |
+
+An event ID names one position in time. For example, declaring
+`API.status: Queued {shape: diamond}` before a status check and
+`API.status: Processed {shape: diamond}` afterward changes the earlier diamond.
+`d2 validate` warns about the conflicting captions. Give the second event
+its own ID, such as `API.done`, to draw both. To deliberately edit the first
+caption, use `API.status.label: Processed`.
 
 Actors with `shape: class` or `shape: sql-table` retain their ordinary member or
 column syntax. Give a child an explicit shape to create a timeline item instead.
@@ -592,6 +641,19 @@ Text exports use inline numbers for all enabled styles. See the
 [D2 source](examples/sequence-v2/tickets.d2) for a longer flow with parallel
 checks, a payment challenge, a delivery timeout and three unnumbered waits.
 
+To number each path through a decision, opt in on the frame with
+`shape: edge-group {branched: true; numbered: true}`. In this
+[payment example](examples/sequence-v2/branch-numbers.d2), the buyer sees
+steps **1, 2a, 3a, 4** on approval and **1, 2b, 3b, 4** on decline.
+
+![Two alternative paths resume at step four](examples/sequence-v2/branch-numbers.svg)
+
+Numbering resumes after the longest path, so a shorter path can skip a
+step at the join. Letters follow source order, including empty branches.
+A nested numbered decision adds another letter, such as `3a.b`. Waits
+never consume a step. The diagram still controls the style and can hide
+all numbers. Other frames keep counting across alternatives.
+
 Set `shape.mirrored: true` to repeat the remaining actors at the bottom.
 Mirroring defaults to `false`. See [Shape options](shape-options.md).
 
@@ -692,6 +754,23 @@ first mentioned inside a frame or branch. An existing-message selector such as
 across those frames. A selector written inside a frame keeps its local scope.
 Use `frame.(a -> b)[0]` to address a specific message there.
 
+## Accessible SVG
+
+Set `vars.d2-config.title` or compile with `--title` to give a standalone
+sequence an accessible name. For a short exchange, D2 can also describe
+the messages in order, including the direction, waits and alternative
+outcomes. In the [card check](examples/sequence-v2/card-check.d2), the
+accessible name is **Card check** and the separate description reads
+
+> Shop sends “Authorize $40” to Bank. Wait 2 seconds. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop.
+
+The automatic English description covers up to 12 messages including
+waits and up to 600 characters. It skips diagrams it cannot describe in
+full, including rich payloads, notes, simultaneous sends and nested
+alternatives. Supply `vars.d2-config.description` or `--description` to
+write your own description in any language. An authored description
+always takes precedence.
+
 ## Sequence roles in JSON and D2.js
 
 The compiled diagram exposes sequence semantics through the optional
@@ -706,6 +785,10 @@ Ordinary shapes and connections omit the field.
 
 Numbered arrows have a one-based `sequenceNumber` and a `sequenceNumberStyle`
 of `paired`, `filled`, `tinted` or `inline`. Waits omit both fields.
+The optional `sequenceNumberText` holds the visible number when path
+numbering changes it, including after a join. The global `sequenceNumber`
+and connection ID stay the same. A generated SVG description is stored
+in `sequenceDescription` on the compiled diagram.
 For messages and notes, `label` holds the authored caption, including any
 Markdown or code. When wrapping adds line breaks, `wrappedLabel` holds
 the display version of the plain caption. The message number stays
