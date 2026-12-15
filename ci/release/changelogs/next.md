@@ -1,5 +1,7 @@
 #### Breaking Changes
 
+- Wildcard paths now select existing objects all the way to the last name. With `prod.api` and `qa.db`, `*.api.style.fill: salmon` colors only `prod.api`. To create an API under both parents, write `*: {api.style.fill: salmon}`. The same rule applies to wildcard connection endpoints. [#1724](https://github.com/d2lang/d2/issues/1724)
+- Glob filters such as `&shape: cylinder` now match properties supplied by classes. A direct assignment still wins. Use `&class: store` to match by class membership even if an object overrides the shape. [Migration examples](https://github.com/d2lang/d2/blob/master/docs/globs.md)
 - `shape: sequence-diagram` now numbers arrows by default. Omitting `numbered` or setting it to `true` selects `paired`. Set `shape.numbered: false` to hide numbers or `shape.numbered: inline` for text prefixes. Waits (`--`) no longer consume a number. The legacy `sequence_diagram` spelling is unchanged.
 
 - A property set directly on a shape or connection takes precedence over a class value, and a class value takes precedence over a glob default, even if the glob appears last. If a diagram relied on a glob to override a class, set the property directly or update the class. [#1766](https://github.com/d2lang/d2/issues/1766)

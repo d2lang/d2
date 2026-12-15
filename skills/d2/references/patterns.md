@@ -54,6 +54,8 @@ Keep `focal` to 1-2 elements per board. Set `style.fill: transparent` at root wh
 
 ## 2. Globs, Filters & Nested Edge Overrides
 
+A wildcard path selects existing objects. With `prod.api` and `qa.db`, `*.api.style.fill: salmon` colors only `prod.api`. To create an API child under both parents, use `*: {api.style.fill: salmon}`. Filters like `&shape: cylinder` also match properties supplied by classes. An explicit property on the object takes precedence.
+
 Globs apply both backward and forward in a file and are case-insensitive. Use `&leaf: true` / `&leaf: false` to separate shapes from containers, and `(* -> *)[*]` / `(** -> **)[*]` to style connections:
 
 ```d2
