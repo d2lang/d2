@@ -668,8 +668,10 @@ type Node struct {
 
 	StepPaint      *StepPaint
 	ForceHierarchy bool
+	// ForceOrthogonal keeps the children of this container in ordinary TALA placement.
+	ForceOrthogonal bool
 	// HierarchyKeyword marks a container whose source writes
-	// `shape: hierarchy`. Only the adapter sets it: a layout trial that tries
+	// `layout: hierarchical` or `shape: hierarchy`. Only the adapter sets it: a layout trial that tries
 	// ranks on a clone changes ForceHierarchy alone.
 	HierarchyKeyword bool
 	// KeepsDirection marks a container whose source writes `shape: hierarchy`

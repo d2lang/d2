@@ -1,29 +1,32 @@
 # Shape options
 
 An object’s `shape` can own a map of settings. The shape name selects which
-options are available. For example, these two declarations configure the same
-sequence diagram:
+options are available. These declarations configure the same message frame
+inside a sequence diagram.
 
 ```d2
-checkout: {
-  shape: sequence-diagram {numbered: tinted; mirrored: true}
-  buyer -> shop: Pay
+layout: sequence
+result: {
+  shape: edge-group {branched: true; numbered: true}
+  approved: {Bank -> Shop: Accepted}
+  declined: {Bank -> Shop: Declined}
 }
 ```
 
 ```d2
-checkout.shape: sequence-diagram
-checkout.shape.numbered: tinted
-checkout.shape.mirrored: true
-checkout: {buyer -> shop: Pay}
+layout: sequence
+result.shape: edge-group
+result.shape.branched: true
+result.shape.numbered: true
+result.approved: {Bank -> Shop: Accepted}
+result.declined: {Bank -> Shop: Declined}
 ```
 
-Each sequence diagram can choose how to number messages and repeat actors.
+[Sequence options](layout.md#sequence-options) control message numbering and
+mirrored headers across the whole diagram.
 
 | Shape | Option | Values | Default | Effect |
 | --- | --- | --- | --- | --- |
-| `sequence-diagram` | `numbered` | `paired`, `filled`, `tinted`, `inline`, `true`, `false` | `paired` | Number arrows in timeline order, skipping `--` waits. `true` selects `paired` and `false` hides numbers. |
-| `sequence-diagram` | `mirrored` | `true`, `false` | `false` | Repeat the participant headers at the bottom. |
 | `edge-group` | `branched` | `true`, `false` | `false` | Divide a frame into named alternatives. |
 | `edge-group` | `numbered` | `true`, `false` | `false` | In a branched frame, start alternatives at the same step and add letters such as `2a` and `2b`. The diagram controls the number style. |
 
@@ -103,12 +106,12 @@ also resolves ports supplied by classes, globs and imports.
 
 Each shape defines its keys and accepted values. The compiler checks options
 against the object’s resolved shape, including a shape supplied by a class.
-A typo on a sequence diagram or message frame reports the available keys.
+A typo on a message frame reports the available keys.
 Shapes without declared options continue to use a scalar, such as
-`shape: rectangle`. Existing settings such as `grid-rows` keep their own syntax.
+`shape: rectangle`. Use [layout](layout.md) to arrange children independently of the shape.
 
 Option names are local to the map. A child named `numbered` is an ordinary
-object. A glob such as `*: {&shape.numbered: paired; style.stroke: blue}`
+object. A glob such as `*: {&layout.numbered: paired; style.stroke: blue}`
 matches diagrams that declare `paired` or `true` and those that use the default.
 
 For examples of branches, headers and message numbering, see

@@ -13,7 +13,9 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/internal/log"
@@ -22,6 +24,68 @@ import (
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/go2"
 )
+
+func TestNestedSequenceContainerShape(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		shape, title string
+		tab          bool
+	}{
+		{"package", "Checkout", true},
+		{"package", "What happens first?", false},
+		{"package", "", false},
+		{"diamond", "Checkout", false},
+	} {
+		t.Run(tc.shape+"/"+tc.title, func(t *testing.T) {
+			g := compileLayoutTestGraph(t, fmt.Sprintf(`layout: grid {columns: 1}
+panel: %q {
+  shape: %s
+  layout: sequence
+  Shop -> Bank: Request
+  Bank -> Shop: Approved
+  Shop -> Bank: Pay
+}`, tc.title, tc.shape))
+			ruler, err := textmeasure.NewRuler()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := LayoutNested(t.Context(), g, NestedGraphInfo(g.Root), rowLayout, DefaultRouter); err != nil {
+				t.Fatal(err)
+			}
+			panel := g.Root.Children["panel"]
+			body := panel.LayoutInnerBox()
+			titleBottom := panel.GetLabelTopLeft().Y + float64(panel.LabelDimensions.Height)
+			if panel.HasLabel() && (titleBottom <= body.TopLeft.Y) != tc.tab {
+				t.Errorf("title ends at %g, body starts at %g, expected title in tab: %v", titleBottom, body.TopLeft.Y, tc.tab)
+			}
+			for _, actor := range panel.ChildrenArray {
+				if !body.Contains(actor.TopLeft) || !body.Contains(geo.NewPoint(actor.TopLeft.X+actor.Width, actor.TopLeft.Y+actor.Height)) ||
+					panel.HasLabel() && actor.TopLeft.Y <= titleBottom {
+					t.Errorf("%s overlaps the frame or its title", actor.ID)
+				}
+			}
+			for _, edge := range g.Edges {
+				for _, p := range edge.Route {
+					if !body.Contains(p) {
+						t.Errorf("%s leaves the frame at %v", edge.AbsID(), p)
+					}
+				}
+			}
+			diagram, err := d2exporter.Export(t.Context(), g, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !diagram.HasShape(func(s d2target.Shape) bool {
+				return s.ID == "panel" && s.Type == tc.shape && s.SequenceRole == "container" && s.StrokeWidth > 0
+			}) {
+				t.Fatalf("missing visible %s frame", tc.shape)
+			}
+		})
+	}
+}
 
 func TestExtractSubgraphsMatchesSequentialExtraction(t *testing.T) {
 	t.Parallel()

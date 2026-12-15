@@ -47,11 +47,11 @@ func considerParallelBands(ctx context.Context, source *d2graph.Graph, input see
 	if !hierarchy.HasParallelBands(best.graph) {
 		return considerPipeline(ctx, source, input, best)
 	}
-	if source.Root.GridRows != nil || source.Root.GridColumns != nil || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil {
+	if source.Root.IsOrthogonal() || source.Root.IsGridDiagram() || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil {
 		return best, nil
 	}
 	for _, n := range source.Objects {
-		if n.Direction.Value != "" || n.GridRows != nil || n.GridColumns != nil || n.NearKey != nil || n.LabelPosition != nil || n.Attributes.LabelPosition != nil {
+		if n.IsOrthogonal() || n.Direction.Value != "" || n.IsGridDiagram() || n.NearKey != nil || n.LabelPosition != nil || n.Attributes.LabelPosition != nil {
 			return best, nil
 		}
 	}
@@ -126,11 +126,11 @@ func considerPipeline(ctx context.Context, source *d2graph.Graph, input seedInpu
 	if !matched && !hierarchy.HasLeafBankPipeline(best.graph) {
 		return best, nil
 	}
-	if source.Root.GridRows != nil || source.Root.GridColumns != nil || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil {
+	if source.Root.IsOrthogonal() || source.Root.IsGridDiagram() || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil {
 		return best, nil
 	}
 	for _, n := range source.Objects {
-		if n.Direction.Value != "" || n.GridRows != nil || n.GridColumns != nil || n.NearKey != nil || n.LabelPosition != nil || n.Attributes.LabelPosition != nil {
+		if n.IsOrthogonal() || n.Direction.Value != "" || n.IsGridDiagram() || n.NearKey != nil || n.LabelPosition != nil || n.Attributes.LabelPosition != nil {
 			return best, nil
 		}
 	}

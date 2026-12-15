@@ -31,7 +31,9 @@ func inactiveStyle(s *d2graph.Scalar) *d2graph.Scalar {
 func refinementShapeStyle(g *d2graph.Graph, o *d2graph.Object) d2graph.Style {
 	s := o.Style
 	stroke := 1.5
-	if o.IsSequenceDiagram() || o.IsSequenceDiagramGroup() {
+	if o.HasSequenceFrame() {
+		stroke = 1
+	} else if o.IsSequenceDiagram() || o.IsSequenceDiagramGroup() {
 		stroke = 0
 	} else if o.IsContainer() {
 		stroke = 1

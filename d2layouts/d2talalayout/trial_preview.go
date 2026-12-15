@@ -160,14 +160,14 @@ func (p *trialPreview) matches(trial seedInput, reorder bool, starts []int64) bo
 		return false
 	}
 	a, b := p.input.graph, trial.graph
-	if a.IsRootHierarchy != b.IsRootHierarchy || len(a.Nodes) != len(b.Nodes) || len(a.Directions) != len(b.Directions) || a.Directions[nil] != b.Directions[nil] {
+	if a.IsRootHierarchy != b.IsRootHierarchy || a.IsRootOrthogonal != b.IsRootOrthogonal || len(a.Nodes) != len(b.Nodes) || len(a.Directions) != len(b.Directions) || a.Directions[nil] != b.Directions[nil] {
 		return false
 	}
 	for i, n := range a.Nodes {
 		m := b.Nodes[i]
 		ad, okA := a.Directions[n]
 		bd, okB := b.Directions[m]
-		if m.ID != n.ID || m.ForceHierarchy != n.ForceHierarchy || ad != bd || okA != okB {
+		if m.ID != n.ID || m.ForceHierarchy != n.ForceHierarchy || m.ForceOrthogonal != n.ForceOrthogonal || ad != bd || okA != okB {
 			return false
 		}
 	}

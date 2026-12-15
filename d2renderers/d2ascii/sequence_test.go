@@ -60,6 +60,26 @@ func compileSequence(t *testing.T, source string) *d2target.Diagram {
 	return board
 }
 
+func TestSequencePackageTitle(t *testing.T) {
+	board := compileSequence(t, `flow: Checkout {
+  shape: package
+  layout: sequence
+  Shop -> Bank: Request
+  Bank -> Shop: Approved
+  Shop -> Bank: Pay
+}`)
+	for _, charset := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
+		out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: charset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(lines) < 3 || !strings.Contains(lines[2], "Checkout") || !strings.Contains(string(out), "1. Request") {
+			t.Fatalf("expected title below the package fold and numbered messages:\n%s", out)
+		}
+	}
+}
+
 func TestSequenceCreationAndSelfDeletion(t *testing.T) {
 	for _, tc := range []struct {
 		source, ascii, unicode string

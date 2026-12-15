@@ -19,7 +19,8 @@ func (gd *gridDiagram) routeCells(ctx context.Context, g *d2graph.Graph, direct 
 		}
 	}
 	if len(loops) == 0 || len(gd.objects) == 1 {
-		return router(ctx, g, direct)
+		ctx = gd.withClearance(ctx, direct)
+		return router(gd.withBarRoutes(ctx, direct), g, direct)
 	}
 
 	// A standalone router requires a complete route for each unselected

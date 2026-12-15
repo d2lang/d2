@@ -76,6 +76,8 @@ func TestPortShapeSuggestions(t *testing.T) {
 		{"svc.shape: oval\nsvc.api.shape:", false},
 		{"layers: {board: {api.shape:", false},
 		{"layers: {board: {svc.api.shape:", true},
+		{"layout: sequence\nsvc.api.shape:", false},
+		{"svc.layout: sequence\nsvc.api.shape:", false},
 		{"shape: sequence-diagram\nsvc.api.shape:", false},
 		{"shape: sequence_diagram\nsvc.api.shape:", false},
 	} {

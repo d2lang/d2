@@ -23,6 +23,7 @@ type printer struct {
 	indentStr   string
 	inKey       bool
 	keyScope    d2key.Scope
+	inLayout    bool
 	configScope configScope
 }
 
@@ -379,8 +380,12 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 	}
 	valueScope, link := p.keyScope.Assignment(mk)
 	valueCS := p.assignmentConfigScope(mk)
+	var layout, gridMap bool
 	if mk.Key != nil {
-		p.fieldPath(mk.Key)
+		layout, gridMap = p.fieldPath(mk.Key)
+		if len(mk.Edges) != 0 || mk.Ampersand || mk.NotAmpersand {
+			layout, gridMap = false, false
+		}
 	}
 
 	if len(mk.Edges) > 0 {
@@ -440,19 +445,17 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		if block := mk.Value.BlockString; block != nil && (block.ImplicitTag || block.Tag == "") {
 			// A bare block in vars may be passed to grid-map, even by an
 			// importing file. Preserve its omitted tag and original spacing.
-			layout := isGridMap(p.keyScope, mk)
-			if layout || valueScope == d2key.VariableFields {
+			if gridMap || valueScope == d2key.VariableFields {
 				bare := *block
 				bare.Tag = ""
-				if layout {
+				if gridMap {
 					bare.Value = gridmap.Align(block)
 				}
 				value = &bare
 			}
 		}
-		parent := p.keyScope
-		parentCS := p.configScope
-		p.keyScope = valueScope
+		parent, parentLayout, parentCS := p.keyScope, p.inLayout, p.configScope
+		p.keyScope, p.inLayout = valueScope, layout
 		if _, isMap := value.(*d2ast.Map); isMap && valueCS != configLayoutEngine {
 			p.configScope = valueCS
 		} else {
@@ -461,8 +464,7 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		if valueCS != configLayoutEngine || mk.Primary.Unbox() != nil || !p.printRetiredLayoutValue(value) {
 			p.nodeAt(value, valuePos)
 		}
-		p.keyScope = parent
-		p.configScope = parentCS
+		p.keyScope, p.inLayout, p.configScope = parent, parentLayout, parentCS
 	}
 }
 
@@ -524,20 +526,6 @@ func isRetiredLayout(name string) bool {
 	return strings.EqualFold(name, "dagre") || strings.EqualFold(name, "elk")
 }
 
-func isGridMap(scope d2key.Scope, mk *d2ast.Key) bool {
-	if mk.Key == nil || len(mk.Edges) != 0 || mk.Ampersand || mk.NotAmpersand {
-		return false
-	}
-	for i, part := range mk.Key.Path {
-		keyword := d2ast.Keyword(part.Unbox())
-		if i == len(mk.Key.Path)-1 {
-			return (scope == d2key.BoardFields || scope == d2key.ShapeFields) && keyword == "grid-map"
-		}
-		scope = scope.Child(keyword)
-	}
-	return false
-}
-
 func plainInterpolation(boxes []d2ast.InterpolationBox) (string, bool) {
 	if len(boxes) != 1 || boxes[0].String == nil {
 		return "", false
@@ -571,8 +559,10 @@ func isPlainStringExact(s d2ast.String, target string) bool {
 }
 
 // fieldPath follows scopes through dotted assignments just as through nested maps.
-func (p *printer) fieldPath(k *d2ast.KeyPath) {
+// The name "map" denotes a grid block only directly under the layout keyword.
+func (p *printer) fieldPath(k *d2ast.KeyPath) (layout, gridMap bool) {
 	parent := p.keyScope
+	layout = p.inLayout
 	p.inKey = true
 	for i, part := range k.Path {
 		if i > 0 {
@@ -580,10 +570,15 @@ func (p *printer) fieldPath(k *d2ast.KeyPath) {
 		}
 		s := part.Unbox()
 		p.node(s)
-		p.keyScope = p.keyScope.Child(d2ast.Keyword(s))
+		keyword := d2ast.Keyword(s)
+		field := p.keyScope == d2key.BoardFields || p.keyScope == d2key.ShapeFields
+		gridMap = field && keyword == "grid-map" || layout && s != nil && strings.EqualFold(s.ScalarString(), "map")
+		layout = field && keyword == "layout"
+		p.keyScope = p.keyScope.Child(keyword)
 	}
 	p.inKey = false
 	p.keyScope = parent
+	return layout, gridMap
 }
 
 func (p *printer) key(k *d2ast.KeyPath) {

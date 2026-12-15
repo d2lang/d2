@@ -37,10 +37,10 @@ func (c *compiler) setFieldPrimary(f *Field, value d2ast.Scalar) {
 		// vars remains a value so it can shadow a variable from an outer scope.
 		c.hasTemplateNull = true
 		f.templateNull = &order
-	} else if isShapeOptionField(f) {
+	} else if isTypedOptionField(f) {
 		if old == nil {
 			f.shapeStart = order
-		} else if same, known := sameShapeScalar(old.Value, value); known {
+		} else if same, known := f.sameOptionScalar(old.Value, value); known {
 			if !same && !order.before(old.order) {
 				f.shapeStart = order
 				f.resetShapeOptionsBefore(order)
@@ -93,7 +93,7 @@ func (c *compiler) finishSpreadNulls() {
 			continue
 		}
 		m := ParentMap(f)
-		if _, option := clearedOptionKey(f.Name); option && isShapeOptionMap(m) && f.primary != nil {
+		if _, option := clearedOptionKey(f.Name); option && isTypedOptionMap(m) && f.primary != nil {
 			// An explicit value and a glob clear (or vice versa) have a
 			// definite winner even if the later declaration was expanded first.
 			if deletion.fromGlob != (f.primary.implicit&implicitGlob != 0) {

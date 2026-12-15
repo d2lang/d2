@@ -1,0 +1,23 @@
+# The outer arrow is an event between two independent timelines.
+layout: hierarchical
+direction: right
+
+orders: Checkout {
+  shape: package
+  layout: sequence {numbered: tinted}
+  style: {fill: "#EEF6FF"; stroke: "#3966AE"}
+  Shop -> Orders: Submit cart
+  Orders -> Orders: Save order
+  Orders -> Shop: Receipt {style.stroke-dash: 3}
+}
+
+delivery: Fulfillment {
+  shape: package
+  layout: sequence {numbered: tinted}
+  style: {fill: "#E9F8F4"; stroke: "#197E6B"}
+  Worker -> Warehouse: Pick items
+  Warehouse -> Worker: Packed {style.stroke-dash: 3}
+  Worker -> Warehouse: Print label
+}
+
+orders -> delivery: OrderPlaced {style: {stroke: "#9F5A13"; stroke-width: 3; font-color: "#8E4A04"}}

@@ -34,7 +34,7 @@ func perpHierarchicalContainers(
 		if c.FixedTopLeft != nil || c.Sequence != nil || c.IsInvisible || fixedSize[c.ID] || authoredNears[c.ID] {
 			continue
 		}
-		if g.Direction(c) != geo.NONE {
+		if c.ForceOrthogonal || g.Direction(c) != geo.NONE {
 			continue
 		}
 		parent := c.OwningContainer()

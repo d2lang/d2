@@ -14,7 +14,7 @@ import (
 const mixedGridPlacement = "grid-map cannot be combined with grid-rows or grid-columns. The map determines both dimensions."
 
 func (c *compiler) compileGridMap(obj *d2graph.Object, f *d2ir.Field) {
-	if obj.GridMap == nil && obj.IsGridDiagram() {
+	if obj.GridMap == nil && (obj.GridRows != nil || obj.GridColumns != nil) {
 		c.errorf(fieldErrorNode(f), mixedGridPlacement)
 		return
 	}

@@ -64,7 +64,7 @@ func lostMessageLayout(t *testing.T, src string, width int64) (*d2graph.Graph, [
 	t.Helper()
 	var warnings []d2ast.Error
 	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
-	g, _, err := d2compiler.Compile("example.d2", strings.NewReader("shape: sequence-diagram\n"+src), &d2compiler.CompileOptions{Context: ctx, CheckSourceWarnings: true})
+	g, _, err := d2compiler.Compile("example.d2", strings.NewReader("layout: sequence\n"+src), &d2compiler.CompileOptions{Context: ctx, CheckSourceWarnings: true})
 	if err != nil {
 		t.Fatal(err)
 	}
