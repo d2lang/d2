@@ -1,6 +1,7 @@
 package sequencediagram
 
 import (
+	"context"
 	"math"
 	"sort"
 
@@ -33,6 +34,24 @@ func (d *diagram) connectEvent(event *item, arrivals []pendingArrival) {
 // Include the arrowhead when another wire can pass in front of the tip.
 func flightObstacles(dst []captionObstacle, c *d2target.Connection) []captionObstacle {
 	return arrowheadObstacles(messageObstacles(dst, c, 0), c, 0)
+}
+
+// Crossing runs compare one message with many others. Project it once
+// per routing pass and reuse the same rounded geometry for every pair.
+type flightDrawing struct {
+	wire    d2target.Connection
+	marks   []captionObstacle
+	storage [6]captionObstacle
+}
+
+func (d *diagram) flight(it *item) *flightDrawing {
+	if it.drawing == nil {
+		f := &flightDrawing{}
+		d.exportMessage(&f.wire, it.edge)
+		f.marks = flightObstacles(f.storage[:0], &f.wire)
+		it.drawing = f
+	}
+	return it.drawing
 }
 
 // Move the right endpoint on a private copy when testing wider lanes.
@@ -115,7 +134,14 @@ func (d *diagram) eventSpacing(pair flightPair, first d2target.Connection, left,
 	return lane, right, after
 }
 
-func crossingSpacing(first, second d2target.Connection, sameRoute bool, limit int) int {
+func crossingSpacing(a, b *flightDrawing, sameRoute bool, limit int) int {
+	if (!sameRoute || clearFlightTips(&a.wire, &b.wire)) && obstaclesClear(a.marks, b.marks, true) {
+		return 0
+	}
+	return widerCrossing(a.wire, b.wire, sameRoute, limit)
+}
+
+func widerCrossing(first, second d2target.Connection, sameRoute bool, limit int) int {
 	moveFirst, moveSecond := flightTrial(&first), flightTrial(&second)
 	var a, b [6]captionObstacle
 	clear := func(extra int) bool {
@@ -125,9 +151,6 @@ func crossingSpacing(first, second d2target.Connection, sameRoute bool, limit in
 			return false
 		}
 		return obstaclesClear(flightObstacles(a[:0], &first), flightObstacles(b[:0], &second), true)
-	}
-	if clear(0) {
-		return 0
 	}
 	return sort.Search(limit, clear)
 }
@@ -153,19 +176,24 @@ func (d *diagram) canFlipFlight(pair flightPair) bool {
 	return true
 }
 
-func (d *diagram) clearDuringFlight(pass int) (bool, error) {
+func (d *diagram) clearDuringFlight(ctx context.Context, pass int) (bool, error) {
 	adjusted := false
-	for _, pair := range d.duringFlight {
+	var last *laneConstraint
+	for k, pair := range d.duringFlight {
+		if k%128 == 0 && ctx.Err() != nil {
+			return false, ctx.Err()
+		}
 		e := pair.flight.edge
 		i, j := d.rank[d.owner[e.Src]], d.rank[d.owner[e.Dst]]
 		if i > j {
 			i, j = j, i
 		}
-		var first d2target.Connection
-		d.exportMessage(&first, e)
-		limit := int(math.Ceil(2 * (d.lanes[j].Center().X - d.lanes[i].Center().X)))
+		width := d.lanes[j].Center().X - d.lanes[i].Center().X
+		limit := int(math.Ceil(2 * width))
 		var extra int
 		if pair.next.object != nil {
+			var first d2target.Connection
+			d.exportMessage(&first, e)
 			left, right := i, j
 			i, j, extra = d.eventSpacing(pair, first, left, right, limit)
 			if extra > 0 && pass < d.reflowLimit && first.HasLabel() && d.canFlipFlight(pair) {
@@ -188,7 +216,8 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 				return false, timelineError(pair.next.key, "sequence event overlaps a message in flight. Move the event farther from the wire or change the message height")
 			}
 		} else if _, end := pair.next.edge.SequenceEndpoints(); end.SequenceLifetimeEvent() == "delete" {
-			var second d2target.Connection
+			var first, second d2target.Connection
+			d.exportMessage(&first, e)
 			d.exportMessage(&second, pair.next.edge)
 			var a, b [7]captionObstacle
 			cross := objectBounds(end)
@@ -205,26 +234,37 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 			}
 			continue
 		} else {
-			var second d2target.Connection
-			d.exportMessage(&second, pair.next.edge)
 			from, _ := e.SequenceEndpoints()
 			start, _ := pair.next.edge.SequenceEndpoints()
-			extra = crossingSpacing(first, second, start == from, limit)
-			if start == from && pass < d.reflowLimit && extra > limit/2 {
-				// A wider run also frees new positions along the wire.
-				extra = limit / 2
+			// A wider run also frees new positions along the wire.
+			// Once these lanes will already double in width, no other
+			// crossing on the same route can change this pass's bound.
+			canWiden := start == from && pass < d.reflowLimit
+			if canWiden && last != nil && last.from == i && last.to == j && last.distance >= width+float64(limit/2) {
+				continue
 			}
-			if extra == limit && pass < d.reflowLimit && packTurn(pair.flight, pair.next, first, second) {
+			first, second := d.flight(pair.flight), d.flight(pair.next)
+			extra = crossingSpacing(first, second, start == from, limit)
+			if canWiden {
+				extra = min(extra, limit/2)
+			}
+			if extra == limit && pass < d.reflowLimit && packTurn(pair.flight, pair.next, first.wire, second.wire) {
+				pair.flight.drawing, pair.next.drawing = nil, nil
 				adjusted = true
 				continue
 			}
 			if extra == limit || extra > 0 && pass == d.reflowLimit {
-				return false, timelineError(pair.next.key, "crossed messages overlap a caption or arrowhead. Leave more time between endpoints or move a caption")
+				return false, timelineError(pair.next.key, crossingConflict)
 			}
 		}
 		if extra > 0 {
-			width := d.lanes[j].Center().X - d.lanes[i].Center().X
-			d.laneGaps = append(d.laneGaps, laneConstraint{i, j, width + float64(extra)})
+			distance := d.lanes[j].Center().X - d.lanes[i].Center().X + float64(extra)
+			if last != nil && last.from == i && last.to == j {
+				last.distance = max(last.distance, distance)
+			} else {
+				d.laneGaps = append(d.laneGaps, laneConstraint{i, j, distance})
+				last = &d.laneGaps[len(d.laneGaps)-1]
+			}
 			adjusted = true
 		}
 	}

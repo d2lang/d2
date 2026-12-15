@@ -76,9 +76,11 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			c.checkSequenceLifetime(lifetimes[actor], actor, "", it)
 		}
 	}
-	sequencetiming.Check(timeline, lanes, nil, func(key *d2ast.Key, message string) {
+	if err := sequencetiming.Check(c.ctx, timeline, lanes, nil, func(key *d2ast.Key, message string) {
 		c.errorf(key, "%s", message)
-	})
+	}); err != nil {
+		c.fatalErr = err
+	}
 }
 
 // Resolve omitted labels while we can still distinguish them from explicit

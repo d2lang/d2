@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
@@ -22,6 +23,7 @@ type glyph struct {
 
 // atlas is a set of pre-drawn glyphs of a fixed set of runes. This allows for efficient text drawing.
 type atlas struct {
+	ascii      *[utf8.RuneSelf]glyph
 	face       font.Face
 	mapping    map[rune]glyph
 	ascent     float64
@@ -81,7 +83,18 @@ func newAtlas(face font.Face, runeSets ...[]rune) *atlas {
 		}
 	}
 
+	// A wrapping search measures many overlapping fragments. Keep a
+	// direct lookup for the most frequent runes, sharing the same
+	// immutable glyphs and preserving the replacement-glyph fallback.
+	var ascii *[utf8.RuneSelf]glyph
+	if _, ok := mapping[unicode.ReplacementChar]; ok {
+		ascii = new([utf8.RuneSelf]glyph)
+		for i := range ascii {
+			ascii[i] = mapping[rune(i)]
+		}
+	}
 	return &atlas{
+		ascii:      ascii,
 		face:       face,
 		mapping:    mapping,
 		ascent:     i2f(face.Metrics().Ascent),
@@ -94,6 +107,7 @@ func newAtlas(face font.Face, runeSets ...[]rune) *atlas {
 // and line metrics. They depend only on the font file, the size and defaultRunes, and
 // nothing changes them after newAtlas, so every Ruler can share one copy.
 type atlasMetrics struct {
+	ascii                       *[utf8.RuneSelf]glyph
 	mapping                     map[rune]glyph
 	ascent, descent, lineHeight float64
 }
@@ -112,8 +126,8 @@ type atlasKey struct {
 // labels, and each Ruler would otherwise repeat it for every face and size it
 // meets. Only D2's bundled fonts are shared: they live for the whole process,
 // whereas a caller's font may be registered afresh for every diagram and must
-// not be kept alive here. An atlas is about 41 KB and a diagram uses a
-// handful of sizes, so the table stops retaining new ones at about 10 MB;
+// not be kept alive here. An atlas is about 44 KB and a diagram uses a
+// handful of sizes, so the table stops retaining new ones at about 11 MB;
 // a Ruler measures the sizes beyond that itself.
 const maxSharedAtlases = 256
 
@@ -132,11 +146,11 @@ func (f *parsedFont) sharedAtlas(face font.Face, size int) *atlas {
 	key := atlasKey{src: &f.src[0], size: size, runes: &runes[0], count: len(runes)}
 	if cached, ok := sharedAtlases.Load(key); ok {
 		m := cached.(*atlasMetrics)
-		return &atlas{face: face, mapping: m.mapping, ascent: m.ascent, descent: m.descent, lineHeight: m.lineHeight}
+		return &atlas{face: face, ascii: m.ascii, mapping: m.mapping, ascent: m.ascent, descent: m.descent, lineHeight: m.lineHeight}
 	}
 	a := newAtlas(face, runes)
 	if sharedAtlasesSize.Load() < maxSharedAtlases {
-		m := &atlasMetrics{mapping: a.mapping, ascent: a.ascent, descent: a.descent, lineHeight: a.lineHeight}
+		m := &atlasMetrics{ascii: a.ascii, mapping: a.mapping, ascent: a.ascent, descent: a.descent, lineHeight: a.lineHeight}
 		if _, loaded := sharedAtlases.LoadOrStore(key, m); !loaded {
 			sharedAtlasesSize.Add(1)
 		}
@@ -145,12 +159,23 @@ func (f *parsedFont) sharedAtlas(face font.Face, size int) *atlas {
 }
 
 func (a *atlas) contains(r rune) bool {
+	if a.ascii != nil {
+		if uint32(r) < utf8.RuneSelf {
+			return a.ascii[r].frame != nil
+		}
+		if r == unicode.ReplacementChar {
+			return true
+		}
+	}
 	_, ok := a.mapping[r]
 	return ok
 }
 
 // glyph returns the description of r within the atlas.
 func (a *atlas) glyph(r rune) glyph {
+	if a.ascii != nil && uint32(r) < utf8.RuneSelf {
+		return a.ascii[r]
+	}
 	return a.mapping[r]
 }
 

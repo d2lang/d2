@@ -80,6 +80,11 @@ func (n *Array) Primary() *Scalar  { return nil }
 func (n *Map) Primary() *Scalar    { return nil }
 
 func (n *Scalar) Map() *Map { return nil }
+
+// Share the nil checks and interface call across hundreds of field lookups.
+// Inlining adds about 36 KiB to the macOS/amd64 CLI.
+//
+//go:noinline
 func (n *Field) Map() *Map {
 	if n == nil {
 		return nil
@@ -208,7 +213,7 @@ type Map struct {
 	// accelerators only; they never determine iteration order.
 	fieldIndex     map[fieldIndexKey]*Field
 	fieldIndexSize int
-	edgeIndex      map[string][]*Edge
+	edgeIndex      map[string]edgeFamily
 	edgeIndexSize  int
 
 	// structureVersion changes whenever a field or edge is added or removed in
@@ -339,17 +344,34 @@ func makeEdgeIndexKey(eid *EdgeID) string {
 	return b.String()
 }
 
+// The key groups equivalent endpoints and arrowheads, including a reversed
+// spelling. A deletion invalidates the index, so next always follows the
+// highest surviving source index, even after overlays or sparse deletions.
+type edgeFamily struct {
+	edges []*Edge
+	next  int
+}
+
+func (m *Map) indexEdge(e *Edge) {
+	key := makeEdgeIndexKey(e.ID)
+	family := m.edgeIndex[key]
+	family.edges = append(family.edges, e)
+	if i := e.ID.Index; i != nil {
+		family.next = max(family.next, *i+1)
+	}
+	m.edgeIndex[key] = family
+}
+
 func (m *Map) ensureEdgeIndex() {
 	if m.edgeIndex != nil && m.edgeIndexSize == len(m.Edges) {
 		return
 	}
-	m.edgeIndex = make(map[string][]*Edge, len(m.Edges))
+	m.edgeIndex = make(map[string]edgeFamily, len(m.Edges))
 	for _, e := range m.Edges {
 		if e == nil || e.ID == nil {
 			continue
 		}
-		key := makeEdgeIndexKey(e.ID)
-		m.edgeIndex[key] = append(m.edgeIndex[key], e)
+		m.indexEdge(e)
 	}
 	m.edgeIndexSize = len(m.Edges)
 }
@@ -439,8 +461,7 @@ func (m *Map) appendEdge(e *Edge) {
 	oldLen := len(m.Edges)
 	m.Edges = append(m.Edges, e)
 	if m.edgeIndex != nil && m.edgeIndexSize == oldLen && e != nil && e.ID != nil {
-		key := makeEdgeIndexKey(e.ID)
-		m.edgeIndex[key] = append(m.edgeIndex[key], e)
+		m.indexEdge(e)
 		m.edgeIndexSize++
 	} else {
 		m.edgeIndex = nil
@@ -2223,7 +2244,7 @@ func (m *Map) getEdgesIndexed(eid *EdgeID) []*Edge {
 
 	m.ensureEdgeIndex()
 	var edges []*Edge
-	for _, edge := range m.edgeIndex[makeEdgeIndexKey(eid)] {
+	for _, edge := range m.edgeIndex[makeEdgeIndexKey(eid)].edges {
 		if edge.ID.Match(eid) {
 			edges = append(edges, edge)
 		}
@@ -2542,20 +2563,19 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 }
 
 func (m *Map) insertEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *compiler, indexed bool) ([]*Edge, error) {
-	eid.Index = nil
-	eid.Glob = true
-	var ea []*Edge
-	if indexed {
-		ea = m.getEdgesIndexed(eid)
-	} else {
-		ea = m.GetEdges(eid, nil, nil)
-	}
-	// Deletion leaves holes in the family's source indexes. An append
-	// must not reuse the address of a surviving edge.
 	index := 0
-	for _, existing := range ea {
-		if i := existing.ID.Index; i != nil {
-			index = max(index, *i+1)
+	if indexed {
+		// Both callers have already resolved parent steps and common scope.
+		// Appending a message should not copy and scan every earlier message.
+		m.ensureEdgeIndex()
+		index = m.edgeIndex[makeEdgeIndexKey(eid)].next
+	} else {
+		eid.Index = nil
+		eid.Glob = true
+		for _, existing := range m.GetEdges(eid, nil, nil) {
+			if i := existing.ID.Index; i != nil {
+				index = max(index, *i+1)
+			}
 		}
 	}
 	eid.Index = &index

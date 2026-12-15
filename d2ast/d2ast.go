@@ -1538,6 +1538,10 @@ type ScalarBox struct {
 	BlockString        *BlockString        `json:"block_string,omitempty"`
 }
 
+// Share the two unboxing switches across the parser, compiler and tools.
+// Inlining them adds about 44 KiB to the macOS/amd64 CLI.
+//
+//go:noinline
 func (sb ScalarBox) Unbox() Scalar {
 	switch {
 	case sb.Null != nil:
@@ -1573,6 +1577,7 @@ type StringBox struct {
 	BlockString        *BlockString        `json:"block_string,omitempty"`
 }
 
+//go:noinline
 func (sb *StringBox) Unbox() String {
 	switch {
 	case sb.UnquotedString != nil:

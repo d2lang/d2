@@ -117,6 +117,11 @@ func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 	// A middle leg has no free outside edge. Keep its caption on
 	// the wire and dock each endpoint away from the turn it shares.
 	prev.betweenTurns = prev.turnFrom != nil
+	if prev.betweenTurns {
+		// The preceding send need not be adjacent: another activation
+		// on the same participant can receive a message in the meantime.
+		prev.turnFrom.tightReply = true
+	}
 	if hasEndpointLabels(prev.edge) {
 		if prev.betweenTurns {
 			prev.edge.SequenceEndpointSide = "split"

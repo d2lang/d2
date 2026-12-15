@@ -112,7 +112,17 @@ func toAnnotation(a *d2graph.Annotation, defaultShape string) *d2target.Annotati
 }
 
 func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.Diagram, error) {
-	diagram := d2target.NewDiagram()
+	var diagram d2target.Diagram
+	err := ExportInto(ctx, &diagram, g, fontFamily, monoFontFamily)
+	return &diagram, err
+}
+
+// ExportInto replaces diagram with the current render target. Callers
+// measuring successive layouts can reuse the two large output slices.
+// Results must not be retained across calls using the same destination.
+func ExportInto(ctx context.Context, diagram *d2target.Diagram, g *d2graph.Graph, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) error {
+	shapes, connections := diagram.Shapes, diagram.Connections
+	*diagram = *d2target.NewDiagram()
 	if g.Root.Style.StrokeWidth != nil {
 		diagram.Root.StrokeWidth = g.Root.StrokeWidth()
 	}
@@ -154,7 +164,7 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 	if slices.ContainsFunc(objects, skip) {
 		objects = slices.DeleteFunc(slices.Clone(objects), skip)
 	}
-	diagram.Shapes = make([]d2target.Shape, len(objects))
+	diagram.Shapes = outputSlice(shapes, len(objects))
 	var obstacles []captionObstacle
 	for i, obj := range objects {
 		diagram.Shapes[i] = toShape(obj, g)
@@ -199,7 +209,7 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 		}
 	}
 
-	diagram.Connections = make([]d2target.Connection, len(g.Edges))
+	diagram.Connections = outputSlice(connections, len(g.Edges))
 	for i := range g.Edges {
 		diagram.Connections[i] = ToConnection(g.Edges[i], g.Theme)
 		c := &diagram.Connections[i]
@@ -233,7 +243,19 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 		diagram.Legend = legend
 	}
 
-	return diagram, nil
+	return nil
+}
+
+// Every live slot is overwritten by the caller. Release any references
+// beyond the new length and preserve the non-nil empty output of Export.
+func outputSlice[T any](prev []T, n int) []T {
+	if prev == nil || cap(prev) < n {
+		return make([]T, n)
+	}
+	if n < len(prev) {
+		clear(prev[n:])
+	}
+	return prev[:n]
 }
 
 func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Theme) {
@@ -698,7 +720,26 @@ func attachmentOffset(host *d2graph.Edge, at float64, theme *d2themes.Theme) geo
 
 // ToConnection builds the render-target representation of a routed edge.
 func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection {
-	connection := d2target.BaseConnection()
+	var connection d2target.Connection
+	ExportConnectionForLayout(&connection, edge, theme)
+	connection.ID = edge.AbsID()
+	connection.Src = edge.Src.AbsID()
+	connection.Dst = edge.Dst.AbsID()
+	// Retain the authored ID, but attach creation to the real header.
+	if edge.Src.SequenceLifetimeEvent() == "create" {
+		connection.Src = edge.Src.Parent.AbsID()
+	}
+	if edge.Dst.SequenceLifetimeEvent() == "create" {
+		connection.Dst = edge.Dst.Parent.AbsID()
+	}
+	return connection
+}
+
+// ExportConnectionForLayout writes the same geometry and styles as ToConnection,
+// omitting the three formatted IDs. A clearance check may try several
+// positions for the same edge before the diagram is exported.
+func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Edge, theme *d2themes.Theme) {
+	*connection = *d2target.BaseConnection()
 	if scope := edge.Src.SequenceTimelineOwner(); scope != nil {
 		switch {
 		case edge.Dst.IsSequenceDiagramBranch() && edge.Dst.Parent == edge.Src:
@@ -717,7 +758,6 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	connection.SequenceNumberWidth = edge.SequenceNumberWidth
 	connection.SequenceEndpointSide = edge.SequenceEndpointSide
 	connection.SequenceLabelOffsetY = edge.SequenceLabelOffsetY
-	connection.ID = edge.AbsID()
 	connection.SrcIsConnection = edge.SrcEdge != nil
 	connection.DstIsConnection = edge.DstEdge != nil
 	connection.Classes = edge.Classes
@@ -879,16 +919,6 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 	connection.IsCurve = edge.IsCurve
 
-	connection.Src = edge.Src.AbsID()
-	connection.Dst = edge.Dst.AbsID()
-	// Retain the authored ID, but attach creation to the real header.
-	if edge.Src.SequenceLifetimeEvent() == "create" {
-		connection.Src = edge.Src.Parent.AbsID()
-	}
-	if edge.Dst.SequenceLifetimeEvent() == "create" {
-		connection.Dst = edge.Dst.Parent.AbsID()
-	}
-
 	if theme != nil && theme.SpecialRules.C4 {
 		// Sequence messages use dashes to distinguish replies and waits.
 		if edge.Style.StrokeDash == nil && connection.SequenceRole != "message" {
@@ -905,7 +935,6 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	if connection.IconAnimation != nil && edge.Label.Value != "" {
 		connection.IconLabelInsets = connection.EndpointInsets(edge.EndpointStrokeWidths())
 	}
-	return *connection
 }
 
 // Index the vertical extents so a long sequence with many disjoint bars

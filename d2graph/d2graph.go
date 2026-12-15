@@ -60,6 +60,7 @@ type Graph struct {
 	// Indexed connections have endpoint identities, but are never children
 	// of a container or entries in Objects. Multiple references share one.
 	edgeEndpoints map[*Edge]*Object
+	edgeCounts    map[edgeFamily]int
 
 	Layers    []*Graph `json:"layers,omitempty"`
 	Scenarios []*Graph `json:"scenarios,omitempty"`
@@ -1840,6 +1841,12 @@ func (e *Edge) StrokeWidth() float64 {
 }
 
 func (e *Edge) Text() *d2target.MText {
+	text := e.labelText()
+	return &text
+}
+
+// Keep the value on the caller's stack during repeated layout exports.
+func (e *Edge) labelText() d2target.MText {
 	fontSize := defaultEdgeLabelFontSize
 	isItalic, isBold := false, false
 	switch {
@@ -1857,7 +1864,7 @@ func (e *Edge) Text() *d2target.MText {
 	if e.Style.Bold != nil {
 		isBold, _ = strconv.ParseBool(e.Style.Bold.Value)
 	}
-	return &d2target.MText{
+	return d2target.MText{
 		Text:     e.Label.Value,
 		FontSize: fontSize,
 		IsBold:   isBold,
@@ -2176,7 +2183,41 @@ func addSQLTableColumnIndices(e *Edge, srcID, dstID []d2ast.String, obj, src, ds
 	}
 }
 
+type edgeFamily struct {
+	src, dst           *Object
+	srcArrow, dstArrow bool
+}
+
+// WithEdgeIndex assigns parallel edge indexes during append-only construction.
+// Build must add edges through Connect or ConnectEndpoints. Discard the counts
+// afterwards because callers may freely edit Edges and their endpoints.
+func (g *Graph) WithEdgeIndex(build func()) {
+	g.edgeCounts = make(map[edgeFamily]int)
+	defer func() { g.edgeCounts = nil }()
+	for _, e := range g.Edges {
+		e.countFamily(g.edgeCounts)
+	}
+	build()
+}
+
+func (e *Edge) countFamily(counts map[edgeFamily]int) int {
+	key := edgeFamily{e.Src, e.Dst, e.SrcArrow, e.DstArrow}
+	n, ok := counts[key]
+	if !ok {
+		reverse := edgeFamily{e.Dst, e.Src, e.DstArrow, e.SrcArrow}
+		if count, found := counts[reverse]; found {
+			key, n = reverse, count
+		}
+	}
+	counts[key] = n + 1
+	return n
+}
+
 func (e *Edge) initIndex() {
+	if counts := e.Src.Graph.edgeCounts; counts != nil {
+		e.Index = e.countFamily(counts)
+		return
+	}
 	for _, e2 := range e.Src.Graph.Edges {
 		if e2.IsEquivalent(e.Src, e.SrcArrow, e.Dst, e.DstArrow) {
 			e.Index++

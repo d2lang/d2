@@ -1,6 +1,7 @@
 package sequencediagram
 
 import (
+	"context"
 	"math"
 	"sort"
 
@@ -10,13 +11,16 @@ import (
 
 // Check neighboring parts of an upload or a sequence of immediate
 // replies. Only move the lanes, never the times of the endpoints.
-func (d *diagram) clearFlights(pass int) (bool, error) {
-	moved := d.positionOvertakes()
-	adjusted, err := d.clearDuringFlight(pass)
+func (d *diagram) clearFlights(ctx context.Context, pass int) (bool, error) {
+	moved, err := d.positionOvertakes(ctx)
 	if err != nil {
 		return false, err
 	}
-	for _, it := range d.timeline {
+	adjusted, err := d.clearDuringFlight(ctx, pass)
+	if err != nil {
+		return false, err
+	}
+	for index, it := range d.timeline {
 		e := it.edge
 		prev := it.previous
 		turn := it.turnFrom != nil
@@ -70,11 +74,29 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 		width := d.lanes[j].Center().X - d.lanes[i].Center().X
 		extra, fits := pipelineClearance(upper, lower, turn)
 		if turn && !fits && packTurn(prev, it, upper, lower) {
+			// A pinned reply can run back across several legs of the
+			// same forwarding chain. Keep their automatic captions the
+			// same distance above the outgoing wire.
+			if index > 0 && prev == d.timeline[index-1] && prev.key != nil && prev.edge.SequenceLabelOffsetY < 0 && prev.edge.Attributes.LabelPosition == nil {
+				for j := index - 2; j >= 0 && d.timeline[j].key == prev.key; j-- {
+					part := d.timeline[j]
+					if part.edge == nil || part.turnFrom != nil || part.edge.Attributes.LabelPosition != nil {
+						break
+					}
+					part.edge.SequenceLabelOffsetY = min(part.edge.SequenceLabelOffsetY, prev.edge.SequenceLabelOffsetY)
+					part.above = max(part.above, prev.above)
+				}
+			}
 			adjusted = true
 			continue
 		}
 		d.laneGaps = append(d.laneGaps, laneConstraint{i, j, width + float64(extra)})
 		adjusted = true
+	}
+	if adjusted || moved {
+		// A packed reply can lift an earlier send above the first
+		// message in a run. Keep the actor headers clear as well.
+		d.reserveRunTop()
 	}
 	return adjusted || moved, nil
 }

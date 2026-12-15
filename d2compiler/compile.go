@@ -280,7 +280,11 @@ func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map, base *d2graph.Gr
 			return g
 		}
 	}
-	c.compileMap(g.Root, ir)
+	if len(c.sequenceScopes) != 0 {
+		g.WithEdgeIndex(func() { c.compileMap(g.Root, ir) })
+	} else {
+		c.compileMap(g.Root, ir)
+	}
 	if c.stopped() {
 		return g
 	}
@@ -684,7 +688,9 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	var shapeOptions []shapeOptionEntry
 	imageIconStyle := obj.IconStyle
 	c.compileMapFields(obj, m, &shapeOptions, &imageIconStyle)
-	if c.stopped() || m.IsClass() {
+	// Sequence normalization detaches aliased maps. No timeline child
+	// is a class definition, so avoid scanning the whole board per row.
+	if c.stopped() || (len(c.sequenceScopes) == 0 || obj.SequenceTimelineOwner() == nil) && m.IsClass() {
 		return
 	}
 
@@ -2867,49 +2873,54 @@ func compileThemeOverrides(m *d2ir.Map) (*d2target.ThemeOverrides, error) {
 	err := &d2parser.ParseError{}
 FOR:
 	for _, f := range m.Fields {
+		if f.Primary() == nil {
+			err.Errors = append(err.Errors, d2parser.Errorf(fieldErrorNode(f), "theme override %q needs a color", f.Name.ScalarString()).(d2ast.Error))
+			continue
+		}
+		value := f.Primary().Value.ScalarString()
 		switch strings.ToUpper(f.Name.ScalarString()) {
 		case "N1":
-			themeOverrides.N1 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.N1 = &value
 		case "N2":
-			themeOverrides.N2 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.N2 = &value
 		case "N3":
-			themeOverrides.N3 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.N3 = &value
 		case "N4":
-			themeOverrides.N4 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.N4 = &value
 		case "N5":
-			themeOverrides.N5 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.N5 = &value
 		case "N6":
-			themeOverrides.N6 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.N6 = &value
 		case "N7":
-			themeOverrides.N7 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.N7 = &value
 		case "B1":
-			themeOverrides.B1 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.B1 = &value
 		case "B2":
-			themeOverrides.B2 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.B2 = &value
 		case "B3":
-			themeOverrides.B3 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.B3 = &value
 		case "B4":
-			themeOverrides.B4 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.B4 = &value
 		case "B5":
-			themeOverrides.B5 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.B5 = &value
 		case "B6":
-			themeOverrides.B6 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.B6 = &value
 		case "AA2":
-			themeOverrides.AA2 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.AA2 = &value
 		case "AA4":
-			themeOverrides.AA4 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.AA4 = &value
 		case "AA5":
-			themeOverrides.AA5 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.AA5 = &value
 		case "AB4":
-			themeOverrides.AB4 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.AB4 = &value
 		case "AB5":
-			themeOverrides.AB5 = go2.Pointer(f.Primary().Value.ScalarString())
+			themeOverrides.AB5 = &value
 		default:
-			err.Errors = append(err.Errors, d2parser.Errorf(f.LastPrimaryKey(), fmt.Sprintf(`"%s" is not a valid theme code`, f.Name.ScalarString())).(d2ast.Error))
+			err.Errors = append(err.Errors, d2parser.Errorf(fieldErrorNode(f), `"%s" is not a valid theme code`, f.Name.ScalarString()).(d2ast.Error))
 			continue FOR
 		}
-		if !go2.Contains(color.NamedColors, strings.ToLower(f.Primary().Value.ScalarString())) && !color.ColorHexRegex.MatchString(f.Primary().Value.ScalarString()) {
-			err.Errors = append(err.Errors, d2parser.Errorf(f.LastPrimaryKey(), fmt.Sprintf(`expected "%s" to be a valid named color ("orange") or a hex code ("#f0ff3a")`, f.Name.ScalarString())).(d2ast.Error))
+		if !go2.Contains(color.NamedColors, strings.ToLower(value)) && !color.ColorHexRegex.MatchString(value) {
+			err.Errors = append(err.Errors, d2parser.Errorf(fieldErrorNode(f), `expected "%s" to be a valid named color ("orange") or a hex code ("#f0ff3a")`, f.Name.ScalarString()).(d2ast.Error))
 		}
 	}
 

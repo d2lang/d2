@@ -489,3 +489,33 @@ scenarios: { s: {} }
 		t.Fatal("ordinary endpoint x was removed from scenario base")
 	}
 }
+
+func TestAppendAfterSparseDeletion(t *testing.T) {
+	m := compileIndexTestSource(t, `A -> B: First
+B <- a: Second
+a -> b: Third
+(A -> B)[1]: null
+B <- A: Fourth
+(B <- A)[3]: null
+B <- a: Replacement
+A <- B: Opposite
+A -- B: Wait
+(A -> b)[3].style.stroke: red
+group: {
+  A -> B: Local
+  b <- A: Also local
+}`)
+	check := func(scope *Map, indexes ...int) {
+		t.Helper()
+		if len(scope.Edges) != len(indexes) {
+			t.Fatalf("got %d edges, want %d", len(scope.Edges), len(indexes))
+		}
+		for i, want := range indexes {
+			if got := scope.Edges[i].ID.Index; got == nil || *got != want {
+				t.Fatalf("edge %d has ID %v, want index %d", i, scope.Edges[i].ID, want)
+			}
+		}
+	}
+	check(m, 0, 2, 3, 0, 0)
+	check(m.GetField(d2ast.FlatUnquotedString("group")).Map(), 0, 1)
+}
