@@ -762,6 +762,12 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 			connection.Opacity = 0.65
 		}
 	}
+	// Generated lines follow the visibility of their actor or frame.
+	// Preserve the theme's relative tint on lifelines and branch dividers.
+	if (connection.SequenceRole == "lifeline" || connection.SequenceRole == "divider") && edge.Src.Style.Opacity != nil {
+		alpha, _ := strconv.ParseFloat(edge.Src.Style.Opacity.Value, 64)
+		connection.Opacity *= alpha
+	}
 	if edge.Style.Stroke != nil {
 		connection.Stroke = edge.Style.Stroke.Value
 	}
@@ -776,7 +782,7 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 			connection.Fill = color.None
 		}
 	} else if (edge.Language == "" && connection.SequenceRole != "divider" && connection.SequenceRole != "lifeline" ||
-		edge.Language == "markdown" && connection.SequenceRole == "message") && !isRootFillTransparent(edge) {
+		(edge.Language == "markdown" || edge.Language == "latex") && connection.SequenceRole == "message") && !isRootFillTransparent(edge) {
 		connection.Fill = color.N7
 		connection.FillOpacity = d2target.DEFAULT_LABEL_FILL_OPACITY
 	}

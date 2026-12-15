@@ -50,6 +50,7 @@ type item struct {
 	lostMinimum  float64 // Shortest legible run for a message ending in flight.
 	loopLeft     bool    // Inward self-call in a width-constrained layout.
 	betweenTurns bool
+	centerLabel  bool // The endpoint labels share the caption side on a short row.
 	turnFrom     *item
 	captionBelow bool // Automatic placement below a turn or the final part of a pipeline.
 	key          *d2ast.Key
