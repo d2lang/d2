@@ -510,9 +510,10 @@ An event ID names one position in time. For example, declaring
 its own ID, such as `API.done`, to draw both. To deliberately edit the first
 caption, use `API.status.label: Processed`.
 
-You can put `API.status.style.fill: gold` at the top of the file without
-moving the event. The same applies to notes and repeated headers. A
-declaration such as `API.status.shape: diamond` sets the event's position
+You can set `API.status.style.fill: gold` or `API.status.tooltip: Deadline`
+at the top of the file without moving the event. The same applies to links,
+dimensions and label placement on events, notes and repeated headers.
+A declaration such as `API.status.shape: diamond` sets the event's position
 even if you add its caption later.
 
 Actors with `shape: class` or `shape: sql-table` retain their ordinary member or
@@ -567,7 +568,8 @@ Send a message to `Worker.create` to place the Worker header on that row.
 Send a message to `Worker.delete` to end the lifeline with a cross. The lane
 keeps its horizontal position. The actor can use ordinary activation spans
 while it is alive. If an outside label faces the incoming creation arrow,
-the arrow stops before the label.
+the arrow stops before the label. With automatic placement on a rectangular
+header, link and tooltip badges sit on the side opposite the creation arrow.
 
 ```d2
 shape: sequence-diagram
@@ -687,6 +689,8 @@ api -> client: Result
 Here **Cache hit** marks the Read arrow. **Ready to reply** is a folded-corner
 note on the API lifeline and reserves space between Read and Result.
 Annotations are placed after layout and leave the message spacing intact.
+A ring around an event or note fits more closely when it would cross a
+nearby message or caption.
 Placement is automatic. To choose a side, write
 `annotation: Cache hit {near: center-left}` or use `center-right`.
 
@@ -760,6 +764,9 @@ Ordinary message rows are 46 pixels apart by default, with extra room for
 wrapped labels and self-calls.
 On a horizontal message, a caption and an arrowhead label on opposite
 sides of the line can share the same horizontal space.
+For a close reply, D2 can place the arrowhead label above the request
+and the reply caption below the return arrow. This keeps the requested
+gap even when a call goes to `API.job` and the reply comes from `API`.
 The icon, number and text are centered together on the arrow. When a
 horizontal arrow crosses another participant’s activation bar, D2 can
 move the caption to a clear part of the arrow. Setting `label.near` fixes
@@ -799,6 +806,8 @@ column. The link destination and original tooltip stay intact.
 
 In a PNG, a message tooltip appears under its step number and caption.
 For a wait or an unnumbered message, the heading names the participants.
+When two actors share a name, D2 includes their group labels. For example,
+a transfer can read `Sync · DB (East) → DB (West)`.
 Repeated identical calls also show which occurrence owns the tooltip.
 
 Set spacing on the sequence diagram:
