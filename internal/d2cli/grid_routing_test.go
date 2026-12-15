@@ -42,7 +42,7 @@ func TestGridEdgeRouting(t *testing.T) {
 						crosses = true
 					}
 				}
-				if crosses == (engine == "tala") || (engine != "tala" && len(route) != 2) {
+				if crosses || len(route) < 3 {
 					t.Fatalf("route %v crosses middle cell: %v", route, crosses)
 				}
 			})
