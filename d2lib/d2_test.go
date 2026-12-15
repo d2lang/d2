@@ -38,7 +38,7 @@ func TestCompilePropagatesVariableExpansionLimit(t *testing.T) {
 }
 
 func TestCompilePropagatesGlobExpansionLimit(t *testing.T) {
-	_, _, err := Compile(context.Background(), "**.a\n**.b\n**.c\nx\n", &CompileOptions{
+	_, _, err := Compile(context.Background(), "**: {a}\n**: {b}\n**: {c}\nx\n", &CompileOptions{
 		MaxGlobExpansion: 64,
 	})
 	if err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit of 64 work units") {

@@ -172,9 +172,9 @@ sh*.an* -> sh*.an*`)
 
  app_*.x -> app_*.y`)
 				assert.Success(t, err)
-				assertQuery(t, m, 6, 4, nil, "")
-				assertQuery(t, m, 2, 1, nil, "app_a")
-				assertQuery(t, m, 2, 1, nil, "app_b")
+				assertQuery(t, m, 4, 1, nil, "")
+				assertQuery(t, m, 1, 0, nil, "app_a")
+				assertQuery(t, m, 1, 0, nil, "app_b")
 			},
 		},
 		{
@@ -428,7 +428,7 @@ task.** -> fast
 **.b -> c
 `)
 				assert.Success(t, err)
-				assertQuery(t, m, 3, 1, nil, "")
+				assertQuery(t, m, 2, 0, nil, "")
 			},
 		},
 		{
@@ -557,7 +557,7 @@ layers: {
 }
 `)
 				assert.Success(t, err)
-				assertQuery(t, m, 8, 2, nil, "")
+				assertQuery(t, m, 6, 0, nil, "")
 			},
 		},
 		{
@@ -571,7 +571,7 @@ b
 c
 `)
 				assert.Success(t, err)
-				assertQuery(t, m, 6, 0, nil, "")
+				assertQuery(t, m, 3, 0, nil, "")
 			},
 		},
 		{

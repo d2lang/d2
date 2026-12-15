@@ -1004,9 +1004,9 @@ checkout: {shape: sequence-diagram; buyer -> shop: Pay}
 refund: {shape: sequence-diagram; shop -> buyer: Refund; shape.numbered: false}
 ```
 
-Glob filters inspect fields before D2 applies classes and substitutes variables.
-If a class supplies the shape type, match the class with `&class: trace` or
-put the defaults in the class itself.
+The same [glob filter](globs.md#filtering-by-class-properties) also matches
+diagrams that get their shape from a class. Use `&class: trace` to select
+members of that class even when they override the shape.
 
 ## Migrating an existing diagram
 
