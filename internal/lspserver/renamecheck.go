@@ -20,7 +20,7 @@ func (s *Server) renameConflict(ctx context.Context, doc document, snap *snapsho
 	editedPaths := make(map[string]bool)
 	for _, o := range sym.occurrences {
 		authored[o.rng] = true
-		if o.near == nil && o.sqlKey == nil && o.name != nil {
+		if o.near == nil && o.idOption == nil && o.name != nil {
 			authored[o.name.GetRange()] = true
 		}
 		editedPaths[o.rng.Path] = true
@@ -54,7 +54,7 @@ func (s *Server) renameConflict(ctx context.Context, doc document, snap *snapsho
 		if o.kind != kindObject && authored[o.rng] {
 			return "this shape shares its declaration with a different kind of symbol"
 		}
-		if o.kind == kindObject && o.near == nil && o.sqlKey == nil {
+		if o.kind == kindObject && o.near == nil && o.idOption == nil {
 			indexed[o.name.GetRange()] = o.group
 			if ancestorFields[o.field] {
 				ancestorGroups[o.group] = true

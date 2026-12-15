@@ -120,7 +120,7 @@ type occurrence struct {
 	name         d2ast.String   // nil for edges
 	group        int            // shared by all copies of an authored symbol
 	near         *nearReference // non-nil for a path component inside a near value
-	sqlKey       *sqlKeyReference
+	idOption     *idOptionReference
 	gridCell     bool // A shape declared inside a grid map.
 	computedGrid bool // The grid map contains substitutions and has no reliable cell ranges.
 	endpoint     bool // A use inside an indexed connection endpoint, never a declaration.
@@ -156,6 +156,9 @@ func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 		seen[key] = true
 		if ctx == ctxObjects {
 			valueUses = append(valueUses, s.sqlKeyOccurrences(doc, m, lines)...)
+			if use, ok := s.cycleCenterOccurrence(doc, m, lines); ok {
+				valueUses = append(valueUses, use)
+			}
 		}
 		for _, f := range m.Fields {
 			keyword := d2ast.Keyword(f.Name)
@@ -324,7 +327,7 @@ func (snap *snapshot) symbolAt(path string, pos lspPosition) *symbol {
 		if o.near != nil && (o.near.computed || o.near.noHit) {
 			continue
 		}
-		if o.computedGrid || (o.sqlKey != nil && o.sqlKey.computed) {
+		if o.computedGrid || (o.idOption != nil && o.idOption.computed) {
 			continue
 		}
 		if o.group < 0 || o.rng.Path != path || !contains(o.rng, pos) {
@@ -391,7 +394,7 @@ func groupSymbols(index []occurrence) {
 		key := owner{o.field, o.edge, o.kind}
 		if prev, ok := owners[key]; ok {
 			parent[i] = root(prev)
-		} else if o.near != nil || o.sqlKey != nil || o.endpoint {
+		} else if o.near != nil || o.idOption != nil || o.endpoint {
 			// There is no authored declaration to rename with this use.
 			o.group = -1
 			continue
@@ -400,7 +403,7 @@ func groupSymbols(index []occurrence) {
 		}
 		// The same imported value can resolve differently on two boards.
 		// Only authored keys establish identity across copies.
-		if o.near != nil || o.sqlKey != nil || o.endpoint || o.computedGrid {
+		if o.near != nil || o.idOption != nil || o.endpoint || o.computedGrid {
 			continue
 		}
 		site := source{o.rng, o.kind}
