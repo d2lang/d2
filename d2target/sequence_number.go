@@ -24,11 +24,37 @@ func IsSequenceBadge(style string) bool {
 	return style == SequenceNumberFilled || style == SequenceNumberPaired || style == SequenceNumberTinted
 }
 
+// SequenceOrdinal uses the stable global number unless the timeline
+// supplies a branch-specific display value, including after a join.
+func SequenceOrdinal(number int, text string) string {
+	if number <= 0 {
+		return ""
+	}
+	if text != "" {
+		return text
+	}
+	return strconv.Itoa(number)
+}
+
+func (c *Connection) SequenceOrdinal() string {
+	return SequenceOrdinal(c.SequenceNumber, c.SequenceNumberText)
+}
+
 // SequenceBadgeSize reserves a one-em circle that grows horizontally for
 // longer ordinals. Only a visible caption needs a gap after the marker.
 func SequenceBadgeSize(number, fontSize int, hasLabel bool) (width, height int) {
+	return SequenceBadgeTextSize(strconv.Itoa(number), fontSize, hasLabel)
+}
+
+// SequenceBadgeTextSize uses the same width for layout and rendering.
+// Give lettered badges at least three characters of space for the suffix.
+func SequenceBadgeTextSize(text string, fontSize int, hasLabel bool) (width, height int) {
+	n := len(text)
+	if n > 0 && text[n-1] >= 'a' {
+		n = max(n, 3)
+	}
 	em := float64(fontSize)
-	width = max(fontSize, int(math.Ceil(em*(.30+.42*float64(len(strconv.Itoa(number)))))))
+	width = max(fontSize, int(math.Ceil(em*(.30+.42*float64(n)))))
 	if hasLabel {
 		width += (fontSize + 1) / 3
 	}
@@ -42,7 +68,7 @@ func (c *Connection) VisualCaption() string {
 	if IsSequenceBadge(c.SequenceNumberStyle) {
 		return label
 	}
-	return NumberedCaption(c.SequenceNumber, label)
+	return SequenceCaption(c.SequenceOrdinal(), label)
 }
 
 // SequenceBadge positions the marker relative to the label's top-left corner.
@@ -61,15 +87,16 @@ func (c *Connection) SequenceBadge() *SequenceBadge {
 		(c.Color != "" && !color.IsThemeColor(c.Color) && !color.PaintVisibleThroughout(c.Color)) {
 		return nil
 	}
-	w, h := SequenceBadgeSize(c.SequenceNumber, c.FontSize, false)
+	text := c.SequenceOrdinal()
+	w, h := SequenceBadgeTextSize(text, c.FontSize, false)
 	em := float64(h)
 	scale := .76
-	if c.SequenceNumber >= 10 {
+	if len(text) > 1 {
 		scale = .69
 	}
 	b := &SequenceBadge{
 		Width: float64(w), Height: em, FontSize: max(1, int(math.Round(em*scale))),
-		Fill: color.B1, Ink: color.N7, Text: strconv.Itoa(c.SequenceNumber),
+		Fill: color.B1, Ink: color.N7, Text: text,
 	}
 	if c.SequenceNumberStyle == SequenceNumberTinted {
 		// Tint the canvas with the same ink as the digit. B4 and B5 can

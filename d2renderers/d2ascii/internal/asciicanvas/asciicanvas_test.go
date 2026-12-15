@@ -25,3 +25,11 @@ func TestConnectionLabelRowsShareCanvasBudget(t *testing.T) {
 		t.Fatalf("canceled canvas serialization returned %v", err)
 	}
 }
+
+func TestTouchesTextIncludesWideContinuation(t *testing.T) {
+	canvas := New(10, 1)
+	canvas.DrawCaption(2, 0, Caption{Text: "甲", DisplayWidth: true})
+	if !canvas.TouchesText(4, 0, 3) || !canvas.TouchesText(0, 0, 2) || canvas.TouchesText(5, 0, 2) || canvas.TouchesText(0, 0, 1) {
+		t.Fatal("expected one blank cell before and after a double-width glyph")
+	}
+}

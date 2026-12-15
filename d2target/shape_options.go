@@ -42,6 +42,7 @@ var shapeOptionSchemas = map[string][]ShapeOption{
 	},
 	ShapeSequenceDiagramEdgeGroup: {
 		{Name: "branched", Detail: "Divide an edge-group into named branches", Values: &boolShapeOption},
+		{Name: "numbered", Detail: "Number alternatives from the same step in a branched edge-group", Values: &boolShapeOption},
 	},
 	ShapeHierarchy: {
 		{Name: "orthogonal", Detail: "Route hierarchy connections orthogonally", Values: &defaultTrueBoolShapeOption},
@@ -67,6 +68,11 @@ func FindShapeOption(shape, name string) *ShapeOption {
 // UnqualifiedShapeOptionValues lets editors complete an option while the
 // author is still typing the shape. Ambiguous value types require a shape.
 func UnqualifiedShapeOptionValues(name string) *ShapeOptionValues {
+	// Both numbered options accept booleans. Only a known diagram
+	// should offer the additional numbering styles.
+	if strings.EqualFold(name, "numbered") {
+		return &boolShapeOption
+	}
 	var values *ShapeOptionValues
 	for _, options := range shapeOptionSchemas {
 		for _, option := range options {

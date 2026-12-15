@@ -730,3 +730,58 @@ shop.expiry.style.stroke: green`), &d2compiler.CompileOptions{FS: files})
 	require.True(t, sequenceObject(t, &restored, "bank.expiry").SequenceNoteContinuation)
 	require.False(t, sequenceObject(t, &restored, "ledger.expiry").SequenceNoteContinuation)
 }
+
+func TestSequenceRemovedMessageSpans(t *testing.T) {
+	t.Parallel()
+	const base = "shape: sequence-diagram\nQueue; Worker\n"
+	const removed = "Queue -> Worker.job: Run\n(Queue -> Worker.job)[0]: null\n"
+	for _, body := range []string{
+		removed,
+		strings.Replace(removed, "null", "suspend", 1),
+		"Queue.send -> Worker.job.retry\n(Queue.send -> Worker.job.retry)[0]: null\n",
+		"Queue -> Worker.create\n(Queue -> Worker.create)[0]: null\n",
+		"Queue -> Worker.delete\n(Queue -> Worker.delete)[0]: suspend\n",
+	} {
+		g := compileSequence(t, base+body+"Queue -> Worker: Refresh")
+		require.Len(t, g.Objects, 2, body)
+		for _, actor := range g.Objects {
+			require.Empty(t, actor.Children, body)
+			require.Empty(t, actor.ChildrenArray, body)
+		}
+		require.Len(t, g.Edges, 1)
+		require.Equal(t, 1, g.Edges[0].SequenceNumber)
+	}
+	for _, keep := range []string{
+		"Worker.job",
+		"Worker.job: Batch",
+		"Worker.job.style.fill: red",
+		"Worker.job.status: Running {shape: diamond}",
+		"Worker.job -> Queue: Done",
+		"Worker.job.retry -> Queue: Done",
+		"work: {shape: edge-group; Queue -> Worker.job: Retry}",
+	} {
+		g := compileSequence(t, base+removed+keep)
+		span := sequenceObject(t, g, "Worker.job")
+		require.True(t, span.IsSequenceDiagramSpan(), keep)
+		require.Contains(t, span.Parent.ChildrenArray, span)
+	}
+
+	g := compileSequence(t, base+`Queue -> Worker.job.retry
+Queue -> Worker.job.finish
+(Queue -> Worker.job.retry)[0]: null`)
+	job := sequenceObject(t, g, "Worker.job")
+	require.Len(t, job.ChildrenArray, 1)
+	require.Same(t, sequenceObject(t, g, "Worker.job.finish"), job.ChildrenArray[0])
+	require.Same(t, g.Edges[0].Dst, job.ChildrenArray[0])
+
+	// An implicit activation left after deletion would fail lifetime validation.
+	compileSequence(t, base+"Queue -> Worker.delete: Stop\n"+removed)
+	g = compileSequence(t, base+`work: {shape: edge-group; Queue -> Worker.job: Run}
+scenarios: {skip: {work.(Queue -> Worker.job)[0]: null}}
+`)
+	require.NotNil(t, sequenceObject(t, g, "Worker.job"))
+	require.Empty(t, sequenceObject(t, g.Scenarios[0], "Worker").ChildrenArray)
+	g = compileSequence(t, "other: {"+removed+"}\nseq: {"+base+removed+"}")
+	require.NotNil(t, sequenceObject(t, g, "other.Worker.job"))
+	require.Empty(t, sequenceObject(t, g, "seq.Worker").ChildrenArray)
+}

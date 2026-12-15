@@ -52,7 +52,7 @@ import (
 const (
 	DEFAULT_PADDING = 100
 
-	appendixIconRadius = 16
+	appendixIconRadius = d2target.AppendixIconRadius
 
 	// Legend constants
 	legendPadding       = 20
@@ -838,10 +838,18 @@ type connectionEffects struct {
 }
 
 func drawConnection(writer *objectWriter, markerScope string, effects connectionEffects, connection d2target.Connection, defined map[string]struct{}, idToShape map[string]d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, _ error) {
+	if connection.IsHiddenSequenceConnection() {
+		return "", nil
+	}
 	connection.ResolveGradientAngles()
 	if c := connection.MotionClip; c != nil {
 		openMotionViewport(writer, c)
 		defer writer.buf.WriteString("</svg>")
+	}
+	if connection.SequenceRole == "message" && connection.Link != "" && !connection.HasLabel() {
+		// With no caption or ordinal, only the painted mark carries the link.
+		fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
+		defer writer.buf.WriteString("</a>")
 	}
 	classes := []string{base64.URLEncoding.EncodeToString([]byte(svg.EscapeText(connection.ID)))}
 	classes = append(classes, connection.Classes...)
@@ -1108,8 +1116,10 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "middle", connection.FontSize)
 
 				if connection.Link != "" {
-					textEl.ClassName += " text-underline text-link"
-
+					textEl.ClassName += " text-underline"
+				}
+				if connection.UsesLinkColor() {
+					textEl.ClassName += " text-link"
 				} else {
 					textEl.Fill = connection.GetFontColor()
 					if strings.Contains(connection.Label, "\n") {
@@ -1123,7 +1133,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				} else {
 					writer.animatedUnderline(textEl, connection.Label, float64(connection.LabelHeight), connection.UnderlineProgress)
 				}
-				writer.plainStrike(textEl, text, inlineTheme, connection.Link != "")
+				writer.plainStrike(textEl, text, inlineTheme, connection.UsesLinkColor())
 			}
 
 			if connection.Link != "" {
@@ -1640,6 +1650,9 @@ func openShapeGroup(writer *objectWriter, targetShape d2target.Shape) string {
 }
 
 func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.Buffer, diagramHash, resourceHash string, targetShape d2target.Shape, borders borderplan.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
+	if targetShape.IsHiddenSequenceShape() {
+		return "", nil
+	}
 	targetShape.ResolveSequenceFrameFill()
 	targetShape.ResolveGradientAngles()
 	if c := targetShape.MotionClip; c != nil {
@@ -1653,6 +1666,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		linkAttrs = []svg.Attribute{svg.Attr("aria-label", targetShape.Label)}
 	}
 	closeLink := openShapeLink(writer, targetShape, linkAttrs...)
+	targetShape.Label = targetShape.VisualLabel()
 	// this clipPath must be defined outside `g` element
 	if targetShape.BorderRadius != 0 && (targetShape.Type == d2target.ShapeClass || targetShape.Type == d2target.ShapeSQLTable) {
 		fmt.Fprint(writer, clipPathForBorderRadius(resourceHash, targetShape))
@@ -1905,6 +1919,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 	// Closes the class=shape
 	writer.buf.WriteString(`</g>`)
 
+	var titleIcon string
 	if targetShape.Icon != nil && targetShape.Type != d2target.ShapeImage && targetShape.Opacity != 0 {
 		icon := targetShape.IconBounds(s)
 		tl := icon.TopLeft
@@ -1920,7 +1935,12 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		if targetShape.IconBorderRadius != 0 {
 			attributes = append(attributes, svg.Attr("clip-path", fmt.Sprintf("inset(0 round %dpx)", targetShape.IconBorderRadius)))
 		}
-		fmt.Fprint(writer, svg.EmptyElement("image", attributes...))
+		image := svg.EmptyElement("image", attributes...)
+		if targetShape.HasSequenceTitleIcon() && targetShape.Label != "" && targetShape.LabelFill != "" {
+			titleIcon = image // Paint above the tab fill on the caption layer.
+		} else {
+			fmt.Fprint(writer, image)
+		}
 	}
 
 	if targetShape.Label != "" && targetShape.Opacity != 0 {
@@ -1951,6 +1971,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			rect.Width, rect.Height = tab.Width, tab.Height
 			rect.Fill = targetShape.LabelFill
 			writer.element(rect)
+		}
+		if titleIcon != "" {
+			fmt.Fprint(writer, titleIcon)
 		}
 		if labelPosition.IsBorder() && !targetShape.HasSequenceFrameTitle() {
 			if sketch {
@@ -2077,37 +2100,42 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target
 			fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("opacity", svg.FormatFloat(targetShape.Opacity))))
 			defer fmt.Fprint(writer, "</g>")
 		}
-		bothIcons := targetShape.Tooltip != "" && targetShape.Link != ""
-		corner := geo.NewPoint(float64(targetShape.Pos.X+targetShape.Width), float64(targetShape.Pos.Y))
-		center := geo.NewPoint(
-			float64(targetShape.Pos.X)+float64(targetShape.Width)/2.,
-			float64(targetShape.Pos.Y)+float64(targetShape.Height)/2.,
-		)
-		offset := geo.Vector{-2 * appendixIconRadius, 0}
-		var leftOnShape bool
-		switch s.GetType() {
-		case shape.STEP_TYPE, shape.HEXAGON_TYPE, shape.QUEUE_TYPE, shape.PAGE_TYPE:
-			// trace straight left for these
-			center.Y = float64(targetShape.Pos.Y)
-		case shape.PACKAGE_TYPE:
-			// trace straight down
-			center.X = float64(targetShape.Pos.X + targetShape.Width)
-		case shape.CIRCLE_TYPE, shape.OVAL_TYPE, shape.DIAMOND_TYPE,
-			shape.PERSON_TYPE, shape.CLOUD_TYPE, shape.CYLINDER_TYPE:
-			if bothIcons {
-				leftOnShape = true
-				corner = corner.AddVector(offset)
+		if tip, link, ok := targetShape.SequenceAppendixCenters(); ok {
+			p1 = geo.NewPoint(float64(tip.X), float64(tip.Y))
+			p2 = geo.NewPoint(float64(link.X), float64(link.Y))
+		} else {
+			bothIcons := targetShape.Tooltip != "" && targetShape.Link != ""
+			corner := geo.NewPoint(float64(targetShape.Pos.X+targetShape.Width), float64(targetShape.Pos.Y))
+			center := geo.NewPoint(
+				float64(targetShape.Pos.X)+float64(targetShape.Width)/2.,
+				float64(targetShape.Pos.Y)+float64(targetShape.Height)/2.,
+			)
+			offset := geo.Vector{-2 * appendixIconRadius, 0}
+			var leftOnShape bool
+			switch s.GetType() {
+			case shape.STEP_TYPE, shape.HEXAGON_TYPE, shape.QUEUE_TYPE, shape.PAGE_TYPE:
+				// trace straight left for these
+				center.Y = float64(targetShape.Pos.Y)
+			case shape.PACKAGE_TYPE:
+				// trace straight down
+				center.X = float64(targetShape.Pos.X + targetShape.Width)
+			case shape.CIRCLE_TYPE, shape.OVAL_TYPE, shape.DIAMOND_TYPE,
+				shape.PERSON_TYPE, shape.CLOUD_TYPE, shape.CYLINDER_TYPE:
+				if bothIcons {
+					leftOnShape = true
+					corner = corner.AddVector(offset)
+				}
 			}
-		}
-		v1 := center.VectorTo(corner)
-		p1 = shape.TraceToShapeBorder(s, corner, corner.AddVector(v1))
-		if bothIcons {
-			if leftOnShape {
-				// these shapes should have p1 on shape border
-				p2 = p1.AddVector(offset.Reverse())
-				p1, p2 = p2, p1
-			} else {
-				p2 = p1.AddVector(offset)
+			v1 := center.VectorTo(corner)
+			p1 = shape.TraceToShapeBorder(s, corner, corner.AddVector(v1))
+			if bothIcons {
+				if leftOnShape {
+					// these shapes should have p1 on shape border
+					p2 = p1.AddVector(offset.Reverse())
+					p1, p2 = p2, p1
+				} else {
+					p2 = p1.AddVector(offset)
+				}
 			}
 		}
 	}
@@ -2132,6 +2160,13 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target
 		}
 	}
 	if targetShape.Link != "" {
+		if targetShape.SequenceRole != "" {
+			// The badge is painted separately, outside the shape's link.
+			// Let it follow the same destination without a second tab stop.
+			attrs := append(svg.HrefAttributes(targetShape.Link), svg.Attr("tabindex", "-1"), svg.Attr("aria-hidden", "true"))
+			fmt.Fprint(writer, svg.OpenElement("a", attrs...))
+			defer fmt.Fprint(writer, "</a>")
+		}
 		if p2 == nil {
 			p2 = p1
 		}
@@ -3026,7 +3061,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		if strings.TrimSpace(desc) == "" {
 			desc = diagram.Description
 		}
-		a11yAttrs, a11yElements := svg.AccessibleMetadata(diagramHash, opts.Title, desc)
+		a11yAttrs, a11yElements := svg.AccessibleFigure(diagramHash, opts.Title, desc, diagram.SequenceDescription)
 		fitToScreenWrapperOpening = `<svg xmlns="http://www.w3.org/2000/svg"` + xlink + versionAttr +
 			svg.RenderAttributes(a11yAttrs...) +
 			` preserveAspectRatio="` + alignment + ` meet" viewBox="0 0 ` + strconv.Itoa(w) + " " + strconv.Itoa(h) + `"` + dimensions + ">" +

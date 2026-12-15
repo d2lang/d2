@@ -80,6 +80,13 @@ func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, 
 		return at
 	}
 	topLeft, segment := pos.GetPointOnRoute(c.Route, c.StrokeWidth, fraction, width, height)
+	// An inline caption between two immediate turns may be shifted
+	// horizontally to accommodate an icon. Keep the pair at the same
+	// time on the wire and clear a flat reply leaving its lower tip.
+	if topLeft != nil && pos == label.UnlockedMiddle && c.IsSlantedMessage() && c.HasLabel() {
+		a, b := c.Route[0], c.Route[1]
+		topLeft.Y = min((a.Y+b.Y-height)/2, max(a.Y, b.Y)-height-label.PADDING)
+	}
 	// A full-size image can be taller than the caption, even on a flat wire.
 	if topLeft != nil && !pos.IsOnEdge() && c.isInterLaneMessage() && (fixedIcon || c.Route[0].Y != c.Route[1].Y) {
 		switch pos {

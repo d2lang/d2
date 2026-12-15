@@ -86,6 +86,42 @@ Queue -> Client: Last`)
 	}
 }
 
+func TestCreationClearsOutsideLabel(t *testing.T) {
+	for _, tc := range []struct {
+		actors, near, call string
+		reversed, fromLeft bool
+	}{
+		{"Queue; Worker", "outside-left-center", "Queue -> Worker.create", false, true},
+		{"Queue; Worker", "outside-left-center", "Worker.create <- Queue", true, true},
+		{"Worker; Queue", "outside-right-center", "Queue -> Worker.create", false, false},
+		{"Worker; Queue", "outside-right-center", "Worker.create <- Queue", true, false},
+	} {
+		g := compile(t, tc.actors+"\nWorker: PDF worker {width: 58; height: 52; label.near: "+tc.near+"}\n"+tc.call+": Start {height: 24}\nWorker -> Queue: PDF ready")
+		finiteBounds(t, g)
+		w := obj(t, g, "Worker")
+		e := messages(g)[0]
+		tip, tail := e.Route[1], e.Route[0]
+		if tc.reversed {
+			tip, tail = tail, tip
+		}
+		if tip.Y != w.Center().Y || tip.Y-tail.Y != 24 {
+			t.Fatalf("incorrect arrival time on %s: %v", tc.call, e.Route)
+		}
+		clearance := tip.X - w.TopLeft.X - w.Width
+		if tc.fromLeft {
+			clearance = w.TopLeft.X - tip.X
+		}
+		if clearance < float64(w.LabelDimensions.Width)+5 || math.Abs(tail.X-tip.X) < float64(e.LabelDimensions.Width)+48 {
+			t.Fatalf("%s: missing room for the label or arrow: %v, worker %v", tc.call, e.Route, w.Box)
+		}
+	}
+	// A label on the other side must not move the tip away from the shape.
+	g := compile(t, "Queue; Worker: PDF worker {label.near: outside-right-center}\nQueue -> Worker.create: Start")
+	if messages(g)[0].Route[1].X != obj(t, g, "Worker").TopLeft.X {
+		t.Fatal("far-side caption moved the creation tip")
+	}
+}
+
 func TestLifetimeSelfDelete(t *testing.T) {
 	for _, src := range []string{"Worker -> Worker.delete: Exit", "Worker.delete <- Worker: Exit"} {
 		g := compile(t, src)
