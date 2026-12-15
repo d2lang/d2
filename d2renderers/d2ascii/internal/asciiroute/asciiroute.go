@@ -67,12 +67,11 @@ func (g *Grid) DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 
 	grid := g.gridRoute(rd, &conn, frmShapeBoundary, toShapeBoundary)
 	if grid != nil {
-		routes = grid
+		// Inserting an elbow changes both the last segment and label indices.
+		routes, conn.Route = grid, grid
 	} else {
 		routes = processRoute(ctx, rd, routes, frmShapeBoundary, toShapeBoundary)
 	}
-	// Inserting an elbow changes both the last segment and label indices.
-	conn.Route = routes
 
 	turnDir := calculateTurnDirections(routes)
 	log.Debug(ctx, "turn directions calculated", slog.Int("count", len(turnDir)))

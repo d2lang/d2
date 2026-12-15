@@ -57,7 +57,8 @@ func (g *Grid) gridRoute(rd RouteDrawer, c *d2target.Connection, from, to Bounda
 		if len(r) != 2 {
 			return nil
 		}
-		straight := r[0].X == r[1].X || r[0].Y == r[1].Y
+		// A small offset between two shape outlines can disappear on the grid.
+		straight := a.X == b.X || a.Y == b.Y
 		if straight && !occupiedTip(rd, a, b, from, to) {
 			return nil
 		}
