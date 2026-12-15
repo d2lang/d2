@@ -2,6 +2,7 @@ package sequencediagram
 
 import (
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
@@ -175,8 +176,10 @@ func (d *diagram) clearSlantedCaptions(widen bool) bool {
 		if !slanted || end == first+1 {
 			continue
 		}
-		field = flightField{marks: field.marks[:0], layout: d}
-		rows = rows[:0]
+		// Most rows have a wire, one arrowhead and one label. Reuse
+		// the largest run's storage for subsequent runs.
+		field = flightField{marks: slices.Grow(field.marks[:0], 3*(end-first)), layout: d}
+		rows = slices.Grow(rows[:0], end-first)
 		for i := first; i < end; i++ {
 			start := len(field.marks)
 			field.marks = d.shortRowObstacles(field.marks, i, false)

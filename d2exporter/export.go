@@ -720,7 +720,26 @@ func attachmentOffset(host *d2graph.Edge, at float64, theme *d2themes.Theme) geo
 
 // ToConnection builds the render-target representation of a routed edge.
 func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection {
-	connection := d2target.BaseConnection()
+	var connection d2target.Connection
+	ExportConnectionForLayout(&connection, edge, theme)
+	connection.ID = edge.AbsID()
+	connection.Src = edge.Src.AbsID()
+	connection.Dst = edge.Dst.AbsID()
+	// Retain the authored ID, but attach creation to the real header.
+	if edge.Src.SequenceLifetimeEvent() == "create" {
+		connection.Src = edge.Src.Parent.AbsID()
+	}
+	if edge.Dst.SequenceLifetimeEvent() == "create" {
+		connection.Dst = edge.Dst.Parent.AbsID()
+	}
+	return connection
+}
+
+// ExportConnectionForLayout writes the same geometry and styles as ToConnection,
+// omitting the three formatted IDs. A clearance check may try several
+// positions for the same edge before the diagram is exported.
+func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Edge, theme *d2themes.Theme) {
+	*connection = *d2target.BaseConnection()
 	if scope := edge.Src.SequenceTimelineOwner(); scope != nil {
 		switch {
 		case edge.Dst.IsSequenceDiagramBranch() && edge.Dst.Parent == edge.Src:
@@ -739,7 +758,6 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	connection.SequenceNumberWidth = edge.SequenceNumberWidth
 	connection.SequenceEndpointSide = edge.SequenceEndpointSide
 	connection.SequenceLabelOffsetY = edge.SequenceLabelOffsetY
-	connection.ID = edge.AbsID()
 	connection.SrcIsConnection = edge.SrcEdge != nil
 	connection.DstIsConnection = edge.DstEdge != nil
 	connection.Classes = edge.Classes
@@ -901,16 +919,6 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 	connection.IsCurve = edge.IsCurve
 
-	connection.Src = edge.Src.AbsID()
-	connection.Dst = edge.Dst.AbsID()
-	// Retain the authored ID, but attach creation to the real header.
-	if edge.Src.SequenceLifetimeEvent() == "create" {
-		connection.Src = edge.Src.Parent.AbsID()
-	}
-	if edge.Dst.SequenceLifetimeEvent() == "create" {
-		connection.Dst = edge.Dst.Parent.AbsID()
-	}
-
 	if theme != nil && theme.SpecialRules.C4 {
 		// Sequence messages use dashes to distinguish replies and waits.
 		if edge.Style.StrokeDash == nil && connection.SequenceRole != "message" {
@@ -927,7 +935,6 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	if connection.IconAnimation != nil && edge.Label.Value != "" {
 		connection.IconLabelInsets = connection.EndpointInsets(edge.EndpointStrokeWidths())
 	}
-	return *connection
 }
 
 // Index the vertical extents so a long sequence with many disjoint bars

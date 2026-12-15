@@ -17,7 +17,6 @@ import (
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	"github.com/d2lang/d2/internal/sequencetiming"
@@ -586,7 +585,7 @@ func (d *diagram) buildTimeline(ctx context.Context, trial *widthTrial) error {
 			// Endpoint captions and standalone icons follow the route, including
 			// its direction. Measure them before choosing the row's height.
 			var c d2target.Connection
-			exportMessage(&c, e, nil)
+			d2exporter.ExportConnectionForLayout(&c, e, nil)
 			if self {
 				c.Route = it.messageRoute(0, 0, true)
 			} else {
@@ -981,6 +980,16 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 	// A title spans the whole group. Only the two outside edges need
 	// padding, and internal messages may already provide the required run.
 	incoming := make([][]laneConstraint, n)
+	// Repeated sends between the same actors impose one lower bound.
+	// Combine consecutive bounds without indexing all pairs of actors.
+	constrain := func(c laneConstraint) {
+		edges := incoming[c.to]
+		if n := len(edges); n > 0 && edges[n-1].from == c.from {
+			edges[n-1].distance = max(edges[n-1].distance, c.distance)
+			return
+		}
+		incoming[c.to] = append(edges, c)
+	}
 	for i := range d.actorGroups {
 		g := &d.actorGroups[i]
 		lo, hi := g.first, g.last
@@ -996,7 +1005,7 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 				left[lo] += missing / 2
 				right[hi] += missing / 2
 			} else {
-				incoming[hi] = append(incoming[hi], laneConstraint{lo, hi, missing})
+				constrain(laneConstraint{lo, hi, missing})
 			}
 		}
 		left[lo] += framePadding
@@ -1006,13 +1015,13 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 		right[hi] += margin.Right
 	}
 	for _, c := range d.laneGaps {
-		incoming[c.to] = append(incoming[c.to], c)
+		constrain(c)
 	}
 	for _, it := range d.timeline {
 		if note := d.sharedNotes[it.object]; note != nil {
 			lo, hi := note.left, note.right
 			want := note.width - (d.lanes[lo].Width+d.lanes[hi].Width)/2
-			incoming[hi] = append(incoming[hi], laneConstraint{lo, hi, want})
+			constrain(laneConstraint{lo, hi, want})
 		}
 		if it.edge == nil {
 			continue
@@ -1087,7 +1096,7 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 			run += lostMessageGap(e)
 		}
 		want += max(minimumRun, run)
-		incoming[hi] = append(incoming[hi], laneConstraint{lo, hi, want})
+		constrain(laneConstraint{lo, hi, want})
 	}
 	automatic := d.graph.Root.HorizontalGap == nil && d.graph.Root.GridGap == nil
 	step := 0.
@@ -1195,7 +1204,7 @@ func selfDrop(e *d2graph.Edge) float64 {
 	// Both endpoint captions sit inside the loop. Keep the same clearance
 	// from each leg even if only one endpoint has a caption.
 	var c d2target.Connection
-	exportMessage(&c, e, nil)
+	d2exporter.ExportConnectionForLayout(&c, e, nil)
 	need := 2 * c.ArrowheadLabelGap()
 	for _, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
 		if t != nil {
@@ -1616,7 +1625,7 @@ func (d *diagram) spanOffsetX(s *d2graph.Object) float64 {
 // siblings where their paths diverge. A delayed receipt can appear before
 // an earlier one in the timeline, so match by time as well as by parent.
 func (d *diagram) sharedArrivals(extents map[*d2graph.Object]*spanExtent) {
-	if len(extents) < 2 {
+	if len(extents) < 2 || len(d.lanes) < 3 {
 		return
 	}
 	type arrivalKey struct {
@@ -1641,9 +1650,14 @@ func (d *diagram) sharedArrivals(extents map[*d2graph.Object]*spanExtent) {
 			if head == d2target.NoArrowhead || extents[end] == nil {
 				continue
 			}
+			// Only interior actors can receive messages from both sides.
+			lane := d.rank[d.owner[end]]
+			if lane == 0 || lane == len(d.lanes)-1 {
+				continue
+			}
 			width, _ := head.Dimensions(e.StrokeWidth())
 			y := e.Route[i].Y
-			left := d.rank[d.owner[ends[1-i]]] < d.rank[d.owner[end]]
+			left := d.rank[d.owner[ends[1-i]]] < lane
 			for s := end; extents[s] != nil; s = s.Parent {
 				a := arrival{extents[s], width, left}
 				key := arrivalKey{s.Parent, y}
@@ -2050,17 +2064,8 @@ func messageLabelPosition(e *d2graph.Edge) label.Position {
 	return label.OutsideTopCenter
 }
 
-// Export to caller-owned storage for the clearance checks. TinyGo
-// unpacks the large Connection result field by field. Share that code
-// across the many trial placements without allocating each result.
-//
-//go:noinline
-func exportMessage(dst *d2target.Connection, e *d2graph.Edge, theme *d2themes.Theme) {
-	*dst = d2exporter.ToConnection(e, theme)
-}
-
 func (d *diagram) exportMessage(dst *d2target.Connection, e *d2graph.Edge) {
-	exportMessage(dst, e, d.graph.Theme)
+	d2exporter.ExportConnectionForLayout(dst, e, d.graph.Theme)
 }
 
 // D2 target positions follow the route direction. Sequence positions follow
@@ -2292,7 +2297,7 @@ func edgeBounds(e *d2graph.Edge) bounds {
 	}
 	if hasEndpointLabels(e) || standaloneIcon(e) {
 		var c d2target.Connection
-		exportMessage(&c, e, nil)
+		d2exporter.ExportConnectionForLayout(&c, e, nil)
 		b.include(attachmentBounds(&c))
 	}
 	return b

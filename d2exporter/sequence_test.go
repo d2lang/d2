@@ -623,3 +623,23 @@ func TestExportIntoReusesOnlyOutputStorage(t *testing.T) {
 		}
 	}
 }
+
+func TestSequenceLayoutConnectionMatchesExport(t *testing.T) {
+	r, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	const source = `shape: sequence-diagram {numbered: paired}
+A -> B.job: Start {height: 24; target-arrowhead: id}
+B.job -> A: Done`
+	_, g, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{Ruler: r, LayoutFunc: d2dagrelayout.DefaultLayout})
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(g.Edges), 2)
+	var trial d2target.Connection
+	for _, e := range g.Edges {
+		want := d2exporter.ToConnection(e, g.Theme)
+		require.NotEmpty(t, want.ID)
+		want.ID, want.Src, want.Dst = "", "", ""
+		trial.ID = "stale"
+		d2exporter.ExportConnectionForLayout(&trial, e, g.Theme)
+		require.Equal(t, want, trial)
+	}
+}

@@ -1841,6 +1841,12 @@ func (e *Edge) StrokeWidth() float64 {
 }
 
 func (e *Edge) Text() *d2target.MText {
+	text := e.labelText()
+	return &text
+}
+
+// Keep the value on the caller's stack during repeated layout exports.
+func (e *Edge) labelText() d2target.MText {
 	fontSize := defaultEdgeLabelFontSize
 	isItalic, isBold := false, false
 	switch {
@@ -1858,7 +1864,7 @@ func (e *Edge) Text() *d2target.MText {
 	if e.Style.Bold != nil {
 		isBold, _ = strconv.ParseBool(e.Style.Bold.Value)
 	}
-	return &d2target.MText{
+	return d2target.MText{
 		Text:     e.Label.Value,
 		FontSize: fontSize,
 		IsBold:   isBold,
