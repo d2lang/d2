@@ -53,3 +53,26 @@ API -- API: Waiting for cache
 API -> App: Waiting for cache`, CompileOptions{Title: "Cache"})
 	require.Equal(t, "Wait 2 seconds. API waits for cache. API sends “Waiting for cache” to App.", d.SequenceDescription)
 }
+
+func TestSequenceSpokenEndpointLabels(t *testing.T) {
+	t.Parallel()
+	const src = `shape: sequence-diagram
+result: Signed in? {
+  shape: edge-group {branched: true}
+  no: No {API -> App: Denied {target-arrowhead: 401}}
+  yes: Yes {App <- API: Denied {source-arrowhead: 403}}
+}`
+	d, _, _ := sequenceAtWidth(t, src, CompileOptions{Title: "Auth"})
+	require.Equal(t, "Signed in? If no, API sends “Denied” to App (receiver label “401”). If yes, API sends “Denied” to App (receiver label “403”).", d.SequenceDescription)
+	for _, msg := range []string{
+		"App -> API: Check {source-arrowhead: 10:01; target-arrowhead: 10:02}",
+		"API <- App: Check {source-arrowhead: 10:02; target-arrowhead: 10:01}",
+	} {
+		d, _, _ = sequenceAtWidth(t, "shape: sequence-diagram\n"+msg, CompileOptions{Title: "Auth"})
+		require.Equal(t, "App sends “Check” to API (sender label “10:01”, receiver label “10:02”).", d.SequenceDescription)
+	}
+	d, _, _ = sequenceAtWidth(t, `shape: sequence-diagram
+App -- API: Wait {source-arrowhead: 10:01; target-arrowhead: 10:02}
+API -> App: Done {source-arrowhead: "   "; target-arrowhead: 200}`, CompileOptions{Title: "Progress"})
+	require.Equal(t, "Wait (App label “10:01”, API label “10:02”). API sends “Done” to App (receiver label “200”).", d.SequenceDescription)
+}

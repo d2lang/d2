@@ -68,6 +68,10 @@ Setting `Cache.style.opacity: 0` hides both the header and its lifeline
 while keeping the lane in place. Use `Cache: suspend` to remove the lane
 and its messages. A frame’s opacity also applies to its branch dividers.
 
+Use `Shop.tooltip.near: center-right` to keep a tooltip visible beside
+Shop. D2 leaves room for pinned tooltips on headers and timeline events
+when spacing actors and messages.
+
 Use `shape: actor-group` to show which actors belong together on one timeline.
 In the [payment example](examples/sequence-v2/payment-groups.d2), PayCo sends
 the webhook to Shop's Orders service (4) before Checkout saves the payment ID
@@ -689,9 +693,9 @@ keeps them separate, as does a frame or branch boundary.
 The first page supplies the text and style. The last explicit `vertical-gap`
 applies after the whole note. If a scenario or step hides the first actor
 or removes only its page with `suspend` or `null`, the remaining pages
-keep the original text, style, link and tooltip.
-Override these on the first visible page, or use `link: null` or
-`tooltip: null` there to remove an inherited action.
+keep the original text, style, icon, link and tooltip.
+Override these on the first visible page, or use `icon: null`,
+`link: null` or `tooltip: null` there to remove an inherited value.
 
 A page with `style.opacity: 0` still reserves its row. The lifeline
 continues through that space. The invisible page takes no clicks or keyboard
@@ -836,6 +840,8 @@ Printed footnotes, such as those added by `--force-appendix` in SVG,
 use the same width target. D2 leaves room for the numbered marker and
 wraps the text between words. A long URL can still require a wider
 column. The link destination and original tooltip stay intact.
+A tooltip pinned with `tooltip.near` is already visible, so it takes
+no footnote number in PNG or SVG output.
 
 In a PNG, a message tooltip appears under its step number and caption.
 For a wait or an unnumbered message, the heading names the participants.
@@ -1075,6 +1081,11 @@ outcomes. In the [card check](examples/sequence-v2/card-check.d2), the
 accessible name is **Card check** and the separate description reads
 
 > Shop sends “Authorize $40” to Bank. Wait 2 seconds. Result. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop.
+
+D2 also reads labels at the ends of a message. For example,
+`API -> App: Denied {target-arrowhead: 401}` reads “API sends ‘Denied’
+to App (receiver label ‘401’).” For a wait, the description identifies
+each labeled end by participant name.
 
 A local wait names the participant. For example, `Client -- Client: 2 seconds`
 reads “Client waits 2 seconds.” A wait across participants keeps the neutral

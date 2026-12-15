@@ -336,6 +336,7 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 						o.Box = geo.NewBox(geo.NewPoint(0, 0), actor.Width, actor.Height)
 						o.LabelPosition = actor.LabelPosition
 						o.IconPosition = actor.IconPosition
+						o.SequenceCallout = actor.SequenceCallout
 						o.Class = actor.Class
 						o.SQLTable = actor.SQLTable
 						o.ContentAspectRatio = actor.ContentAspectRatio
@@ -2056,13 +2057,23 @@ func (b bounds) withCornerBadges(o *d2graph.Object) bounds {
 
 func headerBounds(o *d2graph.Object) (box bounds, above, below float64) {
 	body := bodyBounds(o)
-	box = body.withCornerBadges(o)
-	below = body.halfHeight()
-	return box, box.maxY - box.minY - below, below
+	box = body.withCornerBadges(o).withCallout(o)
+	center := body.minY + body.halfHeight()
+	return box, center - box.minY, box.maxY - center
 }
 
 func objectBounds(o *d2graph.Object) bounds {
-	return bodyBounds(o).withCornerBadges(o)
+	return bodyBounds(o).withCornerBadges(o).withCallout(o)
+}
+
+// A positioned tooltip is permanently visible. Reserve its rectangle
+// separately so its offset does not shift the center of the header row.
+func (b bounds) withCallout(o *d2graph.Object) bounds {
+	if tip := o.SequenceCallout; tip != nil && o.TooltipPosition != nil {
+		x, y := d2target.CalculateTooltipPosition(o.TopLeft.X, o.TopLeft.Y, o.Width, o.Height, tip.Width, tip.Height, o.TooltipPosition.Value)
+		b.include(bounds{x, y, x + float64(tip.Width), y + float64(tip.Height)})
+	}
+	return b
 }
 
 func bodyBounds(o *d2graph.Object) bounds {
@@ -2535,7 +2546,7 @@ func (d *diagram) finishActors() {
 	end, mirrorAbove := d.actorEnd()
 	mirrored := d.graph.Root.Sequence != nil && d.graph.Root.Sequence.Mirrored
 	for _, a := range d.actors {
-		b := objectBounds(a)
+		b := bodyBounds(a).withCornerBadges(a)
 		x := a.Center().X
 		lineEnd := end
 		if stop := d.lifetimes[a].delete; stop != nil {

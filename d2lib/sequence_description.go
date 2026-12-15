@@ -140,6 +140,39 @@ func sequenceDescription(g *d2graph.Graph) string {
 		default:
 			write(a + " sends “" + msg + "” to " + b)
 		}
+		// Endpoint labels can be the only difference between two outcomes.
+		// Follow message direction. A wait has participants but no sender.
+		ends := [2]*d2graph.Attributes{e.SrcArrowhead, e.DstArrowhead}
+		if e.SrcArrow {
+			ends[0], ends[1] = ends[1], ends[0]
+		}
+		endNames := [2]string{"sender", "receiver"}
+		if e.IsSequenceSeparator() {
+			endNames = [2]string{a, b}
+		}
+		hasEndpoint := false
+		for i, attr := range ends {
+			if attr == nil {
+				continue
+			}
+			label := spokenLabel(attr.Label.Value)
+			if label == "" {
+				continue
+			}
+			if hasEndpoint {
+				write(", ")
+			} else {
+				write(" (")
+				hasEndpoint = true
+			}
+			write(endNames[i])
+			write(" label “")
+			write(label)
+			write("”")
+		}
+		if hasEndpoint {
+			write(")")
+		}
 		prior = branch
 		if utf8.RuneCountInString(out.String()) >= 600 {
 			return ""
