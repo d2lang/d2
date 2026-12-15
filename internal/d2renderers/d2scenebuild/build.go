@@ -19,6 +19,7 @@ import (
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	libcolor "github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/internal/d2renderers/fontface"
@@ -170,7 +171,9 @@ type builder struct {
 	movingLabelMasks    map[string]*d2scene.Mask
 	links               []d2scene.LinkRegion
 	linkBytes           int
+	appendixMarkers     map[int]appendixplan.Numbers
 	appendixItems       []appendixItem
+	appendixMessages    appendixplan.MessageIndex
 	appendixStringBytes int
 	fontRunes           int
 	fontCoverageChecks  int64
@@ -381,7 +384,7 @@ func (b *builder) preflightShape(targetShape d2target.Shape) error {
 		}
 		if targetShape.Icon != nil && targetShape.Type != d2target.ShapeImage {
 			position := label.FromString(targetShape.IconPosition)
-			if !position.IsShapePosition() {
+			if !position.IsShapePosition() && !targetShape.HasSequenceTitleIcon() {
 				return invalidField(object, "iconPosition", targetShape.IconPosition, "must identify a supported icon position")
 			}
 		}
@@ -488,7 +491,7 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 			return err
 		}
 	}
-	if (connection.Tooltip != "" || connection.Link != "") && !connection.HasLabel() {
+	if (connection.Tooltip != "" || connection.Link != "") && !connection.HasLabel() && connection.SequenceRole != "message" {
 		return unsupported(object, "link/tooltip metadata without a label (the box-only link representation cannot encode route hit geometry)")
 	}
 	if connection.HasLabel() {
@@ -771,7 +774,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 		}
 	}
 
-	appendixLayout, err := b.measureAppendix(diagramTL, diagramBR)
+	appendixLayout, err := b.measureAppendix(diagramTL, diagramBR, pad)
 	if err != nil {
 		return nil, err
 	}
@@ -794,16 +797,16 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 
 	root.Children = append(root.Children, renderedObjects...)
 	root.Children = append(root.Children, captions...)
-	tooltipNumbers, linkNumbers := appendixIconNumbers(b.diagram)
 	var metadataNodes []*d2scene.Node
 	for index, object := range objects {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
 		if object.shape != nil {
+			n := b.appendixMarkers[object.order]
 			icons, err := b.buildAppendixIcons(
 				appendixLayout, *object.shape, object.order,
-				tooltipNumbers[object.order], linkNumbers[object.order],
+				n.Tooltip, n.Link,
 			)
 			if err != nil {
 				return nil, err
@@ -1076,7 +1079,7 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders bord
 	if err != nil {
 		return nil, err
 	}
-	if icon != nil {
+	if icon != nil && (targetShape.Label == "" || !targetShape.HasSequenceTitleIcon()) {
 		group.Children = append(group.Children, icon)
 	}
 
@@ -1104,6 +1107,9 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders bord
 			backdrop.ID = targetShape.ID + ":label-fill"
 			textNodes = append([]*d2scene.Node{backdrop}, textNodes...)
 		}
+		if targetShape.HasSequenceTitleIcon() {
+			textNodes = append(textNodes, icon)
+		}
 		if caption == nil {
 			group.Children = append(group.Children, textNodes...)
 		} else {
@@ -1119,6 +1125,7 @@ func (b *builder) buildShapeWithCaption(targetShape d2target.Shape, borders bord
 }
 
 func (b *builder) buildShapeText(targetShape d2target.Shape) ([]*d2scene.Node, error) {
+	targetShape.Label = targetShape.VisualLabel()
 	if targetShape.Language == "latex" {
 		topLeft := latexShapeLabelTopLeft(targetShape)
 		node, err := b.buildLatexLabelNode(

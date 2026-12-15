@@ -11,11 +11,11 @@ import (
 
 	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
 
-	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/d2renderers/svgassets"
 	"github.com/d2lang/d2/internal/d2renderers/svgframe"
 	"github.com/d2lang/d2/internal/d2renderers/svgstyle"
@@ -49,8 +49,8 @@ const (
 	PAD_SIDES = 40
 	SPACER    = 20
 
-	FONT_SIZE   = 16
-	ICON_RADIUS = 16
+	FONT_SIZE   = appendixplan.FontSize
+	ICON_RADIUS = d2target.AppendixIconRadius
 )
 
 var viewboxRegex = regexp.MustCompile(`viewBox=\"([0-9\- ]+)\"`)
@@ -99,23 +99,34 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 		br.Y = max(br.Y, frame.ViewBox.Max.Y-PAD_TOP)
 	}
 
-	// Rows historically start at world X=0. If an independent board is
-	// pinned wholly outside that column, keep its footnotes with the board.
-	rowX := 0
-	if isFrame && (frame.ViewBox.Min.X > 0 || frame.ViewBox.Max.X < 0) {
+	pad := int64(d2svg.DEFAULT_PADDING)
+	if renderOpts != nil && renderOpts.Pad != nil {
+		pad = *renderOpts.Pad
+	} else if diagram.Config != nil && diagram.Config.Pad != nil {
+		pad = *diagram.Config.Pad
+	}
+	columns := appendixplan.ForDiagram(diagram, pad)
+	// Sequence rows start inside the same margin as the drawing. Retain
+	// the historical world origin for other diagrams unless an independent
+	// board is pinned wholly outside that column.
+	rowX, sides := 0, PAD_SIDES
+	if columns.Inset > 0 {
+		rowX, sides = tl.X+1, 0
+	} else if isFrame && (frame.ViewBox.Min.X > 0 || frame.ViewBox.Max.X < 0) {
 		rowX = tl.X
 	}
 	primary := diagram.ResolveFontFamily("default")
-	appendix, w, h := generateAppendix(diagram, ruler, tl, br, rowX, primary)
+	plan := appendixplan.New(diagram.Shapes)
+	appendix, w, h := generateAppendix(plan.Rows, ruler, tl, br, rowX, primary, columns)
 
 	if h == 0 {
 		return in, nil
 	}
 
 	separatorEl := svgtheme.NewThemableElement("line", nil)
-	separatorEl.X1 = float64(tl.X - PAD_SIDES)
+	separatorEl.X1 = float64(tl.X - sides)
 	separatorEl.Y1 = float64(br.Y + PAD_TOP)
-	separatorEl.X2 = float64(go2.IntMax(rowX+w, br.X) + PAD_SIDES)
+	separatorEl.X2 = float64(go2.IntMax(rowX+w, br.X) + sides)
 	separatorEl.Y2 = float64(br.Y + PAD_TOP)
 	separatorEl.Stroke = color.B2 // same as --color-border-muted in markdown
 	appendix = separatorEl.Render() + appendix
@@ -126,7 +137,7 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 	if isFrame {
 		diagramHash = frame.MasterID
 		var ok bool
-		svg, ok = appendToFrame(svg, appendix, frame.ViewBox, tl, br, rowX, w, h)
+		svg, ok = appendToFrame(svg, appendix, frame.ViewBox, tl, br, rowX, w, h, columns.Inset)
 		if !ok {
 			return in, nil
 		}
@@ -154,15 +165,15 @@ func appendWithError(diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, ru
 		if rendered && d2svg.UsesDefaultStylesheet() {
 			fontScope = diagramHash
 		}
-		svg, err = appendToStandaloneSVG(svg, appendix, w, h, scale, fontScope, primary)
+		svg, err = appendToStandaloneSVG(svg, appendix, w, h, columns.Inset, scale, fontScope, primary)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return []byte(numberIcons(diagram, diagramHash, svg)), nil
+	return []byte(numberIcons(diagram, plan.Markers, diagramHash, svg)), nil
 }
 
-func appendToStandaloneSVG(svg, appendix string, w, h int, scale float64, fontScope string, primary d2fonts.FontFamily) (string, error) {
+func appendToStandaloneSVG(svg, appendix string, w, h, inset int, scale float64, fontScope string, primary d2fonts.FontFamily) (string, error) {
 	// match 1st two viewboxes, 1st is outer fit-to-screen viewbox="0 0 innerWidth innerHeight"
 	viewboxMatches := viewboxRegex.FindAllStringSubmatch(svg, 2)
 	viewboxMatch := viewboxMatches[1]
@@ -172,8 +183,12 @@ func appendToStandaloneSVG(svg, appendix string, w, h int, scale float64, fontSc
 	viewboxWidth, _ := strconv.Atoi(viewboxSlice[2])
 	viewboxHeight, _ := strconv.Atoi(viewboxSlice[3])
 
-	w -= viewboxPadLeft
-	w += PAD_SIDES * 2
+	if inset > 0 {
+		w += 2 * inset
+	} else {
+		w -= viewboxPadLeft
+		w += PAD_SIDES * 2
+	}
 	if viewboxWidth < w {
 		viewboxWidth = w
 	}
@@ -276,9 +291,7 @@ func needsAppendixFont(svg, scope, class, face string) bool {
 		!strings.Contains(svg, "."+scope+" ."+class+" {\n\tfont-family: \""+family+"\";")
 }
 
-func numberIcons(diagram *d2target.Diagram, diagramHash, svg string) string {
-	// icons are numbered according to diagram.Shapes which is based on their order of definition,
-	// but they appear in the svg according to renderOrder so we have to replace in that order
+func numberIcons(diagram *d2target.Diagram, markers map[int]appendixplan.Numbers, diagramHash, svg string) string {
 	type appendixIcon struct {
 		number    int
 		isTooltip bool
@@ -286,15 +299,13 @@ func numberIcons(diagram *d2target.Diagram, diagramHash, svg string) string {
 	}
 	var renderOrder []appendixIcon
 
-	i := 1
-	for _, s := range diagram.Shapes {
-		if s.Tooltip != "" {
-			renderOrder = append(renderOrder, appendixIcon{i, true, s})
-			i++
+	for i, s := range diagram.Shapes {
+		n := markers[i]
+		if n.Tooltip != 0 {
+			renderOrder = append(renderOrder, appendixIcon{n.Tooltip, true, s})
 		}
-		if s.AppendixLinkText() != "" {
-			renderOrder = append(renderOrder, appendixIcon{i, false, s})
-			i++
+		if n.Link != 0 {
+			renderOrder = append(renderOrder, appendixIcon{n.Link, false, s})
 		}
 	}
 	// sort to match render order
@@ -309,7 +320,7 @@ func numberIcons(diagram *d2target.Diagram, diagramHash, svg string) string {
 
 	// replace each rendered svg icon
 	for _, icon := range renderOrder {
-		// The clip-path has a unique ID, so this won't replace any user icons
+		// Each badge includes the diagram and shape IDs to avoid replacing user icons.
 		// In the existing SVG, the transform places it top-left, so we adjust
 		var iconStr string
 		if icon.isTooltip {
@@ -328,9 +339,13 @@ func numberIcons(diagram *d2target.Diagram, diagramHash, svg string) string {
 var frameBackground = regexp.MustCompile(`^<g [^>]*>(?:<rect [^>]*/>)*`)
 var frameDimension = regexp.MustCompile(` (x|width|height)="(-?[0-9]+)"`)
 
-func appendToFrame(svg, appendix string, box image.Rectangle, tl, br d2target.Point, rowX, w, h int) (string, bool) {
+func appendToFrame(svg, appendix string, box image.Rectangle, tl, br d2target.Point, rowX, w, h, inset int) (string, bool) {
 	left := min(box.Min.X, rowX, tl.X-PAD_SIDES)
 	right := max(box.Max.X, rowX+w+PAD_SIDES*2, br.X+PAD_SIDES)
+	if inset > 0 {
+		left = box.Min.X
+		right = max(box.Max.X, rowX+w+inset)
+	}
 	bottom := br.Y + 2*PAD_TOP + h
 	width, height := right-left, bottom-box.Min.Y
 	prefix := frameBackground.FindString(svg)
@@ -356,24 +371,16 @@ func appendToFrame(svg, appendix string, box image.Rectangle, tl, br d2target.Po
 	return resized + svg[len(prefix):end] + appendix + svg[end:], true
 }
 
-func generateAppendix(diagram *d2target.Diagram, ruler *textmeasure.Ruler, tl, br d2target.Point, rowX int, primary d2fonts.FontFamily) (string, int, int) {
+func generateAppendix(rows []appendixplan.Row, ruler *textmeasure.Ruler, tl, br d2target.Point, rowX int, primary d2fonts.FontFamily, columns appendixplan.Columns) (string, int, int) {
 	maxWidth, totalHeight := 0, 0
 
 	var lines []string
-	i := 1
-
-	for _, s := range diagram.Shapes {
-		// Must list exactly the icons numbered in Append: one sequence, tooltip
-		// before link, in diagram.Shapes order.
-		for _, txt := range []string{s.Tooltip, s.AppendixLinkText()} {
-			if txt != "" {
-				line, w, h := generateLine(i, br.Y+(PAD_TOP*2)+totalHeight, txt, ruler, primary)
-				i++
-				lines = append(lines, line)
-				maxWidth = go2.IntMax(maxWidth, w)
-				totalHeight += h + SPACER
-			}
-		}
+	for i, row := range rows {
+		text, dims := columns.Measure(row.Text, ruler, &primary)
+		line, w, h := generateLine(i+1, br.Y+PAD_TOP*2+totalHeight, text, dims)
+		lines = append(lines, line)
+		maxWidth = max(maxWidth, w)
+		totalHeight += h + SPACER
 	}
 	if len(lines) == 0 {
 		return "", 0, 0
@@ -399,19 +406,13 @@ func generateNumberedIcon(i, x, y int) string {
 	return line
 }
 
-func generateLine(i, y int, text string, ruler *textmeasure.Ruler, primary d2fonts.FontFamily) (string, int, int) {
-	mtext := &d2target.MText{
-		Text:     text,
-		FontSize: FONT_SIZE,
-	}
-
-	dims := d2graph.GetTextDimensions(nil, ruler, mtext, &primary)
+func generateLine(i, y int, text string, dims *d2target.TextDimensions) (string, int, int) {
 
 	line := fmt.Sprintf(`<g transform="translate(%d %d)" class="appendix-icon">%s</g>`,
 		0, y, generateNumberedIcon(i, 0, 0))
 
 	line += fmt.Sprintf(`<text class="text" x="%d" y="%d" style="font-size: %dpx;">%s</text>`,
-		ICON_RADIUS*3, y+5, FONT_SIZE, svgassets.RenderText(text, ICON_RADIUS*3, float64(dims.Height)))
+		appendixplan.TextOffset, y+5, FONT_SIZE, svgassets.RenderText(text, appendixplan.TextOffset, float64(dims.Height)))
 
-	return line, dims.Width + ICON_RADIUS*3, go2.IntMax(dims.Height, ICON_RADIUS*2)
+	return line, dims.Width + appendixplan.TextOffset, go2.IntMax(dims.Height, ICON_RADIUS*2)
 }

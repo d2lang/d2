@@ -2957,6 +2957,12 @@ func TestEditSequenceShapeOption(t *testing.T) {
 			exp:  "classes: {trace: {shape: sequence-diagram {numbered: filled}}}\na.class: trace\nb.class: trace\na.shape.numbered: paired\n",
 		},
 		{
+			name: "delete_inherited_branch_numbering",
+			text: "classes.trace.shape: edge-group {branched: true; numbered: true}\nshape: sequence-diagram\nresult.class: trace",
+			key:  "result.shape.numbered",
+			exp:  "classes.trace.shape: edge-group {branched: true; numbered: true}\nshape: sequence-diagram\nresult.class: trace\nresult.shape.numbered: false\n",
+		},
+		{
 			name: "inherited_default",
 			text: "classes.trace.shape: sequence-diagram {numbered: true}\na.class: trace",
 			key:  "a.shape.numbered",

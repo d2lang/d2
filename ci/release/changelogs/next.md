@@ -18,6 +18,7 @@
 - Undirected v2 messages such as `Shop -- Bank: Wait 2 seconds` default to a dotted separator with a centered caption. Explicit styles still take precedence.
 - Choose `paired`, `filled`, `tinted` or `inline` for `shape.numbered`. Paired markers are filled for calls and outlined for dashed, single-headed replies.
 - V2 sequences place branch guards below the frame title and use theme colors for native code labels and fenced code in Markdown.
+- In a standalone sequence diagram, `--sequence-width` also wraps plain auto-sized page notes, including notes shared across adjacent participants.
 
 #### Bugfixes ⛑️
 
@@ -27,6 +28,6 @@
 
 #### D2.js (unreleased)
 
-- Pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG` to wrap standalone sequence messages to a target width in pixels, including padding.
+- Pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG` to fit a standalone sequence diagram to a target width in pixels, including padding. For messages and notes, `label` retains the source text and `wrappedLabel` holds any display wrapping.
 
 <!-- When this release changes D2.js, add a “#### D2.js <npm version>” section here. -->

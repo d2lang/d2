@@ -321,3 +321,98 @@ b.work -> a.work: Done`)
 	}
 	t.Fatalf("missing shared note:\n%s", out)
 }
+
+func TestSequenceBranchNumbers(t *testing.T) {
+	board := compileSequence(t, `shape: sequence-diagram
+client; service
+result: {
+ shape: edge-group {branched: true; numbered: true}
+ yes: {service -> client: Approved}
+ no: {service -> client: Declined}
+}
+client -> service: Done`)
+	for _, charset := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
+		output, err := d2ascii.Render(log.WithDefault(t.Context()), board, &d2ascii.RenderOpts{Charset: charset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"1a. Approved", "1b. Declined", "2. Done"} {
+			if !strings.Contains(string(output), want) {
+				t.Fatalf("missing %q in\n%s", want, output)
+			}
+		}
+	}
+}
+
+func TestSequenceLostReply(t *testing.T) {
+	for _, reply := range []string{
+		"Server -> Client: 201 {target-arrowhead.shape: cross; width: 90}",
+		"Client <- Server: 201 {source-arrowhead.shape: cross; width: 90}",
+	} {
+		board := compileSequence(t, "shape: sequence-diagram\nClient; Server\n"+reply)
+		for _, mode := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
+			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(string(out), "X") != 1 || strings.ContainsAny(string(out), "<>◀▶") || !strings.Contains(string(out), "1. 201") {
+				t.Fatalf("lost message needs a detached X in either direction:\n%s", out)
+			}
+		}
+	}
+}
+
+func TestSequenceSlantedTurnCells(t *testing.T) {
+	for _, height := range []string{"1", "14", "80"} {
+		for _, reply := range []string{"A <- B", "B -> A"} {
+			for _, drop := range []string{"0", height} {
+				board := compileSequence(t, "shape: sequence-diagram\nA; B\nA -> B: Ping {height: "+height+"; vertical-gap: 0}\n"+reply+": Pong {height: "+drop+"}")
+				for _, mode := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
+					out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+					if err != nil {
+						t.Fatal(err)
+					}
+					incoming, outgoing := -1, -1
+					lines := strings.Split(string(out), "\n")
+					for i, line := range lines {
+						if strings.ContainsAny(line, ">▶") {
+							incoming = i
+						}
+						if strings.ContainsAny(line, "<◀") {
+							outgoing = i
+						}
+					}
+					if incoming < 0 || outgoing <= incoming || !strings.Contains(strings.Join(lines[outgoing+1:], "\n"), "2. Pong") {
+						t.Fatalf("turn must keep the two wires and caption separate:\n%s", out)
+					}
+					if height == "80" && mode == d2ascii.Unicode && (!strings.Contains(lines[incoming], "└─") || drop != "0" && !strings.Contains(lines[incoming+1], "┌─")) {
+						t.Fatalf("the return elbow overwrote the request:\n%s", out)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestSequenceSimultaneousReceipts(t *testing.T) {
+	for _, reply := range []string{"B -> A", "C <- B"} {
+		board := compileSequence(t, "shape: sequence-diagram\nA; B; C\nA -> B: Left {height: 120; vertical-gap: -60}\nC -> B: Right {height: 60; vertical-gap: 0}\n"+reply+": ACK")
+		for _, mode := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
+			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			arrivals, ack := -1, -1
+			for i, line := range strings.Split(string(out), "\n") {
+				if strings.ContainsAny(line, ">▶") && strings.ContainsAny(line, "<◀") {
+					arrivals = i
+				} else if strings.ContainsAny(line, "<>◀▶") {
+					ack = i
+				}
+			}
+			if arrivals < 0 || ack <= arrivals {
+				t.Fatalf("expected two arrivals before the ACK:\n%s", out)
+			}
+		}
+	}
+}

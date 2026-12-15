@@ -1139,6 +1139,7 @@ func (er *EdgeReference) Primary() bool {
 
 type RefContext struct {
 	importedPlaybackRoot bool
+	importedVarsEscape   bool
 	order                fieldOrder  // Original key position, including its lazy glob applications.
 	Edge                 *d2ast.Edge `json:"edge"`
 	Key                  *d2ast.Key  `json:"key"`
