@@ -23,6 +23,7 @@ type lanes struct {
 // RouteEdges is the fallback router for placed cells and cross-graph edges.
 // Parallel and reciprocal connections share a set of distinct attachment lanes.
 func RouteEdges(ctx context.Context, _ *d2graph.Graph, edges []*d2graph.Edge) error {
+	detours, _ := ctx.Value(clearanceKey{}).(map[*d2graph.Edge]float64)
 	groups := make(map[cellPair]*lanes, len(edges))
 	for _, e := range edges {
 		key := cellPair{e.Src, e.Dst}
@@ -44,6 +45,10 @@ func RouteEdges(ctx context.Context, _ *d2graph.Graph, edges []*d2graph.Edge) er
 		}
 		if path := BarRoute(ctx, e); path != nil {
 			e.Route, e.IsCurve = path, false
+			continue
+		}
+		if offset, ok := detours[e]; ok {
+			routeWithClearance(e, offset)
 			continue
 		}
 		group := groups[cellPair{e.Src, e.Dst}]
