@@ -29,6 +29,7 @@ D2 now lets you attach wires to named ports or directly to other connections. Se
 #### Bugfixes ⛑️
 
 - **Port alignment.** TALA keeps facing ports aligned when a branch can connect directly to an outer wire without crossing the other connections. [#3403](https://github.com/d2lang/d2/pull/3403)
+- The CLI rejects output paths ending in `.d2` regardless of case. Running `d2 --watch first.d2 second.d2` now leaves the second source file untouched. [#774](https://github.com/d2lang/d2/issues/774)
 - **Imports and classes.** Shared imports and repeated class applications have a separate work allowance so they no longer exhaust the default variable substitution budget. This restores diagrams that stopped compiling after v0.9.0. [#3198](https://github.com/d2lang/d2/issues/3198) · [#3281](https://github.com/d2lang/d2/pull/3281)
 - **Markdown and fonts.** Fixed clipped SVG labels when a viewer uses fallback fonts. D2 now measures styled Markdown, legend titles, and appendix text more consistently across exports. [#3283](https://github.com/d2lang/d2/pull/3283) · [#3285](https://github.com/d2lang/d2/pull/3285)
 - **TALA hierarchies.** `shape: hierarchy` supports rectangle styles, including rounded corners, `style.3d`, and `style.double-border`. Setting `orthogonal: false` applies to the current scope. Nested containers keep their own routing settings. [Hierarchies](https://d2lang.com/tour/tala/#hierarchies) · [#3290](https://github.com/d2lang/d2/pull/3290) · [#3311](https://github.com/d2lang/d2/pull/3311)
