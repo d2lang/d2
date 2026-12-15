@@ -24,10 +24,12 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 	}
 	search := canRefineJunctions(g)
 	flat := g.Root.Shape.Value == ""
+	ports := false
 	for _, o := range g.Objects {
 		// The projection reserves port space on the owning box. A
 		// socket adds no node or child scope to the directed graph.
 		if o.Port != nil {
+			ports = true
 			continue
 		}
 		if o.Parent != g.Root || o.Top != nil || o.Left != nil || o.NearKey != nil || o.IsContainer() {
@@ -60,6 +62,14 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			}
 			return nested(ctx, part)
 		}, route)
+	}
+	if flat && search && ports {
+		direct := tryDirectJunctions(ctx, g, func() error {
+			return d2ports.LayoutTappedPipeline(ctx, g, nested, junctionGuide)
+		})
+		if direct || ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
 	if flat && search && (layoutJunctionTracks(ctx, g) || ctx.Err() != nil) {
 		return ctx.Err()
