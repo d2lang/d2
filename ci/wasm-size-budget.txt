@@ -152,6 +152,6 @@
 # 13,641,577 / 4,606,659 bytes with both changes.
 # Cycle placement and routing, including stroked marker clearance.
 # Paired TinyGo d2.3 builds with the same version string measure
-# 13,641,577 / 4,606,844 on cee7911 and 13,698,379 / 4,629,975 here.
-raw 13703000
+# 13,641,577 / 4,606,844 on cee7911 and 13,697,713 / 4,630,358 here.
+raw 13702000
 brotli 4635000
