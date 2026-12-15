@@ -1,0 +1,163 @@
+package d2compiler_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
+)
+
+func TestLayoutModes(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("", strings.NewReader(`
+layout: AUTO
+"layout" -> stack
+stack: {
+  shape: package
+  layout: HIERARCHICAL {orthogonal: false}
+  a -> b
+}
+rack: {
+  layout: grid {columns: 2; gap: 24; horizontal-gap: 6}
+  layout.vertical-gap: 0
+  layout.flow: column
+  primary: {layout: orthogonal; a -> b}
+  replica
+}
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := d2graph.SerializeGraph(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip d2graph.Graph
+	if err := d2graph.DeserializeGraph(data, &roundTrip); err != nil {
+		t.Fatal(err)
+	}
+	for _, board := range []*d2graph.Graph{g, &roundTrip} {
+		root := board.Root
+		if root.Layout.Value != d2target.LayoutAuto || len(root.ChildrenArray) != 3 || board.Edges[0].Src.Label.Value != "layout" {
+			t.Fatalf("expected an automatic root and a separate quoted node")
+		}
+		stack := root.ChildrenArray[1]
+		if stack.Shape.Value != d2target.ShapePackage || !stack.IsHierarchical() || !stack.IsNonOrthogonalHierarchy() {
+			t.Fatal("hierarchy must preserve the package outline and curved routing")
+		}
+		rack := root.ChildrenArray[2]
+		if !rack.IsGridDiagram() || rack.GridColumns.Value != "2" || *rack.GridRowsFirst || rack.GridGap.Value != "24" ||
+			rack.HorizontalGap.Value != "6" || rack.VerticalGap.Value != "0" || len(rack.ChildrenArray) != 2 {
+			t.Fatal("grid lost options or made them into children")
+		}
+		if !rack.ChildrenArray[0].IsOrthogonal() || rack.ChildrenArray[1].Layout != nil {
+			t.Fatal("placement leaked between adjacent cells")
+		}
+	}
+}
+
+func TestLayoutClasses(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("", strings.NewReader(`
+classes: {
+  tiles.layout: grid {rows: 2; flow: column; gap: 15}
+  tree.layout: hierarchical {orthogonal: false}
+  regular.layout: orthogonal
+}
+a: {class: [tiles; tree; regular]; layout: grid {columns: 3}}
+b: {class: tiles; layout.rows: null; layout.columns: 2; layout.flow: null}
+c: {class: tree; layout.orthogonal: true}
+d: {class: tiles; layout: auto}
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b, c, d := g.Objects[0], g.Objects[1], g.Objects[2], g.Objects[3]
+	if !a.IsGridDiagram() || a.GridRows != nil || a.GridGap != nil || a.GridColumns.Value != "3" ||
+		!*a.GridRowsFirst || a.Hierarchy != nil {
+		t.Fatal("mode changes should discard the previous mode's options")
+	}
+	if b.GridRows != nil || b.GridColumns.Value != "2" || b.GridGap.Value != "15" || !*b.GridRowsFirst {
+		t.Fatal("local options should override or clear individual class options")
+	}
+	if !c.IsHierarchical() || c.IsNonOrthogonalHierarchy() {
+		t.Fatal("explicit routing must take precedence over the class")
+	}
+	if d.Layout.Value != d2target.LayoutAuto || d.IsGridDiagram() || d.GridGap != nil {
+		t.Fatal("explicit auto must clear class placement")
+	}
+}
+
+func TestLayoutDiagnostics(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, want string }{
+		{"layout", `Quote "layout"`},
+		{"layout: hierarchy", "unknown layout"},
+		{"layout: [grid]", "layout expects"},
+		{"layout.columns: 2", "specify a layout mode"},
+		{"layout: auto {columns: 2}", "unknown auto layout option"},
+		{"layout: grid {a -> b}", "layout options cannot contain connections"},
+		{"layout: grid {rows: {a}}", "expects a single value"},
+		{"layout: grid {columns: 0}", "positive integer"},
+		{"layout: grid {rows: 10001}", "exceeds the maximum"},
+		{"layout: grid {rows: 1000; columns: 1001}", "limit of 1000000 cells"},
+		{"layout: grid {flow: down}", "row or column"},
+		{"layout: grid {horizontal-gap: -1}", "non-negative integer"},
+		{"layout: hierarchical {orthogonal: yes}", "true or false"},
+		{"layout: orthogonal {orthogonal: false}", "unknown orthogonal layout option"},
+		{"layout: orthogonal; grid-rows: 1", "conflicts"},
+		{"shape: hierarchy; layout: grid", "conflicts"},
+		{"layout: grid; a.left: 1", "position keywords"},
+		{"layout: hierarchical; a.top: 0", "position keywords"},
+		{"x: {shape: sql_table; layout: grid}", "layout cannot be set"},
+		{"shape: sequence_diagram; A.layout: grid; A -> B", "layout cannot be set"},
+		{"a -> b: {layout: grid}", "cannot declare a layout"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			_, _, err := d2compiler.Compile("", strings.NewReader(tc.source), nil)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("wanted %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestLayoutGridMap(t *testing.T) {
+	for _, src := range []string{
+		"app: {shape: package; layout: grid {gap: 8; map: |\n api api\n db _\n|}}",
+		"app: {shape: package; layout: grid; layout.gap: 8; layout.map: |\n api api\n db _\n|}",
+		"classes.tiles.layout: grid {gap: 8}; app: {shape: package; class: tiles; layout.map: |\n api api\n db _\n|}",
+	} {
+		t.Run(src, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("", strings.NewReader(src), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app := g.Root.Children["app"]
+			if app.Shape.Value != d2target.ShapePackage || len(app.ChildrenArray) != 2 ||
+				app.GridMap["api"].Columns != 2 || app.GridMap["db"].Row != 1 || app.GridGap.Value != "8" {
+				t.Fatalf("unexpected package grid: %+v", app.GridMap)
+			}
+		})
+	}
+}
+
+func TestLayoutGridMapDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"classes.tiles.layout: grid {map: | a b |}", "cannot appear in a class"},
+		{"layout: grid {map: a}", "expects a block"},
+		{"layout: grid {map: | a b |; columns: 2}", "cannot be combined"},
+		{"layout: grid {rows: 1; map: | a b |}", "cannot be combined"},
+		{"layout: grid {map: | a b |; flow: column}", "cannot be combined"},
+		{"layout: grid {map: | a b |}; grid-map: | a b |", "cannot be combined"},
+		{"grid-map: | a b |; layout: grid {rows: 1}", "cannot be combined"},
+		{"layout: grid {map: | a b |}; c", "no position for c"},
+	} {
+		_, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("compiling %q: got %v, want error containing %q", tc.src, err, tc.want)
+		}
+	}
+}

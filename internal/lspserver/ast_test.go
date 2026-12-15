@@ -30,6 +30,15 @@ func TestDocumentSymbols(t *testing.T) {
 		assert.Equal(t, 25, got[1].Kind)
 		assert.Equal(t, "calls", got[1].Detail)
 	})
+	t.Run("LayoutOptionsAreNotSymbols", func(t *testing.T) {
+		got := outline(t, `layout: grid {rows: 2; columns: 3}
+card.layout: hierarchical
+card.layout.orthogonal: false
+"layout".flow`)
+		assert.Equal(t, 2, len(got))
+		assert.Equal(t, "card", got[0].Name)
+		assert.Equal(t, `"layout".flow`, got[1].Name)
+	})
 	t.Run("L32_Classify", func(t *testing.T) {
 		got := outline(t, "vars: {a: {b: value}}\nclasses: {service: {style.fill: red}}\nlayers: {detail: {box}}\nstyle: {fill: red}")
 		assert.Equal(t, 3, len(got))
@@ -323,10 +332,17 @@ func TestAnnotationInkHover(t *testing.T) {
 	}
 }
 
-func TestShapeOptionHover(t *testing.T) {
+func TestAttributeOptionHover(t *testing.T) {
 	for _, tc := range []struct {
 		name, source, title, snippet string
 	}{
+		{"layout", "x.lay¦out: auto", "**layout** (attribute)", "hierarchical"},
+		{"layout_hierarchical", "layout: hierarchical {orth¦ogonal: false}", "**layout.orthogonal** (layout option)", "orthogonally"},
+		{"layout_grid", "x.layout: grid {fl¦ow: row}", "**layout.flow** (layout option)", "columns"},
+		{"layout_grid_dotted", "x.layout: grid\nx.layout.col¦umns: 2", "**layout.columns** (layout option)", "columns"},
+		{"layout_map", "x.layout: grid {m¦ap: | a b |}", "**layout.map** (layout option)", "spans"},
+		{"layout_map_dotted", "x.layout: grid\nx.layout.ma¦p: | a b |", "**layout.map** (layout option)", "spans"},
+		{"layout_gap", "x.layout: grid {horizontal-¦gap: 8}", "**layout.horizontal-gap** (layout option)", "columns"},
 		{"dotted_src", "x.shape: image\nx.shape.s¦rc: ./a.png", "**shape.src** (shape option)", "URL or file path"},
 		{"block_src", "x: {shape: image {s¦rc: ./a.png}}", "**shape.src** (shape option)", "URL or file path"},
 		{"dotted_fit", "x.shape: image\nx.shape.f¦it: cover", "**shape.fit** (shape option)", "scale-down"},
@@ -355,6 +371,10 @@ func TestShapeOptionHover(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ name, source string }{
+		{"ordinary_flow", "x.fl¦ow: river"},
+		{"quoted_layout", `"layout".fl¦ow: river`},
+		{"variable_layout", "vars.layout.fl¦ow: 1"},
+		{"edge_layout", "a -> b: {layout.fl¦ow: row}"},
 		{"ordinary_port_name", "svc: {mar¦ker.shape: port}"},
 		{"ordinary_child_src", "x: {s¦rc: hello}"},
 		{"quoted_shape", `x."shape".f¦it: cover`},
@@ -363,18 +383,18 @@ func TestShapeOptionHover(t *testing.T) {
 		{"annotation_shape", "x.annotation.shape.f¦it: cover"},
 		{"edge_shape", "a -> b: {shape.f¦it: cover}"},
 	} {
-		t.Run("not_shape_option/"+tc.name, func(t *testing.T) {
+		t.Run("not_option/"+tc.name, func(t *testing.T) {
 			c := newTestClient(t)
 			pos := openAtCursor(t, c, "untitled:notshapeopt", tc.source)
 			got := decode[*hover](t, c.request("textDocument/hover", pos))
-			if got != nil && strings.Contains(got.Contents.Value, "(shape option)") {
-				t.Errorf("%s: unexpectedly got shape option hover: %q", tc.name, got.Contents.Value)
+			if got != nil && strings.Contains(got.Contents.Value, " option)") {
+				t.Errorf("%s: unexpectedly got option hover: %q", tc.name, got.Contents.Value)
 			}
 		})
 	}
 
 	t.Run("hint_completions_do_not_insert_label", func(t *testing.T) {
-		for _, source := range []string{"x.shape.src:¦", "t.shape.primary-key:¦"} {
+		for _, source := range []string{"x.shape.src:¦", "t.shape.primary-key:¦", "x.layout.columns:¦"} {
 			c := newTestClient(t)
 			pos := openAtCursor(t, c, "untitled:shapeopthint", source)
 			got := decode[[]completionItem](t, c.request("textDocument/completion", pos))

@@ -123,12 +123,12 @@ func findPathLanes(g *layoutgraph.Graph) *pathLanes {
 func considerPathLanes(ctx context.Context, source *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
 	g := best.graph
 	if len(g.Nodes) > 64 || len(g.Edges) > 80 || len(g.Edges) < 4 || g.IsRootHierarchy || g.IsTweenSample || g.HasFixedNode() ||
-		source.Root.GridRows != nil || source.Root.GridColumns != nil || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil ||
+		source.Root.IsGridDiagram() || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil ||
 		source.Root.Direction.Value != "" && source.Root.Direction.Value != "right" || !canFinishSpacing(source) || !supportsRouteRefinements(source) {
 		return best, nil
 	}
 	for _, n := range source.Objects {
-		if n.NearKey != nil || n.Top != nil || n.Left != nil || n.GridRows != nil || n.GridColumns != nil || n.Direction.Value != "" {
+		if n.NearKey != nil || n.Top != nil || n.Left != nil || n.IsGridDiagram() || n.Direction.Value != "" {
 			return best, nil
 		}
 	}

@@ -36,7 +36,7 @@ Never return a diagram without compiling and looking at the rendered output. D2 
 ### Visual review checklist (restructure before tweaking styles)
 
 Inspect the rendered PNG or storyboard for:
-- **Thin strip / extreme aspect ratio (>3:1)**: the most common layout defect. Do not just flip `direction` (that only rotates the strip). Reshape in order: (1) merge stages to <=5 nodes along the main spine, (2) wrap unordered peers with `grid-columns` / `grid-rows` (never grid an ordered edge-heavy pipeline), or (3) split into `layers`.
+- **Thin strip / extreme aspect ratio (>3:1)**: the most common layout defect. Do not just flip `direction` (that only rotates the strip). Reshape in order: (1) merge stages to <=5 nodes along the main spine, (2) wrap unordered peers with `layout: grid` (never grid an ordered edge-heavy pipeline), or (3) split into `layers`.
 - **Clipped, tiny, or overlapping labels** and **tangled crossings**: regroup containers, try `--layout=elk`, or check `d2 layout <engine>` for spacing knobs.
 - **Equal-loudness clutter** where nothing stands out.
 - **Broken or unsupported icons**: never guess `icons.d2lang.com` URLs, and avoid unverified external SVGs (D2's built-in PNG renderer supports a tighter SVG subset than browsers).
@@ -46,7 +46,7 @@ Inspect the rendered PNG or storyboard for:
 ## 2. Layout Engines & Visual Taste
 
 1. **Choose the right layout engine**:
-   - Use `tala` (`vars.d2-config.layout-engine: tala`) for container-heavy architecture diagrams and step animations. Use `shape: hierarchy` on the diagram or a nested container for a layered flow. Per-container `direction`, `top`/`left`, and object-relative `near: other_shape` work **only in TALA**.
+   - Use `tala` (`vars.d2-config.layout-engine: tala`) for container-heavy architecture diagrams and step animations. Set `layout: hierarchical` on the diagram or a container for a layered flow, `layout: orthogonal` for regular TALA placement, or leave it on `auto`. Per-container `direction`, `top`/`left`, and object-relative `near: other_shape` work **only in TALA**.
    - `elk`: switch to ELK when strict left-to-right order matters on symmetric or bidirectional graphs (if TALA flips flow direction) or on dense >100-node diagrams.
    - `dagre`: fast default for simple flat DAGs (does not support container `width`/`height` or ancestor-to-descendant edges).
 2. **One focal accent, quiet neutrals, dark-mode safety**: start from a calm theme (`theme: "Neutral Grey"` or `"Neutral Default"`) and define semantic `classes` so **at most 1-2 focal nodes or paths** carry an accent. Avoid rainbow fills, `shadow: true`, and `3d: true` unless requested. **Never pair `dark-theme` with hardcoded light `style.fill` hexes in `classes`** (classes do not branch on dark mode — use `theme-overrides` + `dark-theme-overrides` and stroke-only emphasis for dual-mode diagrams). Set `style.fill: transparent` at root when embedding on slides or mixed backgrounds.
@@ -72,7 +72,7 @@ Check the version used to render the diagram (`d2 --version` for the CLI). Named
 
 **What D2 does not support (do not waste retries working around these):**
 - One shape cannot belong to two overlapping containers simultaneously (no Venn overlap — use an external shared node or `class` + `annotation.shape: lasso`).
-- Grids do not have `colspan`/`rowspan`.
+- For grid spans, repeat an ID in `layout.map` to fill a rectangle. Use `_` for an empty cell.
 
 ```d2
 vars: {

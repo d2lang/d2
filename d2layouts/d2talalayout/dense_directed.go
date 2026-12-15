@@ -120,7 +120,7 @@ func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, i
 	if source == nil || g == nil || source.Root == nil {
 		return false
 	}
-	if !source.IsWholeLayout() || source.Root.IsGridDiagram() || source.Root.IsSequenceDiagram() {
+	if !source.IsWholeLayout() || source.Root.IsOrthogonal() || source.Root.IsGridDiagram() || source.Root.IsSequenceDiagram() {
 		return false
 	}
 	if !explicitNonOrtho && g.IsRootHierarchy {
@@ -185,7 +185,7 @@ func baseEligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, i
 		}
 	}
 	for _, obj := range source.Objects {
-		if obj.NearKey != nil || obj.IsGridDiagram() || obj.IsSequenceDiagram() {
+		if obj.IsOrthogonal() || obj.NearKey != nil || obj.IsGridDiagram() || obj.IsSequenceDiagram() {
 			return false
 		}
 	}

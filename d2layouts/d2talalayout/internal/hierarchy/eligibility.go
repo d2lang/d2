@@ -89,8 +89,13 @@ func shapeCanBeContainer(candidate *nodeshape.Shape) bool {
 // A container can participate only when it has no internal edges and none of
 // its descendants belongs to another specialized layout structure.
 func isEligibleContainer(graph *layoutgraph.Graph, root *layoutgraph.Node) bool {
+	// Discovery ranks every descendant of an eligible container. Leave
+	// orthogonal interiors intact for the later rigid-block placements.
+	if root.ForceOrthogonal {
+		return false
+	}
 	for _, child := range graph.AllDescendantNodes(root, false) {
-		if child.FixedTopLeft != nil {
+		if child.ForceOrthogonal || child.FixedTopLeft != nil {
 			return false
 		}
 		if _, inTree := graph.NodeToTree[child]; inTree {

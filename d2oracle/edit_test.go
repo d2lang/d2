@@ -2892,6 +2892,32 @@ scenarios: {
 	}
 }
 
+func TestEditLayout(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source, key, value, want string
+	}{
+		{"set", "layout: grid {columns: 2; flow: row}", "layout.columns", "3", "layout: grid {columns: 3; flow: row}"},
+		{"change mode", "a.layout: grid {rows: 2}\na.layout.columns: 2", "a.layout", "hierarchical", "a.layout: hierarchical"},
+		{"remove", "a.layout: grid\na.layout.columns: 2", "a.layout", "", "a"},
+		{"remove option", "a: {layout: hierarchical {orthogonal: false}}", "a.layout.orthogonal", "", "a: {layout: hierarchical}"},
+		{"override class", "classes.tiles.layout: grid {gap: 5}\na.class: tiles", "a.layout.gap", "8", "classes.tiles.layout: grid {gap: 5}\na.class: tiles\na.layout.gap: 8"},
+		{"reset class option", "classes.tiles.layout: grid {gap: 5}\na.class: tiles", "a.layout.gap", "", "classes.tiles.layout: grid {gap: 5}\na.class: tiles\na.layout.gap: null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("layout.d2", strings.NewReader(tc.source), nil)
+			assert.Success(t, err)
+			if tc.value == "" {
+				g, err = d2oracle.Delete(g, nil, tc.key)
+			} else {
+				g, err = d2oracle.Set(g, nil, tc.key, nil, &tc.value)
+			}
+			assert.Success(t, err)
+			assert.String(t, tc.want+"\n", d2format.Format(g.AST))
+		})
+	}
+}
+
 func TestEditSequenceShapeOption(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

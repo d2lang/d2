@@ -316,9 +316,9 @@ func reconnectSequenceIndexes(g *d2graph.Graph, ast *d2ast.Map, edge *d2graph.Ed
 	}
 }
 
-// Shape options belong to the previous shape. Clear them together when the
-// editor chooses a different shape, including options written as dotted keys.
-func replaceShapeWithOptions(board *d2graph.Graph, boardPath []string, ast *d2ast.Map, change *d2ast.Key) (bool, error) {
+// Changing a shape or layout also discards options of the previous type,
+// including options written as dotted keys.
+func replaceAttributeWithOptions(board *d2graph.Graph, boardPath []string, ast *d2ast.Map, change *d2ast.Key) (bool, error) {
 	root := board.RootBoard()
 	ir, _, err := d2ir.Compile(root.AST, &d2ir.CompileOptions{FS: root.FS})
 	if err != nil {
@@ -332,7 +332,7 @@ func replaceShapeWithOptions(board *d2graph.Graph, boardPath []string, ast *d2as
 		ctx := ref.Context()
 		return ctx.ScopeAST != ast || ctx.Key.Range.Path != ast.Range.Path || ref.DueToGlob() || d2ir.IsVar(ctx.ScopeMap) || variableKey(ctx.Key.Key)
 	}
-	// An option spread can be shared even if the shape is local. Cleared
+	// An option spread can be shared even if the attribute is local. Cleared
 	// options have no live references, so replace those with a local reset too.
 	shared := func(option *d2ir.Field) bool {
 		return slices.ContainsFunc(option.References, inherited)

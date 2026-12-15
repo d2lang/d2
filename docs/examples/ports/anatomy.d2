@@ -78,7 +78,7 @@ compiler.config -> prepare.cfg: {class: aux}
 
 # d2layouts.LayoutNested delegates boards with named ports to d2ports.
 # A scope gets only the boxes and constraints it needs for placement.
-layout: d2ports.Layout {
+"layout": d2ports.Layout {
   class: package
   left: 676
   top: 175
@@ -161,7 +161,7 @@ layout: d2ports.Layout {
   collect.pins -> place.pins: {class: wire}
   connect.wires -> route.wires: {class: wire}
 }
-prepare.size -> layout.in: {class: flow}
+prepare.size -> "layout".in: {class: flow}
 
 # The export step preserves the identity of every wire endpoint.
 export: "" {
@@ -180,7 +180,7 @@ export: "" {
   name -> objects -> shapes: {class: flow}
   name -> edges -> lines: {class: wire}
 }
-layout.out -> export.g: {class: flow}
+"layout".out -> export.g: {class: flow}
 target: d2target.Diagram {
   class: operation
   width: 548

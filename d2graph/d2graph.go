@@ -291,10 +291,21 @@ type PortOptions struct {
 	Marker string `json:"marker,omitempty"`
 }
 
-// IsNonOrthogonalHierarchy reports whether obj explicitly opts into
-// non-orthogonal (direct/curved) hierarchy routing via `shape: hierarchy { orthogonal: false }`.
+// IsHierarchical reports whether the children of this scope must be ranked.
+// A legacy hierarchy shape also requests ranked layout.
+func (obj *Object) IsHierarchical() bool {
+	return obj != nil && (strings.EqualFold(obj.Shape.Value, d2target.ShapeHierarchy) || obj.Layout != nil && strings.EqualFold(obj.Layout.Value, d2target.LayoutHierarchical))
+}
+
+// IsOrthogonal reports whether this scope forces regular TALA placement.
+// Hierarchical layouts can independently request orthogonal edge routing.
+func (obj *Object) IsOrthogonal() bool {
+	return obj != nil && obj.Layout != nil && strings.EqualFold(obj.Layout.Value, d2target.LayoutOrthogonal)
+}
+
+// IsNonOrthogonalHierarchy reports whether a hierarchy requests direct or curved routes.
 func (obj *Object) IsNonOrthogonalHierarchy() bool {
-	return obj != nil && obj.Shape.Value == d2target.ShapeHierarchy && obj.Hierarchy != nil && !obj.Hierarchy.Orthogonal
+	return obj.IsHierarchical() && obj.Hierarchy != nil && !obj.Hierarchy.Orthogonal
 }
 
 // ShapeOptionFlag returns the graph field for a registered boolean option.
@@ -333,6 +344,8 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 }
 
 type Attributes struct {
+	// Layout selects how to place this object's children. Nil leaves the choice to the engine.
+	Layout    *Scalar           `json:"layout,omitempty"`
 	Sequence  *SequenceOptions  `json:"sequence,omitempty"`
 	Hierarchy *HierarchyOptions `json:"hierarchy,omitempty"`
 	Port      *PortOptions      `json:"port,omitempty"`
@@ -376,7 +389,7 @@ type Attributes struct {
 	GridMap     map[string]GridArea `json:"gridMap,omitempty"`
 	GridRows    *Scalar             `json:"gridRows,omitempty"`
 	GridColumns *Scalar             `json:"gridColumns,omitempty"`
-	// GridRowsFirst records declaration order in the merged map when both axes exist.
+	// GridRowsFirst selects row-major placement. Legacy grids infer it from declaration order.
 	GridRowsFirst *bool   `json:"gridRowsFirst,omitempty"`
 	GridGap       *Scalar `json:"gridGap,omitempty"`
 	VerticalGap   *Scalar `json:"verticalGap,omitempty"`

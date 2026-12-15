@@ -420,6 +420,9 @@ func (api *D2API) compile(input *CompileRequest, animateTweens *bool) (*CompileR
 	compileOpts.LayoutResolver = func(engine string) (d2graph.LayoutGraph, error) {
 		switch engine {
 		case "dagre":
+			if input.Opts.ASCII != nil && *input.Opts.ASCII {
+				return d2elklayout.DefaultLayout, nil
+			}
 			return d2dagrelayout.DefaultLayout, nil
 		case "elk":
 			return d2elklayout.DefaultLayout, nil
@@ -447,9 +450,6 @@ func (api *D2API) compile(input *CompileRequest, animateTweens *bool) (*CompileR
 
 	if input.Opts.ASCII != nil && *input.Opts.ASCII {
 		compileOpts.SequenceAppendix.Enabled = go2.Pointer(false)
-		if compileOpts.Layout == nil || *compileOpts.Layout == "dagre" {
-			compileOpts.Layout = go2.Pointer("elk")
-		}
 	}
 
 	compileOpts.AnimateProgress = input.Opts.AnimateProgress

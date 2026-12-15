@@ -26,10 +26,30 @@ func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
 		return nil
 	}
 	keyword := d2ast.Keyword(word)
-	if keyword == "" {
-		if option, doc, ok := shapeOptionHoverDoc(path, keyPath, word); ok {
-			return s.makeHover("shape."+option, doc.group, doc.text, word.GetRange())
+	if word.IsUnquoted() {
+		parent, attribute := optionContext(path, keyPath, word)
+		if keyword == "layout" && !attribute {
+			return nil
 		}
+		option := strings.ToLower(word.ScalarString())
+		switch parent {
+		case "shape":
+			if doc, ok := shapeOptionDocs[option]; ok {
+				return s.makeHover("shape."+option, doc.group, doc.text, word.GetRange())
+			}
+		case "layout":
+			for _, mode := range d2target.Layouts {
+				if spec := d2target.FindLayoutOption(mode, option); spec != nil {
+					text := spec.Detail + "."
+					if values := spec.Values; values != nil && len(values.Allowed) > 0 {
+						text += " Choose `" + strings.Join(values.Allowed, "` or `") + "` (default `" + values.Default + "`)."
+					}
+					return s.makeHover("layout."+option, "layout option", text, word.GetRange())
+				}
+			}
+		}
+	}
+	if keyword == "" {
 		if fillPatternColorHover(path, keyPath, word) {
 			return s.makeHover("fill-pattern.color", "style", "Foreground color for `dots` and `lines` fill patterns. Use a CSS color name, a quoted hex code, a theme token, or a gradient.", word.GetRange())
 		}
@@ -57,58 +77,33 @@ func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
 	return s.makeHover(keyword, doc.group, doc.text, word.GetRange())
 }
 
-func shapeOptionHoverDoc(path []d2ast.Node, keyPath *d2ast.KeyPath, word d2ast.String) (string, keywordDoc, bool) {
-	if !word.IsUnquoted() {
-		return "", keywordDoc{}, false
-	}
-	option := strings.ToLower(word.ScalarString())
-	doc, ok := shapeOptionDocs[option]
-	if !ok {
-		return "", keywordDoc{}, false
-	}
-	var segments []d2ast.String
-	for _, n := range path {
-		key, ok := n.(*d2ast.Key)
+// Follow dotted keys and nested maps using the same scopes as navigation.
+// A board, class or variable named layout is not a layout declaration.
+func optionContext(path []d2ast.Node, keyPath *d2ast.KeyPath, word d2ast.String) (parent string, attribute bool) {
+	ctx := ctxObjects
+	for _, node := range path {
+		key, ok := node.(*d2ast.Key)
 		if !ok {
 			continue
 		}
 		if len(key.Edges) > 0 || key.Key == nil {
-			return "", keywordDoc{}, false
+			return "", false
 		}
-		if key.Key == keyPath {
-			found := false
-			for _, part := range key.Key.Path {
-				s := part.Unbox()
-				if s == word {
-					found = true
-					break
-				}
-				segments = append(segments, s)
+		for _, segment := range key.Key.Path {
+			part := segment.Unbox()
+			attribute = ctx == ctxObjects || ctx == ctxClassProperties
+			if key.Key == keyPath && part == word {
+				return parent, attribute
 			}
-			if !found {
-				return "", keywordDoc{}, false
+			kw := d2ast.Keyword(part)
+			parent = ""
+			if attribute {
+				parent = kw
 			}
-			break
-		}
-		for _, part := range key.Key.Path {
-			segments = append(segments, part.Unbox())
+			_, ctx = classify(ctx, kw)
 		}
 	}
-	if len(segments) == 0 || d2ast.Keyword(segments[len(segments)-1]) != "shape" {
-		return "", keywordDoc{}, false
-	}
-	for _, seg := range segments {
-		if d2ast.Keyword(seg) == "vars" {
-			return "", keywordDoc{}, false
-		}
-	}
-	if len(segments) >= 2 {
-		switch d2ast.Keyword(segments[len(segments)-2]) {
-		case "annotation", "icon", "source-arrowhead", "target-arrowhead":
-			return "", keywordDoc{}, false
-		}
-	}
-	return option, doc, true
+	return "", false
 }
 
 func fillPatternColorHover(path []d2ast.Node, keyPath *d2ast.KeyPath, word d2ast.String) bool {
@@ -189,6 +184,9 @@ func (s *Server) symbolHover(doc document, snap *snapshot, pos lspPosition) *hov
 		name = shapePath(field)
 		lines = append(lines, "label: "+label)
 		if m := field.Map(); m != nil {
+			if layout := m.GetField(d2ast.FlatUnquotedString("layout")); layout != nil && layout.Primary() != nil {
+				lines = append(lines, "layout: "+layout.Primary().Value.ScalarString())
+			}
 			if shape := m.GetField(d2ast.FlatUnquotedString("shape")); shape != nil && shape.Primary() != nil {
 				kind := shape.Primary().Value.ScalarString()
 				lines = append(lines, "shape: "+kind)

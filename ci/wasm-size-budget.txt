@@ -139,5 +139,9 @@
 # 13,609,907 raw and 4,595,844 Brotli bytes on the merge build 1d88bf5.
 # Allow 20 KB raw over the pre-grid-map budget for the measured 18,228
 # byte increase. The compressed build still fits.
-raw 13613000
-brotli 4597000
+# Per-scope layout modes add 11,675 bytes of code and 1,914 bytes of
+# data. Paired TinyGo d2.3 builds with identical version strings measured
+# 13,609,907 / 4,595,709 on ee50725 and 13,623,514 / 4,599,232 with
+# layout. Keep room for the embedded revision.
+raw 13628000
+brotli 4602000

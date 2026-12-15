@@ -241,6 +241,8 @@ func oppositeFilters(m *d2ast.Map) (first, second *d2ast.Key) {
 		switch globFilterKey(k.Key.Last().Unbox()) {
 		case "shape":
 			val = d2target.CanonicalShape(val)
+		case "layout":
+			val = strings.ToLower(val)
 		case "constraint":
 			val = d2target.CanonicalSQLConstraint(val)
 		}

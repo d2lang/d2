@@ -70,7 +70,7 @@ func parse(block *d2ast.BlockString, collect func(column int, raw string)) (*Map
 			if columns == MaxDimension {
 				return fail("row %d exceeds the maximum of %d columns", m.Rows+1, MaxDimension)
 			}
-			raw, rest, err := nextCell(line)
+			raw, rest, err := NextCell(line)
 			if err != nil {
 				return fail("row %d, column %d: %v", m.Rows+1, columns+1, err)
 			}
@@ -85,7 +85,7 @@ func parse(block *d2ast.BlockString, collect func(column int, raw string)) (*Map
 			}
 			i, ok := bySpelling[raw]
 			if !ok {
-				name, err := cellName(raw, block.Range)
+				name, err := CellName(raw, block.Range)
 				if err != nil {
 					return fail("row %d, column %d: %v", m.Rows+1, columns, err)
 				}
@@ -128,8 +128,8 @@ func parse(block *d2ast.BlockString, collect func(column int, raw string)) (*Map
 	return m, nil
 }
 
-// nextCell finds the boundary of a single key. D2's parser does the decoding.
-func nextCell(s string) (raw, rest string, err error) {
+// NextCell splits the first cell from a nonempty string starting at a cell.
+func NextCell(s string) (raw, rest string, err error) {
 	quote := s[0]
 	if quote != '"' && quote != '\'' {
 		if i := strings.IndexFunc(s, unicode.IsSpace); i >= 0 {
@@ -158,7 +158,8 @@ func nextCell(s string) (raw, rest string, err error) {
 	return "", "", fmt.Errorf("unterminated quoted name")
 }
 
-func cellName(raw string, at d2ast.Range) (d2ast.String, error) {
+// CellName decodes a nonempty cell token from NextCell, excluding the empty slot _.
+func CellName(raw string, at d2ast.Range) (d2ast.String, error) {
 	if raw[0] == '"' || raw[0] == '\'' {
 		key, err := d2parser.ParseKey(raw)
 		if err != nil {

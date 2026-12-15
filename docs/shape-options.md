@@ -105,7 +105,7 @@ Each shape defines its keys and accepted values. The compiler checks options
 against the object’s resolved shape, including a shape supplied by a class.
 A typo on a sequence diagram or message frame reports the available keys.
 Shapes without declared options continue to use a scalar, such as
-`shape: rectangle`. Existing settings such as `grid-rows` keep their own syntax.
+`shape: rectangle`. Use [layout](layout.md) to arrange children independently of the shape.
 
 Option names are local to the map. A child named `numbered` is an ordinary
 object. A glob such as `*: {&shape.numbered: paired; style.stroke: blue}`

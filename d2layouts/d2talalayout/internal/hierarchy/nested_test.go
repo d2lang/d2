@@ -754,3 +754,27 @@ func TestStaggeredFanAdmission(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaceNestedKeepsOrthogonalFrame(t *testing.T) {
+	g, order, add := nestedTestGraph()
+	g.IsRootHierarchy = true
+	g.Directions[nil] = geo.Bottom
+	frame := add(nil, 400, 200)
+	frame.ForceOrthogonal = true
+	a, b := add(frame, 60, 60), add(frame, 60, 60)
+	a.TopLeft, b.TopLeft = geo.NewPoint(60, 80), geo.NewPoint(280, 80)
+	end := add(nil, 60, 60)
+	connectFixedHierarchyTestEdge(g, a, b)
+	connectFixedHierarchyTestEdge(g, b, end)
+
+	changed, _, err := PlaceNested(t.Context(), g, order, map[*layoutgraph.Node]bool{}, true)
+	if err != nil || !changed {
+		t.Fatalf("changed %v, err %v", changed, err)
+	}
+	if frame.Hierarchy == nil || frame.TopLeft.Y+frame.Height > end.TopLeft.Y {
+		t.Fatal("outer scope did not rank the orthogonal frame")
+	}
+	if a.Hierarchy != nil || b.Hierarchy != nil || b.TopLeft.X-a.TopLeft.X != 220 || a.TopLeft.Y != b.TopLeft.Y {
+		t.Fatal("outer rank changed the orthogonal interior")
+	}
+}

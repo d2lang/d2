@@ -23,7 +23,7 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 		return d2layouts.LayoutNested(ctx, part, d2layouts.NestedGraphInfo(part.Root), inner, RouteEdges)
 	}
 	search := canRefineJunctions(g)
-	flat := g.Root.Shape.Value == ""
+	flat := g.Root.Shape.Value == "" && !g.Root.IsHierarchical() && !g.Root.IsOrthogonal()
 	ports := false
 	for _, o := range g.Objects {
 		// The projection reserves port space on the owning box. A

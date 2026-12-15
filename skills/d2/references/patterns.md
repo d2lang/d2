@@ -112,18 +112,20 @@ The index selects a connection in declaration order, starting at zero. D2 choose
 
 ## 3. Grids & Legends
 
-Use `grid-columns` / `grid-rows` for **unordered peer catalogs** or to break a wide >3:1 strip. The first key (`grid-columns` vs. `grid-rows`) sets whether cells fill row-by-row or column-by-column. Do not use grids for ordered edge-heavy pipelines.
+Use `layout: grid` for peer catalogs. Set `columns` or `rows` to control the dimensions and `flow: column` to fill down each column. The default is row order. Use `layout: hierarchical` for ranked pipelines, `layout: orthogonal` for regular TALA placement, or omit `layout` for `auto`. A package can use any of these layouts.
 
-For explicit placement, use `grid-map` alone. Each line is a row, repeated names span a rectangle, and `_` leaves a hole. D2 infers the dimensions and sizes tracks from their contents. Names declare ordinary children, so labels, styles and edges can refer to them directly. Run `d2 fmt` to align the columns.
+For explicit placement use `layout: grid` with `map`. Omit `rows`, `columns` and `flow`. Each line is a row, repeated names span a rectangle, and `_` leaves a hole. D2 infers the dimensions and sizes tracks from their contents. Names declare ordinary children, so labels, styles and edges can refer to them directly. Run `d2 fmt` to align the columns.
 
 ```d2
-grid-map: |
-  Web  Mobile  Logs
-  API  API     Logs
-  DB   _       Logs
-|
+layout: grid {
+  gap: 12
+  map: |
+    Web  Mobile  Logs
+    API  API     Logs
+    DB   _       Logs
+  |
+}
 Web: Merchant dashboard
-grid-gap: 12
 ```
 
 Declare legends with `vars.d2-legend`. Because `a -> b` adds three entries (two shapes + one edge), set `style.opacity: 0` on dummy endpoints when you only want a connection style in the legend:
@@ -140,8 +142,7 @@ vars: {
 }
 
 services: "Microservices" {
-  grid-columns: 2
-  grid-gap: 24
+  layout: grid {columns: 2; gap: 24}
   auth: "Auth"
   billing: "Billing"
   orders: "Orders"

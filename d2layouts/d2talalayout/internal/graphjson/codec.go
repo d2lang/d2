@@ -545,6 +545,7 @@ func Serialize(ctx context.Context, g *layoutgraph.Graph) (*SerializedGraph, err
 		TurnCost:          turnCost,
 		NonCenterPortCost: nonCenterPortCost,
 		IsRootHierarchy:   g.IsRootHierarchy,
+		IsRootOrthogonal:  g.IsRootOrthogonal,
 		Containers:        containers,
 		Hubs:              hubs,
 		Clusters:          clusters,
@@ -660,6 +661,7 @@ func serializeNode(node *layoutgraph.Node, guard *limits.WorkGuard) (SerializedN
 		Is3D:           node.Is3D,
 		IsMultiple:     node.IsMultiple,
 
+		ForceOrthogonal:  node.ForceOrthogonal,
 		HierarchyKeyword: node.HierarchyKeyword,
 	}, nil
 }
@@ -1028,6 +1030,7 @@ func deserializeNode(g *layoutgraph.Graph, node SerializedNode, guard *limits.Wo
 	n.Is3D = node.Is3D
 	n.IsMultiple = node.IsMultiple
 	n.ForceHierarchy = node.ForceHierarchy
+	n.ForceOrthogonal = node.ForceOrthogonal
 	n.HierarchyKeyword = node.HierarchyKeyword
 	n.KeepsDirection = node.KeepsDirection
 	n.IsInvisible = node.IsInvisible
@@ -1494,6 +1497,7 @@ func deserializeGraphContext(ctx context.Context, graph *SerializedGraph, destin
 	destination.Edges = edges
 	destination.CellSize = graph.CellSize
 	destination.IsRootHierarchy = graph.IsRootHierarchy
+	destination.IsRootOrthogonal = graph.IsRootOrthogonal
 	destination.RootHierarchyKeyword = graph.RootHierarchyKeyword
 	destination.RootKeepsDirection = graph.RootKeepsDirection
 	destination.Containers = containers

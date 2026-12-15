@@ -1,0 +1,32 @@
+layout: grid {columns: 2; gap: 36}
+
+pipeline: Release pipeline {
+  shape: package
+  layout: hierarchical
+  Build -> Test -> Publish
+  Build -> Scan -> Publish
+}
+
+services: Runtime services {
+  shape: package
+  layout: orthogonal
+  API -> Cache
+  API -> Database
+  Worker -> Database
+  Worker -> Queue
+}
+
+environments: Environments {
+  shape: package
+  layout: grid {columns: 2; gap: 12}
+  Development
+  Staging
+  Preview
+  Production
+}
+
+rollout: Rollout {
+  shape: package
+  # Omitting layout has the same effect as layout: auto.
+  Deploy -> Observe -> Promote
+}

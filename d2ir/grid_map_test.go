@@ -135,13 +135,15 @@ steps: {
 }
 
 func TestGridMapGlobBudget(t *testing.T) {
-	ast, err := d2parser.Parse("test.d2", strings.NewReader("one; two\n*.grid-map: |\n a b c d e f g h i j k l m n o p\n|"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = Compile(ast, &CompileOptions{MaxGlobExpansion: 20})
-	if err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit") {
-		t.Fatalf("expected child declaration to consume glob budget, got %v", err)
+	for _, placement := range []string{"grid-map: | a b c d e f g h i j k l m n o p |", "layout: grid {map: | a b c d e f g h i j k l m n o p |}", "layout: ${setting}"} {
+		ast, err := d2parser.Parse("test.d2", strings.NewReader("vars.setting: grid {map: | a b c d e f g h i j k l m n o p |}\none; two\n*."+placement), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = Compile(ast, &CompileOptions{MaxGlobExpansion: 20})
+		if err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit") {
+			t.Fatalf("expected child declaration for %s to consume glob budget, got %v", placement, err)
+		}
 	}
 }
 
@@ -174,5 +176,68 @@ z: @template`, fstest.MapFS{"template.d2": {Data: []byte("grid-map: ${cells}")}}
 		if names := gridAreaNames(fieldAt(m, name).Map()); !slices.Equal(names, []string{"a", "b"}) {
 			t.Fatalf("grid in imported template %s has children %v", name, names)
 		}
+	}
+}
+
+func TestLayoutGridMapScopes(t *testing.T) {
+	t.Parallel()
+	for name, src := range map[string]string{
+		"nested":                  "g: {*.style.fill: red; layout: grid {map: | a b |}}",
+		"dotted":                  "g.*.style.fill: red; g.layout: grid; g.LAYOUT.MAP: | a b |",
+		"interpolation":           "vars.cell: b; g: {layout: grid {map: | a ${cell} |}; *.style.fill: red}",
+		"glob":                    "*.layout: grid {map: | a b |}; g; h; *.*.style.fill: red",
+		"spread":                  "g: {...${tmpl}; *.style.fill: red}; vars.tmpl: {layout: grid {map: | a b |}}",
+		"variable":                "vars.cells: | a b |; g: {layout: grid {map: ${cells}}; *.style.fill: red}",
+		"mixed variable":          "vars.setting: grid {map: | a b |}; g: {layout: ${setting}; layout.gap: 5; *.style.fill: red}",
+		"glob variable":           "vars.setting: grid {map: | a b |}; *.layout: ${setting}; g; *.*.style.fill: red",
+		"variable options spread": "vars.setting: {map: | a b |}; g: {layout: grid {...${setting}}; *.style.fill: red}",
+		"full layout variable":    "vars.setting: grid {map: | a b |}; g: {layout: ${setting}; *.style.fill: red}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := compileIRTest(t, src, nil)
+			g := fieldAt(m, "g").Map()
+			if names := gridAreaNames(g); !slices.Equal(names, []string{"a", "b"}) {
+				t.Fatalf("unexpected children %v", names)
+			}
+			if fieldAt(m, "a") != nil || fieldAt(g, "layout", "a") != nil {
+				t.Fatal("grid-map children escaped their container")
+			}
+			assertLazyGlobScalar(t, g, "red", "b", "style", "fill")
+			n := 0
+			for _, ref := range fieldAt(g, "b").References {
+				if ref.Primary() {
+					n++
+				}
+			}
+			if n != 1 {
+				t.Fatalf("b has %d declarations, want one", n)
+			}
+		})
+	}
+}
+
+func TestLayoutGridMapInheritance(t *testing.T) {
+	t.Parallel()
+	m := compileIRTest(t, `
+vars.cells: | a b |
+classes.tiles.layout: grid {map: | x y |}
+"layout".map: | p q |
+legacy.grid-map: | a b |
+rack: @base
+rack.b: null
+steps: {add: {rack.layout.map: | a c |}}
+*: {&layout: grid; style.fill: red}
+`, fstest.MapFS{"base.d2": {Data: []byte("layout: grid {map: ${cells}}")}})
+	for _, name := range []string{"rack", "legacy"} {
+		assertLazyGlobScalar(t, m, "red", name, "style", "fill")
+	}
+	if got := gridAreaNames(fieldAt(m, "rack").Map()); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("resolved map recreated a deleted child or leaked a step: %v", got)
+	}
+	if got := gridAreaNames(fieldAt(m, "steps", "add", "rack").Map()); !slices.Equal(got, []string{"a", "c"}) {
+		t.Fatalf("step lost the imported cell or the new cell: %v", got)
+	}
+	if fieldAt(m, "classes", "tiles", "x") != nil || fieldAt(m, "p") != nil {
+		t.Fatal("expanded cells outside a layout declaration")
 	}
 }

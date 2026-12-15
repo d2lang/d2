@@ -212,7 +212,12 @@ to another branch, a sequence message or a legend entry.
 
 `direction` at the top sets the flow: `right`, `down`, `left` or `up`.
 
-Choose the layout engine in the `render` call, or in the source:
+Use `layout` at the top level or inside a container. Omit it for `auto`.
+Use `hierarchical` to force ranks, `orthogonal` for regular TALA placement,
+or `grid` to fill cells in order. A container can also have a shape such as
+`package`. Quote the name `"layout"` when it identifies a node.
+
+Hierarchical and orthogonal modes select TALA. You can also choose an engine in the `render` call or in the source.
 
 ```d2
 vars: {
@@ -240,17 +245,18 @@ A grid:
 
 ```d2
 regions: "Regions" {
-  grid-columns: 3
+  layout: grid {columns: 3}
   us: "us-east-1"
   eu: "eu-west-1"
   ap: "ap-south-1"
 }
 ```
 
-Use `grid-map` to place objects explicitly. Each line is a row. Repeat a name to span a rectangle and use `_` for an empty cell. The map declares its children and determines both dimensions. Omit `grid-rows` and `grid-columns`. D2 sizes the cells from their contents.
+Use `layout.map` to place objects explicitly. Each line is a row. Repeat a name to span a rectangle and use `_` for an empty cell. The map declares its children and determines both dimensions. Omit `rows`, `columns` and `flow`. D2 sizes the cells from their contents.
 
 ```d2
-grid-map: |
+layout: grid
+layout.map: |
   Web  Mobile  Logs
   API  API     Logs
   DB   _       Logs
@@ -359,6 +365,7 @@ layers: {
 
 ```d2
 a -> b
+
 scenarios: {
   failover: {
     b.style.opacity: 0.3
