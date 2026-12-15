@@ -436,7 +436,7 @@ not part of block string
 		{
 			name: "edge_group_value",
 			text: `
-q.(x -> y).z: (rawr)
+q.(x -> y)[0].z: (rawr)
 `,
 		},
 		{
