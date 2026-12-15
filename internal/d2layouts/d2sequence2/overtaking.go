@@ -2,6 +2,7 @@ package sequencediagram
 
 import (
 	"math"
+	"math/bits"
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/label"
@@ -44,6 +45,10 @@ func (d *diagram) collectFlightPeers(arrivals []pendingArrival, maxCaption float
 				prev.flightPeers = append(prev.flightPeers, it)
 			}
 		}
+		// A retry can double the lane width. Allow one more retry
+		// per doubling of the number of competing captions at this
+		// dispatch. A long run of short, separate messages stays cheap.
+		d.reflowLimit = max(d.reflowLimit, 1+bits.Len(uint(len(it.flightPeers))))
 	}
 }
 

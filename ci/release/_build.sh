@@ -181,7 +181,7 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49305000}
 # The corresponding sequence changes bring the macOS/amd64 archive
 # from 20,349,451 to 20,417,504 bytes with libdeflate-gzip 1.26.
 # The same paired builds with libdeflate-gzip 1.26 take the macOS/amd64
-# archive from 20,421,466 to 20,431,879 bytes.
+# archive from 20,421,471 to 20,430,069 bytes.
 MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20436000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \

@@ -168,7 +168,7 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 		if pair.next.object != nil {
 			left, right := i, j
 			i, j, extra = d.eventSpacing(pair, first, left, right, limit)
-			if extra > 0 && pass < maxReflows && first.HasLabel() && d.canFlipFlight(pair) {
+			if extra > 0 && pass < d.reflowLimit && first.HasLabel() && d.canFlipFlight(pair) {
 				it := pair.flight
 				it.captionBelow = true
 				d.positionMessageLabel(it)
@@ -184,7 +184,7 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 					d.positionMessageLabel(it)
 				}
 			}
-			if extra == limit || extra > 0 && pass == maxReflows {
+			if extra == limit || extra > 0 && pass == d.reflowLimit {
 				return false, timelineError(pair.next.key, "sequence event overlaps a message in flight. Move the event farther from the wire or change the message height")
 			}
 		} else if _, end := pair.next.edge.SequenceEndpoints(); end.SequenceLifetimeEvent() == "delete" {
@@ -210,15 +210,15 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 			from, _ := e.SequenceEndpoints()
 			start, _ := pair.next.edge.SequenceEndpoints()
 			extra = crossingSpacing(first, second, start == from, limit)
-			if start == from && pass < maxReflows && extra > limit/2 {
+			if start == from && pass < d.reflowLimit && extra > limit/2 {
 				// A wider run also frees new positions along the wire.
 				extra = limit / 2
 			}
-			if extra == limit && pass < maxReflows && packTurn(pair.flight, pair.next, first, second) {
+			if extra == limit && pass < d.reflowLimit && packTurn(pair.flight, pair.next, first, second) {
 				adjusted = true
 				continue
 			}
-			if extra == limit || extra > 0 && pass == maxReflows {
+			if extra == limit || extra > 0 && pass == d.reflowLimit {
 				return false, timelineError(pair.next.key, "crossed messages overlap a caption or arrowhead. Leave more time between endpoints or move a caption")
 			}
 		}

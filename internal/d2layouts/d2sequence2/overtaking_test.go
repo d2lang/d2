@@ -128,6 +128,25 @@ App -> Store: PartD {height: 40}`, [][2]int{{0, 297}, {86, 106}, {120, 140}, {18
 	}
 }
 
+func TestDenseOvertakingRun(t *testing.T) {
+	// All nine messages pass through one point. Separate the captions
+	// by widening the lanes without spreading the sends or receipts.
+	const parts = 9
+	var src strings.Builder
+	var times [][2]int
+	for i := range parts {
+		h := 100 * (parts - i)
+		times = append(times, [2]int{50 * i, 50*i + h})
+		fmt.Fprintf(&src, "App -> Store: Job%03d {height: %d", i, h)
+		if i+1 != parts {
+			fmt.Fprintf(&src, "; vertical-gap: %d", 50-h)
+		}
+		src.WriteString("}\n")
+	}
+	src.WriteString("Store -> App: Saved")
+	checkDeliveryRun(t, compile(t, src.String()), times)
+}
+
 func TestOvertakingSharedReceipt(t *testing.T) {
 	for _, order := range []string{"App; Store; Backup", "Backup; Store; App"} {
 		g := compile(t, order+`

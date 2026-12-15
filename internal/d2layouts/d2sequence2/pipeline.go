@@ -32,7 +32,7 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 		if separated(&upper, &lower, turn) {
 			continue
 		}
-		if pass == maxReflows {
+		if pass == d.reflowLimit {
 			if turn {
 				return false, timelineError(it.key, "immediate replies overlap. Increase the message height or leave more time between replies")
 			}

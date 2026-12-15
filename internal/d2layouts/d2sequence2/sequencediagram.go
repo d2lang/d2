@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	maxReflows           = 3
+	defaultReflowLimit   = 3
 	padding              = 24.
 	framePadding         = 10.
 	defaultHorizontalGap = 16.
@@ -114,6 +114,7 @@ type diagram struct {
 	timeline                                          []*item
 	duringFlight                                      []flightPair
 	hasOvertakes                                      bool
+	reflowLimit                                       int
 	emptySpans                                        map[*d2graph.Object]float64
 	frameTop, frameBottom                             map[*d2graph.Object]float64
 	frameTitleGap                                     map[*d2graph.Object]float64
@@ -135,7 +136,7 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 		return err
 	}
 	d := &diagram{
-		graph: g, laneStep: step,
+		graph: g, laneStep: step, reflowLimit: defaultReflowLimit,
 		owner: make(map[*d2graph.Object]*d2graph.Object),
 		rank:  make(map[*d2graph.Object]int), depth: make(map[*d2graph.Object]int),
 		emptySpans: make(map[*d2graph.Object]float64),
@@ -184,7 +185,7 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 		if err != nil {
 			return err
 		}
-		if pass == maxReflows {
+		if pass == d.reflowLimit {
 			break
 		}
 		// Measure the frame before checking pinned text and neighboring
