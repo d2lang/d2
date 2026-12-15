@@ -138,7 +138,8 @@ func drawRoutePoint(rd RouteDrawer, x, y int, sx, sy float64, segmentIndex, rout
 			drawEndpointLabel(rd, &conn, conn.DstLabel.Label, true, int(cx), int(cy), sx)
 		}
 		if conn.DstArrow != d2target.NoArrowhead {
-			return drawArrowhead(rd, x, y, sx, sy, arrows), true
+			mark := arrowGlyph(&conn, conn.DstArrow, sx, sy, arrows)
+			return drawArrowhead(rd, x, y, sx, sy, mark), true
 		}
 	}
 	if segmentIndex == 1 && x == int(math.Round(ax)) && y == int(math.Round(ay)) {
@@ -146,8 +147,7 @@ func drawRoutePoint(rd RouteDrawer, x, y int, sx, sy float64, segmentIndex, rout
 			drawEndpointLabel(rd, &conn, conn.SrcLabel.Label, false, int(ax), int(ay), sx)
 		}
 		if conn.SrcArrow != d2target.NoArrowhead {
-			arrowKey := fmt.Sprintf("%d%d", geo.Sign(sx)*-1, geo.Sign(sy)*-1)
-			canvas.Set(x, y, arrows[arrowKey])
+			canvas.Set(x, y, arrowGlyph(&conn, conn.SrcArrow, -sx, -sy, arrows))
 			return Point{X: x, Y: y}, true
 		}
 	}
@@ -219,9 +219,17 @@ func drawHorizontalSegment(ctx context.Context, rd RouteDrawer, x, y int, sx flo
 	}
 }
 
-func drawArrowhead(rd RouteDrawer, x, y int, sx, sy float64, arrows map[string]string) Point {
+// A sequence cross can stop in transit or reach the actor. Choose the
+// mark per endpoint so the other end of a two-way call keeps its arrow.
+func arrowGlyph(conn *d2target.Connection, head d2target.Arrowhead, sx, sy float64, arrows map[string]string) string {
+	if conn.SequenceLost || conn.SequenceRole == "message" && head == d2target.CrossArrowhead {
+		return "X"
+	}
+	return arrows[fmt.Sprintf("%d%d", geo.Sign(sx), geo.Sign(sy))]
+}
+
+func drawArrowhead(rd RouteDrawer, x, y int, sx, sy float64, mark string) Point {
 	canvas := rd.GetCanvas()
-	arrowKey := fmt.Sprintf("%d%d", geo.Sign(sx), geo.Sign(sy))
 
 	// Check if we're about to place arrow on a shape boundary character
 	if canvas.IsInBounds(x, y) &&
@@ -233,7 +241,7 @@ func drawArrowhead(rd RouteDrawer, x, y int, sx, sy float64, arrows map[string]s
 			x, y = arrowX, arrowY
 		}
 	}
-	canvas.Set(x, y, arrows[arrowKey])
+	canvas.Set(x, y, mark)
 	return Point{X: x, Y: y}
 }
 
