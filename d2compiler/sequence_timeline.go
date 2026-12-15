@@ -2,12 +2,14 @@ package d2compiler
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/internal/sequencetiming"
 )
 
-func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2graph.Edge) {
+func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2graph.Edge, base *d2graph.Graph) {
 	d2graph.ResolveSequenceLifetimes(edges)
 	var events, spans, frames []*d2graph.Object
 	lanes := make(map[*d2graph.Object]int)
@@ -33,11 +35,13 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 	visit(diagram)
 	lifetimes := sequenceLifetimes(spans)
 	last := make(map[*d2graph.Object]int)
-	var previous *d2graph.Object
-	var share bool
-	type interval struct{ left, right int }
-	var row []interval
-	for i, it := range d2graph.SequenceTimeline(edges, events, spans, frames) {
+	timeline := d2graph.SequenceTimeline(edges, events, spans, frames)
+	if c.warn != nil && (len(events) > 0 || (len(spans) > 0 && len(frames) > 0)) {
+		c.warnReusedSequenceIDs(timeline, events)
+	}
+	c.resolveSharedNotes(timeline, lanes, base)
+	assignBranchNumbers(timeline, frames)
+	for i, it := range timeline {
 		for f := it.Frame; f != nil && f != diagram; f = f.Parent {
 			if end, ok := last[f]; ok && i > end+1 {
 				kind := "edge-group"
@@ -49,86 +53,78 @@ func (c *compiler) validateSequenceTimeline(diagram *d2graph.Object, edges []*d2
 			}
 			last[f] = i
 		}
-		if !share || previous != it.Frame {
-			row = row[:0]
-		}
-		previous, share = it.Frame, false
-		if it.Gap != nil {
-			n, err := strconv.Atoi(it.Gap.Value)
-			share = err == nil && n == 0
-		}
-		// Empty frames reserve a row of their own on both sides of the border.
-		if o := it.Object; o != nil && (o.IsSequenceDiagramGroup() || o.IsSequenceDiagramBranch()) {
-			row = row[:0]
-			continue
-		}
-
-		// A message may meet another message at a participant. Only shared
-		// wire segments collide. An event occupies the participant itself.
-		var current interval
-		var descends bool
-		if it.Edge != nil {
-			src, dst := it.Edge.Src.SequenceDiagramActor(), it.Edge.Dst.SequenceDiagramActor()
-			left, right := 2*lanes[src], 2*lanes[dst]
-			self := left == right
-			if self {
-				right++ // A self-call projects to the right of its participant.
-				descends = true
-			} else if h := it.Edge.HeightAttr; h != nil && it.Edge.SrcArrow != it.Edge.DstArrow {
-				n, _ := strconv.Atoi(h.Value)
-				if n < 0 {
+		if e := it.Edge; e != nil {
+			sender, receiver := e.SequenceEndpoints()
+			src, dst := sender.SequenceDiagramActor(), receiver.SequenceDiagramActor()
+			if h := e.HeightAttr; h != nil && src != dst && e.SrcArrow != e.DstArrow {
+				if n, _ := strconv.Atoi(h.Value); n < 0 {
 					if c.isImplicitScalar(h) {
-						it.Edge.HeightAttr = nil
+						e.HeightAttr = nil
 					} else {
 						c.errorf(h.MapKey, "sequence message height must be a non-negative integer: %#v", h.Value)
 					}
 				}
-				descends = n > 0
 			}
-			current = interval{min(left, right), max(left, right)}
 			if len(lifetimes) != 0 {
-				sender, receiver, target := src, dst, it.Edge.Dst
-				if it.Edge.SrcArrow {
-					sender, receiver, target = dst, src, it.Edge.Src
+				if src != dst {
+					c.checkSequenceLifetime(lifetimes[src], src, "", it)
 				}
-				if sender != receiver {
-					c.checkSequenceLifetime(lifetimes[sender], sender, "", it)
-				}
-				event := target.SequenceLifetimeEvent()
-				c.checkSequenceLifetime(lifetimes[receiver], receiver, event, it)
-				// A header or deletion cross occupies the participant itself.
-				// A self-delete's cross lands on the lower return leg, so
-				// another message can still meet its outgoing leg here.
-				if event != "" && !self {
-					if 2*lanes[receiver] == current.left {
-						current.left--
-					} else {
-						current.right++
-					}
-				}
+				c.checkSequenceLifetime(lifetimes[dst], dst, receiver.SequenceLifetimeEvent(), it)
 			}
-		} else if it.Object.IsSequenceDiagramCheckpoint() {
-			current = interval{-1, 2*len(lanes) + 1}
-		} else {
+		} else if len(lifetimes) != 0 && !it.Object.IsSequenceDiagramCheckpoint() && !it.Object.IsSequenceDiagramGroup() && !it.Object.IsSequenceDiagramBranch() {
 			actor := it.Object.SequenceDiagramActor()
-			if len(lifetimes) != 0 {
-				c.checkSequenceLifetime(lifetimes[actor], actor, "", it)
+			c.checkSequenceLifetime(lifetimes[actor], actor, "", it)
+		}
+	}
+	sequencetiming.Check(timeline, lanes, nil, func(key *d2ast.Key, message string) {
+		c.errorf(key, "%s", message)
+	})
+}
+
+// Resolve omitted labels while we can still distinguish them from explicit
+// labels equal to the page ID. Each new page must extend one end of the run.
+func (c *compiler) resolveSharedNotes(items []d2graph.SequenceItem, lanes map[*d2graph.Object]int, base *d2graph.Graph) {
+	var first *d2graph.SequenceItem
+	var inherited sequenceNoteSource
+	var left, right int
+	for i := range items {
+		it := &items[i]
+		o := it.Object
+		if o == nil || !o.Parent.IsSequenceDiagramActor() || !o.IsSequenceDiagramNote() {
+			first = nil
+			continue
+		}
+		lane := lanes[o.Parent]
+		source := c.inheritedSequenceNote(base, o)
+		promote := source.page != nil && source != inherited
+		if promote || c.hasExplicitLabel(&o.Attributes) {
+			if promote {
+				// The first remaining lane becomes the page. A later step
+				// can hide this lane too, or restore the original page.
+				c.inheritSequenceNote(o, source.page)
+				c.sequenceNoteSources[o] = sequenceNoteSource{source.origin, o}
 			}
-			lane := 2 * lanes[actor]
-			current = interval{lane, lane}
+			inherited = source
+			first, left, right = it, lane, lane
+			continue
 		}
-		for _, other := range row {
-			left, right := max(current.left, other.left), min(current.right, other.right)
-			if left < right || left == right && (current.left == current.right || other.left == other.right) {
-				c.errorf(it.Key, "sequence timeline items overlap on a shared row; give them separate rows or use disjoint participants")
-				break
-			}
+		// Keep independent content and interactions on their own page.
+		if first == nil || first.Object.Label.Value == "" || it.Frame != first.Frame ||
+			o.HasIcon() || o.Annotation != nil || hasTooltipContent(o) ||
+			!strings.EqualFold(o.IDVal, first.Object.IDVal) || (lane != left-1 && lane != right+1) {
+			first = nil
+			continue
 		}
-		if descends {
-			// The next item joins the arrival, below the other outgoing items.
-			row = row[:0]
+		o.SequenceNoteContinuation = true
+		if c.sequenceNoteSources == nil {
+			c.sequenceNoteSources = make(map[*d2graph.Object]sequenceNoteSource)
 		}
-		row = append(row, current)
+		head := c.sequenceNoteSources[first.Object]
+		if head.page == nil {
+			head = sequenceNoteSource{first.Object, first.Object}
+		}
+		c.sequenceNoteSources[o] = head
+		left, right = min(left, lane), max(right, lane)
 	}
 }
 

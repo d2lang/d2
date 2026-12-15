@@ -127,6 +127,49 @@ api.work.io -> client: Done`)
 	}
 }
 
+func TestActivationCaptionClearsWideNestedBar(t *testing.T) {
+	const start = "App; Shop\nShop.cart: Checkout"
+	const calls = `
+Shop.cart.tax: Calculate sales tax {label.near: top-left}
+App -> Shop.cart: Pay
+App -> Shop.cart.tax: Estimate
+Shop.cart.tax -> App: $6.80
+Shop.cart -> App: Total`
+	g := compile(t, start+calls)
+	caption := checkActivationCaption(t, g, "Shop.cart", label.OutsideRightBottom)
+	if caption.Overlaps(*obj(t, g, "Shop.cart.tax").Box) {
+		t.Fatal("nested bar covers the parent caption")
+	}
+	checkActivationCaption(t, g, "Shop.cart.tax", label.InsideTopLeft)
+	pinned := compile(t, start+" {label.near: outside-right-center}"+calls)
+	pinnedBox := checkActivationCaption(t, pinned, "Shop.cart", label.OutsideRightMiddle)
+	if pinnedBox.Overlaps(*obj(t, pinned, "Shop.cart.tax").Box) {
+		t.Fatal("nested bar covers the pinned caption")
+	}
+	// Only the pinned midpoint needs extra space. Automatic placement
+	// should keep the same rows as an unlabeled parent.
+	original := messages(compile(t, "App; Shop"+calls))
+	for i, e := range messages(g) {
+		if e.Route[0].Y != original[i].Route[0].Y {
+			t.Fatalf("clearing the parent caption moved %q", e.Label.Value)
+		}
+	}
+}
+
+func TestActivationCaptionWhenNestedBarOccupiesBothEnds(t *testing.T) {
+	g := compile(t, `App; Shop
+Shop.cart: Checkout
+Shop.cart.tax: Calculate sales tax {label.near: top-left}
+App -> Shop.cart.tax: Estimate
+Shop.cart.tax -> App: $6.80
+App -> Shop: Confirm`)
+	caption := checkActivationCaption(t, g, "Shop.cart", label.OutsideRightBottom)
+	tax := obj(t, g, "Shop.cart.tax")
+	if caption.TopLeft.Y < tax.TopLeft.Y+tax.Height+label.PADDING {
+		t.Fatal("caption does not clear the nested bar")
+	}
+}
+
 func TestDeepActivationCaptionClearsMessageLegs(t *testing.T) {
 	g := compile(t, `client; api; db
 api.work: Loading account
@@ -197,11 +240,13 @@ func TestActivationCaptionClearsRepeatedHeadersAndEvents(t *testing.T) {
 				t.Fatal("timeline item covers activation caption")
 			}
 			pinned := compile(t, begin+" {label.near: outside-right-center}"+end)
-			if *obj(t, pinned, "api.job").LabelPosition != label.OutsideRightMiddle.String() {
-				t.Fatal("explicit caption placement was ignored")
+			labelBox := checkActivationCaption(t, pinned, "api.job", label.OutsideRightMiddle)
+			if labelBox.Overlaps(*obj(t, pinned, "api.here").Box) {
+				t.Fatal("timeline item covers pinned activation caption")
 			}
-			if g.Root.Height != pinned.Root.Height || len(g.Objects) != len(pinned.Objects) {
-				t.Fatal("repositioning a caption should not add rows or duplicate headers")
+			baseline := compile(t, begin+" {label.near: outside-right-top}"+end)
+			if g.Root.Height != baseline.Root.Height || len(g.Objects) != len(pinned.Objects) {
+				t.Fatal("switching ends should not add space or duplicate headers")
 			}
 		})
 	}

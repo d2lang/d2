@@ -5,6 +5,7 @@ import (
 
 	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 const (
@@ -36,6 +37,23 @@ func pageInnerBox(s *shape) *geo.Box {
 		width -= pageCornerWidth
 	}
 	return geo.NewBox(s.Box.TopLeft.Copy(), width, s.Box.Height)
+}
+
+// PageNoteLabelBox keeps a top-aligned caption below a sequence note's
+// folded corner when its text would run into the fold. Short pages
+// already reserve the entire right column in pageInnerBox.
+func PageNoteLabelBox(page Shape, pos label.Position, width, height float64) *geo.Box {
+	box := page.GetInnerBox()
+	switch pos {
+	case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight:
+		at := pos.GetPointOnBox(box, label.PADDING, width, height)
+		fold := box.TopLeft.X + page.GetBox().Width - pageCornerWidth
+		if at.X+width > fold && box.Height >= pageCornerHeight+height+label.PADDING {
+			box.TopLeft.Y += pageCornerHeight
+			box.Height -= pageCornerHeight
+		}
+	}
+	return box
 }
 
 func pageOuterPath(box *geo.Box) *svg.SvgPathContext {

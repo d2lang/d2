@@ -2,6 +2,7 @@ package sequencediagram_test
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2exporter"
@@ -10,6 +11,46 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
+
+func TestFrameTitleRespectsNeighboringLifelines(t *testing.T) {
+	const lanes = "App; API; DB; Log\nApp -> API: List\n"
+	const audit = "\nAPI -> Log: Audit"
+	ref := compile(t, lanes+"API -> DB: Read"+audit)
+	g := compile(t, lanes+"check: Check inventory at all pickup locations {shape: edge-group; API -> DB: Read}"+audit)
+	frame := obj(t, g, "check")
+	for _, id := range []string{"App", "API", "DB", "Log"} {
+		if obj(t, g, id).Center().X != obj(t, ref, id).Center().X {
+			t.Fatalf("title fits in the existing space but moved %s", id)
+		}
+	}
+	a, b := obj(t, g, "API"), obj(t, g, "DB")
+	if frame.Center().X != (a.TopLeft.X+b.TopLeft.X+b.Width)/2 {
+		t.Errorf("title not centered on participating headers: %v", frame.Box)
+	}
+	// Neither side alone has enough room. Include a frame inside a
+	// branch to check that the outermost border clears both neighbors.
+	long := strings.Repeat("Availability at the pickup location ", 4)
+	for _, src := range []string{
+		"check: " + long + "{shape: edge-group; API -> DB: Read}",
+		"check: {shape: edge-group {branched: true}; hit: " + long + "{DB -> API: Yes}; miss: {DB -> API: No}}",
+		"check: {shape: edge-group; sub: " + long + "{shape: edge-group; API -> DB: Read}}",
+		"check: " + long + "{shape: edge-group; API -> API: Inspect}",
+	} {
+		g := compile(t, lanes+src+audit)
+		finiteBounds(t, g)
+		frame := obj(t, g, "check")
+		next := obj(t, g, "Log")
+		if strings.Contains(src, "Inspect") {
+			next = obj(t, g, "DB")
+		}
+		if frame.TopLeft.X <= obj(t, g, "App").Center().X || frame.TopLeft.X+frame.Width >= next.Center().X {
+			t.Fatalf("frame %v includes unrelated lifeline in %s", frame.Box, src)
+		}
+		if frame.Width < float64(frame.LabelDimensions.Width)+20 {
+			t.Fatalf("missing title inset in %s", src)
+		}
+	}
+}
 
 func TestFrameCaptionOverlaysActiveBarAndEmptyBranchUsesSiblingLanes(t *testing.T) {
 	g := compile(t, `a: Client; b: Service; c; d

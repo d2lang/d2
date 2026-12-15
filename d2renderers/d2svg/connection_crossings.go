@@ -153,7 +153,7 @@ func (v crossingViewport) canClip(gaps []d2target.ConnectionGap) bool {
 		start = func(g d2target.ConnectionGap) float64 { return g.Center.Y - g.Radius }
 	}
 	sorted := slices.Clone(gaps)
-	xsort.Func(sorted, func(a, b d2target.ConnectionGap) int { return cmp.Compare(start(a), start(b)) })
+	xsort.SharedFunc(sorted, func(a, b d2target.ConnectionGap) int { return cmp.Compare(start(a), start(b)) })
 	budget := 16 * len(sorted)
 	for i, a := range sorted {
 		end := start(a) + 2*a.Radius
