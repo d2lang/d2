@@ -40,6 +40,7 @@ type flight struct {
 
 type flightBend struct {
 	track             int     // One-based column of an out-of-order run, counted from the receiver.
+	separate          bool    // A simultaneous receipt crosses the dispatch on this column.
 	elbow, caption    float64 // insets from the receiver and caption center
 	advance, at, lead float64 // optional extra step to reuse columns on long pipelines
 }
@@ -373,7 +374,7 @@ func (a *ASCIIartist) planSequenceGrid(yOffset int, br *d2target.Point) map[int]
 			p, q = q, p
 			sender = c.Dst
 		}
-		if arrivals[arrival{*p, q.X < p.X}] {
+		if bends[i].separate || arrivals[arrival{*p, q.X < p.X}] {
 			turns[i] = p.Y
 			// The outgoing leg will occupy the next row. Keep a later
 			// arrival there from looking simultaneous with the response.
@@ -549,7 +550,10 @@ func (a *ASCIIartist) overtakingTracks(run []flight, rows gridGaps, bends map[in
 			occupied = append(occupied, 0)
 		}
 		occupied[col] = f.to.Y
-		bends[f.index] = flightBend{track: col + 1}
+		// On reuse, a delivery turning farther from the receiver
+		// can occupy part of this send's horizontal leg. Give that
+		// send the next text row, just like an immediate reply.
+		bends[f.index] = flightBend{track: col + 1, separate: slices.Contains(occupied[col+1:], f.from.Y)}
 		times = append(times, f.from.Y, f.to.Y)
 	}
 	// Rounding a later dispatch onto a receipt can join their horizontal
