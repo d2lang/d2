@@ -388,8 +388,15 @@ func (d *diagram) clearSpanCaptions() bool {
 			changed = true
 		}
 		reserved[owner] = append(reserved[owner], box)
-		if !clear && (chosen == label.OutsideRightMiddle || chosen == label.OutsideLeftMiddle) {
+		if clear {
+			continue
+		}
+		if chosen == label.OutsideRightMiddle || chosen == label.OutsideLeftMiddle {
 			conflicts = append(conflicts, conflict{s, box})
+		} else if d.clearEndCaption(s, obstacles) {
+			// An event or checkpoint can block both midpoints. The
+			// remaining end must still clear its own message.
+			changed = true
 		}
 	}
 	if len(conflicts) == 0 {
@@ -415,7 +422,7 @@ func (d *diagram) clearSpanCaptions() bool {
 	return changed
 }
 
-// A caption pinned to the top or bottom of a bar must clear its
+// A caption at the top or bottom of a bar must clear its
 // first or last message. Stretch that end of the activation and
 // reserve the same amount of space outside the row.
 func (d *diagram) clearEndCaption(s *d2graph.Object, obstacles []captionObstacle) bool {
