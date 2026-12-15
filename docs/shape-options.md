@@ -25,6 +25,7 @@ Each sequence diagram can choose how to number messages and repeat actors.
 | `sequence-diagram` | `numbered` | `paired`, `filled`, `tinted`, `inline`, `true`, `false` | `paired` | Number arrows in timeline order, skipping `--` waits. `true` selects `paired` and `false` hides numbers. |
 | `sequence-diagram` | `mirrored` | `true`, `false` | `false` | Repeat the participant headers at the bottom. |
 | `edge-group` | `branched` | `true`, `false` | `false` | Divide a frame into named alternatives. |
+| `edge-group` | `numbered` | `true`, `false` | `false` | In a branched frame, start alternatives at the same step and add letters such as `2a` and `2b`. The diagram controls the number style. |
 
 Other shapes use the same convention with different value types. An image
 accepts `shape.src`, `shape.fit` and `shape.position`. A SQL table accepts an
@@ -81,7 +82,7 @@ and SQL column references keep their own endpoint syntax.
 
 ### Layout and tooling
 
-TALA, Dagre and ELK place the owning shapes. D2 then places the ports on
+TALA and ELK place the owning shapes. D2 then places the ports on
 their boundaries and routes the connections. A wire to a child uses the
 inner face. A wire from outside uses the outer face. Wires sharing a port
 can share a segment. Crossings can still occur, particularly with fixed

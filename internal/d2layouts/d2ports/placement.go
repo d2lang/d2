@@ -11,12 +11,14 @@ import (
 )
 
 type host struct {
-	node       *d2graph.Object
-	body       *scope
-	sides      map[string][]*pin
-	header     float64
-	titleWidth float64
-	reserve    geo.Spacing
+	node        *d2graph.Object
+	body        *scope
+	sides       map[string][]*pin
+	header      float64
+	titleWidth  float64
+	reserve     geo.Spacing
+	crossedBank bool               // Facing banks are permuted or point away from each other.
+	sharedSpan  map[string]float64 // Common face lengths for a TALA pipeline only.
 }
 
 type pin struct {
@@ -24,6 +26,9 @@ type pin struct {
 	side            string
 	inside, outside []*d2graph.Object
 	balance         int
+	index           int     // slot within this side of the owner
+	lane            float64 // normal coordinate of a proposed turn
+	hasLane         bool
 	labelW, labelH  float64
 }
 
@@ -57,6 +62,20 @@ func (p *plan) collect(g *d2graph.Graph) {
 	for _, e := range g.Edges {
 		for _, src := range []bool{true, false} {
 			a, b := e.Src, e.Dst
+			if e.SrcEdge != nil {
+				// A port on the other end needs a concrete peer to
+				// estimate its side and reserve label clearance.
+				if src {
+					continue
+				}
+				a = branchPeer(e, true)
+			}
+			if e.DstEdge != nil {
+				if !src {
+					continue
+				}
+				b = branchPeer(e, false)
+			}
 			if !src {
 				a, b = b, a
 			}
@@ -93,7 +112,7 @@ func (p *plan) collect(g *d2graph.Graph) {
 			continue
 		}
 		flow := "bottom"
-		for ancestor := o.Parent; ancestor != nil; ancestor = ancestor.Parent {
+		for ancestor := o; ancestor != nil; ancestor = ancestor.Parent {
 			switch ancestor.Direction.Value {
 			case "left", "right":
 				flow = ancestor.Direction.Value
@@ -117,6 +136,7 @@ func (p *plan) collect(g *d2graph.Graph) {
 					pin.side = opposite(flow)
 				}
 			}
+			pin.index = len(h.sides[pin.side])
 			h.sides[pin.side] = append(h.sides[pin.side], pin)
 		}
 	}
@@ -133,26 +153,33 @@ func (pin *pin) size() (float64, float64) {
 	}
 }
 
+// footprint includes the label and marker, measured normal to and
+// along the face. Both sizing and placement use these extents.
+func (pin *pin) footprint() (depth, span float64) {
+	w, ht := pin.size()
+	labelW, labelH := float64(pin.node.LabelDimensions.Width), float64(pin.node.LabelDimensions.Height)
+	if !lateral(pin.side) {
+		w, ht = ht, w
+		labelW, labelH = labelH, labelW
+	}
+	depth = w / 2
+	if pin.node.Port.Marker != "tab" && pin.node.HasLabel() {
+		depth += labelW + 6
+		if len(pin.inside) > 0 {
+			ht += 2 * (labelH + 5)
+		} else {
+			ht = max(ht, labelH)
+		}
+	}
+	return depth, ht
+}
+
 // Measure the along-side span and the space occupied inside the boundary.
 func (h *host) measureSide(side string) (span, inset float64) {
 	ports := h.sides[side]
 	var pitch float64
 	for _, pin := range ports {
-		w, ht := pin.size()
-		labelW, labelH := float64(pin.node.LabelDimensions.Width), float64(pin.node.LabelDimensions.Height)
-		if !lateral(side) {
-			w, ht = ht, w
-			labelW, labelH = labelH, labelW
-		}
-		depth := w / 2
-		if pin.node.Port.Marker != "tab" && pin.node.HasLabel() {
-			depth += labelW + 6
-			if len(pin.inside) > 0 {
-				ht += 2 * (labelH + 5)
-			} else {
-				ht = max(ht, labelH)
-			}
-		}
+		depth, ht := pin.footprint()
 		inset = max(inset, depth+16)
 		pitch = max(pitch, ht+20)
 		// A wire between two others needs room for its caption on
@@ -161,7 +188,12 @@ func (h *host) measureSide(side string) (span, inset float64) {
 			if lateral(side) {
 				pitch = max(pitch, min(84, pin.labelH+20))
 			} else {
-				pitch = max(pitch, min(160, pin.labelW+20))
+				limit := 160.0
+				if h.sharedSpan != nil {
+					// The pipeline can make room on both sides of a vertical link.
+					limit = 256
+				}
+				pitch = max(pitch, min(limit, pin.labelW+20))
 			}
 		}
 		// Reserve space for a neighboring box to line up with the port.
@@ -170,9 +202,9 @@ func (h *host) measureSide(side string) (span, inset float64) {
 				continue
 			}
 			if lateral(side) {
-				pitch = max(pitch, min(84, peer.Height+28))
+				pitch = max(pitch, min(84, peer.Height+terminalGap))
 			} else {
-				pitch = max(pitch, min(160, peer.Width+28))
+				pitch = max(pitch, min(160, peer.Width+terminalGap))
 			}
 		}
 	}
@@ -205,10 +237,15 @@ func (h *host) measure(o *d2graph.Object) {
 	}
 	w := max(o.Width, float64(o.LabelDimensions.Width)+48, t, b, left+innerW+right+40, 144)
 	ht := max(o.Height, max(l, r)+h.header+12, innerH+top+bottom+h.header)
+	if h.body == nil && o.HasIcon() {
+		iconSz := float64(d2target.MAX_ICON_SIZE)
+		w = max(w, left+right+iconSz+24)
+		ht = max(ht, top+bottom+h.header+iconSz+24)
+	}
 	if h.body == nil && t+b > 0 {
 		if l+r > 0 {
 			w = max(w, left+right+float64(o.LabelDimensions.Width)+32)
-			ht = max(ht, max(l, r)+top+bottom)
+			ht = max(ht, max(l, r)+h.header+top+bottom)
 		}
 		ht = max(ht, top+bottom+float64(o.LabelDimensions.Height)+24)
 		// A centered title needs clearance on both sides even when
@@ -234,6 +271,15 @@ func (h *host) measure(o *d2graph.Object) {
 			ht = max(ht, 2*(top+bottom)+contentH)
 			w = max(w, 2*max(t, b))
 		}
+		if len(h.sides["top"]) == 1 || len(h.sides["bottom"]) == 1 {
+			hasVisibleTB := func(pins []*pin) bool {
+				return len(pins) == 1 && (pins[0].node.HasLabel() || pins[0].node.Port.Marker == "tab")
+			}
+			if hasVisibleTB(h.sides["top"]) || hasVisibleTB(h.sides["bottom"]) {
+				w = max(w, 2*max(t, b))
+				ht = max(ht, 1.4*max(top+bottom, contentH)+40)
+			}
+		}
 		if h.body != nil {
 			w, ht = max(w, 2*(innerW+left+right)), max(ht, 2*(innerH+top+bottom+h.header))
 		}
@@ -242,27 +288,20 @@ func (h *host) measure(o *d2graph.Object) {
 		w, ht = max(w, ht), max(w, ht)
 	}
 	// Reserve the halves of tabs that protrude beyond the owner and
-	// space for parallel tracks. Keep explicit coordinates fixed.
-	if o.Left == nil && o.Top == nil {
+	// space for parallel tracks. Keep explicit coordinates and grid cells fixed.
+	gridCell := o.Parent != nil && o.Parent.IsGridDiagram()
+	// A TALA pipeline measures its own gaps between adjacent stages.
+	if h.sharedSpan == nil && o.Left == nil && o.Top == nil && !gridCell {
 		tracks := func(side string) float64 {
 			n := 0
-			var protrusion float64
 			for _, pin := range h.sides[side] {
-				if pin.node.Port.Marker == "tab" {
-					w, ht := pin.size()
-					if lateral(side) {
-						protrusion = max(protrusion, w/2)
-					} else {
-						protrusion = max(protrusion, ht/2)
-					}
-				}
 				for _, peer := range pin.outside {
 					if peer.Port != nil {
 						n++
 					}
 				}
 			}
-			return math.Ceil(protrusion) + min(120, 24*float64(max(0, n-1)))
+			return math.Ceil(h.tabProtrusion(side)) + min(120, 24*float64(max(0, n-1)))
 		}
 		r := geo.Spacing{Left: tracks("left"), Right: tracks("right"), Top: tracks("top"), Bottom: tracks("bottom")}
 		if o.Shape.Value == d2target.ShapeSquare {
@@ -282,6 +321,21 @@ func (h *host) measure(o *d2graph.Object) {
 	}
 }
 
+func (h *host) tabProtrusion(side string) float64 {
+	var protrusion float64
+	for _, pin := range h.sides[side] {
+		if pin.node.Port.Marker == "tab" {
+			w, ht := pin.size()
+			if lateral(side) {
+				protrusion = max(protrusion, w/2)
+			} else {
+				protrusion = max(protrusion, ht/2)
+			}
+		}
+	}
+	return protrusion
+}
+
 func (h *host) place() {
 	o := h.node
 	if o.Attributes.LabelPosition == nil && o.HasLabel() {
@@ -299,30 +353,15 @@ func (h *host) place() {
 		if len(pins) == 0 {
 			continue
 		}
-		base, length := o.TopLeft.X, o.Width
-		if side == "top" {
-			base += h.titleWidth
-			length -= h.titleWidth
-		}
-		if lateral(side) {
-			base, length = o.TopLeft.Y+h.header, o.Height-h.header
-			if h.body == nil && len(h.sides["top"]) > 0 && o.Shape.Value != d2target.ShapeDiamond {
-				_, top := h.measureSide("top")
-				_, bottom := h.measureSide("bottom")
-				base += top
-				length -= top + bottom
-			}
-		}
-		if o.Shape.Value == d2target.ShapeDiamond {
-			base, length = base+length/4, length/2
-		}
-		// Align a port with its internal peer whenever the order and
-		// minimum spacing of all the ports on this side permit it.
-		slots := make([]float64, len(pins))
+		base, length := h.slotRange(side)
+		// Solve monotonic port positions globally with PAVA (Pool Adjacent Violators)
+		// so downstream ports pulling up slide earlier ports up instead of bunching low.
+		n := len(pins)
 		span, _ := h.measureSide(side)
-		gap := min(length, span) / float64(len(pins))
+		gap := min(length, span) / float64(n)
+		desired := make([]float64, n)
 		for i, pin := range pins {
-			v := base + length*(float64(i)+.5)/float64(len(pins))
+			v := base + length*(float64(i)+.5)/float64(n)
 			if len(pin.inside) == 1 && (pin.inside[0].Port == nil || pin.inside[0].Parent != o) {
 				c := pin.inside[0].Center()
 				if lateral(side) {
@@ -331,18 +370,20 @@ func (h *host) place() {
 					v = c.X
 				}
 			}
-			lower := base + gap/2
-			if i > 0 {
-				lower = slots[i-1] + gap
-			}
-			slots[i] = max(lower, min(v, base+length-gap*(float64(len(pins)-i)-.5)))
+			desired[i] = v - float64(i)*gap
+		}
+		loBound := base + gap/2
+		hiBound := base + length - gap*(float64(n)-.5)
+		poolAdjacent(desired)
+		for i := range desired {
+			desired[i] = max(loBound, min(hiBound, desired[i])) + float64(i)*gap
 		}
 		for i, pin := range pins {
 			x, y := o.TopLeft.X, o.TopLeft.Y
 			if lateral(side) {
-				y = slots[i]
+				y = desired[i]
 			} else {
-				x = slots[i]
+				x = desired[i]
 			}
 			if side == "right" {
 				x += o.Width
@@ -381,6 +422,12 @@ func (pin *pin) caption() label.Position {
 			return label.OutsideCornerNE
 		}
 	}
+	if pin.node.Parent != nil && pin.node.Parent.Shape.Value == d2target.ShapeDiamond && !lateral(pin.side) {
+		if pin.side == "top" {
+			return label.OutsideCornerNE
+		}
+		return label.OutsideCornerSE
+	}
 	switch pin.side {
 	case "left":
 		return label.OutsideRightMiddle
@@ -390,5 +437,74 @@ func (pin *pin) caption() label.Position {
 		return label.OutsideBottomCenter
 	default:
 		return label.OutsideTopCenter
+	}
+}
+
+// slotRange excludes the title, the adjacent rows of ports and the tips
+// of a diamond. The initial slots and any refinements use the same limits.
+func (h *host) slotRange(side string) (base, length float64) {
+	o := h.node
+	base, length = o.TopLeft.X, o.Width
+	if side == "top" {
+		base += h.titleWidth
+		length -= h.titleWidth
+	}
+	if lateral(side) {
+		base, length = o.TopLeft.Y+h.header, o.Height-h.header
+		if h.body == nil && (len(h.sides["top"]) > 0 || len(h.sides["bottom"]) > 0) && o.Shape.Value != d2target.ShapeDiamond {
+			var top, bottom float64
+			if len(h.sides["top"]) > 0 {
+				_, top = h.measureSide("top")
+			}
+			if len(h.sides["bottom"]) > 0 {
+				_, bottom = h.measureSide("bottom")
+			}
+			base += top
+			length = max(0, length-top-bottom)
+		}
+	}
+	length = max(0, length)
+	if o.Shape.Value == d2target.ShapeDiamond {
+		base, length = base+length/4, length/2
+	}
+	if shared := h.sharedSpan[side]; shared > 0 {
+		base += (length - shared) / 2
+		length = shared
+	}
+	return base, length
+}
+
+// poolAdjacent computes the closest nondecreasing sequence in linear
+// time by pooling adjacent violators. Callers subtract the cumulative
+// minimum spacing first so a run of ties describes a packed group.
+func poolAdjacent(desired []float64) {
+	if len(desired) < 2 {
+		return
+	}
+	type block struct {
+		sum   float64
+		count int
+	}
+	blocks := make([]block, 0, len(desired))
+	for _, u := range desired {
+		blocks = append(blocks, block{sum: u, count: 1})
+		for len(blocks) >= 2 {
+			b1 := blocks[len(blocks)-2]
+			b2 := blocks[len(blocks)-1]
+			if b1.sum/float64(b1.count) <= b2.sum/float64(b2.count) {
+				break
+			}
+			blocks[len(blocks)-2] = block{sum: b1.sum + b2.sum, count: b1.count + b2.count}
+			blocks = blocks[:len(blocks)-1]
+		}
+	}
+
+	idx := 0
+	for _, blk := range blocks {
+		avg := blk.sum / float64(blk.count)
+		for range blk.count {
+			desired[idx] = avg
+			idx++
+		}
 	}
 }

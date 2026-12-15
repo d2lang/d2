@@ -1,0 +1,16 @@
+{
+  "name": "d2lang",
+  "description": "Official D2 plugins for Claude Code.",
+  "owner": {
+    "name": "D2",
+    "url": "https://d2lang.com"
+  },
+  "plugins": [
+    {
+      "name": "d2",
+      "source": "./skills",
+      "description": "Write, check, render, and animate D2 diagrams with the official D2 skill and the D2 MCP server.",
+      "category": "development"
+    }
+  ]
+}

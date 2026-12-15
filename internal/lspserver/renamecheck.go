@@ -45,6 +45,9 @@ func (s *Server) renameConflict(ctx context.Context, doc document, snap *snapsho
 			// in the same board could turn it into an object-relative placement.
 			return "the new name would capture a near placement constant"
 		}
+		if o.endpoint && o.group != sym.hit.group && authored[o.rng] {
+			return "a shared connection endpoint refers to different shapes"
+		}
 		if o.group < 0 {
 			continue
 		}
@@ -134,9 +137,27 @@ func removedFieldConflict(ast *d2ast.Map, key *d2ast.Key, oldName, newName strin
 	}
 	// The IR can discard the endpoints along with a removed edge. Its shared
 	// prefix and each endpoint are shape paths, just like a removed field.
-	conflicts := func(path *d2ast.KeyPath, shared *d2ast.KeyPath) bool {
+	var conflicts func(path, shared *d2ast.KeyPath) bool
+	conflicts = func(path, shared *d2ast.KeyPath) bool {
 		if path == nil {
 			return false
+		}
+		if host := path.Edge; host != nil {
+			if conflicts(host.Key, shared) {
+				return true
+			}
+			if host.Key != nil {
+				if shared == nil {
+					shared = host.Key
+				} else {
+					shared = &d2ast.KeyPath{Path: slices.Concat(shared.Path, host.Key.Path)}
+				}
+			}
+			for _, e := range host.Edges {
+				if e != nil && (conflicts(e.Src, shared) || conflicts(e.Dst, shared)) {
+					return true
+				}
+			}
 		}
 		for i, box := range path.Path {
 			if box == nil || box.Unbox() == nil {

@@ -16,6 +16,14 @@ d2 --target steps.journal payments-api.d2 ledger.svg
 d2 --target steps.trace payments-api.d2 refund.svg
 ```
 
+## Send measurements and commands in opposite directions
+
+[sonar.d2](sonar.d2) connects a sonar head, receiver, beamformer and survey console. Measurements travel to the right. Commands and clock signals travel back to the left. Follow `nav.sector -> beam.sector` to see the console tell the beamformer which sector to scan.
+
+The source sets the side of each port and leaves the box positions and diagram direction open. TALA lines up the four stages because each pair of neighboring port rows faces the other in the same order.
+
+![Four sonar stages with eighteen straight connections carrying data and return signals](sonar.png)
+
 ## Patch a synth voice
 
 [synthesizer.d2](synthesizer.d2) uses eight modules and 35 named sockets. Orange cables carry audio, green cables carry control voltage, and pink cables carry gate signals. The module positions are fixed. D2 routes the cables between the selected sockets.

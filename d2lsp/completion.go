@@ -52,12 +52,16 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 		prefix := getTextUntilPosition(text, line, column, utf16Pos)
 		// A dangling dot is a parse error. Keep the full AST for port
 		// declarations that may appear below the connection.
-		if strings.HasSuffix(prefix, ".") && ast != nil {
+		if ast != nil {
 			if items := portCompletions(ast, line, column); len(items) > 0 {
 				return items, nil
 			}
 		}
 		ast, _ = d2parser.Parse("", strings.NewReader(prefix), parseOpts)
+	} else if ast != nil {
+		if items := portCompletions(ast, line, column); len(items) > 0 {
+			return items, nil
+		}
 	}
 
 	keyword := completionScope{root: ast}.keywordContext(text, ast, line, column, utf16Pos)

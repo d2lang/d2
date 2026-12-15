@@ -114,7 +114,19 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # build from 48,614,368 to 48,631,024 bytes.
 # Named ports, routing, rendering and language tools bring the local
 # macOS/amd64 binary to 48,788,352 bytes.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48825000}
+# Connection endpoints, routing and editor support brought macOS/amd64 to
+# 48,834,768 bytes. TALA junction ranking, spacing and comparison of
+# completed routes bring the local build to 48,893,248 bytes.
+# TALA port layout, routing, compiler, SVG and LSP fixes bring the local
+# macOS/amd64 build to 48,980,528 bytes.
+# Aligning connection transitions, folding attached tools and routing
+# between parallel runs bring macOS/amd64 to 49,030,928 bytes (+50,400
+# over f2c0b02). Keep roughly the same margin for release metadata.
+# Aligning opposing ports, spacing cable runs and placing their captions
+# bring the local macOS/amd64 binary to 49,076,288 bytes (+45,360).
+# Integrating sequence layout, branch handling and terminal rendering
+# with 642e801 brings macOS/amd64 from 49,080,416 to 49,270,096 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49285000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -158,7 +170,15 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-48825000}
 # The same numbering changes add about 7 KB to that archive (20,154,826
 # to 20,162,167 bytes in paired local builds).
 # The corresponding macOS/amd64 archive measures 20,230,022 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20250000}
+# Connection endpoints including TALA placement bring the same local
+# archive to 20,271,531 bytes with libdeflate-gzip 1.26.
+# TALA port layout, routing, compiler, SVG and LSP fixes bring the same
+# local archive to 20,306,408 bytes.
+# The same TALA changes bring the macOS/amd64 archive from 20,306,412
+# to 20,327,184 bytes with libdeflate-gzip 1.26.
+# The corresponding sequence changes bring the macOS/amd64 archive
+# from 20,349,451 to 20,417,504 bytes with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20426000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

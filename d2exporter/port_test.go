@@ -187,3 +187,52 @@ func TestPortASCIICaptionBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestPortMarkerNoneAndCodeLabel(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d, err := compile(ctx, `
+direction: right
+svc: {
+  ghost: Ghost {
+    shape: port {side: left; marker: none}
+    style: {
+      fill: "#ff0000"
+      stroke: "#00ff00"
+      stroke-width: 6
+      shadow: true
+      fill-pattern: dots
+      font-color: "#123456"
+    }
+  }
+  snippet: |go
+    x := 1
+  | {shape: port {side: right}}
+}
+a -> svc.ghost
+svc.snippet -> b
+`)
+	require.NoError(t, err)
+	byID := make(map[string]d2target.Shape)
+	for _, s := range d.Shapes {
+		byID[s.ID] = s
+	}
+	ghost := byID["svc.ghost"]
+	require.Equal(t, "none", ghost.PortMarker)
+	require.Equal(t, "transparent", ghost.Fill)
+	require.Equal(t, "transparent", ghost.Stroke)
+	require.Zero(t, ghost.StrokeWidth)
+	require.False(t, ghost.Shadow)
+	require.Empty(t, ghost.FillPattern)
+	require.Equal(t, "#123456", ghost.Color)
+
+	snippet := byID["svc.snippet"]
+	require.Equal(t, "golang", snippet.Language)
+	require.Equal(t, "square", snippet.PortMarker)
+	svg, err := d2svg.Render(d, nil)
+	require.NoError(t, err)
+	// A port with a code label renders code without a separate framed code box
+	// inside the 10x10 square socket.
+	require.Contains(t, string(svg), "light-code")
+	require.NotContains(t, string(svg), `class="shape" style="fill:`)
+}

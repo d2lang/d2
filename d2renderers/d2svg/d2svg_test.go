@@ -81,3 +81,32 @@ func TestSortObjects(t *testing.T) {
 		}
 	}
 }
+
+func TestSortObjectsVisiblePortMarkersAboveConnections(t *testing.T) {
+	allObjects := []DiagramObject{
+		d2target.Shape{ID: "visible-port-l2", ZIndex: 0, Level: 2, PortMarker: "square"},
+		d2target.Connection{ID: "wire", ZIndex: 0},
+		d2target.Shape{ID: "child-l3", ZIndex: 0, Level: 3},
+		d2target.Shape{ID: "invisible-port-l2", ZIndex: 0, Level: 2, PortMarker: "none"},
+		d2target.Shape{ID: "visible-tab-l1", ZIndex: 0, Level: 1, PortMarker: "tab"},
+		d2target.Shape{ID: "container-l1", ZIndex: 0, Level: 1},
+		d2target.Connection{ID: "high-z-wire", ZIndex: 1},
+	}
+
+	sortObjects(allObjects)
+
+	want := []string{
+		"container-l1",
+		"invisible-port-l2",
+		"child-l3",
+		"wire",
+		"visible-tab-l1",
+		"visible-port-l2",
+		"high-z-wire",
+	}
+	for i, w := range want {
+		if allObjects[i].GetID() != w {
+			t.Fatalf("index %d: got %q, want %q", i, allObjects[i].GetID(), w)
+		}
+	}
+}

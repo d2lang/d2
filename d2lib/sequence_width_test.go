@@ -111,9 +111,10 @@ outcome: Result {
   ok: Success {API.work -> Client: Show an overview of the newest orders}
   err: Failure {API.work -> Client: Please try your request again later}
 }`
-	opts := CompileOptions{SequenceWidth: go2.Pointer(int64(500)), Pad: go2.Pointer(int64(8))}
+	// Keep the column narrow enough to wrap every message even when the loop turns inward.
+	opts := CompileOptions{SequenceWidth: go2.Pointer(int64(420)), Pad: go2.Pointer(int64(8))}
 	d, g, warnings := sequenceAtWidth(t, src, opts)
-	if len(warnings) > 0 || sequencePixels(d) > 500 {
+	if len(warnings) > 0 || sequencePixels(d) > 420 {
 		t.Fatalf("width=%d, warnings=%v", sequencePixels(d), warnings)
 	}
 	natural, _, _ := sequenceAtWidth(t, src, CompileOptions{})
@@ -133,6 +134,57 @@ outcome: Result {
 		}
 		if c.Label != natural.Connections[i].Label || c.WrappedLabel != g.Edges[i].WrappedLabel {
 			t.Fatalf("authored or wrapped label mismatch for %q", c.Label)
+		}
+	}
+}
+
+func TestSequenceWidthActorGroup(t *testing.T) {
+	const src = `shape: sequence-diagram
+pool: Payment processing services {
+  shape: actor-group
+  API; Risk; Bank; Ledger
+}
+pool.API -> pool.Risk: Check
+pool.Risk -> pool.Bank: Hold
+pool.Bank -> pool.Ledger: Log
+pool.Ledger -> pool.API: OK`
+	opts := CompileOptions{SequenceWidth: go2.Pointer(int64(560))}
+	d, _, warnings := sequenceAtWidth(t, src, opts)
+	if got := sequencePixels(d); got > 560 || len(warnings) != 0 {
+		t.Fatalf("group should fit in 560 px, got %d with %v", got, warnings)
+	}
+	short, _, _ := sequenceAtWidth(t, strings.Replace(src, "Payment processing services", "Pool", 1), CompileOptions{})
+	for i, c := range d.Connections {
+		if c.WrappedLabel != "" || c.Label != short.Connections[i].Label ||
+			*c.Route[0] != *short.Connections[i].Route[0] || *c.Route[1] != *short.Connections[i].Route[1] {
+			t.Fatalf("a title that fits should leave the timeline unchanged: %s", c.ID)
+		}
+	}
+}
+
+func TestSequenceWidthRelaxesOnlyDefaultSpacing(t *testing.T) {
+	const src = `shape: sequence-diagram
+UI -> API: Get
+API -> DB: Read
+DB -> API: Row {style.stroke-dash: 3}
+API -> UI: OK {style.stroke-dash: 3}`
+	natural, _, _ := sequenceAtWidth(t, src, CompileOptions{})
+	opts := CompileOptions{SequenceWidth: go2.Pointer(int64(320))}
+	fit, _, warnings := sequenceAtWidth(t, src, opts)
+	if len(warnings) != 0 || sequencePixels(fit) > 320 || sequencePixels(fit) < 319 || sequencePixels(natural) <= 320 {
+		t.Fatalf("unexpected widths: natural %d, requested 320, got %d with %v", sequencePixels(natural), sequencePixels(fit), warnings)
+	}
+	for i, e := range fit.Connections {
+		if e.WrappedLabel != "" || e.FontSize != natural.Connections[i].FontSize || e.Route[0].Y != natural.Connections[i].Route[0].Y {
+			t.Fatalf("spacing change altered message %s", e.ID)
+		}
+	}
+	for _, setting := range []string{"grid-gap", "horizontal-gap"} {
+		s := src + "\n" + setting + ": 80"
+		want, _, _ := sequenceAtWidth(t, s, CompileOptions{})
+		got, _, warnings := sequenceAtWidth(t, s, opts)
+		if len(warnings) != 1 || sequencePixels(got) != sequencePixels(want) {
+			t.Errorf("%s override ignored: width %d, expected %d with one warning, got %v", setting, sequencePixels(got), sequencePixels(want), warnings)
 		}
 	}
 }
@@ -288,5 +340,45 @@ func TestSequenceWidthCJKIdentifiers(t *testing.T) {
 		if !strings.Contains(wrapped, id) || !strings.Contains(wrapped, "\n") {
 			t.Errorf("expected wrapped prose with intact identifier %q, got %q", id, wrapped)
 		}
+	}
+}
+
+func TestSequenceTargetScope(t *testing.T) {
+	const src = `shape: sequence-diagram
+Client -> API: Request an export of every transaction in the last ninety days
+API -> Client: Export ready
+scenarios: {
+  delayed: {(API -> Client)[0].label: Export will be available in the morning}
+  cancelled: {(API -> Client)[0].label: Cancelled}
+}`
+	opts := CompileOptions{
+		SequenceWidth: go2.Pointer(int64(360)), SequenceTarget: []string{"scenarios", "delayed"},
+		LayoutReuse: true, Title: "Order history",
+	}
+	d, _, warnings := sequenceAtWidth(t, src, opts)
+	if len(warnings) != 0 || d.Config.Pad == nil || *d.Config.Pad != 24 {
+		t.Fatalf("padding %v, warnings %v", d.Config.Pad, warnings)
+	}
+	selected := d.GetBoard(opts.SequenceTarget)
+	if selected.Config == nil || selected.Config.Pad == nil || sequencePixels(selected) > 360 {
+		t.Fatal("the selected board must fit when rendered directly")
+	}
+	if !strings.Contains(selected.Connections[0].WrappedLabel, "\n") || !strings.Contains(selected.SequenceDescription, "available in the morning") {
+		t.Fatalf("selected board has no wrapping or description: %q %q", selected.Connections[0].WrappedLabel, selected.SequenceDescription)
+	}
+	for _, board := range []*d2target.Diagram{d, d.Scenarios[1]} {
+		if board.Connections[0].WrappedLabel != "" || board.SequenceDescription != "" {
+			t.Fatal("an unselected board was treated as a standalone sequence")
+		}
+	}
+
+	opts.SequenceWidth = go2.Pointer(int64(100))
+	d, _, warnings = sequenceAtWidth(t, "vars.d2-config.pad: 7\n"+src, opts)
+	if *d.Config.Pad != 7 || len(warnings) != 1 || warnings[0].Code != "sequence-width-overflow" || warnings[0].Range.Start.Line != 5 {
+		t.Fatalf("padding %d, warnings %v", *d.Config.Pad, warnings)
+	}
+	actual, err := d2svg.CanvasWidth(d.GetBoard(opts.SequenceTarget), 7)
+	if err != nil || !strings.Contains(warnings[0].Message, fmt.Sprintf("%d px", actual)) {
+		t.Fatalf("width %d, error %v, warning %v", actual, err, warnings[0])
 	}
 }

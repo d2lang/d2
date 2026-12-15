@@ -85,6 +85,9 @@ configured.then((response) => {
   response.diagram.shapes.filter((shape) => shape.sequenceRole === "branch");
   response.diagram.shapes.filter((shape) => shape.sequenceRole === "delete");
   response.diagram.connections.filter((edge) => edge.sequenceRole === "lifeline");
+  response.diagram.shapes[0]?.sequenceRepeatOf satisfies string | undefined;
+  response.diagram.shapes[0]?.sequenceAppendixLeft satisfies boolean | undefined;
+  response.graph.objects[0]?.sequenceAppendixLeft satisfies boolean | undefined;
   const numbered: boolean | undefined =
     response.graph.root?.attributes.sequence?.numbered;
   response.graph.root?.attributes.sequence?.numberStyle satisfies

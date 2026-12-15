@@ -12,6 +12,7 @@
 - Slant a one-way message in a `sequence-diagram` with `Shop -> Bank: Pay {height: 24}`. The receiver is 24 pixels lower than the sender. The next gap starts at receipt.
 - Create an actor on the row of its first message with `Queue -> Worker.create: Start`. End its lifeline with `Queue -> Worker.delete: Retire`. Checkpoints and mirrored headers repeat only the actors present at that point. [#2633](https://github.com/d2lang/d2/issues/2633)
 - Use `--sequence-width 640` or `D2_SEQUENCE_WIDTH=640` to fit a standalone sequence diagram into a column. D2 wraps plain message text and warns when the content still needs more space. Go callers can set `CompileOptions.SequenceWidth`.
+- **Claude Code plugin.** Run `/plugin marketplace add d2lang/d2` and then `/plugin install d2@d2lang` to install the D2 agent skill and the D2 MCP server together. [MCP and AI tools](https://d2lang.com/tour/mcp/)
 
 #### Improvements 🧹
 
@@ -20,6 +21,7 @@
 - Undirected v2 messages such as `Shop -- Bank: Wait 2 seconds` default to a dotted separator with a centered caption. Explicit styles still take precedence.
 - Choose `paired`, `filled`, `tinted` or `inline` for `shape.numbered`. Paired markers are filled for calls and outlined for dashed, single-headed replies.
 - V2 sequences place branch guards below the frame title and use theme colors for native code labels and fenced code in Markdown.
+- In a standalone sequence diagram, `--sequence-width` also wraps plain auto-sized page notes, including notes shared across adjacent participants.
 
 #### Bugfixes ⛑️
 
@@ -29,6 +31,6 @@
 
 #### D2.js (unreleased)
 
-- Pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG` to wrap standalone sequence messages to a target width in pixels, including padding.
+- Pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG` to fit a standalone sequence diagram to a target width in pixels, including padding. For messages and notes, `label` retains the source text and `wrappedLabel` holds any display wrapping.
 
 <!-- When this release changes D2.js, add a “#### D2.js <npm version>” section here. -->

@@ -127,6 +127,49 @@ api.work.io -> client: Done`)
 	}
 }
 
+func TestActivationCaptionClearsWideNestedBar(t *testing.T) {
+	const start = "App; Shop\nShop.cart: Checkout"
+	const calls = `
+Shop.cart.tax: Calculate sales tax {label.near: top-left}
+App -> Shop.cart: Pay
+App -> Shop.cart.tax: Estimate
+Shop.cart.tax -> App: $6.80
+Shop.cart -> App: Total`
+	g := compile(t, start+calls)
+	caption := checkActivationCaption(t, g, "Shop.cart", label.OutsideRightBottom)
+	if caption.Overlaps(*obj(t, g, "Shop.cart.tax").Box) {
+		t.Fatal("nested bar covers the parent caption")
+	}
+	checkActivationCaption(t, g, "Shop.cart.tax", label.InsideTopLeft)
+	pinned := compile(t, start+" {label.near: outside-right-center}"+calls)
+	pinnedBox := checkActivationCaption(t, pinned, "Shop.cart", label.OutsideRightMiddle)
+	if pinnedBox.Overlaps(*obj(t, pinned, "Shop.cart.tax").Box) {
+		t.Fatal("nested bar covers the pinned caption")
+	}
+	// Only the pinned midpoint needs extra space. Automatic placement
+	// should keep the same rows as an unlabeled parent.
+	original := messages(compile(t, "App; Shop"+calls))
+	for i, e := range messages(g) {
+		if e.Route[0].Y != original[i].Route[0].Y {
+			t.Fatalf("clearing the parent caption moved %q", e.Label.Value)
+		}
+	}
+}
+
+func TestActivationCaptionWhenNestedBarOccupiesBothEnds(t *testing.T) {
+	g := compile(t, `App; Shop
+Shop.cart: Checkout
+Shop.cart.tax: Calculate sales tax {label.near: top-left}
+App -> Shop.cart.tax: Estimate
+Shop.cart.tax -> App: $6.80
+App -> Shop: Confirm`)
+	caption := checkActivationCaption(t, g, "Shop.cart", label.OutsideRightBottom)
+	tax := obj(t, g, "Shop.cart.tax")
+	if caption.TopLeft.Y < tax.TopLeft.Y+tax.Height+label.PADDING {
+		t.Fatal("caption does not clear the nested bar")
+	}
+}
+
 func TestDeepActivationCaptionClearsMessageLegs(t *testing.T) {
 	g := compile(t, `client; api; db
 api.work: Loading account
@@ -179,5 +222,57 @@ func checkCaptionClearance(t *testing.T, g *d2graph.Graph, ids ...string) {
 			}
 		}
 		captions = append(captions, box)
+	}
+}
+
+func TestActivationCaptionClearsRepeatedHeadersAndEvents(t *testing.T) {
+	for name, event := range map[string]string{
+		"checkpoint": "here: {shape: sequence-diagram-checkpoint}",
+		"repeat":     "api.here: {shape: actor}",
+		"event":      "api.here: Pause {shape: rectangle}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			const begin = "client -> api.job: Request\napi.job: Validate"
+			end := "\n" + event + "\napi.job -> client: Done {style.stroke-dash: 3}"
+			g := compile(t, begin+end)
+			caption := checkActivationCaption(t, g, "api.job", label.OutsideRightTop)
+			if caption.Overlaps(*obj(t, g, "api.here").Box) {
+				t.Fatal("timeline item covers activation caption")
+			}
+			pinned := compile(t, begin+" {label.near: outside-right-center}"+end)
+			labelBox := checkActivationCaption(t, pinned, "api.job", label.OutsideRightMiddle)
+			if labelBox.Overlaps(*obj(t, pinned, "api.here").Box) {
+				t.Fatal("timeline item covers pinned activation caption")
+			}
+			baseline := compile(t, begin+" {label.near: outside-right-top}"+end)
+			if g.Root.Height != baseline.Root.Height || len(g.Objects) != len(pinned.Objects) {
+				t.Fatal("switching ends should not add space or duplicate headers")
+			}
+		})
+	}
+}
+
+func TestActivationCaptionsClearSiblingBars(t *testing.T) {
+	for _, extra := range []string{"", "api.queue: Queue\nweb -> api.queue: Write\n"} {
+		g := compile(t, "web; api; mobile\napi.read: Read\napi.save: Save\nweb -> api.read: Read profile\nmobile -> api.save: Change avatar\n"+
+			extra+"api.read -> web: Profile\napi.save -> mobile: Saved")
+		names := []string{"api.read", "api.save"}
+		if extra != "" {
+			names = append(names, "api.queue")
+		}
+		checkCaptionClearance(t, g, names...)
+		edges := messages(g)
+		if height := edges[len(edges)-1].Route[0].Y - edges[0].Route[0].Y; height > float64(len(edges))*55 {
+			t.Fatalf("caption clearance reserved the full activation height: %g", height)
+		}
+		for _, name := range names {
+			span := obj(t, g, name)
+			caption := checkActivationCaption(t, g, name, label.FromString(*span.LabelPosition))
+			for _, other := range names {
+				if caption.Overlaps(*obj(t, g, other).Box) {
+					t.Errorf("%s caption overlaps %s", name, other)
+				}
+			}
+		}
 	}
 }

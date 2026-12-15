@@ -167,3 +167,24 @@ func TestRouteUnrelatedShortOverlap(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteCrossingGridTrackSymmetric(t *testing.T) {
+	// An existing vertical wire lying directly on a grid track xs[k] == x must
+	// charge both adjacent segments equally (+44 each) so crossing left->right
+	// and right->left incur the same penalty, and x == xs[0] is not dropped.
+	xs := []float64{0, 50, 100}
+	ys := []float64{0}
+	existingMid := [][]*geo.Point{{geo.NewPoint(50, -100), geo.NewPoint(50, 100)}}
+	costs := make([]float64, len(xs)*len(ys))
+	routeCosts(costs, xs, ys, false, nil, nil, existingMid)
+	if costs[0] != 44 || costs[1] != 44 {
+		t.Fatalf("expected symmetric split [44, 44] on grid track x=50, got %v", costs[:2])
+	}
+
+	existingEdge := [][]*geo.Point{{geo.NewPoint(0, -100), geo.NewPoint(0, 100)}}
+	edgeCosts := make([]float64, len(xs)*len(ys))
+	routeCosts(edgeCosts, xs, ys, false, nil, nil, existingEdge)
+	if edgeCosts[0] != 44 || edgeCosts[1] != 0 {
+		t.Fatalf("expected [44, 0] for crossing on first track x=0, got %v", edgeCosts[:2])
+	}
+}

@@ -13,25 +13,42 @@ const (
 	wireGap  = 12
 )
 
+// straightRoute avoids building a visibility grid when both endpoints
+// face one another across clear space. An inset can exclude the exact
+// contacts with a pair of host wires from the crossing test.
+func straightRoute(start, end *geo.Point, from, to int, inset float64, obstacles, sockets []*geo.Box, existing [][]*geo.Point) []*geo.Point {
+	if from != to {
+		return nil
+	}
+	a, b, u, v := start.X, end.X, start.Y, end.Y
+	if from >= 2 {
+		a, b, u, v = u, v, a, b
+	}
+	if from%2 == 1 {
+		a, b = b, a
+	}
+	if a+inset >= b-inset || u != v {
+		return nil
+	}
+	if !clearTrack(a+inset, b-inset, u, from >= 2, obstacles, sockets, existing) {
+		return nil
+	}
+	return []*geo.Point{start, end}
+}
+
+// Use the same clearance and crossing costs as a grid edge.
+func clearTrack(a, b, at float64, vertical bool, boxes, sockets []*geo.Box, existing [][]*geo.Point) bool {
+	var penalty [2]float64
+	routeCosts(penalty[:], []float64{min(a, b), max(a, b)}, []float64{at}, vertical, boxes, sockets, existing)
+	return penalty[0] == 0
+}
+
 // route keeps the two attachment points fixed. The sides face out from the
 // endpoints, so the last segment travels opposite to endSide.
 func route(start, end *geo.Point, startSide, endSide string, obstacles, sockets []*geo.Box, existing [][]*geo.Point) []*geo.Point {
 	from, to := routeDirection(startSide), routeDirection(endSide)^1
-	if from == to {
-		a, b, u, v := start.X, end.X, start.Y, end.Y
-		if from >= 2 {
-			a, b, u, v = u, v, a, b
-		}
-		if from%2 == 1 {
-			a, b = b, a
-		}
-		if a < b && u == v {
-			var penalty [2]float64
-			routeCosts(penalty[:], []float64{a, b}, []float64{u}, from >= 2, obstacles, sockets, existing)
-			if penalty[0] == 0 {
-				return []*geo.Point{start, end}
-			}
-		}
+	if direct := straightRoute(start, end, from, to, 0, obstacles, sockets, existing); direct != nil {
+		return direct
 	}
 
 	// A rectilinear visibility grid. Include the center line for balanced
@@ -258,10 +275,18 @@ func routeCosts(costs, xs, ys []float64, vertical bool, boxes, sockets []*geo.Bo
 				charge(min(x1, x2), max(x1, x2), y1, y1, wireGap, false)
 				continue
 			}
-			// Count each crossing once, including crossings of diagonal wires.
+			// Count each crossing once symmetrically, including crossings on grid tracks.
 			for j := sort.SearchFloat64s(ys, min(y1, y2)); j < len(ys) && ys[j] <= max(y1, y2); j++ {
 				x := x1 + (x2-x1)*(ys[j]-y1)/(y2-y1)
-				if k := sort.SearchFloat64s(xs, x); k > 0 && k < len(xs) {
+				k := sort.SearchFloat64s(xs, x)
+				if k < len(xs) && xs[k] == x {
+					if k > 0 {
+						costs[j*len(xs)+k-1] += 44
+					}
+					if k+1 < len(xs) {
+						costs[j*len(xs)+k] += 44
+					}
+				} else if k > 0 && k < len(xs) {
 					costs[j*len(xs)+k-1] += 88
 				}
 			}

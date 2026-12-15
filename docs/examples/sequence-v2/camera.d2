@@ -1,0 +1,19 @@
+shape: sequence-diagram
+Camera
+Pipeline
+Worker
+
+Camera -> Pipeline: Send frame
+decision: Inspect frame {
+  shape: edge-group {branched: true}
+  found: New source {
+    Pipeline -> Worker.create: Start
+    Pipeline -> Worker.scan: Measure flux
+    Worker.scan -> Pipeline: Magnitude {style.stroke-dash: 3}
+    Pipeline -> Worker.delete: Retire
+    Pipeline -> Camera: Detection {style.stroke-dash: 3}
+  }
+  none: Blank field {
+    Pipeline -> Camera: No detection {style.stroke-dash: 3}
+  }
+}

@@ -18,14 +18,10 @@ func (c *compiler) warnConnectionAttributes(edge *d2graph.Edge) {
 		c.warnUnmarkedEnd("target", edge.DstArrowhead)
 	}
 
-	if c.directLiteralSetting(edge.WidthAttr) != nil {
+	if c.directLiteralSetting(edge.WidthAttr) != nil && !edge.IsLostSequenceMessage() {
 		width, _ := strconv.Atoi(edge.WidthAttr.Value)
 		if width != 0 {
-			help := "Set style.stroke-width to a value from 0 to 15 to change line thickness."
-			if width > 0 && width <= 15 {
-				help = fmt.Sprintf("Use style.stroke-width: %d to change line thickness.", width)
-			}
-			c.warnAt("inapplicable-edge-attribute", edge.WidthAttr.MapKey.Range, "D2 ignores width on a connection. "+help)
+			c.warnAt("inapplicable-edge-attribute", edge.WidthAttr.MapKey.Range, connectionWidthWarning(edge, width))
 		}
 	}
 	if c.directLiteralSetting(&edge.Shape) != nil && edge.Shape.Value != string(d2target.NoArrowhead) {
@@ -75,4 +71,32 @@ func (c *compiler) warnUnmarkedEnd(end string, attrs *d2graph.Attributes) {
 			c.warnAt("arrowhead-on-unmarked-end", attrs.Style.Filled.MapKey.Range, fmt.Sprintf("The %s end has no arrowhead to fill. Add an arrow at this end or style a marked end.", end))
 		}
 	}
+}
+
+// A cross with positive width normally stops before the receiving actor.
+// A lifetime boundary must receive the message to start or end its lane.
+func connectionWidthWarning(edge *d2graph.Edge, width int) string {
+	from, to := edge.SequenceEndpoints()
+	if event := to.SequenceLifetimeEvent(); event != "" && width > 0 {
+		head, key := edge.DstArrowhead, "target-arrowhead"
+		if edge.SrcArrow {
+			head, key = edge.SrcArrowhead, "source-arrowhead"
+		}
+		if head != nil && head.Shape.Value == string(d2target.CrossArrowhead) {
+			actor := to.Parent.AbsID()
+			help := fmt.Sprintf("Target %s to show a lost message, or remove width and %s.shape to show delivery.", actor, key)
+			if from.SequenceDiagramActor() == to.Parent {
+				help = fmt.Sprintf("A self-call cannot be lost. Remove width and %s.shape to show delivery.", key)
+			}
+			effect := "ends"
+			if event == "create" {
+				effect = "starts"
+			}
+			return fmt.Sprintf("D2 ignores width because %s.%s %s the lifeline. %s", actor, event, effect, help)
+		}
+	}
+	if width > 0 && width <= 15 {
+		return fmt.Sprintf("D2 ignores width on a connection. Use style.stroke-width: %d to change line thickness.", width)
+	}
+	return "D2 ignores width on a connection. Set style.stroke-width to a value from 0 to 15 to change line thickness."
 }

@@ -52,7 +52,7 @@ import (
 const (
 	DEFAULT_PADDING = 100
 
-	appendixIconRadius = 16
+	appendixIconRadius = d2target.AppendixIconRadius
 
 	// Legend constants
 	legendPadding       = 20
@@ -837,11 +837,40 @@ type connectionEffects struct {
 	skipLabelMask bool
 }
 
+func drawJunction(w *objectWriter, c *d2target.Connection, pt *geo.Point, arrow d2target.Arrowhead, theme *d2themes.Theme) {
+	if c.StrokeWidth <= 0 {
+		return
+	}
+	el := svgtheme.NewThemableElement("circle", theme)
+	el.Cx, el.Cy = pt.X, pt.Y
+	el.ClassName = "connection-junction"
+	el.Fill = c.Stroke
+	el.R = max(3.5, c.StrokeWidth*1.65)
+	if arrow != d2target.NoArrowhead {
+		width, _ := arrow.Dimensions(c.StrokeWidth)
+		el.R = (width - c.StrokeWidth) / 2
+		if arrow == d2target.CircleArrowhead {
+			el.Fill, el.Stroke = d2target.BG_COLOR, c.Stroke
+			el.R -= c.StrokeWidth / 2
+			el.AddAttributes(svg.FloatAttr("stroke-width", c.StrokeWidth))
+		}
+	}
+	w.element(el)
+}
+
 func drawConnection(writer *objectWriter, markerScope string, effects connectionEffects, connection d2target.Connection, defined map[string]struct{}, idToShape map[string]d2target.Shape, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, _ error) {
+	if connection.IsHiddenSequenceConnection() {
+		return "", nil
+	}
 	connection.ResolveGradientAngles()
 	if c := connection.MotionClip; c != nil {
 		openMotionViewport(writer, c)
 		defer writer.buf.WriteString("</svg>")
+	}
+	if connection.SequenceRole == "message" && connection.Link != "" && !connection.HasLabel() {
+		// With no caption or ordinal, only the painted mark carries the link.
+		fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
+		defer writer.buf.WriteString("</a>")
 	}
 	classes := []string{base64.URLEncoding.EncodeToString([]byte(svg.EscapeText(connection.ID)))}
 	classes = append(classes, connection.Classes...)
@@ -851,6 +880,16 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	}
 	writer.openGroup(classes, opacityStyle)
 	srcAdj, dstAdj := connection.ArrowheadAdjustments(idToShape)
+	// A round junction straddles the host, even for sketch strokes and
+	// dashed lines. Suppress the ordinary end marker for this stroke.
+	joinSrc, joinDst := connection.CenteredJunction(false), connection.CenteredJunction(true)
+	srcArrow, dstArrow := connection.SrcArrow, connection.DstArrow
+	if joinSrc {
+		connection.SrcArrow = d2target.NoArrowhead
+	}
+	if joinDst {
+		connection.DstArrow = d2target.NoArrowhead
+	}
 	iconFill := connection.Stroke
 	var gradient *connectionGradient
 	var srcMarker, dstMarker d2scene.Matrix
@@ -1006,6 +1045,16 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		fmt.Fprint(writer, svg.CloseElement("g"))
 	}
 
+	if joinSrc || joinDst {
+		connection.SrcArrow, connection.DstArrow = srcArrow, dstArrow
+		if joinSrc {
+			drawJunction(writer, &connection, connection.Route[0], srcArrow, inlineTheme)
+		}
+		if joinDst {
+			drawJunction(writer, &connection, connection.Route[len(connection.Route)-1], dstArrow, inlineTheme)
+		}
+	}
+
 	if connection.IconAnimation != nil {
 		// Keep moving artwork behind labels on this wire and neighboring wires.
 		// The mask stays in board coordinates while each icon follows its path.
@@ -1108,8 +1157,10 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				textEl.Style = fmt.Sprintf("text-anchor:%s;font-size:%vpx", "middle", connection.FontSize)
 
 				if connection.Link != "" {
-					textEl.ClassName += " text-underline text-link"
-
+					textEl.ClassName += " text-underline"
+				}
+				if connection.UsesLinkColor() {
+					textEl.ClassName += " text-link"
 				} else {
 					textEl.Fill = connection.GetFontColor()
 					if strings.Contains(connection.Label, "\n") {
@@ -1123,7 +1174,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 				} else {
 					writer.animatedUnderline(textEl, connection.Label, float64(connection.LabelHeight), connection.UnderlineProgress)
 				}
-				writer.plainStrike(textEl, text, inlineTheme, connection.Link != "")
+				writer.plainStrike(textEl, text, inlineTheme, connection.UsesLinkColor())
 			}
 
 			if connection.Link != "" {
@@ -1640,6 +1691,9 @@ func openShapeGroup(writer *objectWriter, targetShape d2target.Shape) string {
 }
 
 func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.Buffer, diagramHash, resourceHash string, targetShape d2target.Shape, borders borderplan.ShapeBorderPlan, sketch bool, inlineTheme *d2themes.Theme, markdown *markdownRenderer) (labelMask string, err error) {
+	if targetShape.IsHiddenSequenceShape() {
+		return "", nil
+	}
 	targetShape.ResolveSequenceFrameFill()
 	targetShape.ResolveGradientAngles()
 	if c := targetShape.MotionClip; c != nil {
@@ -1653,6 +1707,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		linkAttrs = []svg.Attribute{svg.Attr("aria-label", targetShape.Label)}
 	}
 	closeLink := openShapeLink(writer, targetShape, linkAttrs...)
+	targetShape.Label = targetShape.VisualLabel()
 	// this clipPath must be defined outside `g` element
 	if targetShape.BorderRadius != 0 && (targetShape.Type == d2target.ShapeClass || targetShape.Type == d2target.ShapeSQLTable) {
 		fmt.Fprint(writer, clipPathForBorderRadius(resourceHash, targetShape))
@@ -1905,6 +1960,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 	// Closes the class=shape
 	writer.buf.WriteString(`</g>`)
 
+	var titleIcon string
 	if targetShape.Icon != nil && targetShape.Type != d2target.ShapeImage && targetShape.Opacity != 0 {
 		icon := targetShape.IconBounds(s)
 		tl := icon.TopLeft
@@ -1920,7 +1976,12 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		if targetShape.IconBorderRadius != 0 {
 			attributes = append(attributes, svg.Attr("clip-path", fmt.Sprintf("inset(0 round %dpx)", targetShape.IconBorderRadius)))
 		}
-		fmt.Fprint(writer, svg.EmptyElement("image", attributes...))
+		image := svg.EmptyElement("image", attributes...)
+		if targetShape.HasSequenceTitleIcon() && targetShape.Label != "" && targetShape.LabelFill != "" {
+			titleIcon = image // Paint above the tab fill on the caption layer.
+		} else {
+			fmt.Fprint(writer, image)
+		}
 	}
 
 	if targetShape.Label != "" && targetShape.Opacity != 0 {
@@ -1951,6 +2012,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			rect.Width, rect.Height = tab.Width, tab.Height
 			rect.Fill = targetShape.LabelFill
 			writer.element(rect)
+		}
+		if titleIcon != "" {
+			fmt.Fprint(writer, titleIcon)
 		}
 		if labelPosition.IsBorder() && !targetShape.HasSequenceFrameTitle() {
 			if sketch {
@@ -2000,9 +2064,15 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 				targetShape.Underline, targetShape.UnderlineProgress,
 			))
 		} else if targetShape.Language != "" {
-			origin := targetShape.CodeBlockBounds().TopLeft
-			if err := writeCode(writer, targetShape.Text, origin, &targetShape, inlineTheme, markdown); err != nil {
-				return labelMask, err
+			if targetShape.PortMarker != "" {
+				if err := writeCode(writer, targetShape.Text, labelTL, nil, inlineTheme, markdown); err != nil {
+					return labelMask, err
+				}
+			} else {
+				origin := targetShape.CodeBlockBounds().TopLeft
+				if err := writeCode(writer, targetShape.Text, origin, &targetShape, inlineTheme, markdown); err != nil {
+					return labelMask, err
+				}
 			}
 		} else {
 			textEl := svgtheme.NewThemableElement("text", inlineTheme)
@@ -2077,37 +2147,42 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target
 			fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("opacity", svg.FormatFloat(targetShape.Opacity))))
 			defer fmt.Fprint(writer, "</g>")
 		}
-		bothIcons := targetShape.Tooltip != "" && targetShape.Link != ""
-		corner := geo.NewPoint(float64(targetShape.Pos.X+targetShape.Width), float64(targetShape.Pos.Y))
-		center := geo.NewPoint(
-			float64(targetShape.Pos.X)+float64(targetShape.Width)/2.,
-			float64(targetShape.Pos.Y)+float64(targetShape.Height)/2.,
-		)
-		offset := geo.Vector{-2 * appendixIconRadius, 0}
-		var leftOnShape bool
-		switch s.GetType() {
-		case shape.STEP_TYPE, shape.HEXAGON_TYPE, shape.QUEUE_TYPE, shape.PAGE_TYPE:
-			// trace straight left for these
-			center.Y = float64(targetShape.Pos.Y)
-		case shape.PACKAGE_TYPE:
-			// trace straight down
-			center.X = float64(targetShape.Pos.X + targetShape.Width)
-		case shape.CIRCLE_TYPE, shape.OVAL_TYPE, shape.DIAMOND_TYPE,
-			shape.PERSON_TYPE, shape.CLOUD_TYPE, shape.CYLINDER_TYPE:
-			if bothIcons {
-				leftOnShape = true
-				corner = corner.AddVector(offset)
+		if tip, link, ok := targetShape.SequenceAppendixCenters(); ok {
+			p1 = geo.NewPoint(float64(tip.X), float64(tip.Y))
+			p2 = geo.NewPoint(float64(link.X), float64(link.Y))
+		} else {
+			bothIcons := targetShape.Tooltip != "" && targetShape.Link != ""
+			corner := geo.NewPoint(float64(targetShape.Pos.X+targetShape.Width), float64(targetShape.Pos.Y))
+			center := geo.NewPoint(
+				float64(targetShape.Pos.X)+float64(targetShape.Width)/2.,
+				float64(targetShape.Pos.Y)+float64(targetShape.Height)/2.,
+			)
+			offset := geo.Vector{-2 * appendixIconRadius, 0}
+			var leftOnShape bool
+			switch s.GetType() {
+			case shape.STEP_TYPE, shape.HEXAGON_TYPE, shape.QUEUE_TYPE, shape.PAGE_TYPE:
+				// trace straight left for these
+				center.Y = float64(targetShape.Pos.Y)
+			case shape.PACKAGE_TYPE:
+				// trace straight down
+				center.X = float64(targetShape.Pos.X + targetShape.Width)
+			case shape.CIRCLE_TYPE, shape.OVAL_TYPE, shape.DIAMOND_TYPE,
+				shape.PERSON_TYPE, shape.CLOUD_TYPE, shape.CYLINDER_TYPE:
+				if bothIcons {
+					leftOnShape = true
+					corner = corner.AddVector(offset)
+				}
 			}
-		}
-		v1 := center.VectorTo(corner)
-		p1 = shape.TraceToShapeBorder(s, corner, corner.AddVector(v1))
-		if bothIcons {
-			if leftOnShape {
-				// these shapes should have p1 on shape border
-				p2 = p1.AddVector(offset.Reverse())
-				p1, p2 = p2, p1
-			} else {
-				p2 = p1.AddVector(offset)
+			v1 := center.VectorTo(corner)
+			p1 = shape.TraceToShapeBorder(s, corner, corner.AddVector(v1))
+			if bothIcons {
+				if leftOnShape {
+					// these shapes should have p1 on shape border
+					p2 = p1.AddVector(offset.Reverse())
+					p1, p2 = p2, p1
+				} else {
+					p2 = p1.AddVector(offset)
+				}
 			}
 		}
 	}
@@ -2132,6 +2207,13 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target
 		}
 	}
 	if targetShape.Link != "" {
+		if targetShape.SequenceRole != "" {
+			// The badge is painted separately, outside the shape's link.
+			// Let it follow the same destination without a second tab stop.
+			attrs := append(svg.HrefAttributes(targetShape.Link), svg.Attr("tabindex", "-1"), svg.Attr("aria-hidden", "true"))
+			fmt.Fprint(writer, svg.OpenElement("a", attrs...))
+			defer fmt.Fprint(writer, "</a>")
+		}
 		if p2 == nil {
 			p2 = p1
 		}
@@ -3026,7 +3108,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		if strings.TrimSpace(desc) == "" {
 			desc = diagram.Description
 		}
-		a11yAttrs, a11yElements := svg.AccessibleMetadata(diagramHash, opts.Title, desc)
+		a11yAttrs, a11yElements := svg.AccessibleFigure(diagramHash, opts.Title, desc, diagram.SequenceDescription)
 		fitToScreenWrapperOpening = `<svg xmlns="http://www.w3.org/2000/svg"` + xlink + versionAttr +
 			svg.RenderAttributes(a11yAttrs...) +
 			` preserveAspectRatio="` + alignment + ` meet" viewBox="0 0 ` + strconv.Itoa(w) + " " + strconv.Itoa(h) + `"` + dimensions + ">" +
@@ -3342,12 +3424,26 @@ type DiagramObject interface {
 	GetZIndex() int
 }
 
+// objectPaintRank orders objects within the same zIndex so normal shapes
+// paint first, connections paint above them, and visible port markers paint
+// above same-zIndex connections without thick wire endcaps bleeding across
+// socket/tab borders.
+func objectPaintRank(obj DiagramObject) int {
+	if s, ok := obj.(d2target.Shape); ok {
+		if s.PortMarker != "" && s.PortMarker != "none" {
+			return 2
+		}
+		return 0
+	}
+	return 1
+}
+
 // sortObjects sorts all diagrams objects (shapes and connections) in the desired drawing order
 // the sorting criteria is:
 // 1. zIndex, lower comes first
-// 2. two shapes with the same zIndex are sorted by their level (container nesting), containers come first
-// 3. two shapes with the same zIndex and same level, are sorted in the order they were exported
-// 4. shape and edge, shapes come first
+// 2. within the same zIndex: normal shapes, then connections, then visible port markers
+// 3. two shapes in the same layer are sorted by their level (container nesting), containers come first
+// 4. ties preserve export order
 func sortObjects(allObjects []DiagramObject) {
 	sort.SliceStable(allObjects, func(i, j int) bool {
 		// first sort by zIndex
@@ -3357,15 +3453,18 @@ func sortObjects(allObjects []DiagramObject) {
 			return iZIndex < jZIndex
 		}
 
-		// then, if both are shapes, parents come before their children
-		iShape, iIsShape := allObjects[i].(d2target.Shape)
-		jShape, jIsShape := allObjects[j].(d2target.Shape)
-		if iIsShape && jIsShape {
-			return iShape.Level < jShape.Level
+		iRank := objectPaintRank(allObjects[i])
+		jRank := objectPaintRank(allObjects[j])
+		if iRank != jRank {
+			return iRank < jRank
 		}
 
-		// then, shapes come before connections
-		return iIsShape && !jIsShape
+		// within the same layer, parents come before their children
+		if iShape, ok := allObjects[i].(d2target.Shape); ok {
+			jShape := allObjects[j].(d2target.Shape)
+			return iShape.Level < jShape.Level
+		}
+		return false
 	})
 }
 

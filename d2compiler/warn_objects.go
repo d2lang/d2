@@ -8,6 +8,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/d2target"
 )
 
 // These two properties have no source key in the final graph. In particular,
@@ -128,6 +129,9 @@ func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 			return
 		}
 		checkGaps(obj)
+		if len(obj.References) > 1 && obj.Shape.Value != "" && obj.SequenceTimelineOwner() != nil && (obj.IsSequenceDiagramNote() || obj.IsSequenceDiagramEvent()) {
+			c.warnBranchItem(obj)
+		}
 		fields := c.objectWarningFields[&obj.Attributes]
 		if strings.EqualFold(c.warningLayout, "tala") && (obj.ELKLayerConstraint == "FIRST" || obj.ELKLayerConstraint == "LAST") && c.directLiteralSetting(fields.constraint) != nil {
 			c.warnAt("elk-constraint-with-tala", fields.constraint.MapKey.Range, fmt.Sprintf("TALA ignores elk-layer-constraint on %q. Select the ELK layout engine to use the constraint, or remove it.", obj.AbsID()))
@@ -146,4 +150,92 @@ func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 			c.warnAt("tooltip-position-without-text", near.MapKey.Range, fmt.Sprintf("%q has no tooltip text to position. Add a tooltip or remove tooltip.near.", obj.AbsID()))
 		}
 	}
+}
+
+type branchDeclaration struct {
+	key            *d2ast.Key
+	branch         *d2graph.Object
+	shape, caption string
+}
+
+// Branches share actor children. A second full declaration updates a single
+// item at its first position, just like a deliberate property override.
+func (c *compiler) warnBranchItem(obj *d2graph.Object) {
+	// Overlays can reorder references, and an earlier style may have
+	// established the timeline position before either full declaration.
+	page := obj.Shape.Value == d2target.ShapePage
+	var first branchDeclaration
+	for _, ref := range obj.References {
+		d := c.branchDeclaration(ref, page)
+		if d.branch != nil && (first.key == nil || d.key.Range.Before(first.key.Range)) {
+			first = d
+		}
+	}
+	if first.key == nil {
+		return
+	}
+	for _, ref := range obj.References {
+		d := c.branchDeclaration(ref, page)
+		if d.branch == nil || d.branch == first.branch {
+			continue
+		}
+		if page {
+			c.warnAt("reused-branch-note", d.key.Range, fmt.Sprintf("Note %q was already declared in branch %q at %s. Only one note is drawn. Use a distinct note ID in each branch.", obj.AbsID(), first.branch.ID, first.key.Range))
+		} else if d.caption != first.caption || d.shape != first.shape {
+			c.warnAt("reused-branch-event", d.key.Range, fmt.Sprintf("Event %q was already declared in branch %q at %s. Only one event is drawn. Use a distinct event ID in each branch.", obj.AbsID(), first.branch.ID, first.key.Range))
+		}
+	}
+}
+
+func (c *compiler) branchDeclaration(ref d2graph.Reference, page bool) branchDeclaration {
+	k := ref.MapKey
+	if !c.directKey(k) || len(k.Edges) != 0 || k.Key == nil || k.Value.Map == nil || ref.KeyPathIndex != len(k.Key.Path)-1 {
+		return branchDeclaration{}
+	}
+	// Require a caption and a shape declaration together. Editing the label,
+	// shape or style on its own is a normal override.
+	caption, shape := k.Primary.Unbox(), ""
+	for _, n := range k.Value.Map.Nodes {
+		field := n.MapKey
+		if field == nil || field.Key == nil || len(field.Key.Path) != 1 {
+			continue
+		}
+		value := field.Value.ScalarBox().Unbox()
+		if value == nil {
+			value = field.Primary.Unbox()
+		}
+		switch d2ast.Keyword(field.Key.Path[0].Unbox()) {
+		case "label":
+			if value != nil {
+				caption = value
+			}
+		case "shape":
+			if literalValue(value) != nil {
+				shape = d2target.CanonicalShape(value.ScalarString())
+			}
+		case "class":
+			if shape == "" && literalValue(value) != nil {
+				shape = c.sequenceShape(c.getClassMap(c.boardRoot, value.ScalarString()))
+			}
+		}
+	}
+	if !page {
+		caption = literalValue(caption)
+	}
+	if caption == nil || shape == "" || shape == d2target.ShapeSequenceDiagramActor || (shape == d2target.ShapePage) != page {
+		return branchDeclaration{}
+	}
+	// A dotted declaration can name the branch inside the key itself.
+	scope := ref.ScopeObj
+	for _, id := range d2graph.Key(k.Key)[:ref.KeyPathIndex] {
+		child, ok := scope.HasChild([]string{id})
+		if !ok {
+			break
+		}
+		scope = child
+	}
+	for scope != nil && !scope.IsSequenceDiagramBranch() {
+		scope = scope.Parent
+	}
+	return branchDeclaration{key: k, branch: scope, shape: shape, caption: caption.ScalarString()}
 }

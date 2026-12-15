@@ -22,7 +22,12 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		{"overlapping messages", "a; b; c; d\nb -> c: first {vertical-gap: 0}\nd -> a: crossing", "overlap on a shared row", 4},
 		{"overlap with an earlier row member", "a; b; c; d\na -> b: one {vertical-gap: 0}\nc -> d: two {vertical-gap: 0}\na -> b: three", "overlap on a shared row", 5},
 		{"note under a message", "a; b; c\na -> c: crossed {vertical-gap: 0}\nb.n: Inside {shape: page}", "overlap on a shared row", 4},
+		{"extension under a message", "a; b; c\nb -> c {vertical-gap: 0}\na.n: Hold {shape: page}\nb.n: {shape: page}", "overlap on a shared row", 5},
+		{"message after shared page", "a; b; c\na.n: Hold {shape: page; vertical-gap: 0}\nb.n: {shape: page}\nb -> c", "overlap on a shared row", 5},
+		{"extension before creation", "a; b\na.n: Hold {shape: page}\nb.n: {shape: page}\na -> b.create", "actor b is used before creation", 4},
 		{"event at a message endpoint", "a; b\na.p: Ping {shape: diamond; vertical-gap: 0}\na -> b", "overlap on a shared row", 4},
+		{"local wait at a message endpoint", "a; b\nb -- b: Idle {vertical-gap: 0}\na -> b", "overlap on a shared row", 4},
+		{"local wait keeps earlier row members", "a; b; c\na -> b {vertical-gap: 0}\nc -- c: Idle {vertical-gap: 0}\na -> b", "overlap on a shared row", 5},
 		{"duplicate events", "a.x: X {shape: page; vertical-gap: 0}\na.y: Y {shape: actor}", "overlap on a shared row", 3},
 		{"checkpoint after shared message", "a; b; c\nb -> c: first {vertical-gap: 0}\nphase: {shape: sequence-diagram-checkpoint}", "overlap on a shared row", 4},
 		{"shared checkpoint before note", "a; b\nphase: {shape: sequence-diagram-checkpoint; vertical-gap: 0}\nb.n: {shape: page}", "overlap on a shared row", 4},
@@ -35,7 +40,18 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		{"frame width", "a; b\nf: {shape: edge-group; width: 300; a -> b}", "edge-group width is determined by its participants", 3},
 		{"horizontal time", "direction: right\na -> b", "direction must be down", 2},
 		{"negative message height", "a -> b: Approve {height: -1}", "height must be a non-negative integer", 2},
-		{"overlap at slant arrival", "a -> b: Ask {height: 24; vertical-gap: 0}\nb -> a: Reply", "overlap on a shared row", 3},
+		{"flat collision after turn", "a -> b {height: 24; vertical-gap: 0}\nb -> a {vertical-gap: 0}\na -> b", "overlap on a shared row", 4},
+		{"wrong direction at flat turnaround", "a -> b {height: 24; vertical-gap: 0}\nb <- a", "overlap on a shared row", 3},
+		{"different activation at flat turnaround", "a -> b.one {height: 24; vertical-gap: 0}\nb.two -> a", "overlap on a shared row", 3},
+		{"missing arrival at flat turnaround", "a -> b {height: 24; vertical-gap: 0; target-arrowhead.shape: cross; width: 60}\nb -> a", "overlap on a shared row", 3},
+		{"wait at flat turnaround", "a -> b {height: 24; vertical-gap: 0}\nb -- a", "overlap on a shared row", 3},
+		{"same origin for a lost and delivered message", "a; b; c\na -> c {width: 40; target-arrowhead.shape: cross; vertical-gap: 0}\na -> b", "overlap on a shared row", 4},
+		{"same origin for two lost messages", "a; b; c\na -> c {width: 40; target-arrowhead.shape: cross; vertical-gap: 0}\na -> b {width: 50; target-arrowhead.shape: cross}", "overlap on a shared row", 4},
+		{"wire through lost origin", "a; b; c\na -> c {vertical-gap: 0}\nb -> c {width: 40; target-arrowhead.shape: cross}", "overlap on a shared row", 4},
+		{"flat request at slant departure", "a -> b {vertical-gap: 0}\nb -> a {height: 40}", "overlap on a shared row", 3},
+		{"wrong direction at slant arrival", "a -> b {height: 24; vertical-gap: 0}\nb <- a {height: 40}", "overlap on a shared row", 3},
+		{"different activation at slant arrival", "a -> b.one {height: 24; vertical-gap: 0}\nb.two -> a {height: 40}", "overlap on a shared row", 3},
+		{"missing arrival", "a -> b {height: 24; vertical-gap: 0; target-arrowhead.shape: cross; width: 60}\nb -> a {height: 40}", "overlap on a shared row", 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := d2compiler.Compile("review.d2", strings.NewReader("shape: sequence-diagram\n"+tc.source), nil)
@@ -49,8 +65,15 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		})
 	}
 	for _, src := range []string{
+		"a; b; c\na -> c {width: 90; target-arrowhead.shape: cross; vertical-gap: 0}\nb -> c",
+		"a; b; c\nb -> c {vertical-gap: 0}\nc <- a {width: 90; source-arrowhead.shape: cross}",
+		"a -> b: Ask {height: 24; vertical-gap: 0}\nb -> a: Reply",
+		"a -> b {height: 24; vertical-gap: 0}\nb -> a {height: 40; vertical-gap: 0}\na -> b",
+		"b <- a {height: 24; vertical-gap: 0}\na <- b",
+		"a -> b.run {height: 24; vertical-gap: 0}\nb.run -> a",
 		"a; b; c; d\na -> b {vertical-gap: 0}; c -> d",
 		"a; b; c\na -> b {vertical-gap: 0}; b -> c",
+		"a; b; c\na -- a: Idle {vertical-gap: 0}; b -> c",
 		"a; b; c; d\na -> b {vertical-gap: 0}; c -> d {height: 64; vertical-gap: 0}; a -> b",
 		"f: {shape: edge-group; a -> b {vertical-gap: 0}}; b -> a",
 		"f: {shape: edge-group; a -> b}; f: {b -> a}; a -> c; f.(a -> b)[0].label: update",

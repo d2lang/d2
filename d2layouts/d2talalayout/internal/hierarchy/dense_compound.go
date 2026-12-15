@@ -807,8 +807,12 @@ func rankScopeChildren(
 	childToTmp := make(map[*layoutgraph.Node]*layoutgraph.Node, len(children))
 	tmpToChild := make(map[*layoutgraph.Node]*layoutgraph.Node, len(children))
 	tmpDecl := make(map[layoutgraph.EntityID]int, len(children))
+	keepIDs := len(junctionSpans(ctx)) > 0
 	for i, ch := range children {
 		tn := layoutgraph.NewNode(ch.ID, max(10.0, ch.Width), max(10.0, ch.Height))
+		if keepIDs {
+			tn.D2ID = ch.D2ID
+		}
 		tmp.AddNewNodeToContainer(nil, tn)
 		childToTmp[ch], tmpToChild[tn] = tn, ch
 		if ord, ok := declOrder[ch.ID]; ok {
