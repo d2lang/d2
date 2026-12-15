@@ -99,3 +99,51 @@ Bank -> Bank: |md **Settle** |`, []string{"Wait", "Settle"}},
 		}
 	}
 }
+
+func TestSequenceShapeCaptions(t *testing.T) {
+	const raw = "**Review** [balance](https://example.org/"
+	markdown := raw + strings.Repeat("x", 4096) + ")"
+	for _, src := range []string{
+		"Bank: $\nShop -> Bank: Paid",
+		"Shop -> Bank: Send\nBank.info: {label: $; shape: page}\nBank -> Shop: Paid",
+		"Shop -> Bank: Send\nBank.info: {label: $; shape: diamond}\nBank -> Shop: Paid",
+		"step: $ {shape: edge-group\nShop -> Bank: Paid\n}",
+		"Shop -> Bank.work: Send\nBank.work: $\nBank.work -> Shop: Paid",
+	} {
+		board := compileSequence(t, "shape: sequence-diagram\n"+strings.Replace(src, "$", "|md "+markdown+" |", 1))
+		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode, MaxCells: 4096})
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(out)
+			if strings.Count(text, "Review balance") != 1 || strings.Contains(text, "example.org") || !strings.Contains(text, "Paid") {
+				t.Fatalf("missing or unparsed label:\n%s", text)
+			}
+		}
+		found := false
+		for _, s := range board.Shapes {
+			found = found || s.Label == markdown
+		}
+		if !found {
+			t.Fatal("terminal export replaced the original Markdown")
+		}
+	}
+}
+
+func TestSequenceTransparentCaptions(t *testing.T) {
+	board := compileSequence(t, `shape: sequence-diagram
+Shop: Private {style.font-color: transparent}
+Shop -> Bank: Send
+Bank.note: Secret {shape: page; style.font-color: transparent}
+Bank.event: Hidden {shape: diamond; style.font-color: transparent}
+Bank -> Shop: Paid`)
+	out, err := d2ascii.Render(t.Context(), board, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(out)
+	if strings.Contains(text, "Private") || strings.Contains(text, "Secret") || strings.Contains(text, "Hidden") || !strings.Contains(text, "2. Paid") {
+		t.Fatalf("unexpected text:\n%s", text)
+	}
+}

@@ -7,7 +7,7 @@ import (
 func DrawPage(ctx *Context, x, y, w, h float64, label, labelPosition string, sequenceNote bool) {
 
 	x1, y1, wC, hC := ctx.Calibrate(x, y, w, h)
-	if label != "" && hC%2 == 0 {
+	if !sequenceNote && label != "" && hC%2 == 0 {
 		if hC > 2 {
 			hC--
 			y1++

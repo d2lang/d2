@@ -7,6 +7,10 @@ import (
 	"github.com/d2lang/d2/internal/xsort"
 )
 
+// MinSequenceSelfDrop is the minimum vertical distance in pixels from
+// a self-call's outgoing leg to its return. Layout may enlarge it for text.
+const MinSequenceSelfDrop = 32
+
 // SequenceChildren returns a participant or group's children in authored order.
 func (o *Object) SequenceChildren() []*Object {
 	children := slices.Clone(o.ChildrenArray)

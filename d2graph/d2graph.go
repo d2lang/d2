@@ -235,10 +235,15 @@ type Object struct {
 	// SequenceBoundary distinguishes a create/delete endpoint from an ordinary
 	// activation after the compiler has resolved references and quoting.
 	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
+	// Sequence badges can dock on the left to clear a label or the first message.
+	SequenceAppendixLeft bool `json:"sequenceAppendixLeft,omitempty"`
 	// WrappedLabel preserves display-only breaks without changing the note's source text.
 	WrappedLabel string `json:"wrappedLabel,omitempty"`
 	// An unlabeled page extending the previous note is still addressable by ID.
 	SequenceNoteContinuation bool `json:"sequenceNoteContinuation,omitempty"`
+	// SequenceDecisionTitle distinguishes a spoken title from a fallback ID
+	// while building the pre-layout accessibility description.
+	SequenceDecisionTitle bool `json:"-"`
 	// SequencePath preserves an imported timeline item's address before its actor is hoisted.
 	SequencePath []string `json:"sequencePath,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even
@@ -1365,7 +1370,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				return nil, err
 			}
 			dims = d2target.NewTextDimensions(width, height)
-		} else if obj.Language != "" && obj.Language != "markdown" && shapeType == d2target.ShapePage && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && obj.IsSequenceDiagramNote() {
+		} else if obj.Language != "" && obj.Language != "markdown" && obj.isSequencePageNote() {
 			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
 			if dims != nil {
 				// A code snippet inside a v2 note has a half-em inset on each side.
@@ -1666,6 +1671,11 @@ type Edge struct {
 	SequenceNumberStyle string `json:"sequenceNumberStyle,omitempty"`
 	// SequenceNumberWidth includes the gap after a badge or a separate rich-label ordinal.
 	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
+
+	// SequenceEndpointSide keeps arrowhead captions outside an immediate turn.
+	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
+	SequenceLabelOffsetY float64 `json:"sequenceLabelOffsetY,omitempty"`
 
 	// WrappedLabel holds optional display-only breaks in a plain sequence label.
 	WrappedLabel string `json:"wrappedLabel,omitempty"`

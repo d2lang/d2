@@ -273,7 +273,7 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	if err := ReserveVariableExpansionAliases(ctx, m); err != nil {
 		return nil, nil, err
 	}
-	m.removeSuspendedFields()
+	c.removeSuspendedFields(m)
 	if c.err.Empty() && !c.stopped() {
 		c.compileTweens(m, opts)
 	}
@@ -3413,14 +3413,14 @@ func (c *compiler) compileArray(dst *Array, a *d2ast.Array, scopeAST *d2ast.Map)
 	}
 }
 
-func (m *Map) removeSuspendedFields() {
+func (c *compiler) removeSuspendedFields(m *Map) {
 	if m == nil {
 		return
 	}
 
 	for _, f := range m.Fields {
 		if f.Map() != nil {
-			f.Map().removeSuspendedFields()
+			c.removeSuspendedFields(f.Map())
 		}
 	}
 
@@ -3432,13 +3432,28 @@ func (m *Map) removeSuspendedFields() {
 			continue
 		}
 		if m.Fields[i].suspended {
+			// Message frames have local copies of shared participants until
+			// graph compilation. Reconcile a still-suspended participant as a
+			// final deletion, after each board had the chance to restore it.
+			for scope := m; scope != nil; scope = ParentMap(scope) {
+				shape := c.sequenceShapeValue(scope, false)
+				if shape == d2target.ShapeSequenceDiagramV2 {
+					m.rememberSequenceDeletion(m.Fields[i], c.nextFieldOrder())
+					break
+				}
+				// Participants and activations are shared regardless of
+				// actor shape. A suspension scoped to a frame stays local.
+				if shape == d2target.ShapeSequenceDiagramEdgeGroup || NodeBoardKind(scope) != "" {
+					break
+				}
+			}
 			m.DeleteField(m.Fields[i].Name.ScalarString())
 		}
 	}
 
 	for _, e := range m.Edges {
 		if e.Map() != nil {
-			e.Map().removeSuspendedFields()
+			c.removeSuspendedFields(e.Map())
 		}
 	}
 	for i := len(m.Edges) - 1; i >= 0; i-- {

@@ -128,6 +128,24 @@ Deleting or suspending the only message to `Worker.job` also removes the
 activation that the message created. Declare `Worker.job` separately to keep
 the bar. A reply or a nested event also keeps it on the timeline.
 
+If the only mention of an actor is a message to `Worker.create`, removing
+that message removes the actor too. Declare `Worker` separately to keep
+its lane visible even when the creation message is suspended.
+
+Suspending or deleting a frame hides the messages and notes it declares,
+including those that refer to a participant outside the frame with `_`.
+Other occurrences of the same imported frame keep their own contents.
+
+If a scenario sets `Cloud: suspend`, D2 hides Cloud and its messages
+throughout that sequence, including inside frames and branches. Other
+participants and their messages stay visible. Use `Cloud: unsuspend`
+to bring the participant back in a later step.
+
+To style every reply to App, including replies from activations such as
+`API.work` inside frames, write `(** -> App)[*].style.stroke-dash: 4` at
+the diagram level. Use `*` for a single path component and `**` for a
+path that can include multiple components.
+
 An imported group keeps its place in the timeline. Save the following
 group as `attempt.d2`.
 
@@ -215,8 +233,81 @@ the gap to let the next step wait for all outstanding deliveries.
 Use a negative gap only on a one-way message between different actors
 with a positive `height`. For a height of 160, the smallest allowed gap
 is `-160`, which starts both messages together. Keep overlapping items
-in the same frame and branch. They can meet at a participant but must
-use separate lane segments while in flight.
+in the same frame and branch. Messages can meet at a participant.
+Use separate lane segments for concurrent routes with different endpoints.
+The ASCII and Unicode renderers keep earlier and later arrivals at the
+same participant on distinct rows, even for small differences in timing.
+
+### Pipelined messages
+
+Send multiple parts between the same two endpoints by starting each part
+before the previous one arrives. In this [upload](examples/sequence-v2/pipeline.d2),
+each part travels 120 pixels and the next leaves 46 pixels before receipt.
+The three sends are 74 pixels apart. Store replies after Part C arrives.
+
+```d2
+shape: sequence-diagram
+horizontal-gap: 168
+App -> Store: Part A {height: 120; vertical-gap: -46}
+App -> Store: Part B {height: 120; vertical-gap: -46}
+App -> Store: Part C {height: 120}
+Store -> App: Saved {style.stroke-dash: 3}
+```
+
+![Three overlapping diagonal messages from App to Store, followed by a single Saved reply](examples/sequence-v2/pipeline.svg)
+
+Use the same sender and receiver for every part, down to the activation
+name. Parts must leave and arrive in order, with no ties or overtaking.
+D2 can widen the space between actors to keep captions clear. If the
+parts are still too close together, move the gap closer to zero or
+shorten the captions.
+
+### Events during delivery
+
+A local event can occur while a message is traveling. In this
+[timeout](examples/sequence-v2/timeout.d2), the client gives up halfway
+through the return trip. It discards the result after delivery.
+
+```d2
+shape: sequence-diagram
+horizontal-gap: 72
+Client -> Server: Fetch
+Server -> Client: Result {height: 180; vertical-gap: -90}
+Client.limit: Timeout {shape: diamond}
+Client -> Client: Discard
+```
+
+![The client times out before receiving the result](examples/sequence-v2/timeout.svg)
+
+D2 tries the other side of the slanted arrow when its caption would
+otherwise push lanes apart to clear a single event. A plain circular
+event only needs clearance to its rim. Neither adjustment changes the
+send or arrival time. Set `label.near` to fix the caption position.
+If the event
+would cover the arrowhead, leave more time between the event and the
+delivery. A self-call advances time by its full height, including any
+extra space needed for an inline label or labels on the arrowheads.
+
+### Crossed messages
+
+Two participants can send messages before either receives the other’s
+message. In this [order](examples/sequence-v2/crossing.d2), the buyer
+cancels 80 pixels before seeing the shipping confirmation.
+
+```d2
+shape: sequence-diagram
+horizontal-gap: 156
+Buyer -> Store: Order
+Store -> Buyer: Shipped {height: 120; vertical-gap: -80}
+Buyer -> Store: Cancel {height: 120}
+Store -> Buyer: Too late {style.stroke-dash: 3}
+```
+
+![Shipped and Cancel cross between Store and Buyer](examples/sequence-v2/crossing.svg)
+
+Use opposite directions between the same endpoints, including activation
+names. Give both messages a positive height. Use distinct send times and
+distinct arrival times. A flat reply can leave as soon as its request arrives.
 
 ### Lost messages
 
@@ -245,6 +336,11 @@ Omit `width` to put the cross at the receiving actor. Only a one-way
 message between different actors can stop in transit. Both actors keep
 their lifelines and the connection keeps its intended destination.
 
+A lost message cannot start or end a lifeline. To show a lost stop request,
+use `API -> Worker: Stop {target-arrowhead.shape: cross; width: 92}`.
+If the request arrived, use `API -> Worker.delete: Stop`. Combining the
+two keeps the lifetime event and produces a warning about the ignored width.
+
 ### Self-calls
 
 `Worker -> Worker.audit: Inspect` and `Worker.audit <- Worker: Inspect`
@@ -255,6 +351,12 @@ If you add an icon, D2 keeps it beside the step number and caption on the
 upper leg. Use `label.near: outside-bottom-center` to place them below the loop.
 A tall caption above or below the loop takes up space only on that side.
 The next actor needs to clear the bend and anything that extends beyond it.
+
+Self-calls normally bend to the right. When `--sequence-width` would
+force line breaks or leave the diagram too wide, D2 can turn the final
+actor’s loop to the left. It does so only if the loop clears the other
+messages and shapes and improves the fit. A self-deletion keeps its
+usual direction.
 A caption that already fits over the loop adds no further horizontal gap.
 
 ```d2
@@ -297,6 +399,10 @@ gets a number or advances the counter, even with a custom style or an empty labe
 
 For a pause on just one lifeline, use the same actor at both ends.
 If you add an icon, D2 centers the icon and caption together on the lifeline.
+When two operations on the same actor overlap, name the one that pauses.
+For example, `API.pay -- API.pay: Wait 2s` puts the wait beside the Pay
+bar while Refund continues. Use `API -- API` to pause the whole actor.
+
 In this [report example](examples/sequence-v2/local-wait.d2), the app
 waits while the service builds the report. The two actions share one
 row. Only the self-call gets a number.
@@ -354,7 +460,10 @@ result: Payment outcome {
 You can also declare the branches first and add messages using their
 full paths. Both `result.approved.api -> result.approved.client: Receipt`
 and `result.approved.(api -> client): Receipt` place the arrow inside
-Approved. Finish a branch before moving on to another one.
+Approved. Use the same paths for notes, events and repeated actors.
+For example, `result.approved.api.paid: Settled {shape: diamond}` puts
+a diamond on the API lifeline inside Approved. Finish a branch before
+moving on to another one.
 
 Give each branch’s notes and events distinct IDs, such as `api.granted` and
 `api.refused`. Both branches share the same actor. If you declare
@@ -373,12 +482,15 @@ The dotted spelling is `result.shape.branched: true`. A nested `edge-group`
 inside a branch still has its own frame. A plain frame has a one-pixel
 outline and a title centered on its top edge. If the title needs more room
 or would cross an activation, D2 gives it a filled tab inside the frame.
+The title also leaves room for the frame’s link and tooltip icons.
 Use `style.stroke` and `style.stroke-width` for the outline or
 `label.style.fill` to give the title a tab in a chosen color. A frame with
 an explicit `style.fill` tints the areas it covers and uses that fill at
-full strength for the title tab by default. D2 looks for a clear stretch
-beside active bars for the branch conditions. A tight frame can still
-place a condition over a bar.
+full strength for the title tab by default.
+
+D2 aligns the branch conditions and makes room between activation bars
+when needed. Explicit actor spacing or a narrow `--sequence-width` can
+still put a condition over a bar.
 
 ## Spans, notes, and events
 
@@ -421,7 +533,8 @@ such as `top-left`, widens the bar to fit its label. If a message connects
 to a narrower bar inside it, D2 can move the message caption along the
 visible part of the arrow to keep the pinned label clear.
 For a pinned middle caption, D2 can open a gap between rows to clear a
-crossing message, nested span, or wait. Explicit gaps and span heights
+crossing message, nested span, or wait. D2 can extend either end of the
+bar to make room for a caption pinned there. Explicit gaps and span heights
 take precedence.
 
 ```d2
@@ -430,6 +543,10 @@ client -> api.request
 api.request: Handling request {label.near: top-left}
 api.request -> client: Done
 ```
+
+A span can have a link and a tooltip. D2 places their icons beside the bar,
+starting on the side opposite the first message. When both sides are busy,
+D2 can extend the top of the bar to clear the arrowheads.
 
 Messages connect actors or spans. A note, event, or actor repeat cannot be a
 message endpoint; connect to its actor instead. To attach a message to an
@@ -464,6 +581,23 @@ Both boundaries are optional. Without creation the actor starts at the top.
 Without deletion the lifeline continues to the bottom. The arrow can point
 either way in the source, for example `Worker.create <- Queue: Start`. An
 actor can end its own lifeline with `Worker -> Worker.delete: Idle timeout`.
+The cross marks the return of the self-call. Incoming messages must arrive
+before the cross. D2 checks this during layout, when it knows the height
+of the loop. Use a [lost message](#lost-messages) for a job that never
+reaches the worker.
+
+A sender can retire while its last message travels. Here Pool retires
+Worker halfway through delivery. The retirement arrow approaches from
+the other side and the cross clears the outgoing message. Client must
+stay alive until the result arrives.
+
+```d2
+shape: sequence-diagram
+Client; Worker; Pool
+Worker -> Client: Result {height: 180; vertical-gap: -90}
+Pool -> Worker.delete: Retire
+```
+
 Numbering counts each of these messages once. Checkpoints and mirrored headers
 only repeat actors that are alive at that point.
 
@@ -506,7 +640,17 @@ either end of the note. A message or other timeline item between the pages
 keeps them separate, as does a frame or branch boundary.
 
 The first page supplies the text and style. The last explicit `vertical-gap`
-applies after the whole note. To keep two notes separate, give each a label
+applies after the whole note. If a scenario or step hides the first actor
+or removes only its page with `suspend` or `null`, the remaining pages
+keep the original text, style, link and tooltip.
+Override these on the first visible page, or use `link: null` or
+`tooltip: null` there to remove an inherited action.
+
+A page with `style.opacity: 0` still reserves its row. The lifeline
+continues through that space. The invisible page takes no clicks or keyboard
+focus and adds no printed footnotes. A partially visible page keeps its links.
+
+To keep two notes separate, give each a label
 or use different IDs. A second page with its own icon, annotation, tooltip,
 or link also stays separate.
 
@@ -565,12 +709,16 @@ For a message with only an icon, set `shape.numbered: false` on the diagram
 and omit the message caption. D2 leaves room for the icon at its
 `icon.near` position, including inside a message group.
 
+Plain message and wait links keep their underline and use the caption
+color from the theme or an explicit `style.font-color`.
+
 ## Spacing
 
 A standalone `sequence-diagram` has 24 pixels of outer padding by default.
 Use `--pad`, `vars.d2-config.pad` or the render option to set an explicit
-margin, including zero. Use `--pad 100` for the previous margin. A sequence
-inside another diagram or a set of boards keeps the surrounding canvas policy.
+margin, including zero. Use `--pad 100` for the previous margin. Selecting
+one sequence board with `--target` also gives it the 24 px default. Nested
+sequences and multi-board exports keep the surrounding canvas policy.
 
 D2 measures the distances required by all messages before assigning actor
 positions. Reordering messages with the same spacing constraints leaves the
@@ -605,18 +753,36 @@ sequence. The width includes outer padding and is measured before scaling.
 
 ```sh
 d2 --sequence-width 640 export.d2 export.svg
+d2 --target scenarios.delayed --sequence-width 640 export.d2 delayed.svg
 ```
 
+The second command fits only the selected scenario. Use `--target ''` for
+the root alone. A subtree target such as `scenarios.delayed.*` keeps the
+shared board layout.
+
 In Go, set `CompileOptions.SequenceWidth` to a pointer to a positive `int64`.
-In D2.js, pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG`.
-The CLI also accepts `D2_SEQUENCE_WIDTH`. With no target, D2 uses natural
-message widths. With a target, D2 first reduces unused space between actors
+To fit one board, also set `SequenceTarget` to its path, for example
+`[]string{"scenarios", "delayed"}`, and pass that path to `Diagram.GetBoard`.
+In D2.js, pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG`. Add
+`target: "scenarios.delayed"` to fit just that board.
+
+The CLI also accepts `D2_SEQUENCE_WIDTH`. With no width set, D2 uses natural
+message widths. With a width set, D2 first reduces unused space between actors
 unless you set `horizontal-gap` or `grid-gap`. If necessary, it then adds line
 breaks to plain messages and auto-sized page notes, including shared notes.
 A note with an explicit width, height, icon or label position keeps its
 original line breaks. D2 preserves font sizes, authored breaks, code and
 Markdown. If the content still needs more room, D2 warns and keeps the
 wider layout. Compile again for a different column width.
+
+Printed footnotes, such as those added by `--force-appendix` in SVG,
+use the same width target. D2 leaves room for the numbered marker and
+wraps the text between words. A long URL can still require a wider
+column. The link destination and original tooltip stay intact.
+
+In a PNG, a message tooltip appears under its step number and caption.
+For a wait or an unnumbered message, the heading names the participants.
+Repeated identical calls also show which occurrence owns the tooltip.
 
 Set spacing on the sequence diagram:
 
@@ -642,6 +808,10 @@ different segments, and a note, event, single-actor wait, or repeated header
 needs a free lane.
 Opening or closing a frame always starts a new row.
 
+When a quick reply would put its caption on the request arrow, D2 tries
+the other side of the reply. The requested gap stays the same. An explicit
+`label.near` takes precedence.
+
 A lost message can share a row with another wire beyond its cross.
 For example, if Ping stops before Hub, Sync can start at Hub on the same
 row. D2 checks the actual wire and caption widths during layout, so a
@@ -657,6 +827,12 @@ Hub -> DB: Sync
 
 Directed message text appears above the wire by default. An immediate
 reply that turns back at the end of a slanted message goes below the wire.
+D2 puts arrowhead labels on the open side of each turn. Between two
+immediate turns, the middle message carries its caption on the wire.
+If both captions are pinned to the same side of a shallow turn, they
+can stack in reading order. When there is too little room to keep
+labels clear, increase `height` or leave more time between messages.
+
 Use `outside-bottom-center` for text below. Left and right alternatives move
 the label toward that side of the page, including on replies that point left.
 `center-center` keeps it on the wire. On a self-message the top and bottom
@@ -727,6 +903,8 @@ bob -> alice: Later exchange
 Each checkpoint redraws the original headers with their labels and styling.
 It occupies all participant lanes. Its `vertical-gap` controls the distance
 to the next item. The original actors keep their IDs and connections.
+In an appendix, repeated headers reuse the same footnote number for
+each unchanged tooltip or link belonging to that participant.
 
 To repeat a single participant, add a child with `shape: actor` at the point
 where its header should reappear.
@@ -809,6 +987,26 @@ first mentioned inside a frame or branch. An existing-message selector such as
 across those frames. A selector written inside a frame keeps its local scope.
 Use `frame.(a -> b)[0]` to address a specific message there.
 
+## Terminal output
+
+ASCII and Unicode output keep arrows at distinct times on separate rows
+when rounding would draw one over the other. Disjoint simultaneous calls
+can still share a row. Branch conditions have room inside their frame,
+including both brackets, even with a narrow `horizontal-gap`.
+
+### Terminal titles and footers
+
+Place a standalone `text` shape above or below the exchange. Both Unicode
+and standard ASCII output include its text at the chosen anchor.
+
+```d2
+shape: sequence-diagram
+title: Refunds {shape: text; near: top-center}
+App -> API: Refund
+API -> App: Accepted
+foot: No retry {shape: text; near: bottom-center}
+```
+
 ## Accessible SVG
 
 Set `vars.d2-config.title` or compile with `--title` to give a standalone
@@ -817,7 +1015,18 @@ the messages in order, including the direction, waits and alternative
 outcomes. In the [card check](examples/sequence-v2/card-check.d2), the
 accessible name is **Card check** and the separate description reads
 
-> Shop sends “Authorize $40” to Bank. Wait 2 seconds. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop.
+> Shop sends “Authorize $40” to Bank. Wait 2 seconds. Result. If approved, Bank sends “Hold H7” to Shop. If declined, Bank sends “Try again” to Shop.
+
+A local wait names the participant. For example, `Client -- Client: 2 seconds`
+reads “Client waits 2 seconds.” A wait across participants keeps the neutral
+wording in the card check above.
+
+An explicit decision title such as `Card valid?` is read once before
+the first alternative. An unnamed decision skips the internal frame ID.
+For a branch with multiple actions, the description keeps them under the
+same condition. It preserves expressions such as `User == owners[0]` and
+introduces the first shared action after two branches with “After either
+outcome”.
 
 The automatic English description covers up to 12 messages including
 waits and up to 600 characters. It skips diagrams it cannot describe in

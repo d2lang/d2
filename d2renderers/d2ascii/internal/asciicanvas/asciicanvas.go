@@ -20,7 +20,7 @@ type Canvas struct {
 }
 
 // Caption is a label and its cell measurement. Existing shapes and
-// routes count runes. Wrapped Markdown uses terminal grapheme widths.
+// routes count runes. Sequence captions use terminal grapheme widths.
 type Caption struct {
 	Text         string
 	DisplayWidth bool
@@ -31,6 +31,14 @@ func (c Caption) LineWidth(line string) int {
 		return uniseg.StringWidth(line)
 	}
 	return utf8.RuneCountInString(line)
+}
+
+func (c Caption) Size() (width, height int) {
+	for line := range strings.SplitSeq(c.Text, "\n") {
+		width = max(width, c.LineWidth(line))
+		height++
+	}
+	return
 }
 
 type edgeLabel struct {
@@ -135,6 +143,21 @@ func (c *Canvas) ContainsAlphaNumeric(x, y int) bool {
 	char := c.Get(x, y)
 	for _, r := range char {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// TouchesText includes a cell on either side so independently placed
+// captions never run together into one word. An empty cell within the
+// canvas continues a wide glyph, while an unused cell holds a space.
+func (c *Canvas) TouchesText(x, y, width int) bool {
+	if width <= 0 || y < 0 || y >= len(c.grid) {
+		return false
+	}
+	for i := max(0, x-1); i <= min(x+width, len(c.grid[y])-1); i++ {
+		if c.grid[y][i] == "" || c.ContainsAlphaNumeric(i, y) {
 			return true
 		}
 	}

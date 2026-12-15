@@ -509,7 +509,8 @@ a -> b: on shaft {label.near: center-center}`)
 		}
 	}
 	bar := obj(t, g, "b.work")
-	if bar.Width != 10 || bar.LabelPosition == nil || *bar.LabelPosition != label.OutsideRightMiddle.String() {
+	// The right side would cross the vertical leg of the self-call.
+	if bar.Width != 10 || bar.LabelPosition == nil || *bar.LabelPosition != label.OutsideLeftMiddle.String() {
 		t.Fatalf("default labeled activation is %v wide, position %v", bar.Width, bar.LabelPosition)
 	}
 }
