@@ -1632,11 +1632,31 @@ func (d *diagram) sharedArrivals(extents map[*d2graph.Object]*spanExtent) {
 // Work from the inside out so a nested stack moves as one unit.
 func (d *diagram) splitSpans(spans []*d2graph.Object, extents map[*d2graph.Object]*spanExtent) {
 	d.sharedArrivals(extents)
+	var indexes map[*d2graph.Object]verticalIndex
 	for _, s := range spans {
 		bar := extents[s]
 		var occupiedLeft, occupiedRight float64
 		concurrent := false
-		for _, other := range s.Parent.ChildrenArray {
+		children := s.Parent.ChildrenArray
+		if len(children) >= 32 {
+			index := indexes[s.Parent]
+			if index == nil {
+				if indexes == nil {
+					indexes = make(map[*d2graph.Object]verticalIndex)
+				}
+				index = indexIntervals(len(children), func(i int) (float64, float64) {
+					o := children[i]
+					if extents[o] == nil {
+						return math.Inf(1), math.Inf(-1)
+					}
+					return o.TopLeft.Y, o.TopLeft.Y + o.Height
+				})
+				indexes[s.Parent] = index
+			}
+			first, end := index.window(s.TopLeft.Y, s.TopLeft.Y+s.Height)
+			children = children[first:end]
+		}
+		for _, other := range children {
 			sibling := extents[other]
 			if sibling == nil || other == s || other.TopLeft.Y+other.Height <= s.TopLeft.Y || s.TopLeft.Y+s.Height <= other.TopLeft.Y {
 				continue

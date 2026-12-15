@@ -310,6 +310,7 @@ func (d *diagram) clearSpanCaptions() bool {
 		box  bounds
 	}
 	var conflicts []conflict
+	var fixedIndex, messageIndex verticalIndex
 	// A pinned midpoint can only move by changing the row spacing. Try
 	// the same fallback when a shared page blocks all automatic positions.
 	checkMiddle := func(s *d2graph.Object) {
@@ -341,6 +342,14 @@ func (d *diagram) clearSpanCaptions() bool {
 			}
 			checkMiddle(s)
 			continue
+		}
+		if fixedIndex == nil && len(d.spans) >= 32 {
+			fixedIndex = indexIntervals(len(fixed), func(i int) (float64, float64) {
+				return fixed[i].minY, fixed[i].maxY
+			})
+			messageIndex = indexIntervals(len(obstacles), func(i int) (float64, float64) {
+				return obstacles[i].minY, obstacles[i].maxY
+			})
 		}
 		owner := d.owner[s]
 		var chosen label.Position
@@ -379,7 +388,14 @@ func (d *diagram) clearSpanCaptions() bool {
 				continue
 			}
 			candidate := captionBounds(s, pos)
-			if slices.ContainsFunc(fixed, candidate.overlaps) || slices.ContainsFunc(reserved[owner], candidate.overlaps) {
+			bodies, marks := fixed, obstacles
+			if fixedIndex != nil {
+				i, j := fixedIndex.window(candidate.minY, candidate.maxY)
+				bodies = fixed[i:j]
+				i, j = messageIndex.window(candidate.minY, candidate.maxY)
+				marks = obstacles[i:j]
+			}
+			if slices.ContainsFunc(bodies, candidate.overlaps) || slices.ContainsFunc(reserved[owner], candidate.overlaps) {
 				continue
 			}
 			// The parent is visited first. Leave a nested caption its
@@ -394,7 +410,7 @@ func (d *diagram) clearSpanCaptions() bool {
 			if chosen == label.Unset {
 				chosen, box = pos, candidate
 			}
-			if !candidate.blockedBy(obstacles) {
+			if !candidate.blockedBy(marks) {
 				chosen, box, clear = pos, candidate, true
 				break
 			}
