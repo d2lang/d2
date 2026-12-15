@@ -113,8 +113,7 @@ func (c *compiler) registerConnection(obj *d2graph.Object, id *d2ir.EdgeID, edge
 		index = *id.Index
 	}
 	if _, exists := family[index]; exists {
-		// Deletion followed by a declaration can leave two surviving
-		// connections with the same source index. Neither wins by order.
+		// Never bind a duplicate source address by declaration order.
 		family[index] = nil
 	} else {
 		family[index] = edge

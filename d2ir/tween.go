@@ -506,6 +506,6 @@ func (c *compiler) sampleTween(template *Map, changes []tweenChange, outerVars [
 		c.halted = true
 		return nil
 	}
-	frame.removeSuspendedFields()
+	c.removeSuspendedFields(frame)
 	return frame
 }

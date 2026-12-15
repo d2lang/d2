@@ -83,6 +83,11 @@ func TestGetCompletionItems(t *testing.T) {
 			line: 1, column: len("  branched: "), want: getBooleanCompletions(),
 		},
 		{
+			name: "edge-group numbering is a boolean",
+			text: "result.shape: edge-group\nresult.shape.numbered: ",
+			line: 1, column: len("result.shape.numbered: "), want: getBooleanCompletions(),
+		},
+		{
 			name: "edge-group dotted option",
 			text: "result.shape: edge-group\nresult.shape.",
 			line: 1, column: len("result.shape."), want: getShapeOptionCompletions("edge-group"),

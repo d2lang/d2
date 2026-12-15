@@ -1158,6 +1158,7 @@ func (er *EdgeReference) Primary() bool {
 
 type RefContext struct {
 	importedPlaybackRoot bool
+	importedVarsEscape   bool
 	order                fieldOrder  // Original key position, including its lazy glob applications.
 	Edge                 *d2ast.Edge `json:"edge"`
 	Key                  *d2ast.Key  `json:"key"`
@@ -2549,14 +2550,12 @@ func (m *Map) insertEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 	} else {
 		ea = m.GetEdges(eid, nil, nil)
 	}
-	index := len(ea)
-	if eid.HasEdgeEndpoint() {
-		// A removed branch leaves its surviving siblings addressable at
-		// their original indices. Don't reuse one of those indices.
-		for _, other := range ea {
-			if other.ID.Index != nil {
-				index = max(index, *other.ID.Index+1)
-			}
+	// Deletion leaves holes in the family's source indexes. An append
+	// must not reuse the address of a surviving edge.
+	index := 0
+	for _, existing := range ea {
+		if i := existing.ID.Index; i != nil {
+			index = max(index, *i+1)
 		}
 	}
 	eid.Index = &index

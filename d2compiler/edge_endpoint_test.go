@@ -131,12 +131,32 @@ scenarios.hide: { ((a -> b)[1] -> c)[0]: suspend }
 	require.Len(t, g.Scenarios[0].Edges, 1)
 }
 
+func TestEdgeEndpointAfterDeleteAndAppend(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("input.d2", strings.NewReader(`
+a -> b: removed
+a -> b: kept
+(a -> b)[0]: null
+a -> b: added
+(a -> b)[1] -> c
+(b <- a)[2] -> d
+`), nil)
+	require.NoError(t, err)
+	require.Len(t, g.Edges, 4)
+	require.Same(t, g.Edges[0], g.Edges[2].SrcEdge)
+	require.Same(t, g.Edges[1], g.Edges[3].SrcEdge)
+	require.Equal(t, "kept", g.Edges[2].SrcEdge.Label.Value)
+	require.Equal(t, "added", g.Edges[3].SrcEdge.Label.Value)
+	require.Equal(t, 1, g.Edges[0].Index)
+	require.Equal(t, 2, g.Edges[1].Index)
+}
+
 func TestInvalidEdgeEndpoints(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ code, want string }{
 		{"a -> b\nc -> (a -> b)[1]", "input.d2:2:6: connection endpoint (a -> b)[1] does not exist"},
 		{"net.(a -> b)[0] -> net.(c -> d)[0]", "connection endpoint net.(a -> b)[0] does not exist"},
-		{"a -> b; a -> b; (a -> b)[0]: null; a -> b; (a -> b)[1] -> c", "connection endpoint (a -> b)[1] is ambiguous"},
+		{"a -> b; a -> b; (a -> b)[0]: null; a -> b; (a -> b)[0] -> c", "connection endpoint (a -> b)[0] does not exist"},
 		{"a -> b; (a -> b)[0] -> c; (a -> b)[0]: suspend", "does not exist on this board"},
 		{"a -> b; (a -> b)[0] -> (b <- a)[0]", "two different connections"},
 		{"a -> b; * -> (a -> b)[0]", "require explicit paths"},

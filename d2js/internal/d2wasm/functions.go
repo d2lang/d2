@@ -393,17 +393,27 @@ func (api *D2API) compile(input *CompileRequest, animateTweens *bool) (*CompileR
 	}
 
 	compileOpts := &d2lib.CompileOptions{
-		SequenceWidth:   input.Opts.SequenceWidth,
-		UTF16Pos:        true,
-		LayoutReuse:     true,
-		LayoutCache:     cache,
-		AnimateTweens:   animateTweens,
-		AnimateDuration: input.Opts.AnimateDuration,
+		SequenceWidth:    input.Opts.SequenceWidth,
+		SequenceAppendix: d2lib.SequenceAppendix{Enabled: input.Opts.ForceAppendix},
+		UTF16Pos:         true,
+		LayoutReuse:      true,
+		LayoutCache:      cache,
+		AnimateTweens:    animateTweens,
+		AnimateDuration:  input.Opts.AnimateDuration,
 
 		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
 		LayoutTweens:        map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize},
 	}
 
+	if input.Opts.Target != nil {
+		path, single, err := parseRenderTarget(input.Opts.Target)
+		if err != nil {
+			return nil, err
+		}
+		if single {
+			compileOpts.SequenceTarget = append([]string{}, path...)
+		}
+	}
 	compileOpts.InputPath = inputPath
 	compileOpts.FS = fs
 
@@ -436,6 +446,7 @@ func (api *D2API) compile(input *CompileRequest, animateTweens *bool) (*CompileR
 	}
 
 	if input.Opts.ASCII != nil && *input.Opts.ASCII {
+		compileOpts.SequenceAppendix.Enabled = go2.Pointer(false)
 		if compileOpts.Layout == nil || *compileOpts.Layout == "dagre" {
 			compileOpts.Layout = go2.Pointer("elk")
 		}

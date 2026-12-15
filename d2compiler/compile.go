@@ -217,7 +217,7 @@ func (c *compiler) compileIR(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error
 	if ast != nil {
 		g.BoardRange = ast.Range
 	}
-	c.compileBoard(g, m)
+	c.compileBoard(g, m, nil)
 	if c.stopped() {
 		return nil, c.fatalErr
 	}
@@ -251,7 +251,7 @@ func (c *compiler) compileIR(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error
 	return g, nil
 }
 
-func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map) *d2graph.Graph {
+func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map, base *d2graph.Graph) *d2graph.Graph {
 	if c.stopped() {
 		return g
 	}
@@ -284,7 +284,13 @@ func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map) *d2graph.Graph {
 	if c.stopped() {
 		return g
 	}
-	c.compileSequenceDiagrams(g)
+	c.compileSequenceDiagrams(g, base)
+	// Width on a cross depends on whether its endpoint is a lifetime event.
+	if c.authored != nil {
+		for _, edge := range g.Edges {
+			c.warnConnectionAttributes(edge)
+		}
+	}
 	c.validateGridDimensions(g)
 	if c.stopped() {
 		return g
@@ -458,6 +464,12 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 	if boards.Map() == nil {
 		return
 	}
+	// A shared note can outlive its first participant. Follow the same
+	// inheritance as the IR so its surviving pages can find the source.
+	var base *d2graph.Graph
+	if fieldName == "steps" || fieldName == "scenarios" {
+		base = g
+	}
 	for _, f := range boards.Map().Fields {
 		if c.stopped() {
 			return
@@ -485,7 +497,7 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 		if _, authored := c.warningBoards[g]; authored {
 			c.warningBoards[g2] = m
 		}
-		c.compileBoard(g2, m)
+		c.compileBoard(g2, m, base)
 		if c.stopped() {
 			return
 		}
@@ -509,11 +521,14 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 			frame := d2graph.NewGraph()
 			frame.Parent, frame.Name = g2, g2.Name
 			frame.AST, frame.BaseAST = g2.AST, g2.BaseAST
-			c.compileBoard(frame, sample)
+			c.compileBoard(frame, sample, base)
 			if f.Primary() != nil {
 				c.compileLabel(&frame.Root.Attributes, f)
 			}
 			g2.TweenFrames = append(g2.TweenFrames, frame)
+		}
+		if fieldName == "steps" && f.Map() != nil {
+			base = g2
 		}
 	}
 }
@@ -582,10 +597,13 @@ type pendingSequenceEdge struct {
 type compiler struct {
 	connections         map[string]connectionFamily
 	sequenceEdges       []pendingSequenceEdge
+	sequenceNoteSources map[*d2graph.Object]sequenceNoteSource
+	sequenceNoteClears  map[*d2graph.Object]*d2ir.Map
 	ownedRoot           bool
 	sequenceScopes      map[string][]d2ast.String
 	sequenceClassValues d2ir.SequenceShapeCache
 	sequenceRefScopes   map[d2ir.Reference][]d2ast.String
+	sequenceOccurrences map[d2ast.String][]d2ast.String
 	err                 *d2parser.ParseError
 	errorCount          int
 	warn                func(d2ast.Error)
@@ -668,6 +686,13 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	c.compileMapFields(obj, m, &shapeOptions, &imageIconStyle)
 	if c.stopped() || m.IsClass() {
 		return
+	}
+
+	if m.HasSequenceDeletions() && obj.Shape.Value == d2target.ShapePage && obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+		if c.sequenceNoteClears == nil {
+			c.sequenceNoteClears = make(map[*d2graph.Object]*d2ir.Map)
+		}
+		c.sequenceNoteClears[obj] = m
 	}
 
 	if obj.LabelFill != nil && obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup {
@@ -1030,6 +1055,16 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 
 	parent := obj
 	obj = obj.EnsureChild(([]d2ast.String{f.Name}))
+	if original := c.sequenceOccurrences[f.Name]; original != nil {
+		// Preserve quoting of literal names that would otherwise be keywords.
+		path := &d2ast.KeyPath{}
+		for _, part := range original {
+			path.Path = append(path.Path, d2ast.MakeValueBox(part).StringBox())
+		}
+		obj.SequencePath = d2graph.Key(path)
+		obj.IDVal = original[len(original)-1].ScalarString()
+		obj.Label.Value = obj.IDVal
+	}
 	if f.Primary() != nil {
 		c.compileLabel(&obj.Attributes, f)
 	}
@@ -1044,9 +1079,14 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 		obj.Label.MapKey = f.LastPrimaryKey()
 	}
 	if obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
-		obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.DeclarationOrder(f)
+		if parent.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && len(f.References) > 1 &&
+			c.sequenceShapeValue(d2ir.ParentMap(f), true) == "true" {
+			obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.BranchDeclarationOrder(f)
+		} else {
+			obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.DeclarationOrder(f)
+		}
 	}
-	for _, fr := range f.References {
+	for i, fr := range f.References {
 		if c.stopped() {
 			return
 		}
@@ -1066,7 +1106,11 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 			ScopeObj:        parent,
 			IsVar:           d2ir.IsVar(fr.Context().ScopeMap),
 		}
-		if scopeObjIDA, ok := c.sequenceScope(fr); ok {
+		if obj.SequencePath != nil && i == obj.SequenceDeclarationIndex && c.sequenceRefScopes[fr] == nil {
+			// A re-declaration can use a dotted path from outside the frame.
+			frame := c.sequenceScopes[sequencePathKey(c.sequenceOccurrences[f.Name])]
+			r.ScopeObj = obj.Graph.Root.EnsureChild(frame)
+		} else if scopeObjIDA, ok := c.sequenceScope(fr); ok {
 			r.ScopeObj = obj.Graph.Root.EnsureChild(scopeObjIDA)
 		}
 		obj.References = append(obj.References, r)
@@ -1542,18 +1586,7 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		attrs.GridGap.Value = scalar.ScalarString()
 		attrs.GridGap.MapKey = f.LastPrimaryKey()
 	case "vertical-gap":
-		v, err := strconv.Atoi(scalar.ScalarString())
-		if err != nil {
-			c.errorf(scalar, "non-integer vertical-gap %#v: %s", scalar.ScalarString(), err)
-			return
-		}
-		if v < 0 {
-			c.errorf(scalar, "vertical-gap must be a non-negative integer: %#v", scalar.ScalarString())
-			return
-		}
-		attrs.VerticalGap = &d2graph.Scalar{}
-		attrs.VerticalGap.Value = scalar.ScalarString()
-		attrs.VerticalGap.MapKey = f.LastPrimaryKey()
+		c.compileVerticalGap(attrs, f, nil)
 	case "horizontal-gap":
 		v, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {
@@ -1572,6 +1605,10 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 	case "classes":
 	}
 
+	c.validateLinkText(attrs, scalar)
+}
+
+func (c *compiler) validateLinkText(attrs *d2graph.Attributes, scalar d2ast.Node) {
 	if attrs.Link != nil && attrs.Label.Value != "" {
 		u, err := url.ParseRequestURI(attrs.Label.Value)
 		if err == nil && u.Host != "" {
@@ -1777,7 +1814,7 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 	if obj.IsSequenceDiagramV2() || obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
 		edge.SequenceOrder, edge.SequenceDeclarationIndex = d2ir.DeclarationOrder(e)
 	}
-	for _, er := range e.References {
+	for i, er := range e.References {
 		if c.stopped() {
 			return
 		}
@@ -1793,10 +1830,18 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 		if scopeObjIDA, ok := c.sequenceScope(er); ok {
 			r.ScopeObj = edge.Src.Graph.Root.EnsureChild(scopeObjIDA)
 		}
+		// Qualified endpoints can share a frame deeper than the lexical
+		// scope. Use their original common path so this also works between
+		// spans of a hoisted actor. Never widen a parent-relative reference.
+		if key := e.SequenceKey; key != nil && key.Key != nil &&
+			i == edge.SequenceDeclarationIndex && obj != r.ScopeObj {
+			owner := c.sequenceScopes[sequencePathKey(key.Key.IDA())]
+			frame := obj.Graph.Root.EnsureChild(owner)
+			if (frame.IsSequenceDiagramGroup() || frame.IsSequenceDiagramBranch()) && frame.IsDescendantOf(r.ScopeObj) {
+				r.ScopeObj = frame
+			}
+		}
 		edge.References = append(edge.References, r)
-	}
-	if c.authored != nil {
-		c.warnConnectionAttributes(edge)
 	}
 }
 
@@ -1858,11 +1903,33 @@ func (c *compiler) compileEdgeMap(edge *d2graph.Edge, m *d2ir.Map) {
 	}
 }
 
+func (c *compiler) compileVerticalGap(attrs *d2graph.Attributes, f *d2ir.Field, edge *d2graph.Edge) {
+	scalar := f.Primary().Value
+	value := scalar.ScalarString()
+	v, err := strconv.Atoi(value)
+	if err != nil {
+		c.errorf(scalar, "non-integer vertical-gap %#v: %s", value, err)
+		return
+	}
+	// Height can come from a later field, a class, or an indexed edit. Check
+	// the final height and the next item together on the resolved timeline.
+	if v < 0 && (edge == nil || edge.Src.SequenceTimelineOwner() == nil ||
+		edge.Src.SequenceTimelineOwner() != edge.Dst.SequenceTimelineOwner()) {
+		c.errorf(scalar, "vertical-gap must be a non-negative integer: %#v", value)
+		return
+	}
+	attrs.VerticalGap = &d2graph.Scalar{Value: value, MapKey: f.LastPrimaryKey()}
+}
+
 func (c *compiler) compileEdgeField(edge *d2graph.Edge, f *d2ir.Field) {
 	keyword := d2ast.Keyword(f.Name)
 	_, isStyleReserved := d2ast.StyleKeywords[keyword]
 	if isStyleReserved {
 		c.errorf(f.LastRef().AST(), "%v must be style.%v", f.Name.ScalarString(), f.Name.ScalarString())
+		return
+	}
+	if keyword == "vertical-gap" && f.Primary() != nil {
+		c.compileVerticalGap(&edge.Attributes, f, edge)
 		return
 	}
 	if keyword == "icon" {

@@ -122,5 +122,9 @@
 # caption placement add 15,916 raw and 3,654 compressed bytes. The paired
 # local builds measured 13,390,581 / 4,550,239 and 13,406,497 / 4,553,893.
 # Leave room for the embedded revision in the release build.
-raw 13415000
-brotli 4560000
+# Paired TinyGo d2.3 builds before and after integrating the sequence
+# stack with 642e801 measured 13,407,456 / 4,554,171 and 13,579,896 /
+# 4,581,243. Layout, compiler and renderer changes add 210,514 bytes
+# of code. The data section shrinks by 38,991 bytes.
+raw 13590000
+brotli 4587000
