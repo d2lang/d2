@@ -80,6 +80,11 @@ func (n *Array) Primary() *Scalar  { return nil }
 func (n *Map) Primary() *Scalar    { return nil }
 
 func (n *Scalar) Map() *Map { return nil }
+
+// Share the nil checks and interface call across hundreds of field lookups.
+// Inlining adds about 36 KiB to the macOS/amd64 CLI.
+//
+//go:noinline
 func (n *Field) Map() *Map {
 	if n == nil {
 		return nil
