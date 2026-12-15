@@ -1075,6 +1075,20 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		if richLabelLink {
 			fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
 		}
+		if (connection.Language == "" || connection.Language == "latex" && connection.SequenceRole == "message") && connection.Fill != color.Empty && connection.Opacity != 0 {
+			rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
+			if connection.BorderRadius != 0 {
+				rectEl.Rx = d2target.DEFAULT_LABEL_FILL_RADIUS
+			}
+			rectEl.X, rectEl.Y, rectEl.Width, rectEl.Height = connection.LabelFillBounds(labelTL.X, labelTL.Y)
+			rectEl.Fill = connection.Fill
+			if connection.FillOpacity == d2target.DEFAULT_LABEL_FILL_OPACITY {
+				rectEl.ClassName = "edge-label-wash"
+			} else if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
+				rectEl.Style = "fill-opacity:" + svg.FormatFloat(connection.FillOpacity) + ";"
+			}
+			writer.element(rectEl)
+		}
 		if ordinal := connection.RichNumber(); ordinal != "" && !codestyle.IsMessageLabel(&connection) {
 			number := svgtheme.NewThemableElement("text", inlineTheme)
 			number.X, number.Y = labelTL.X, labelTL.Y+float64(connection.FontSize)
@@ -1125,21 +1139,6 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			}
 		} else {
 			fontClass := textClass(connection.Text)
-			if connection.Fill != color.Empty && connection.Opacity != 0 {
-				rectEl := svgtheme.NewThemableElement("rect", inlineTheme)
-				if connection.BorderRadius != 0 {
-					rectEl.Rx = d2target.DEFAULT_LABEL_FILL_RADIUS
-				}
-				rectEl.X, rectEl.Y, rectEl.Width, rectEl.Height = connection.LabelFillBounds(labelTL.X, labelTL.Y)
-				rectEl.Fill = connection.Fill
-				if connection.FillOpacity == d2target.DEFAULT_LABEL_FILL_OPACITY {
-					rectEl.ClassName = "edge-label-wash"
-				} else if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
-					rectEl.Style = "fill-opacity:" + svg.FormatFloat(connection.FillOpacity) + ";"
-				}
-				writer.element(rectEl)
-			}
-
 			if connection.Link != "" {
 				fmt.Fprint(writer, svg.OpenElement("a", svg.HrefAttributes(connection.Link)...))
 			}

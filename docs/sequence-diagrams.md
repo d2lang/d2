@@ -64,6 +64,10 @@ still present at the bottom.
 
 A top-level object positioned with a constant `near` (for example, a diagram title) sits outside the timeline. A top-level `actor-group` groups participants, an `edge-group` frames messages, and a `sequence-diagram-checkpoint` repeats the participant headers. Other top-level objects are actors and can use ordinary labels, shapes, and styles.
 
+Setting `Cache.style.opacity: 0` hides both the header and its lifeline
+while keeping the lane in place. Use `Cache: suspend` to remove the lane
+and its messages. A frame’s opacity also applies to its branch dividers.
+
 Use `shape: actor-group` to show which actors belong together on one timeline.
 In the [payment example](examples/sequence-v2/payment-groups.d2), PayCo sends
 the webhook to Shop's Orders service (4) before Checkout saves the payment ID
@@ -145,6 +149,11 @@ To style every reply to App, including replies from activations such as
 `API.work` inside frames, write `(** -> App)[*].style.stroke-dash: 4` at
 the diagram level. Use `*` for a single path component and `**` for a
 path that can include multiple components.
+
+A rule like `**.shape: oval` gives the actors oval headers. In a message
+such as `Shop -> Bank.job: Charge`, the implicit `Bank.job` still opens an
+activation. The same rule lets `Worker.create` and `Worker.delete` start
+and end the worker’s lifeline.
 
 An imported group keeps its place in the timeline. Save the following
 group as `attempt.d2`.
@@ -720,8 +729,10 @@ API -> App: |json
 
 Each arrow gets one number when numbering is on. The ordinal stays
 out of the Markdown and code, even when two messages share a row.
-Markdown captions get the same background as plain text where they cross
-an activation. A fenced code block keeps its own panel.
+Markdown and LaTeX captions get the same background as plain text where
+they cross an activation. To highlight a formula, set a fill on the
+message, as in `App -> Bank: |latex r = p (1+i)^n | {style.fill: lightgreen}`.
+A fenced code block keeps its own panel.
 Text exports show the visible Markdown words and keep the step number.
 For example, `|md [Pay now](https://example.org/pay) |` on the first
 message reads as `1. Pay now`.
@@ -767,6 +778,9 @@ sides of the line can share the same horizontal space.
 For a close reply, D2 can place the arrowhead label above the request
 and the reply caption below the return arrow. This keeps the requested
 gap even when a call goes to `API.job` and the reply comes from `API`.
+When a wait or a second send would cross the first arrowhead label, D2
+can move that label above the arrow. The diagram may grow wider to fit
+the label beside the caption while keeping the specified vertical gap.
 The icon, number and text are centered together on the arrow. When a
 horizontal arrow crosses another participant’s activation bar, D2 can
 move the caption to a clear part of the arrow. Setting `label.near` fixes
