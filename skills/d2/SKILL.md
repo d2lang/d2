@@ -46,7 +46,7 @@ Inspect the rendered PNG or storyboard for:
 ## 2. Layout Engines & Visual Taste
 
 1. **Choose the right layout engine**:
-   - TALA is D2's only built-in layout engine. It supports container-heavy architecture diagrams, step animations, per-container `direction`, `top`/`left`, and object-relative `near: other_shape`.
+   - TALA is D2's only built-in layout engine. It supports container-heavy architecture diagrams, step animations, per-container `direction`, `top`/`left`, and object-relative `near: other_shape`. Use `shape: hierarchy` on the diagram or a nested container for a layered flow.
 2. **One focal accent, quiet neutrals, dark-mode safety**: start from a calm theme (`theme: "Neutral Grey"` or `"Neutral Default"`) and define semantic `classes` so **at most 1-2 focal nodes or paths** carry an accent. Avoid rainbow fills, `shadow: true`, and `3d: true` unless requested. **Never pair `dark-theme` with hardcoded light `style.fill` hexes in `classes`** (classes do not branch on dark mode — use `theme-overrides` + `dark-theme-overrides` and stroke-only emphasis for dual-mode diagrams). Set `style.fill: transparent` at root when embedding on slides or mixed backgrounds.
 3. **Keep boards digestible**: aim for <=12-15 shapes on an overview board. Push subsystem detail into linked `layers` instead of cramming 30+ boxes onto one canvas.
 4. **Short, scannable labels**: concise node names; 1-3 word edge labels (`HTTPS`, `writes`, `OrderPlaced`). Use `direction: right` for flows and `direction: down` for hierarchies.
@@ -54,20 +54,22 @@ Inspect the rendered PNG or storyboard for:
 
 ---
 
-## 3. Modern D2 (v0.10+) House Style & Limits
+## 3. D2 syntax and limits
 
-Follow these five rules to prevent almost all compiler errors:
+Check the version used to render the diagram (`d2 --version` for the CLI). Named ports, connections to connections and `--sequence-width` require D2 v0.12+. When targeting v0.11 or earlier, use ordinary shapes for junctions and check the result with that version.
 
 1. Use plain identifiers (`a-z`, `0-9`, `_`, `-`) for keys and quoted strings for visible labels: `api: "API gateway"`.
 2. Quote any key or label containing punctuation (`.`, `:`, `{`, `#`, `<`, `;`). Dots nest containers (`main.go` creates `main { go }`; write `"main.go"`).
 3. Declare containers before connecting into them, and reference nested shapes by full path from root (`core.orders`). Inside a container, `_` refers to its parent.
 4. Use current v0.10+ spellings: `shape: sequence-diagram` (not deprecated `sequence_diagram`), `shape: edge-group` for sequence message groups, `shape: sql-table`, and `vars.d2-config.theme` / `dark-theme` (not `theme-id`).
 5. Restyle an existing edge by index (`(a -> b)[0].style.stroke: "#bf4520"`, or `(core.gateway -> core.orders)[0].style.stroke: ...` for nested edges) instead of repeating `a -> b`, which creates a second edge.
-6. To attach wires to a named point on a rectangle, square, diamond or hierarchy, declare `api.http.shape: port` and connect `client -> api.http`. Set `shape: port {side: left; marker: tab}` for a fixed side and a caption on the border. An empty label makes a hidden anchor. Use column names directly for SQL tables.
+6. For a named point on a rectangle, square, diamond or hierarchy, declare `api.http.shape: port` and connect `client -> api.http`. Set `shape: port {side: left; marker: tab}` for a caption on the left border. Use column names directly for SQL tables.
+7. To branch off a connection, write `a -> b` and then `(a -> b)[0] -> log`. Either end can reference a connection between shapes or ports on the same board. Use a numeric index. Branches, sequence messages and legend entries cannot serve as attachment points.
+8. Use globs for defaults, classes for reusable styles and direct properties for exceptions. In D2 v0.12, a direct value overrides a class and a class overrides a glob, even if the glob appears last.
+9. In `shape: sequence-diagram`, D2 v0.12 numbers arrows in send order by default (`paired`). Use `--` for an unnumbered wait, `style.stroke-dash: 3` on an arrow for a reply and `shape.numbered: false` to hide numbers. For a narrow column, try `d2 --sequence-width 640 diagram.d2 diagram.svg` on a standalone sequence.
 
 **What D2 does not support (do not waste retries working around these):**
 - One shape cannot belong to two overlapping containers simultaneously (no Venn overlap — use an external shared node or `class` + `annotation.shape: lasso`).
-- Connections cannot attach directly to another connection line (insert a small junction node).
 - Grids do not have `colspan`/`rowspan`.
 
 ```d2
@@ -128,5 +130,5 @@ Run `d2 themes` or `d2 layout` for the full built-in catalog.
 
 ## 4. Deeper References (Load Only When Needed)
 
-- **Brand & dark-mode themes (`...@brand`), globs/filters, grids, legends (`vars.d2-legend`), model-view reuse (`suspend`/`unsuspend`), Sequence v2, SQL tables, layers, SVG embedding, or Mermaid/PlantUML/draw.io migration** -> read `references/patterns.md`.
+- **Brand & dark-mode themes (`...@brand`), globs/filters, named ports, connection branches, grids, legends (`vars.d2-legend`), model-view reuse (`suspend`/`unsuspend`), Sequence v2, SQL tables, layers, SVG embedding, or Mermaid/PlantUML/draw.io migration** -> read `references/patterns.md`.
 - **Animated explainers, `steps`/`scenarios`, overlay `annotation` marks/captions, icon streams, and `d2 storyboard` / `d2 lint --motion`** -> read `references/animation.md`.

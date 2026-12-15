@@ -10,7 +10,7 @@ D2 turns text into diagrams. It is built for software diagrams: architecture, se
 
 Call `check` to validate source without rendering. Its `diagnostics` array includes compile errors and the default source warnings from `d2 validate`. Warnings have a stable `code` and can appear alongside an error. A diagram with warnings alone still returns `ok: true`. Lines and UTF-8 byte columns start at one, and the end position is exclusive.
 
-Pass `"warn": ["unmatched-glob", "overwritten-style"]` to add checks for style selectors that match nothing and literal style assignments replaced by the next assignment. Either rule can be enabled on its own. An optional `layout` argument (`tala` or `elk`) overrides the diagram’s layout engine for warning checks on that call.
+Pass `"warn": ["unmatched-glob", "overwritten-style"]` to add checks for style selectors that match nothing and literal style assignments replaced by the next assignment. Either rule can be enabled on its own. An optional `layout` argument (`tala`) overrides the diagram’s layout engine for warning checks on that call.
 
 For animated diagrams, call `storyboard` to see the boards in playback order, with a timestamp under each frame. Call `lint_motion` to find changes that are hard to follow. Edit the reported step and review the new storyboard.
 
@@ -192,12 +192,21 @@ orders_db: "Orders DB" {class: store}
 orders -> orders_db
 ```
 
-To restyle a connection that already exists, refer to it by index:
+## Connecting to connections
+
+Use a zero-based index to select a connection in declaration order. You can
+style it or use it as either end of another connection. Here the log records
+requests as they travel from the client to the API.
 
 ```d2
-a -> b
-(a -> b)[0].style.stroke: red
+client -> api: Request
+(client -> api)[0].style.stroke: teal
+(client -> api)[0] -> log: Record request
 ```
+
+Use a numeric index for each endpoint, even for a single match. The referenced
+connection must join shapes or ports on the same board. A branch cannot attach
+to another branch, a sequence message or a legend entry.
 
 ## Layout
 
@@ -214,7 +223,7 @@ vars: {
 a -> b
 ```
 
-TALA is the default. Use `elk` to select the Eclipse Layout Kernel explicitly.
+TALA is D2's only built-in layout engine. Dagre and ELK have been removed.
 
 A title:
 
@@ -259,7 +268,15 @@ db -> api: "ok"
 api -> client: "201 Created"
 ```
 
-Place `checkpoint: {shape: sequence-diagram-checkpoint}` between messages to repeat every participant header on one row.
+Arrows are numbered in send order by default. Use `shape.numbered: false`
+to hide numbers or `shape.numbered: inline` for text prefixes. A wait such as
+`client -- api: 2 seconds` skips the counter. Use `style.stroke-dash: 3` for
+a dashed reply with an open arrowhead.
+
+Send to `worker.create` to start a lifeline or `worker.delete` to end it.
+Quote the last key, as in `worker."create"`, to use that name for an ordinary
+activation. Place `checkpoint: {shape: sequence-diagram-checkpoint}` between
+messages to repeat the headers of the participants still present.
 
 For a folded note that occupies a row on the API lifeline, write
 `api.memo: Cache hit {shape: page}`. For a comment that follows a specific
