@@ -32,6 +32,33 @@ The same distinction applies to connections. With `prod.api` and `qa.db`,
 A literal endpoint still declares an object, so `*.api -> metrics`
 can introduce `metrics`.
 
+## Matching objects at any depth
+
+Before an object name, `**.` matches zero or more levels of containers.
+One rule now gives all three questions a diamond shape, including
+`Question1` at the top level.
+
+```d2
+classes.question.shape: diamond
+**.Question*.class: question
+
+Question1
+survey.Question2
+survey.details.Question3
+```
+
+If you previously wrote both `Question*.class: question` and
+`**.Question*.class: question`, remove the first rule. Keep just the
+recursive rule for connections too, since two declarations can create
+parallel connections.
+
+To require at least one container, use `*.**.Question*.class: question`.
+To limit the search to `survey`, use `survey.**.Question*.class: question`.
+That selects `Question2` and `Question3`.
+
+A property after `**` still applies to the objects in scope.
+For example, `**.style.fill: salmon` leaves the canvas background alone.
+
 ## Filtering by class properties
 
 A filter can match a property supplied by a class. In this example,

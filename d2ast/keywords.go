@@ -37,6 +37,7 @@ var SimpleReservedKeywords = map[string]struct{}{
 	"elk-layer-constraint": {},
 	"top":                  {},
 	"left":                 {},
+	"grid-map":             {},
 	"grid-rows":            {},
 	"grid-columns":         {},
 	"grid-gap":             {},

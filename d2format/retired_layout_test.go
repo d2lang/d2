@@ -52,7 +52,7 @@ func TestFormatReplacesRetiredDagreLayout(t *testing.T) {
 		{
 			name:           "quoted and block values preserve style",
 			in:             "vars.d2-config.layout-engine: \"dagre\"\nlayers.a.vars.d2-config.layout-engine: 'DAGRE'\nsteps.b.vars.d2-config.layout-engine: | dagre |\nsteps.c.vars.d2-config.layout-engine: |\n  DAGRE\n|\n",
-			want:           "vars.d2-config.layout-engine: \"tala\"\nlayers.a.vars.d2-config.layout-engine: 'tala'\nsteps.b.vars.d2-config.layout-engine: |md tala |\nsteps.c.vars.d2-config.layout-engine: |md\n  tala\n|\n",
+			want:           "vars.d2-config.layout-engine: \"tala\"\nlayers.a.vars.d2-config.layout-engine: 'tala'\nsteps.b.vars.d2-config.layout-engine: | tala |\nsteps.c.vars.d2-config.layout-engine: |\n  tala\n|\n",
 			compiles:       true,
 			wantRootEngine: "tala",
 		},

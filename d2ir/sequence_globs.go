@@ -192,8 +192,7 @@ func (t *sequenceGlobTargets) endpoint(f *Field) []d2ast.String {
 	return path
 }
 
-// A recursive glob consumes at least one participant path component. If
-// its suffix fails, extend only the most recent glob and retry that suffix.
+// If a suffix fails, extend only the most recent glob and retry that suffix.
 // This avoids recursively enumerating partitions of a deeply nested path.
 func (c *compiler) sequenceEndpointMatches(pattern, path []d2ast.String) bool {
 	i, suffix, start := 0, 0, 0
@@ -201,10 +200,15 @@ func (c *compiler) sequenceEndpointMatches(pattern, path []d2ast.String) bool {
 		if i < len(pattern) {
 			part := pattern[i]
 			if us, ok := part.(*d2ast.UnquotedString); ok && us.Pattern != nil {
-				if d2ast.IsDoubleGlob(us.Pattern) || d2ast.IsTripleGlob(us.Pattern) {
+				double := d2ast.IsDoubleGlob(us.Pattern)
+				if double || d2ast.IsTripleGlob(us.Pattern) {
 					i++
 					if i == len(pattern) {
 						return true
+					}
+					if double && d2ast.Keyword(pattern[i]) == "" {
+						// Try the participant after ** at the current level first.
+						j--
 					}
 					suffix, start = i, j
 					continue

@@ -11,6 +11,7 @@ import (
 type gridDiagram struct {
 	objects []*d2graph.Object
 	edges   []*d2graph.Edge
+	mapped  *mappedGrid
 	// Dynamic rows or columns have different numbers of cells. Keep their
 	// membership to reserve room for routed self-loops.
 	tracks  [][]*d2graph.Object
@@ -59,7 +60,13 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 		return nil, fmt.Errorf("grid object count %d exceeds the limit of %d cells", len(gd.objects), d2graph.MaxGridCells)
 	}
 
-	if gd.rows != 0 && gd.columns != 0 {
+	if root.GridMap != nil {
+		m, err := gd.readMap(root.GridMap)
+		if err != nil {
+			return nil, err
+		}
+		gd.mapped = m
+	} else if gd.rows != 0 && gd.columns != 0 {
 		capacity, err := d2graph.GridCapacity(gd.rows, gd.columns)
 		if err != nil {
 			return nil, err
@@ -110,15 +117,25 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 	}
 
 	// grid gap sets both, but can be overridden
+	invalidGap := false
+	readGap := func(v *d2graph.Scalar) int {
+		n, err := strconv.Atoi(v.Value)
+		invalidGap = invalidGap || err != nil || n < 0
+		return n
+	}
 	if root.GridGap != nil {
-		gd.verticalGap, _ = strconv.Atoi(root.GridGap.Value)
+		gd.verticalGap = readGap(root.GridGap)
 		gd.horizontalGap = gd.verticalGap
 	}
 	if root.VerticalGap != nil {
-		gd.verticalGap, _ = strconv.Atoi(root.VerticalGap.Value)
+		gd.verticalGap = readGap(root.VerticalGap)
 	}
 	if root.HorizontalGap != nil {
-		gd.horizontalGap, _ = strconv.Atoi(root.HorizontalGap.Value)
+		gd.horizontalGap = readGap(root.HorizontalGap)
+	}
+
+	if gd.mapped != nil && invalidGap {
+		return nil, fmt.Errorf("grid-map gaps must be nonnegative integers")
 	}
 
 	for _, o := range gd.objects {

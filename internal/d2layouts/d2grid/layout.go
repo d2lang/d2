@@ -246,7 +246,12 @@ func layoutGrid(g *d2graph.Graph, obj *d2graph.Object) (*gridDiagram, error) {
 	// after layout, we remove the label adjustment and reposition TopLeft if needed
 	placeWithinCells := gd.reserveCellMargins()
 
-	if gd.rows != 0 && gd.columns != 0 {
+	if gd.mapped != nil {
+		gd.mapped.fit = placeWithinCells
+		gd.mapped.x = gd.mapTracks(gd.columns, gd.horizontalGap, true)
+		gd.mapped.y = gd.mapTracks(gd.rows, gd.verticalGap, false)
+		gd.placeMap()
+	} else if gd.rows != 0 && gd.columns != 0 {
 		gd.layoutEvenly(g, obj)
 	} else {
 		gd.layoutDynamic(g, obj)

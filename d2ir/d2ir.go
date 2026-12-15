@@ -1782,6 +1782,31 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 		if c != nil && c.stopped() {
 			return nil
 		}
+		if d2ast.IsDoubleGlob(us.Pattern) {
+			// The candidates already include direct children. Match the
+			// next object name against them once, in traversal order.
+			var name d2ast.String
+			i, name = m.doubleGlobSuffix(kp, i)
+			if name != nil {
+				if pattern, ok := name.(*d2ast.UnquotedString); ok && pattern.Pattern != nil {
+					fa2 = slices.DeleteFunc(fa2, func(f *Field) bool {
+						return !matchPattern(f.Name.ScalarString(), pattern.Pattern)
+					})
+				} else {
+					// Keep literal lookups on the normal path so their source
+					// references survive for editor operations.
+					for _, f := range fa2 {
+						if !strings.EqualFold(f.Name.ScalarString(), name.ScalarString()) {
+							continue
+						}
+						if err := ParentMap(f).ensureField(i, kp, refctx, createFrom, gctx, c, indexed, fa, created); err != nil {
+							return err
+						}
+					}
+					return nil
+				}
+			}
+		}
 		if multi {
 			if i == len(kp.Path)-1 {
 				faAppend(fa2...)
