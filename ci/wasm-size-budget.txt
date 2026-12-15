@@ -126,5 +126,10 @@
 # stack with 642e801 measured 13,407,456 / 4,554,171 and 13,579,896 /
 # 4,581,243. Layout, compiler and renderer changes add 210,514 bytes
 # of code. The data section shrinks by 38,991 bytes.
-raw 13590000
-brotli 4587000
+# Sequence tooltip clearance, printed references, shared note icons
+# and accessible endpoint labels add 2,305 bytes of code and 72 bytes
+# of data. Paired TinyGo d2.3 builds with the same version string measured
+# 13,588,471 / 4,585,267 and 13,590,850 / 4,586,974. Keep about the same
+# headroom for the embedded revision after compression.
+raw 13593000
+brotli 4589000
