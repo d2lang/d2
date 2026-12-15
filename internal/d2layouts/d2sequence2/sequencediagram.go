@@ -55,8 +55,9 @@ type item struct {
 	turnFrom     *item
 	captionBelow bool // Automatic placement below a turn or the final part of a pipeline.
 	key          *d2ast.Key
-	previous     *item   // Prior delivery on the same endpoints, still in flight at dispatch.
-	overtaking   bool    // This message belongs to a run with out-of-order arrivals.
+	previous     *item // Prior delivery on the same endpoints, still in flight at dispatch.
+	overtaking   bool  // This message belongs to a run with out-of-order arrivals.
+	drawing      *flightDrawing
 	flightPeers  []*item // Other messages on the route within caption range.
 	spanMinimums []spanMinimum
 	repeats      []*d2graph.Object
@@ -591,7 +592,9 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 		}
 	}
 	if d.hasOvertakes {
-		d.collectFlightPeers(arrivals[:0], maxCaption)
+		if err := d.collectFlightPeers(arrivals[:0], maxCaption); err != nil {
+			return err
+		}
 	}
 	d.indexFrames()
 	d.reserveSpanExtents()
@@ -2018,6 +2021,7 @@ func (d *diagram) exportMessage(dst *d2target.Connection, e *d2graph.Edge) {
 // D2 target positions follow the route direction. Sequence positions follow
 // the page: a return message's "top" must still be above its arrow.
 func (d *diagram) positionMessageLabel(it *item) {
+	it.drawing = nil
 	e := it.edge
 	position := it.labelPosition()
 	if it.overtaking && it.turnFrom == nil && !it.betweenTurns {

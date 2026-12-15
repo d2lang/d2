@@ -4,14 +4,27 @@ import (
 	"math"
 	"math/bits"
 
+	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/label"
 )
 
+const crossingConflict = "crossed messages overlap a caption or arrowhead. Leave more time between endpoints or move a caption"
+
+// Each flight in a crossing has a single arrowhead at receipt.
+func receiptHeight(e *d2graph.Edge) float64 {
+	src, dst := e.Arrowheads()
+	if e.SrcArrow {
+		dst = src
+	}
+	_, height := dst.Dimensions(e.StrokeWidth())
+	return height
+}
+
 // A late part can turn an ordered pipeline into a crossing. Mark the
 // earlier parts before choosing which captions can move, keeping ordinary
 // pipelines on their neighbor-only fast path.
-func (d *diagram) collectFlightPeers(arrivals []pendingArrival, maxCaption float64) {
+func (d *diagram) collectFlightPeers(arrivals []pendingArrival, maxCaption float64) error {
 	for i := len(d.timeline) - 1; i >= 0; i-- {
 		it := d.timeline[i]
 		if it.overtaking && it.previous != nil {
@@ -37,6 +50,13 @@ func (d *diagram) collectFlightPeers(arrivals []pendingArrival, maxCaption float
 			if start, end := prev.edge.SequenceEndpoints(); from != start || to != end {
 				continue
 			}
+			// Even an infinitely wide lane cannot beat clearFlightTips at
+			// slope zero. Check before storing the pairs and trying wider
+			// lanes. The explicit gaps fix both times on this route.
+			gap := (prev.edge.StrokeWidth() + it.edge.StrokeWidth()) / 2
+			if prev.drop-a.remaining <= gap || math.Abs(it.drop-a.remaining) <= gap+(receiptHeight(prev.edge)+receiptHeight(it.edge))/2 {
+				return timelineError(it.key, crossingConflict)
+			}
 			d.duringFlight = append(d.duringFlight, flightPair{prev, it})
 			if it.overtaking {
 				it.flightPeers = append(it.flightPeers, prev)
@@ -50,6 +70,7 @@ func (d *diagram) collectFlightPeers(arrivals []pendingArrival, maxCaption float
 		// dispatch. A long run of short, separate messages stays cheap.
 		d.reflowLimit = max(d.reflowLimit, 1+bits.Len(uint(len(it.flightPeers))))
 	}
+	return nil
 }
 
 // Try the center, then the available space near dispatch and receipt.
@@ -68,12 +89,9 @@ func (d *diagram) positionOvertakes() bool {
 		}
 		marks = marks[:0]
 		for _, other := range others {
-			var c d2target.Connection
-			d.exportMessage(&c, other.edge)
-			marks = flightObstacles(marks, &c)
+			marks = append(marks, d.flight(other).marks...)
 		}
-		var c d2target.Connection
-		d.exportMessage(&c, e)
+		c := d.flight(it).wire
 		if !placeOvertakeCaption(it, &c, marks) {
 			continue
 		}
@@ -81,6 +99,7 @@ func (d *diagram) positionOvertakes() bool {
 			pos, fraction := c.LabelPosition, c.LabelPercentage
 			e.LabelPosition, e.LabelPercentage = &pos, &fraction
 		}
+		it.drawing = nil
 		e.SequenceLabelOffsetY = c.SequenceLabelOffsetY
 		// The new caption can extend past either end of the message.
 		var parts [2]captionObstacle

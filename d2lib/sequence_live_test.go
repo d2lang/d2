@@ -100,3 +100,39 @@ func BenchmarkSequenceEdit(b *testing.B) {
 		})
 	}
 }
+
+// Every pair crosses. The one-pixel variant cannot even fit both strokes
+// at dispatch. Editors should get a diagnostic without trying wider lanes.
+func BenchmarkSequenceBurst(b *testing.B) {
+	for _, step := range []int{40, 1} {
+		b.Run(fmt.Sprintf("spacing%d", step), func(b *testing.B) {
+			const n = 128
+			var src strings.Builder
+			src.WriteString("shape: sequence-diagram {numbered: false}\n")
+			for i := range n {
+				height := 2 * step * (n + 1 - i)
+				fmt.Fprintf(&src, "Client -> API: Part %d {height: %d", i, height)
+				if i+1 < n {
+					fmt.Fprintf(&src, "; vertical-gap: %d", step-height)
+				}
+				src.WriteString("}\n")
+			}
+			r, err := textmeasure.NewRuler()
+			if err != nil {
+				b.Fatal(err)
+			}
+			opts := CompileOptions{LayoutFunc: d2talalayout.DefaultLayout, Ruler: r}
+			b.ReportAllocs()
+			for b.Loop() {
+				_, _, err := Compile(b.Context(), src.String(), &opts)
+				if step == 1 {
+					if err == nil || !strings.Contains(err.Error(), "crossed messages") {
+						b.Fatalf("expected a crossing diagnostic, got %v", err)
+					}
+				} else if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
