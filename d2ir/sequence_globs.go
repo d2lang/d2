@@ -8,27 +8,25 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-// SequenceShapeCache resolves the same class-provided shape and branch options
+// SequenceShapeCache resolves the same layout, shape and branch options
 // for glob matching and for the subsequent graph normalization.
 type SequenceShapeCache map[*Map]sequenceClassState
 
 type sequenceClassState struct {
+	layout   string
 	shape    string
 	branched string
 }
 
 func (cache *SequenceShapeCache) Value(m *Map, branched bool, lookup func(*Map, string) *Map) string {
-	if m == nil {
-		return ""
-	}
-	if !branched {
-		if f := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); f != nil && f.Primary() != nil && !f.Primary().FromGlob() {
-			return d2target.CanonicalShape(f.Primary().Value.ScalarString())
-		}
-	}
 	state := cache.state(m, lookup)
 	if branched {
 		return state.branched
+	}
+	// Sequence normalization uses the legacy discriminator independently of
+	// the visual shape. An enclosing package can still contain a timeline.
+	if state.layout == d2target.LayoutSequence {
+		return d2target.ShapeSequenceDiagramV2
 	}
 	return state.shape
 }
@@ -38,43 +36,38 @@ func (cache *SequenceShapeCache) state(m *Map, lookup func(*Map, string) *Map) s
 		return sequenceClassState{}
 	}
 	var res sequenceClassState
-	if class := m.getFieldIndexed(d2ast.FlatUnquotedString("class")); class != nil {
-		var names []string
-		if class.Primary() != nil {
-			names = append(names, class.Primary().String())
-		} else if array, ok := class.Composite.(*Array); ok {
-			for _, value := range array.Values {
-				if scalar, ok := value.(*Scalar); ok {
-					names = append(names, scalar.Value.ScalarString())
-				}
-			}
+	class := m.getFieldIndexed(d2ast.FlatUnquotedString("class"))
+	class.eachClassName(func(name string) {
+		classMap := lookup(m, name)
+		if classMap == nil {
+			return
 		}
-		for _, name := range names {
-			classMap := lookup(m, name)
-			if classMap == nil {
-				continue
-			}
-			if *cache == nil {
-				*cache = make(map[*Map]sequenceClassState)
-			}
-			inherited, known := (*cache)[classMap]
-			if !known {
-				// A temporary empty value also terminates cyclic lookups. The
-				// normal class compiler reports cycles at their source keys.
-				(*cache)[classMap] = sequenceClassState{}
-				inherited = cache.state(classMap, lookup)
-				(*cache)[classMap] = inherited
-			}
-			if inherited.shape != "" {
-				if res.shape != "" && res.shape != inherited.shape {
-					res.branched = ""
-				}
-				res.shape = inherited.shape
-			}
-			if inherited.branched != "" {
-				res.branched = inherited.branched
-			}
+		if *cache == nil {
+			*cache = make(map[*Map]sequenceClassState)
 		}
+		inherited, known := (*cache)[classMap]
+		if !known {
+			// A temporary empty value also terminates cyclic lookups. The
+			// normal class compiler reports cycles at their source keys.
+			(*cache)[classMap] = sequenceClassState{}
+			inherited = cache.state(classMap, lookup)
+			(*cache)[classMap] = inherited
+		}
+		if inherited.layout != "" {
+			res.layout = inherited.layout
+		}
+		if inherited.shape != "" {
+			if res.shape != "" && res.shape != inherited.shape {
+				res.branched = ""
+			}
+			res.shape = inherited.shape
+		}
+		if inherited.branched != "" {
+			res.branched = inherited.branched
+		}
+	})
+	if layout := m.getFieldIndexed(d2ast.FlatUnquotedString("layout")); layout != nil && layout.Primary() != nil && (res.layout == "" || !layout.Primary().FromGlob()) {
+		res.layout = strings.ToLower(layout.Primary().Value.ScalarString())
 	}
 	if shape := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); shape != nil {
 		optField := shape

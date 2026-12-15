@@ -13,27 +13,28 @@ import (
 
 // Resolve the mode before checking options. As with shape, classes may
 // contribute a mode and local declarations may supply just its options.
-func (c *compiler) compileLayout(obj *d2graph.Object, entries []shapeOptionEntry) {
+func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry) []shapeOptionEntry {
 	var mode string
+	var layout *d2graph.Scalar
 	var implicit bool
 	start := 0
 	for i, entry := range entries {
 		f := entry.field
 		if f.Composite != nil && f.Map() == nil {
 			c.errorf(fieldErrorNode(f), "layout expects a mode and optional settings")
-			return
+			return nil
 		}
 		if f.Primary() == nil {
 			if f.Map() == nil {
 				c.errorf(fieldErrorNode(f), `layout is reserved. Quote "layout" to use it as an object name`)
-				return
+				return nil
 			}
 			continue
 		}
 		value := strings.ToLower(f.Primary().Value.ScalarString())
 		if !slices.Contains(d2target.Layouts, value) {
-			c.errorf(f.Primary().Value, `unknown layout %q (expected auto, hierarchical, orthogonal or grid). Quote "layout" to use it as an object name`, value)
-			return
+			c.errorf(f.Primary().Value, `unknown layout %q (expected auto, hierarchical, orthogonal, grid or sequence). Quote "layout" to use it as an object name`, value)
+			return nil
 		}
 		if mode != "" && mode != value {
 			// A change of mode discards the old mode's settings, including
@@ -46,21 +47,34 @@ func (c *compiler) compileLayout(obj *d2graph.Object, entries []shapeOptionEntry
 			}
 		}
 		mode = value
-		obj.Layout = &d2graph.Scalar{Value: mode, MapKey: f.PrimarySourceKey()}
+		layout = &d2graph.Scalar{Value: mode, MapKey: f.PrimarySourceKey()}
 		implicit = entry.fromClass || f.PrimaryImplicit()
 	}
 	if mode == "" {
-		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal or grid)")
-		return
+		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal, grid or sequence)")
+		return nil
 	}
-	if obj.IsSequenceDiagram() || obj.OuterSequenceDiagram() != nil || cannotHaveChildren(obj) ||
+	if obj.OuterSequenceDiagram() != nil || cannotHaveChildren(obj) ||
 		obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass {
 		if !implicit && mode != d2target.LayoutAuto {
-			c.errorf(obj.Layout.MapKey, "layout cannot be set on %q or inside a sequence diagram", obj.Shape.Value)
+			if obj.OuterSequenceDiagram() != nil {
+				c.errorf(layout.MapKey, "layout cannot be set inside a sequence diagram")
+			} else {
+				c.errorf(layout.MapKey, "layout cannot be set on shape %q", obj.Shape.Value)
+			}
 		}
-		obj.Layout = nil
-		return
+		return nil
 	}
+	if obj.Shape.Value == d2target.ShapeSequenceDiagram || obj.Shape.Value == d2target.ShapeSequenceDiagramV2 {
+		c.errorf(layout.MapKey, "layout cannot be set alongside shape %q. Use layout: sequence on its own", obj.Shape.Value)
+		return nil
+	}
+	obj.Layout = layout
+	return entries[start:]
+}
+
+func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOptionEntry) {
+	mode := obj.Layout.Value
 	if obj.Shape.Value == d2target.ShapeHierarchy && mode != d2target.LayoutHierarchical ||
 		mode != d2target.LayoutGrid && (obj.GridRows != nil || obj.GridColumns != nil) {
 		c.errorf(obj.Layout.MapKey, "layout %q conflicts with an existing grid or hierarchy declaration", mode)
@@ -68,7 +82,7 @@ func (c *compiler) compileLayout(obj *d2graph.Object, entries []shapeOptionEntry
 	}
 
 	var cellMap, flow *d2ir.Field
-	for _, entry := range entries[start:] {
+	for _, entry := range entries {
 		m := entry.field.Map()
 		if m == nil {
 			continue
@@ -79,6 +93,15 @@ func (c *compiler) compileLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		}
 		if m.HasClearedField("orthogonal") {
 			obj.Hierarchy = nil
+		}
+		if mode == d2target.LayoutSequence {
+			if m.HasClearedField("numbered") {
+				obj.Sequence.Numbered = true
+				obj.Sequence.NumberStyle = d2target.SequenceNumberPaired
+			}
+			if m.HasClearedField("mirrored") {
+				obj.Sequence.Mirrored = false
+			}
 		}
 		if m.HasClearedField("flow") {
 			flow = nil
@@ -98,7 +121,7 @@ func (c *compiler) compileLayout(obj *d2graph.Object, entries []shapeOptionEntry
 			name := f.Name.ScalarString()
 			spec := d2target.FindLayoutOption(mode, name)
 			if spec == nil {
-				if f.Implicit() && (d2target.FindLayoutOption(d2target.LayoutGrid, name) != nil || d2target.FindLayoutOption(d2target.LayoutHierarchical, name) != nil) {
+				if f.Implicit() && (d2target.FindLayoutOption(d2target.LayoutGrid, name) != nil || d2target.FindLayoutOption(d2target.LayoutHierarchical, name) != nil || d2target.FindLayoutOption(d2target.LayoutSequence, name) != nil) {
 					continue
 				}
 				c.errorf(f.LastRef().AST(), "unknown %s layout option %q", mode, name)
@@ -122,6 +145,10 @@ func (c *compiler) compileLayout(obj *d2graph.Object, entries []shapeOptionEntry
 				continue
 			}
 			switch spec.Name {
+			case "numbered":
+				setSequenceNumbering(obj, value)
+			case "mirrored":
+				obj.Sequence.Mirrored = value == "true"
 			case "flow":
 				flow = f
 			case "orthogonal":

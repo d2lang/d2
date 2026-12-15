@@ -1,0 +1,29 @@
+# The three calls are declared once. Each view owns its placement.
+layout: grid {columns: 2; gap: 30}
+
+vars: {
+  checkout: {
+    Web -> Orders: Submit
+    Orders -> Stock: Reserve
+    Orders -> Bank: Authorize
+    Web.style: {fill: "#DCEAFE"; stroke: "#3664B4"}
+    Orders.style: {fill: "#DAF4EE"; stroke: "#187768"}
+    Stock.style: {fill: "#FFF0D8"; stroke: "#AE681C"}
+    Bank.style: {fill: "#F1E6FF"; stroke: "#8658BC"}
+  }
+}
+
+dependencies: Who calls whom? {
+  shape: package
+  layout: hierarchical
+  direction: right
+  style: {fill: "#F5F8FD"; stroke: "#6281AF"}
+  ...${checkout}
+}
+
+trace: What happens first? {
+  shape: package
+  layout: sequence {numbered: filled; horizontal-gap: 60; mirrored: true}
+  style: {fill: "#F5F8FD"; stroke: "#6281AF"}
+  ...${checkout}
+}

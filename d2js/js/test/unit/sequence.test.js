@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { D2 } from "../../dist/node-esm/index.js";
 
-const sequence = "shape: sequence-diagram\na -> b: call";
+const sequence = "layout: sequence\na -> b: call";
 
 test("standalone sequences inherit 24px of padding and preserve overrides", async () => {
   const d2 = new D2();
@@ -23,7 +23,7 @@ test("sequenceWidth wraps prose during compilation and preserves the source labe
   try {
     const label =
       "Request an export of the last ninety days of purchases on this account";
-    const input = "shape: sequence-diagram\nClient -> API: " + label;
+    const input = "layout: sequence\nClient -> API: " + label;
     const width = (svg) => Number(svg.match(/viewBox="0 0 (\d+) /)[1]);
     const { diagram, renderOptions } = await d2.compile(input, { sequenceWidth: 360 });
     expect(diagram.connections.find((c) => c.sequenceRole === "message").label).toBe(
@@ -31,7 +31,7 @@ test("sequenceWidth wraps prose during compilation and preserves the source labe
     );
     expect(width(await d2.render(diagram, renderOptions))).toBeLessThanOrEqual(360);
     expect(width(await d2.renderSVG(input))).toBeGreaterThan(360);
-    const shared = `shape: sequence-diagram
+    const shared = `layout: sequence
 Shop -> Bank: Reserve
 Shop.expiry: ${label} {shape: page}
 Bank.expiry: {shape: page}`;
@@ -45,7 +45,7 @@ Bank.expiry: {shape: page}`;
     ).toBeLessThanOrEqual(320);
     const tooltip = "Receives a signed payment receipt.";
     const withNotes = await d2.compile(
-      `shape: sequence-diagram\nClient: {tooltip: ${tooltip}}\nClient -> API: Pay`,
+      `layout: sequence\nClient: {tooltip: ${tooltip}}\nClient -> API: Pay`,
       { sequenceWidth: 280, forceAppendix: true }
     );
     expect(withNotes.diagram.shapes[0].tooltip).toBe(tooltip);
@@ -64,7 +64,7 @@ Bank.expiry: {shape: page}`;
 test("a single board target fits at compile time", async () => {
   const d2 = new D2();
   try {
-    const input = `shape: sequence-diagram
+    const input = `layout: sequence
 Client -> API: Request an export of every transaction in the last ninety days
 scenarios: {
   delayed: {
@@ -130,7 +130,7 @@ test("Markdown and code share one inline number per message", async () => {
       '|md\n  **Order**\n\n  ```json\n  {"id": 42}\n  ```\n|',
     ]) {
       const input =
-        "shape: sequence-diagram {numbered: inline}\nApp -> API: " +
+        "layout: sequence {numbered: inline}\nApp -> API: " +
         source +
         "\nAPI -> App: Created";
       const svg = await d2.renderSVG(input);
@@ -147,7 +147,7 @@ test("create and delete attach to a worker's actual lifetime without a flag", as
   const d2 = new D2();
   try {
     const source = [
-      "shape: sequence-diagram {mirrored: true}",
+      "layout: sequence {mirrored: true}",
       "Queue -> Worker.create: Start",
       "Worker -> Queue: Ready",
       "Queue -> Worker.delete: Stop",
@@ -172,7 +172,7 @@ test("wait markers use the dotted separator style without consuming a number", a
   const d2 = new D2();
   try {
     const source = [
-      "shape: sequence-diagram {numbered: inline}",
+      "layout: sequence {numbered: inline}",
       "Shop -> API.pay: Pay $49",
       "API.pay -> Bank: Authorize",
       "Shop -- Bank: Wait 2 seconds",
@@ -229,7 +229,7 @@ a -> b: Done`);
 test("the ordered SVG description survives serialization and accepts an override", async () => {
   const d2 = new D2();
   try {
-    const { diagram } = await d2.compile("shape: sequence-diagram\nShop <- Bank: Done", {
+    const { diagram } = await d2.compile("layout: sequence\nShop <- Bank: Done", {
       title: "Payment",
     });
     const restored = JSON.parse(JSON.stringify(diagram));
@@ -249,7 +249,7 @@ test("decision titles and visible links survive a sequence round trip", async ()
   const d2 = new D2();
   try {
     const { diagram, renderOptions } = await d2.compile(
-      `shape: sequence-diagram
+      `layout: sequence
 API.hold: Manual review {shape: page; style.opacity: 0; link: https://example.org/audit}
 User -> API: Approve {style.opacity: 0; link: https://example.org/approval}
 User -- API: "" {icon.shape: diamond; link: https://example.org/status}
@@ -266,7 +266,7 @@ API -> User: Receipt {link: https://example.org/receipt; style.font-color: "#ffe
     );
 
     const decision = await d2.compile(
-      `shape: sequence-diagram
+      `layout: sequence
 result: Card valid? {
   shape: edge-group {branched: true}
   approved: Yes {Bank -> Shop: Accept}
@@ -285,7 +285,7 @@ result: Card valid? {
 test("overlapping deliveries keep send order and share an exact ACK turnaround", async () => {
   const d2 = new D2();
   try {
-    const { diagram } = await d2.compile(`shape: sequence-diagram
+    const { diagram } = await d2.compile(`layout: sequence
 DB; App; CDN
 DB -> App: Fresh {height: 160; vertical-gap: -100}
 CDN -> App: Cached {height: 40; vertical-gap: 0}
@@ -308,7 +308,7 @@ App -> DB: Done`);
 test("pipelined sends keep both endpoints and message numbers through JSON", async () => {
   const d2 = new D2();
   try {
-    const { diagram } = await d2.compile(`shape: sequence-diagram
+    const { diagram } = await d2.compile(`layout: sequence
 App -> Store: Part A {height: 120; vertical-gap: -46}
 App -> Store: Part B {height: 120; vertical-gap: -46}
 App -> Store: Part C {height: 120}
@@ -333,7 +333,7 @@ Store -> App: Saved`);
 test("immediate turns preserve endpoint label placement through JSON", async () => {
   const d2 = new D2();
   try {
-    const { diagram } = await d2.compile(`shape: sequence-diagram
+    const { diagram } = await d2.compile(`layout: sequence
 App -> DB: Send {height: 120; vertical-gap: 0; source-arrowhead: From; target-arrowhead: To}
 DB -> App: Reply {height: 120; vertical-gap: 0; source-arrowhead: From; target-arrowhead: To}
 App -> DB: Confirm {source-arrowhead: From; target-arrowhead: To}`);
@@ -346,7 +346,7 @@ App -> DB: Confirm {source-arrowhead: From; target-arrowhead: To}`);
     ]);
     expect(await d2.render(saved)).toBe(await d2.render(diagram));
 
-    const { diagram: turn } = await d2.compile(`shape: sequence-diagram
+    const { diagram: turn } = await d2.compile(`layout: sequence
 App -> DB: Send {height: 14; vertical-gap: 0}
 DB -> App: Reply {height: 14; label.near: outside-top-center}`);
     const restored = JSON.parse(JSON.stringify(turn));

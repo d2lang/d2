@@ -337,6 +337,11 @@ func TestAttributeOptionHover(t *testing.T) {
 		name, source, title, snippet string
 	}{
 		{"layout", "x.lay¦out: auto", "**layout** (attribute)", "hierarchical"},
+		{"layout_sequence", "x.lay¦out: sequence", "**layout** (attribute)", "layout.mirrored"},
+		{"layout_numbered", "layout: sequence {num¦bered: filled}", "**layout.numbered** (layout option)", "paired"},
+		{"layout_mirrored", "x: {shape: package; layout: sequence}\nx.layout.mi¦rrored: true", "**layout.mirrored** (layout option)", "actors"},
+		{"layout_sequence_gap", "layout: sequence {horizontal-¦gap: 20}", "**layout.horizontal-gap** (layout option)", "actors"},
+		{"layout_migration", "x.sh¦ape: sequence-diagram", "**shape** (attribute)", "layout: sequence"},
 		{"layout_hierarchical", "layout: hierarchical {orth¦ogonal: false}", "**layout.orthogonal** (layout option)", "orthogonally"},
 		{"layout_grid", "x.layout: grid {fl¦ow: row}", "**layout.flow** (layout option)", "columns"},
 		{"layout_grid_dotted", "x.layout: grid\nx.layout.col¦umns: 2", "**layout.columns** (layout option)", "columns"},
@@ -353,6 +358,7 @@ func TestAttributeOptionHover(t *testing.T) {
 		{"block_primary_key", "t: {shape: sql_table {pri¦mary-key: [a; b]}; a: uuid; b: uuid}", "**shape.primary-key** (shape option)", "at least two column names"},
 		{"port_side", "svc.api.shape: port {si¦de: left}", "**shape.side** (shape option)", "upstream"},
 		{"port_marker", "svc.api.shape: port\nsvc.api.shape.mar¦ker: tab", "**shape.marker** (shape option)", "empty label"},
+		{"hierarchy_migration", "shape: hierarchy {ortho¦gonal: false}", "**shape.orthogonal** (shape option)", "layout: hierarchical"},
 		{"sequence_numbered", "shape: sequence-diagram {num¦bered: true}", "**shape.numbered** (shape option)", "sequence-diagram"},
 		{"sequence_number_style", "shape: sequence-diagram\nshape.num¦bered: filled", "**shape.numbered** (shape option)", "paired"},
 		{"shape_doc_mentions_options", "x.sh¦ape: image {src: ./a.png}", "**shape** (attribute)", "shape.primary-key"},

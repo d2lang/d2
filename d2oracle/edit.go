@@ -1111,7 +1111,11 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 	key := strings.ToLower(strings.Join(parts[property:], "."))
 	switch {
 	case len(parts) == property+2 && d2ast.Keyword(path[property]) == "layout":
-		if obj.Layout == nil || d2target.FindLayoutOption(obj.Layout.Value, parts[property+1]) == nil {
+		if obj.Layout == nil {
+			return false, nil
+		}
+		option := d2target.FindLayoutOption(obj.Layout.Value, parts[property+1])
+		if option == nil {
 			return false, nil
 		}
 		reset = &d2ast.Null{}
@@ -1132,6 +1136,10 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 			active = obj.GridRowsFirst != nil && !*obj.GridRowsFirst
 		case "layout.orthogonal":
 			active = obj.Hierarchy != nil && !obj.Hierarchy.Orthogonal
+		case "layout.numbered":
+			active = obj.Sequence != nil && obj.Sequence.NumberStyle != option.Values.Default
+		case "layout.mirrored":
+			active = obj.Sequence != nil && obj.Sequence.Mirrored
 		}
 	case len(parts) == property+2 && strings.EqualFold(parts[property], "shape"):
 		option := d2target.FindShapeOption(obj.Shape.Value, parts[property+1])

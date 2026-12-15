@@ -266,7 +266,7 @@ Web: Merchant dashboard
 
 ## Sequence diagrams
 
-Use `shape: sequence-diagram` for new diagrams. The deprecated
+Use `layout: sequence` for new diagrams. The deprecated
 `shape: sequence_diagram` still uses the original sequence rules until the
 planned D2 1.0 cutover. When migrating an implicit message group to v2, give
 it `shape: edge-group`.
@@ -274,7 +274,7 @@ it `shape: edge-group`.
 The order of the lines is the order of the messages. Declare the actors first to fix their order from left to right.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -285,8 +285,8 @@ db -> api: "ok"
 api -> client: "201 Created"
 ```
 
-Arrows are numbered in send order by default. Use `shape.numbered: false`
-to hide numbers or `shape.numbered: inline` for text prefixes. A wait such as
+Arrows are numbered in send order by default. Use `layout.numbered: false`
+to hide numbers or `layout.numbered: inline` for text prefixes. A wait such as
 `client -- api: 2 seconds` skips the counter. Use `style.stroke-dash: 3` for
 a dashed reply with an open arrowhead.
 
@@ -304,7 +304,7 @@ is placed automatically. Set `annotation.near` to `center-left` or
 An activation span is a name under the actor. Use `shape: edge-group` to group messages.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 client: "Web client"
 api: "API"
 db: "Orders DB"

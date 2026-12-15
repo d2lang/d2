@@ -742,6 +742,16 @@ func TestSequenceShapeSuggestions(t *testing.T) {
 		frame, group, repeat bool
 	}{
 		{"ordinary.shape:", false, false, false},
+		{"layout: sequence\na.shape:", true, true, false},
+		{"layout: sequence\nlayers: {other: {a.shape:", false, false, false},
+		{"layout: sequence\nscenarios: {other: {a.shape:", true, true, false},
+		{"layout: sequence\nsteps: {other: {layout: grid; a.shape:", false, false, false},
+		{"s.shape: package\ns.layout: sequence {numbered: paired; mirrored: true}\ns.a.shape:", true, true, false},
+		{"s: {layout: sequence; svc: {shape: actor-group}}\ns.svc.user.shape:", false, true, false},
+		{"s.layout: SEQUENCE\ns.a.note.shape:", false, false, true},
+		{"layout: sequence\nf: {shape: edge-group {branched: true}}\nf.yes.child.shape:", true, true, false},
+		{"s.layout: sequence\ns.layout: auto\ns.a.shape:", false, false, false},
+		{"s.\"layout\": sequence\ns.a.shape:", false, false, false},
 		{"s.shape: sequence_diagram\ns.a.shape:", false, false, false},
 		{"s.shape: sequence-diagram\ns.a.shape:", true, true, false},
 		{"s.shape: sequence-diagram\ns.a.note.shape:", false, false, true},
@@ -757,11 +767,11 @@ func TestSequenceShapeSuggestions(t *testing.T) {
 		got := map[string]bool{}
 		for _, item := range items {
 			got[item.Label] = true
-			if item.Label == "sequence_diagram" && !strings.Contains(item.Detail, "Deprecated") {
-				t.Fatalf("legacy shape lacks deprecation guidance: %v", item)
-			}
 		}
-		if got["sequence_diagram"] != got["sequence-diagram"] || (tc.source == "ordinary.shape:" && !got["sequence_diagram"]) || got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
+		if got["sequence_diagram"] || got["sequence-diagram"] || got["hierarchy"] {
+			t.Fatalf("%s: layout offered as a shape: %v", tc.source, got)
+		}
+		if got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
 			t.Fatalf("%s: unexpected shape completions %v", tc.source, got)
 		}
 	}
@@ -1150,7 +1160,9 @@ func TestFillPatternColorCompletions(t *testing.T) {
 }
 
 func TestLayoutCompletions(t *testing.T) {
-	modes := []string{"auto", "grid", "hierarchical", "orthogonal"}
+	modes := []string{"auto", "grid", "hierarchical", "orthogonal", "sequence"}
+	sequence := []string{"gap", "horizontal-gap", "mirrored", "numbered", "vertical-gap"}
+	numbering := []string{"false", "filled", "inline", "paired", "tinted", "true"}
 	grid := []string{"columns", "flow", "gap", "horizontal-gap", "map", "rows", "vertical-gap"}
 	for _, tc := range []struct {
 		source string
@@ -1160,6 +1172,17 @@ func TestLayoutCompletions(t *testing.T) {
 		{"service.layout: |", modes},
 		{"classes.card: {layout: |}", modes},
 		{"layout: grid { | }", grid},
+		{"layout: sequence { | }", sequence},
+		{"layout: sequence\nscenarios: {other: {layout.|}}", sequence},
+		{"layout.|", []string{"columns", "flow", "gap", "horizontal-gap", "map", "mirrored", "numbered", "orthogonal", "rows", "vertical-gap"}},
+		{"layout: sequence {horizontal-gap: |}", []string{"(nonnegative pixels)"}},
+		{"a: {shape: package; layout: sequence}\na.layout.|", sequence},
+		{"a.layout: sequence\na: {layout.numbered: |}", numbering},
+		{"layout: sequence {numbered: |}", numbering},
+		{"layout: sequence {mirrored: |}", []string{"false", "true"}},
+		{"layout: sequence {branched: |}", nil},
+		{"layout: sequence {columns: |}", nil},
+		{"layout: grid {mirrored: |}", nil},
 		{"service.LAYOUT: GRID\nservice.layout.|", grid},
 		{"layout: hierarchical { | }", []string{"orthogonal"}},
 		{"a: {b.layout: grid}\na.b.layout.|", grid},

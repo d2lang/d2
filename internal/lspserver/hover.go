@@ -38,11 +38,17 @@ func (s *Server) keywordHover(root *d2ast.Map, pos lspPosition) *hover {
 				return s.makeHover("shape."+option, doc.group, doc.text, word.GetRange())
 			}
 		case "layout":
+			if text, ok := layoutGapDocs[option]; ok {
+				return s.makeHover("layout."+option, "layout option", text, word.GetRange())
+			}
 			for _, mode := range d2target.Layouts {
 				if spec := d2target.FindLayoutOption(mode, option); spec != nil {
 					text := spec.Detail + "."
 					if values := spec.Values; values != nil && len(values.Allowed) > 0 {
 						text += " Choose `" + strings.Join(values.Allowed, "` or `") + "` (default `" + values.Default + "`)."
+					}
+					if option == "numbered" {
+						text += " `true` selects `paired` and `false` hides numbers."
 					}
 					return s.makeHover("layout."+option, "layout option", text, word.GetRange())
 				}

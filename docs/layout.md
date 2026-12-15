@@ -19,7 +19,8 @@ services: {
 | `auto` | The default. TALA can choose regular or hierarchical placement for each scope. |
 | `hierarchical` | Arrange nodes in ranks along the direction of the graph. |
 | `orthogonal` | Use regular TALA placement even when TALA would choose ranks automatically. |
-| `grid` | Fill a matrix in declaration order. |
+| `grid` | Fill a matrix in declaration order or use `map` to position cells. |
+| `sequence` | Treat children as actors and connections as messages in source order. |
 
 A child container gets its own choice. For example, this diagram places
 the two packages in a row. Each package lays out its own contents.
@@ -87,11 +88,41 @@ objects. A class can still supply the layout mode and gaps.
 right-angle connections by default. Use `layout: hierarchical {orthogonal: false}`
 to allow direct or curved connections while keeping the ranks.
 
+## Sequence options
+
+Sequence diagrams are always explicit. D2 never selects a timeline in
+`auto` mode. A package can hold a sequence, and the whole package can
+still be a node in a larger graph.
+
+```d2
+checkout: {
+  shape: package
+  layout: sequence {numbered: paired; mirrored: true}
+  Buyer -> Shop: Place order
+  Shop -> Bank: Authorize
+  Bank -> Shop: Approved {style.stroke-dash: 3}
+}
+```
+
+- `numbered` accepts `paired` (default), `filled`, `tinted`, `inline`, `true`
+  (same as `paired`) and `false`. Waits do not take a number.
+- `mirrored: true` repeats live actors at the bottom. The default is `false`.
+- `gap`, `horizontal-gap` and `vertical-gap` set spacing for the timeline.
+  A message can still override its own `vertical-gap`.
+
+See [sequence diagrams](sequence-diagrams.md) for actor groups,
+activations, lifetimes and branches. The options on an individual
+`shape: edge-group` still belong to that shape.
+
 ## Compatibility
 
 - Quote an object named `"layout"` wherever you declare or reference it,
   including in paths and connections such as `"layout".input -> render`.
-- Existing `shape: hierarchy` and flat grid declarations still work. When
+- Replace `shape: hierarchy` with `layout: hierarchical` and
+  `shape: sequence-diagram` with `layout: sequence` ahead of D2 1.0.
+  Move their options with them. For example, `shape.mirrored` becomes
+  `layout.mirrored`.
+- Existing flat grid declarations still work. When
   migrating a two-axis grid, use `flow: column` if `grid-columns` came first.
   A legacy single-axis grid can balance tracks unevenly. The new grid
   always uses a regular matrix.
@@ -100,4 +131,4 @@ to allow direct or curved connections while keeping the ranks.
   using either mode. Omission and `layout: auto` use the usual engine
   default.
 
-[See all four modes together](examples/layout.d2).
+[Compare a dependency graph with a timeline](examples/layout/) or [explore automatic, hierarchical, orthogonal and grid layouts](examples/layout.d2).

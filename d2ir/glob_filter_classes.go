@@ -149,6 +149,9 @@ func (g *globFilter) classProperties(owner Node, kp *d2ast.KeyPath, live []*Fiel
 		}
 		classes = board.lookupField(d2ast.FlatUnquotedString("classes")).Map()
 	}
+	if key == "layout" && len(path) == 2 {
+		return layoutFilterOption(object, class, classes, path, live)
+	}
 	inherited := classProperty(class, classes, path...)
 	typed := key == "shape" || key == "layout"
 	if inherited == nil && !typed {
@@ -195,6 +198,47 @@ func (g *globFilter) classProperties(owner Node, kp *d2ast.KeyPath, live []*Fiel
 	return []*Field{inherited}, attribute
 }
 
+// Resolve layout options in class order. A mode change discards earlier
+// options even if a later class or the object restores the original mode.
+func layoutFilterOption(object *Map, class *Field, classes *Map, path []d2ast.String, live []*Field) ([]*Field, *Field) {
+	var mode, option *Field
+	var cleared bool
+	apply := func(scope *Map) {
+		f := scope.lookupField(path[0])
+		if f == nil {
+			return
+		}
+		options := f.Map()
+		if f.primary != nil {
+			if mode != nil && !f.sameOptionType(mode.primary.Value.ScalarString(), f.primary.Value.ScalarString()) {
+				option, cleared = nil, false
+				options = f.ShapeOptionsAfterPrimary().Map()
+			}
+			mode = f
+		}
+		if value := options.lookupField(path[1]); value != nil {
+			option = value
+		} else if options.HasClearedField(path[1].ScalarString()) {
+			option, cleared = nil, true
+		}
+	}
+	if classes != nil {
+		class.eachClassName(func(name string) {
+			apply(classes.lookupField(d2ast.FlatUnquotedString(name)).Map())
+		})
+	}
+	apply(object)
+	if option != nil {
+		return []*Field{option}, mode
+	}
+	// A glob may supply an undeclared option. An explicit value still
+	// live before a later mode change or null must not match.
+	if cleared || mode != nil && len(live) == 1 && !live[0].primary.FromGlob() {
+		return nil, mode
+	}
+	return live, mode
+}
+
 // Legacy declarations identify the same layout for &layout filters. Check
 // later explicit declarations and classes before falling back to earlier rules.
 func (g *globFilter) legacyLayout(object *Map, class *Field, classes, live *Map) string {
@@ -213,8 +257,10 @@ func (g *globFilter) legacyLayout(object *Map, class *Field, classes, live *Map)
 		if name != "shape" {
 			return d2target.LayoutGrid
 		}
-		if value := g.scalar(f.primary, false); value != nil && d2target.CanonicalShape(value.ScalarString()) == d2target.ShapeHierarchy {
-			return d2target.LayoutHierarchical
+		if value := g.scalar(f.primary, false); value != nil {
+			if mode, ok := d2target.DeprecatedLayoutShape(value.ScalarString()); ok {
+				return mode
+			}
 		}
 	}
 	return ""

@@ -11,7 +11,7 @@ import (
 
 func TestBranchNoteWarnings(t *testing.T) {
 	t.Parallel()
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 Shop; Bank
 Decision: {
   shape: edge-group {branched: true}
@@ -52,14 +52,14 @@ Decision: {
 		require.Contains(t, report.Diagnostics[0].Message, "order.d2:8:5")
 	}
 
-	report, err = d2compiler.Validate("order.d2", strings.NewReader(`shape: sequence-diagram
+	report, err = d2compiler.Validate("order.d2", strings.NewReader(`layout: sequence
 f: {shape: edge-group; Shop.status: OK {shape: page}}
 g: {shape: edge-group; Shop.status: Updated {shape: page}}
 `), nil)
 	require.NoError(t, err)
 	require.Empty(t, report.Diagnostics)
 
-	const prefix = "classes.memo.shape: page\nshape: sequence-diagram\nShop; Bank\nDecision: {shape: edge-group {branched: true}; "
+	const prefix = "classes.memo.shape: page\nlayout: sequence\nShop; Bank\nDecision: {shape: edge-group {branched: true}; "
 	for _, tc := range []struct {
 		name, body string
 		count      int
@@ -89,7 +89,7 @@ g: {shape: edge-group; Shop.status: Updated {shape: page}}
 
 func TestBranchEventWarnings(t *testing.T) {
 	t.Parallel()
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 classes.result.shape: diamond; vars.allow: Granted
 App; API
 ticket: Ticket {

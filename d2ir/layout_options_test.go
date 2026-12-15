@@ -82,3 +82,90 @@ h
 		t.Errorf("glob styled a layout option")
 	}
 }
+
+func TestSequenceLayoutFilters(t *testing.T) {
+	t.Parallel()
+	m := compileIRTest(t, `
+*: {&layout: sequence; style.fill: red}
+*: {&shape: package; style.stroke: green}
+*: {&layout.numbered: true; style.shadow: true}
+*: {&layout.numbered: PAIRED; style.bold: true}
+*: {&layout.mirrored: false; style.italic: true}
+*: {&layout.gap: 12; style.stroke-width: 4}
+classes.timeline.layout: sequence {numbered: inline; mirrored: true; gap: 12}
+classes.cells.layout: grid
+vars.mode: SEQUENCE
+a: {layout: ${mode}; shape: package}
+b.class: timeline
+c: {class: timeline; layout: {numbered: null; mirrored: null}}
+d: {class: timeline; layout: auto}
+e.layout: sequence {numbered: true}
+f.layout: sequence {numbered: false}
+g.shape: sequence-diagram
+h: {shape: package; layout: auto}
+i: {layout: sequence {numbered: filled; gap: 12}; layout: grid}
+j: {class: timeline; layout.gap: 12; layout: grid}
+k: {class: [timeline; cells]; layout: sequence}
+l: {class: timeline; layout: grid; layout: sequence}
+`, nil)
+
+	for _, tc := range []struct{ id, expect string }{
+		{"a", "fill stroke shadow bold italic"}, {"b", "fill stroke-width"},
+		{"c", "fill shadow bold italic stroke-width"}, {"d", ""},
+		{"e", "fill shadow bold italic"}, {"f", "fill italic"},
+		{"g", "fill"}, {"h", "stroke"}, {"i", ""}, {"j", ""},
+		{"k", "fill shadow bold italic"}, {"l", "fill stroke-width"},
+	} {
+		var matched []string
+		for _, key := range []string{"fill", "stroke", "shadow", "bold", "italic", "stroke-width"} {
+			if fieldAt(m, tc.id, "style", key) != nil {
+				matched = append(matched, key)
+			}
+		}
+		if got := strings.Join(matched, " "); got != tc.expect {
+			t.Errorf("%s matched %q, want %q", tc.id, got, tc.expect)
+		}
+	}
+}
+
+func TestSequenceLayoutFrameGlobs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, declaration string
+		replay            bool
+	}{
+		{"package", "shape: package; layout: sequence", true},
+		{"variable", "layout: ${mode}", true},
+		{"classes", "class: [timeline; box]", true},
+		{"class override", "class: timeline; layout: auto", false},
+		{"class switch", "class: [timeline; normal]", false},
+		{"glob", "_.s*.layout: sequence", true},
+		{"legacy", "shape: sequence-diagram", true},
+		{"quoted", `"layout": sequence`, false},
+		{"auto", "layout: auto", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := compileIRTest(t, `
+vars.mode: SEQUENCE
+s: {
+  `+tc.declaration+`
+  *.style.fill: gold
+  (* -> *)[*].style.stroke: blue
+  frame: {shape: edge-group; a -> b}
+}
+classes: {
+  timeline.layout: ${mode}
+  box.shape: package
+  normal.layout: auto
+}
+`, nil)
+			frame := fieldAt(m, "s", "frame").Map()
+			if got := fieldAt(frame, "a", "style", "fill") != nil; got != tc.replay {
+				t.Errorf("actor style replay = %v, want %v", got, tc.replay)
+			}
+			if got := frame.Edges[0].Map() != nil && fieldAt(frame.Edges[0].Map(), "style", "stroke") != nil; got != tc.replay {
+				t.Errorf("message style replay = %v, want %v", got, tc.replay)
+			}
+		})
+	}
+}

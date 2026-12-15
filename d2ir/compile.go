@@ -107,6 +107,7 @@ type compiler struct {
 	replayingSpreadGlobs bool
 	sequenceGlobs        *sequenceGlobTargets
 	sequenceStyleRules   map[*Map][]*globContext
+	sequenceGlobScopes   []*Map
 	sequenceShapeCache   SequenceShapeCache
 	// Steps that the glob being applied has entered, and steps with no map
 	// that are to be copied from them once it has applied (see awaitsBase).
@@ -378,7 +379,21 @@ func (c *compiler) compileSubstitutions(m *Map, varsStack []*Map) {
 	outerResolutions, outerVisits := c.scalarResolutions, c.substitutionVisits
 	c.scalarResolutions = make(map[*Scalar]scalarResolution)
 	c.substitutionVisits = make(map[Node]struct{})
+	outerScopes := c.sequenceGlobScopes
+	c.sequenceGlobScopes = nil
 	c.compileSubstitutionsWalk(m, varsStack, nil)
+	// A class that selects a sequence or a frame can refer to variables
+	// and be declared after its users. Read it only once substitutions finish.
+	c.sequenceShapeCache = nil
+	for _, scope := range c.sequenceGlobScopes {
+		if c.stopped() {
+			break
+		}
+		if c.sequenceShapeValue(scope, false) == d2target.ShapeSequenceDiagramV2 {
+			c.applySequenceGlobs(scope)
+		}
+	}
+	c.sequenceGlobScopes = outerScopes
 	c.scalarResolutions, c.substitutionVisits = outerResolutions, outerVisits
 	c.finishSpreadNulls()
 	for _, check := range c.arrayAccess {
@@ -494,8 +509,8 @@ func (c *compiler) compileSubstitutionsWalk(m *Map, varsStack []*Map, source d2a
 			c.compileSubstitutionsWalk(e.Map(), varsStack, e.LastRef().AST())
 		}
 	}
-	if c.sequenceGlobs == nil && (len(c.sequenceStyleRules[m]) > 0 || len(m.globs) > 0) && c.sequenceShapeValue(m, false) == "sequence-diagram" {
-		c.applySequenceGlobs(m)
+	if c.sequenceGlobs == nil && (len(c.sequenceStyleRules[m]) > 0 || len(m.globs) > 0) {
+		c.sequenceGlobScopes = append(c.sequenceGlobScopes, m)
 	}
 }
 
@@ -2470,7 +2485,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		match = matchesConstraintFilterValue
 	}
 	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "layout" {
-		match = matchesFoldedFilterValue
+		match = layoutOptionMatcher(keyPath.Path[1].ScalarString())
 	}
 	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "shape" {
 		switch strings.ToLower(keyPath.Path[1].ScalarString()) {
@@ -2513,7 +2528,9 @@ func (c *compiler) warnDeprecatedFilter(keyPath *d2ast.KeyPath, filter d2ast.Sca
 	val := filter.ScalarString()
 	switch globFilterKey(keyPath.Last().Unbox()) {
 	case "shape":
-		if canonical, ok := d2target.DeprecatedShapeName(val); ok {
+		if mode, ok := d2target.DeprecatedLayoutShape(val); ok {
+			c.reportDeprecation("deprecated-layout-shape", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, val, mode))
+		} else if canonical, ok := d2target.DeprecatedShapeName(val); ok {
 			c.reportDeprecation("deprecated-shape-name", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
 		}
 	case "constraint":
@@ -2538,6 +2555,19 @@ func matchesConstraintFilterValue(value, filter d2ast.Scalar) bool {
 
 func matchesNumberingFilterValue(value, filter d2ast.Scalar) bool {
 	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSequenceNumbering)
+}
+
+func layoutOptionMatcher(name string) func(d2ast.Scalar, d2ast.Scalar) bool {
+	if strings.EqualFold(name, "numbered") {
+		return func(value, filter d2ast.Scalar) bool {
+			return matchesCanonicalFilterValue(value, filter, canonicalLayoutNumbering)
+		}
+	}
+	return matchesFoldedFilterValue
+}
+
+func canonicalLayoutNumbering(s string) string {
+	return d2target.CanonicalSequenceNumbering(strings.ToLower(s))
 }
 
 func matchesFoldedFilterValue(value, filter d2ast.Scalar) bool {
@@ -2583,7 +2613,7 @@ func (evaluation *globFilter) matchDefaultOption(owner Node, attribute *Field, k
 	if key == "layout" {
 		option := d2target.FindLayoutOption(value.ScalarString(), path[1].ScalarString())
 		return option != nil && option.Values != nil && option.Values.Default != "" &&
-			matchesFoldedFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)
+			layoutOptionMatcher(option.Name)(d2ast.FlatUnquotedString(option.Values.Default), filter)
 	}
 	name := d2target.CanonicalShape(value.ScalarString())
 	option := d2target.FindShapeOption(name, path[1].ScalarString())

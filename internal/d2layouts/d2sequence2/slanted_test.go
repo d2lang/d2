@@ -20,36 +20,36 @@ func TestMixedFlightCaptions(t *testing.T) {
 		src   string
 		gaps  []int
 	}{
-		{"return to pipeline", 0, `shape.numbered: tinted
+		{"return to pipeline", 0, `layout.numbered: tinted
 App; Relay; Store
 App.in -> Store: {height: 287; vertical-gap: 6; target-arrowhead: ID}
 App -> Store: Reply {height: 47; vertical-gap: 3}
 Store -> App: A short note {height: 248; vertical-gap: -222}
 Store -> App: Reply {height: 246}`, []int{6, 3, -222}},
-		{"number and endpoint", 0, `shape.numbered: inline
+		{"number and endpoint", 0, `layout.numbered: inline
 App; Relay; Store
 App -> Store: A short note {height: 6; vertical-gap: 10; target-arrowhead: ID}
 App.in -> Store: x {height: 8; vertical-gap: 5}
 App -> Store: x {height: 22}`, []int{10, 5}},
-		{"adjacent endpoint labels", 0, `shape.numbered: filled
+		{"adjacent endpoint labels", 0, `layout.numbered: filled
 App; Relay; Store
 App -> Store: Reply {height: 14; vertical-gap: 2; style.stroke-dash: 3; target-arrowhead: ID}
 App -> Store.out: {height: 22; vertical-gap: 3; target-arrowhead: ID}
 App -> Store: x {height: 171; style.stroke-width: 2}`, []int{2, 3}},
-		{"short horizontal turn", 0, `shape.numbered: filled
+		{"short horizontal turn", 0, `layout.numbered: filled
 App; Relay; Store
 App -> Store: {height: 10; vertical-gap: 21}
 App -> Store: A short note {height: 0; vertical-gap: 7}
 Store -> App: x {height: 38; vertical-gap: 24; style.stroke-width: 7}
 App -> Store: Reply {height: 0; label.near: outside-top-right}`, []int{21, 7, 24}},
-		{"fit across activation", 235, `shape.numbered: false
+		{"fit across activation", 235, `layout.numbered: false
 App; Relay; Store
 App -> Store: Confirmed {height: 1; vertical-gap: 21; target-arrowhead: ID}
 App -> Store: Send new request {height: 19; vertical-gap: 18}
 App.in -> Store: Send new request {height: 11; vertical-gap: 19; style.stroke-width: 6; style.stroke-dash: 3}
 App -> Store: Reply {height: 11; vertical-gap: 28}
 App -> Relay: Confirmed {height: 4}`, []int{21, 18, 19, 28}},
-		{"reversed arrow", 0, `shape.numbered: tinted
+		{"reversed arrow", 0, `layout.numbered: tinted
 App; Relay; Store
 App -> Store: Send new request {height: 6; vertical-gap: 19}
 Store <- App: Reply {height: 32; vertical-gap: 13}
@@ -59,48 +59,48 @@ Store -> App: {height: 8; vertical-gap: 10}
 App -> Relay: Send new request {height: 39; vertical-gap: 38; style.stroke-width: 5}
 App -> Store: Send new request {height: 20; vertical-gap: 41; style.stroke-dash: 3; label.near: outside-top-right}
 App.in -> Store: x {height: 39}`, []int{19, 13, 16, 15, 10, 38, 41}},
-		{"same wire label and endpoint", 0, `shape.numbered: tinted
+		{"same wire label and endpoint", 0, `layout.numbered: tinted
 App; Relay; Store
 App -> Store: A short note {height: 9; vertical-gap: 38; style.stroke-dash: 3; label.near: outside-bottom-center}
 App -> Store: Reply {height: 0; vertical-gap: 7; target-arrowhead: ID}
 App -> Store: Confirmed {height: 40}`, []int{38, 7}},
-		{"another activation before the reply", 0, `shape.numbered: filled
+		{"another activation before the reply", 0, `layout.numbered: filled
 App; Relay; Store
 App -> Store.out: Confirmed {height: 0; vertical-gap: 10; style.stroke-dash: 3}
 App -> Store: x {height: 35; vertical-gap: 14}
 App -> Store.out: Confirmed {height: 6; vertical-gap: 9; style.stroke-width: 3; style.stroke-dash: 3}
 Store -> App: Confirmed {height: 3; vertical-gap: 40}
 App -> Store: Confirmed {height: 1}`, []int{10, 14, 9, 40}},
-		{"pinned across an endpoint", 0, `shape.numbered: inline
+		{"pinned across an endpoint", 0, `layout.numbered: inline
 App; Relay; Store
 App -> Store: A short note {height: 13; vertical-gap: 18; style.stroke-width: 6; label.near: outside-bottom-center}
 App -> Relay: x {height: 0; vertical-gap: 25; style.stroke-dash: 3; target-arrowhead: ID}
 App.in -> Store: Reply {height: 30; label.near: outside-top-right}`, []int{18, 25}},
-		{"distinct pinned anchors", 0, `shape.numbered: false
+		{"distinct pinned anchors", 0, `layout.numbered: false
 App; Relay; Store
 App -> Store: {height: 6; vertical-gap: 28; style.stroke-dash: 3; label.near: outside-top-left}
 App -> Relay: A short note {height: 12; vertical-gap: 7; style.stroke-width: 2; label.near: outside-bottom-center; target-arrowhead: ID}
 App -> Store: A short note {height: 21; label.near: outside-top-left}`, []int{28, 7}},
-		{"concurrent sends", 0, `shape.numbered: inline
+		{"concurrent sends", 0, `layout.numbered: inline
 App; Relay; Store
 App -> Store: Confirmed {height: 273; vertical-gap: -203; style.stroke-dash: 3}
 Store -> App: {height: 47; vertical-gap: 4; style.stroke-dash: 3}
 App -> Store: Send new request {height: 176; vertical-gap: -135; style.stroke-dash: 3}
 App -> Store: x {height: 183; vertical-gap: -10; style.stroke-dash: 3}
 App -> Store: {height: 123; label.near: outside-top-left}`, []int{-203, 4, -135, -10}},
-		{"crossing with tag", 0, `shape.numbered: filled
+		{"crossing with tag", 0, `layout.numbered: filled
 App; Relay; Store
 App -> Store: x {height: 71; vertical-gap: -64}
 Store -> App: A short note {height: 90; vertical-gap: -44; style.stroke-width: 6; target-arrowhead: ID}
 App -> Store: Reply {height: 183; vertical-gap: -126}
 Store -> App: x {height: 296}`, []int{-64, -44, -126}},
-		{"fractional turn clearance", 0, `shape.numbered: filled
+		{"fractional turn clearance", 0, `layout.numbered: filled
 App; Relay; Store
 App -> Store: Reply {height: 12; vertical-gap: 10; style.stroke-dash: 3}
 App -> Store: Confirmed {height: 16; vertical-gap: 15}
 Store -> App: Confirmed {height: 8; vertical-gap: 14; style.stroke-width: 7}
 App -> Store.out: x {height: 27; style.stroke-width: 2}`, []int{10, 15, 14}},
-		{"inline caption and own endpoint label", 1124, `shape.numbered: false
+		{"inline caption and own endpoint label", 1124, `layout.numbered: false
 App; Relay; Store
 App -> Store: Send new request {height: 9; vertical-gap: 6}
 Store <- App:  {height: 11; vertical-gap: 30}
@@ -109,7 +109,7 @@ App.in -> Store: x {height: 9; vertical-gap: 6}
 App -> Relay: A short note {height: 0; vertical-gap: 29; style.stroke-dash: 3; target-arrowhead: ID}
 Store <- App: x {height: 41; vertical-gap: 35}
 App -> Store: Reply {height: 20; style.stroke-width: 6}`, []int{6, 30, 14, 6, 29, 35}},
-		{"wrapped neighbor with endpoint label", 412, `shape.numbered: false
+		{"wrapped neighbor with endpoint label", 412, `layout.numbered: false
 App; Relay; Store
 App -> Store:  {height: 2; vertical-gap: 15; style.stroke-dash: 3}
 App -> Relay: A short note {height: 34; vertical-gap: 23; style.stroke-width: 4; target-arrowhead: ID}
@@ -117,7 +117,7 @@ App.in -> Store: A short note {height: 10; vertical-gap: 8}
 App -> Store: Reply {height: 1; vertical-gap: 9; style.stroke-width: 3; target-arrowhead: ID}
 App.in -> Store: Send new request {height: 29; vertical-gap: 16}
 App -> Store:  {height: 34}`, []int{15, 23, 8, 9, 16}},
-		{"pinned captions on overlapping replies", 912, `shape.numbered: tinted
+		{"pinned captions on overlapping replies", 912, `layout.numbered: tinted
 App; Relay; Store
 App -> Store:  {height: 25; vertical-gap: 8; style.stroke-dash: 3}
 App -> Store: A short note {height: 36; vertical-gap: -12; style.stroke-dash: 3}
@@ -127,7 +127,7 @@ Store -> App: Send new request {height: 102; vertical-gap: -36; label.near: outs
 App -> Store: Reply {height: 88; vertical-gap: -79}
 App -> Store: x {height: 260; vertical-gap: -115; style.stroke-width: 6; target-arrowhead: ID}
 Store -> App: Send new request {height: 83}`, []int{8, -12, 1, -3, -36, -79, -115}},
-		{"caption between tight horizontal sends", 0, `shape.numbered: tinted
+		{"caption between tight horizontal sends", 0, `layout.numbered: tinted
 App; Relay; Store
 App -> Store: {height: 12; vertical-gap: 41; style.stroke-width: 3}
 App -> Relay: {height: 0; vertical-gap: 26}
@@ -137,7 +137,7 @@ App -> Store: Send new request {height: 17; vertical-gap: 6; style.stroke-width:
 App -> Store: A short note {height: 25; vertical-gap: 30; style.stroke-width: 6}
 App -> Store.out: Send new request {height: 19; vertical-gap: 28}
 Store -> App: A short note {height: 16; style.stroke-width: 7; label.near: outside-bottom-center}`, []int{41, 26, 7, 11, 6, 30, 28}},
-		{"endpoint tags in a mixed run", 0, `shape.numbered: inline
+		{"endpoint tags in a mixed run", 0, `layout.numbered: inline
 App; Relay; Store
 App -> Relay: Send new request {height: 8; vertical-gap: 30}
 App.in -> Store: x {height: 15; vertical-gap: 41; target-arrowhead: ID}
@@ -145,12 +145,12 @@ App -> Store: A short note {height: 17; vertical-gap: 25; target-arrowhead: ID}
 App -> Store: Send new request {height: 10; vertical-gap: 8; style.stroke-dash: 3; target-arrowhead: ID}
 App -> Store: Send new request {height: 41; vertical-gap: 24; target-arrowhead: ID}
 Store -> App: Send new request {height: 35}`, []int{30, 41, 25, 8, 24}},
-		{"badge beside a pinned caption", 441, `shape.numbered: tinted
+		{"badge beside a pinned caption", 441, `layout.numbered: tinted
 App; Relay; Store
 App.in -> Store: x {height: 9; vertical-gap: 7}
 App -> Relay: {height: 8; vertical-gap: 7}
 App -> Store: Send new request {height: 22; style.stroke-width: 3; label.near: outside-top-left}`, []int{7, 7}},
-		{"opposing endpoint docks", 0, `shape.numbered: inline
+		{"opposing endpoint docks", 0, `layout.numbered: inline
 App; Relay; Store
 App -> Store: Send new request {height: 41; vertical-gap: 18}
 App -> Store: x {height: 41; vertical-gap: 24}
@@ -158,7 +158,7 @@ App -> Store: Reply {height: 19; vertical-gap: 20}
 App -> Store.out: {height: 0; vertical-gap: 19; target-arrowhead: ID}
 App -> Store: {height: 2; vertical-gap: 35; target-arrowhead: ID}
 App -> Store: A short note {height: 17}`, []int{18, 24, 20, 19, 35}},
-		{"caption blocking the other dock", 0, `shape.numbered: tinted
+		{"caption blocking the other dock", 0, `layout.numbered: tinted
 App; Relay; Store
 App -> Store: Confirmed {height: 34; vertical-gap: 22; target-arrowhead: ID}
 App -> Store: Reply {height: 29; vertical-gap: 27; style.stroke-width: 4; target-arrowhead: ID}
@@ -295,7 +295,7 @@ App.in -> Store: Reply {height: 31; style.stroke-width: 2}`)
 }
 
 func TestTimedLabelWarning(t *testing.T) {
-	const script = `shape.numbered: tinted
+	const script = `layout.numbered: tinted
 App; Relay; Store
 Store -> App: {height: 18; vertical-gap: 8; style.stroke-dash: 3}
 App -> Store: Send request {height: 10; vertical-gap: 7; label.near: outside-bottom-center}

@@ -1969,7 +1969,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 		shape := ParentShape(m)
 		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable ||
 			shape == d2target.ShapeSequenceDiagramCheckpoint || shape == d2target.ShapePort ||
-			(shape == d2target.ShapeImage && !inSequenceDiagram(m)) {
+			(shape == d2target.ShapeImage && !c.inSequenceDiagram(m)) {
 			// Shape and layout maps hold options, not fields or columns.
 			if !isTypedOptionMap(m) {
 				return nil
@@ -2937,19 +2937,15 @@ func ParentEdge(n Node) *Edge {
 	}
 }
 
-func inSequenceDiagram(n Node) bool {
+func (c *compiler) inSequenceDiagram(n Node) bool {
 	for cur := n; cur != nil; cur = cur.Parent() {
 		f, ok := cur.(*Field)
 		if !ok {
 			continue
 		}
-		if f.Map() != nil {
-			if shapef := f.Map().GetField(d2ast.FlatUnquotedString("shape")); shapef != nil && shapef.Primary() != nil {
-				switch d2target.CanonicalShape(shapef.Primary().Value.ScalarString()) {
-				case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
-					return true
-				}
-			}
+		switch c.sequenceShapeValue(f.Map(), false) {
+		case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
+			return true
 		}
 		if NodeBoardKind(f) != "" {
 			return false

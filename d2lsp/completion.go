@@ -446,14 +446,12 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 // ancestors, including declarations written in separate maps or dotted keys.
 func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
 	shapePath := d2ast.MakeKeyPath([]string{"shape"}).Path
+	layoutPath := d2ast.MakeKeyPath([]string{"layout"}).Path
 	context := "shape:"
-	boardRoot := 0
+	boardRoot := len(boardPrefixOf(owner))
 	legacySequence := false
-	for i := 0; i < len(owner); i++ {
+	for i := boardRoot; i < len(owner); i++ {
 		part := owner[i].Unbox()
-		if _, board := d2ast.BoardKeywords[d2ast.Keyword(part)]; board && i == boardRoot {
-			boardRoot += 2 // the board keyword and board name
-		}
 		if part.IsUnquoted() && part.ScalarString() == "annotation" {
 			return "annotation.shape:"
 		}
@@ -465,8 +463,9 @@ func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
 		if shape := declaredScalar(s.root, path); shape != nil {
 			name = strings.ToLower(shape.ScalarString())
 		}
+		layout := declaredScalar(s.root, append(owner[:i:i], layoutPath...))
 		switch {
-		case name == d2target.ShapeSequenceDiagramV2:
+		case name == d2target.ShapeSequenceDiagramV2 || layout != nil && strings.EqualFold(layout.ScalarString(), d2target.LayoutSequence):
 			context = "sequence-lane.shape:"
 		case context == "shape:":
 			legacySequence = legacySequence || name == d2target.ShapeSequenceDiagram
@@ -576,8 +575,24 @@ func hasShapeOptions(shape string) bool {
 	}
 }
 
-// A declaration for a.b.shape may be split across maps or dotted keys.
+// Scenarios and steps can inherit their layout and shape from the base
+// board. A layer starts a fresh scope.
 func declaredScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
+	for {
+		if value := localScalar(m, path); value != nil {
+			return value
+		}
+		board := boardPrefixOf(path)
+		if len(board) == 0 || d2ast.Keyword(board[len(board)-2].Unbox()) == "layers" {
+			return nil
+		}
+		n := len(board) - 2
+		path = append(path[:n:n], path[n+2:]...)
+	}
+}
+
+// A declaration for a.b.shape may be split across maps or dotted keys.
+func localScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
 	for i := len(m.Nodes) - 1; i >= 0; i-- {
 		k := m.Nodes[i].MapKey
 		if k == nil || len(k.Edges) != 0 || k.NotAmpersand || k.Key == nil {
@@ -589,7 +604,7 @@ func declaredScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
 		}
 		if n < len(path) {
 			if k.Value.Map != nil {
-				if value := declaredScalar(k.Value.Map, path[n:]); value != nil {
+				if value := localScalar(k.Value.Map, path[n:]); value != nil {
 					return value
 				}
 			}
@@ -707,6 +722,9 @@ func isPositionInMap(line, column int, m *d2ast.Map) bool {
 func getShapeCompletions(context string) []CompletionItem {
 	items := make([]CompletionItem, 0, len(d2target.Shapes))
 	for _, shape := range d2target.Shapes {
+		if _, deprecated := d2target.DeprecatedLayoutShape(shape); deprecated || shape == d2target.ShapeSequenceDiagram {
+			continue
+		}
 		switch shape {
 		case d2target.ShapePort:
 			if context != "child.shape:" {
@@ -724,10 +742,6 @@ func getShapeCompletions(context string) []CompletionItem {
 			if context != "sequence-lane.shape:" && context != "sequence-frame.shape:" && context != "sequence-actor-group.shape:" {
 				continue
 			}
-		case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
-			if strings.HasPrefix(context, "sequence-") {
-				continue
-			}
 		}
 		item := CompletionItem{
 			Label:      shape,
@@ -735,12 +749,7 @@ func getShapeCompletions(context string) []CompletionItem {
 			Detail:     "shape",
 			InsertText: shape,
 		}
-		switch shape {
-		case d2target.ShapeHierarchy:
-			item.Detail = "Use layout: hierarchical to arrange children independently of the container shape."
-		case d2target.ShapeSequenceDiagram:
-			item.Detail = "Deprecated legacy sequence diagram. Use sequence-diagram for new diagrams."
-		case d2target.ShapePort:
+		if shape == d2target.ShapePort {
 			item.Detail = "Named connection point on the parent border. Set shape.side and shape.marker."
 		}
 		items = append(items, item)
@@ -761,6 +770,8 @@ func getLayoutCompletions() []CompletionItem {
 			detail = "Use standard TALA placement with right-angle routes"
 		case d2target.LayoutGrid:
 			detail = "Arrange children in rows and columns"
+		case d2target.LayoutSequence:
+			detail = "Show actors and messages in sequence"
 		}
 		items = append(items, CompletionItem{Label: layout, Kind: KeywordCompletion, Detail: detail, InsertText: layout})
 	}
@@ -775,6 +786,10 @@ func getLayoutOptionCompletions(owner, field string) []CompletionItem {
 		}
 		for _, option := range d2target.LayoutOptions(layout) {
 			if field == "" {
+				// An unknown mode can offer the same option from multiple layouts.
+				if owner == "" && slices.ContainsFunc(items, func(item CompletionItem) bool { return item.Label == option.Name }) {
+					continue
+				}
 				items = append(items, CompletionItem{Label: option.Name, Kind: KeywordCompletion, Detail: option.Detail, InsertText: option.Name + ": "})
 			} else if field == option.Name+":" {
 				if option.Values != nil && option.Values.Type == "block" {

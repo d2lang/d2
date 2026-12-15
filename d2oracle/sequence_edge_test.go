@@ -101,6 +101,7 @@ func TestEditMaterializedSequenceMessages(t *testing.T) {
 		name, source string
 		board        []string
 	}{
+		{"layout", "layout: sequence\nf: @frame.d2\nh: @frame.d2", nil},
 		{"import", "shape: sequence-diagram\nf: @frame.d2\nh: @frame.d2", nil},
 		{"variable", "vars: {frame: {" + frame + "}}\nshape: sequence-diagram\nf: ${frame}\nh: ${frame}", nil},
 		{"spread", "vars: {frame: {" + frame + "}}\nshape: sequence-diagram\nf: {...${frame}}\nh: {...${frame}}", nil},

@@ -26,11 +26,11 @@ func TestConnectionAndColumnWarnings(t *testing.T) {
 		{"edge body properties", "a -> b: {width: 6; shape: diamond; style: {shadow: true; multiple: true; fill-pattern: dots}}", []string{prop, prop, prop, prop, prop}},
 		{"edge fill-pattern color", "a -> b: {style.fill-pattern.color: red}", []string{prop}},
 		{"supported properties", "a -> b: message {style.stroke-width: 6; style.fill: red; icon.shape: diamond; target-arrowhead.shape: diamond}", nil},
-		{"lost sequence reply", "shape: sequence-diagram\na <- b: {source-arrowhead.shape: cross; width: 90}", nil},
+		{"lost sequence reply", "layout: sequence\na <- b: {source-arrowhead.shape: cross; width: 90}", nil},
 		{"ordinary cross", "a -> b: {target-arrowhead.shape: cross; width: 90}", []string{prop}},
-		{"sequence self cross", "shape: sequence-diagram\na -> a: {target-arrowhead.shape: cross; width: 90}", []string{prop}},
-		{"sequence deletion cross", "shape: sequence-diagram\na -> b.delete: {target-arrowhead.shape: cross; width: 90}", []string{prop}},
-		{"bidirectional cross", "shape: sequence-diagram\na <-> b: {target-arrowhead.shape: cross; width: 90}", []string{prop}},
+		{"sequence self cross", "layout: sequence\na -> a: {target-arrowhead.shape: cross; width: 90}", []string{prop}},
+		{"sequence deletion cross", "layout: sequence\na -> b.delete: {target-arrowhead.shape: cross; width: 90}", []string{prop}},
+		{"bidirectional cross", "layout: sequence\na <-> b: {target-arrowhead.shape: cross; width: 90}", []string{prop}},
 		{"neutral properties", "a -> b: {width: 0; shape: none; style: {shadow: false; multiple: 0; fill-pattern: none}}", nil},
 		{"shared class", "classes.cfg: {width: 6; style.shadow: true; source-arrowhead.shape: diamond}\na -> b: {class: cfg}", nil},
 		{"globbed properties", "a -> b\n(* -> *)[*]: {style.multiple: true; source-arrowhead.style.filled: true}", nil},
@@ -91,7 +91,7 @@ func TestSequenceLostBoundaryWarnings(t *testing.T) {
 				{"Worker", "width: 92; " + head + "-arrowhead.shape: cross", false},
 				{"Worker.\"" + event + "\"", "width: 92; " + head + "-arrowhead.shape: cross", false},
 			} {
-				src := "shape: sequence-diagram\n" + edge(tc.target) + ": Job {" + tc.attrs + "}"
+				src := "layout: sequence\n" + edge(tc.target) + ": Job {" + tc.attrs + "}"
 				findings = nil
 				_, _, err := d2compiler.Compile("job.d2", strings.NewReader(src), &d2compiler.CompileOptions{Context: ctx, CheckSourceWarnings: true})
 				if err != nil {

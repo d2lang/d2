@@ -13,6 +13,11 @@ cells: {layout: grid {map: |
   foo _
 |}}
 other: {layout: auto; x -> y}
+receipt: {
+  shape: package
+  layout: sequence {mirrored: true; numbered: tinted}
+  Shop -> Bank: Authorize
+}
 `;
     const formatted = await d2.format(source);
     expect(formatted).not.toContain("|md");
@@ -24,6 +29,15 @@ other: {layout: auto; x -> y}
     expect(attrs("services").layout.value).toBe("orthogonal");
     expect(attrs("cells").gridMap.toprow.columns).toBe(2);
     expect(attrs("other").layout.value).toBe("auto");
+    expect(attrs("receipt").shape.value).toBe("package");
+    expect(attrs("receipt").layout.value).toBe("sequence");
+    expect(attrs("receipt").sequence).toMatchObject({
+      mirrored: true,
+      numberStyle: "tinted",
+    });
+    expect(diagram.connections.find((c) => c.label === "Authorize").sequenceRole).toBe(
+      "message"
+    );
     expect(diagram.shapes.some((s) => s.id === "cells.foo")).toBe(true);
     await d2.compile("layout: orthogonal; a -> b", { ascii: true });
   } finally {

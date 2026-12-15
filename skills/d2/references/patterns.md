@@ -160,7 +160,7 @@ services.billing -> ledger: "event" {style.stroke-dash: 4}
 Actors appear in order of first use. Declare them first to choose their order. Use `shape: actor-group` to group participants and `shape: edge-group` to frame messages. Frames share actors. Keep each alternative's messages together.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 
 client: "Web client"
 api: "API"
@@ -183,9 +183,9 @@ result: "Insert result" {
 }
 ```
 
-In v0.12, `shape.numbered` defaults to `paired` (filled requests and outlined dashed replies). Choose `filled`, `tinted`, `inline` or `false` on the diagram. On a branched frame, `numbered: true` starts both paths at the same number, here `3a` and `3b`. To edit the first reply in Saved, use `result.saved.(db -> api.handle)[0]`.
+In v0.12, `layout.numbered` defaults to `paired` (filled requests and outlined dashed replies). Choose `filled`, `tinted`, `inline` or `false` on the diagram. On a branched frame, `numbered: true` starts both paths at the same number, here `3a` and `3b`. To edit the first reply in Saved, use `result.saved.(db -> api.handle)[0]`.
 
-- Use `api.handle` for an activation, `api.note: "Queued" {shape: page}` for a note and `api -- api: "2 seconds"` for a local wait. For a long exchange, repeat headers midway with `checkpoint.shape: sequence-diagram-checkpoint` or at the bottom with `shape.mirrored: true`.
+- Use `api.handle` for an activation, `api.note: "Queued" {shape: page}` for a note and `api -- api: "2 seconds"` for a local wait. For a long exchange, repeat headers midway with `checkpoint.shape: sequence-diagram-checkpoint` or at the bottom with `layout.mirrored: true`.
 - Send to `worker.create` and `worker.delete` to start and end a lifeline. For a worker used in only one alternative, keep both events in that branch. To keep an ordinary activation named `create` or `delete`, quote the key (e.g. `worker."create"`) or declare the span explicitly.
 - Set `vertical-gap: 0` to share a row where wires can fit. On a one-way message between actors, `height: 120` slants the arrow down 120 pixels. Adding `vertical-gap: -40` starts the next item 40 pixels before delivery.
 - To show a lost reply, use `api -> client: "201" {target-arrowhead.shape: cross; width: 90}`. Without `width`, the cross lands on the recipient.
@@ -276,5 +276,5 @@ gateway -> billing: "charge"
 
 1. Discard source coordinates, inline CSS hacks, and Mermaid `classDef` rainbow colors.
 2. Preserve all real components, grouping boundaries, edge directions, and semantic labels.
-3. Map Mermaid `subgraph` -> D2 containers; `sequenceDiagram` -> `shape: sequence-diagram` + `edge-group`; `erDiagram` -> `shape: sql-table`; huge draw.io canvases -> overview root + `layers.*`.
+3. Map Mermaid `subgraph` -> D2 containers; `sequenceDiagram` -> `layout: sequence` + `edge-group`; `erDiagram` -> `shape: sql-table`; huge draw.io canvases -> overview root + `layers.*`.
 4. Collapse identical numbered replicas (`worker-1..4` -> `"Worker x4"` with `style.multiple: true`) when simplifying for docs, and briefly note what was merged or moved to a layer.

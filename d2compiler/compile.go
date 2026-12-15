@@ -744,8 +744,8 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	for _, options := range shapeOptions {
 		c.compileShapeOptions(obj, options)
 	}
-	if len(layoutOptions) != 0 {
-		c.compileLayout(obj, layoutOptions)
+	if obj.Layout != nil {
+		c.compileLayoutOptions(obj, layoutOptions)
 	}
 	if c.stopped() {
 		return
@@ -857,15 +857,21 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 			c.errorf(fieldErrorNode(shape), "reserved field shape does not accept composite")
 		}
 	}
+	// Sequence layout changes how children, endpoints and timeline events
+	// compile. Resolve it before visiting any child, even with a trailing
+	// layout declaration. Apply the options after all fields are known.
+	if layout := m.GetField(d2ast.FlatUnquotedString("layout")); layout != nil {
+		*layoutOptions = append(*layoutOptions, shapeOptionEntry{field: layout, fromClass: c.inClass()})
+	}
+	if !c.inClass() && len(*layoutOptions) != 0 {
+		*layoutOptions = c.resolveLayout(obj, *layoutOptions)
+	}
 	for _, f := range m.Fields {
 		if c.stopped() {
 			return
 		}
 		switch d2ast.Keyword(f.Name) {
-		case "shape":
-			continue
-		case "layout":
-			*layoutOptions = append(*layoutOptions, shapeOptionEntry{field: f, fromClass: c.inClass()})
+		case "shape", "layout":
 			continue
 		}
 		if _, ok := d2ast.BoardKeywords[d2ast.Keyword(f.Name)]; ok {
@@ -1287,7 +1293,10 @@ func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) bool {
 	scalar := f.Primary().Value
 	shapeVal := d2target.CanonicalShape(scalar.ScalarString())
 	if shapeVal == d2target.ShapeSequenceDiagram {
-		c.warnAt("deprecated-sequence-diagram", scalar.GetRange(), `shape "sequence_diagram" uses the legacy sequence rules and will be removed in D2 1.0. To migrate, use "sequence-diagram" and mark message groups with "shape: edge-group".`)
+		c.warnAt("deprecated-sequence-diagram", scalar.GetRange(), `shape "sequence_diagram" uses the legacy sequence rules and will be removed in D2 1.0. To migrate, use "layout: sequence" and mark message groups with "shape: edge-group".`)
+	}
+	if mode, deprecated := d2target.DeprecatedLayoutShape(shapeVal); deprecated {
+		c.warnAt("deprecated-layout-shape", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, scalar.ScalarString(), mode))
 	}
 	if canonical, deprecated := d2target.DeprecatedShapeName(scalar.ScalarString()); deprecated {
 		c.warnAt("deprecated-shape-name", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, scalar.ScalarString(), canonical))
