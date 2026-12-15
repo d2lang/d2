@@ -15,8 +15,9 @@ import (
 // no free side, we must know which captions move when we open a gap.
 type captionObstacle struct {
 	bounds
-	row   int
-	slope float64
+	row    int
+	slope  float64
+	stroke bool // wire or arrowhead
 }
 
 // A diagonal wire only occupies the part of its rise within the caption's
@@ -57,7 +58,7 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 			if d.owner[it.object] != nil && it.object.Shape.Value != "" {
 				b := objectBounds(it.object)
 				fixed = append(fixed, b)
-				obstacles = append(obstacles, captionObstacle{b, i, 0})
+				obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
 			}
 			// Delay creating checkpoint copies until layout settles. Reserve each
 			// live actor's actual header, leaving the space between them free.
@@ -65,7 +66,7 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 				b, above, below := headerBounds(a)
 				b.minY, b.maxY = it.y-above, it.y+below
 				fixed = append(fixed, b)
-				obstacles = append(obstacles, captionObstacle{b, i, 0})
+				obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
 			}
 			continue
 		}
@@ -89,7 +90,7 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 			b := objectBounds(g)
 			b.maxX += badgeWidth(g)
 			b.minX = math.Min(b.minX, g.Parent.TopLeft.X)
-			obstacles = append(obstacles, captionObstacle{b, i, 0})
+			obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
 			continue
 		}
 		text := captionBounds(g, label.FromString(*g.LabelPosition))
@@ -97,7 +98,7 @@ func (d *diagram) captionObstacles(includeTips bool) (obstacles []captionObstacl
 		shape.LabelWidth, shape.LabelHeight = int(math.Round(text.maxX-text.minX)), g.LabelDimensions.Height
 		box := shape.LabelFillBox(geo.NewPoint(text.minX, text.minY))
 		b := bounds{box.TopLeft.X, box.TopLeft.Y, box.TopLeft.X + box.Width, box.TopLeft.Y + box.Height}
-		obstacles = append(obstacles, captionObstacle{b, i, 0})
+		obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
 	}
 	return obstacles, fixed
 }
@@ -106,10 +107,10 @@ func arrowheadObstacles(obstacles []captionObstacle, c *d2target.Connection, i i
 	if c.Opacity > 0 {
 		n := len(c.Route) - 1
 		if b, ok := arrowheadBounds(c.Route[1], c.Route[0], c.SrcArrow, c.StrokeWidth); ok {
-			obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
+			obstacles = append(obstacles, captionObstacle{bounds: b, row: i, stroke: true})
 		}
 		if b, ok := arrowheadBounds(c.Route[n-1], c.Route[n], c.DstArrow, c.StrokeWidth); ok {
-			obstacles = append(obstacles, captionObstacle{bounds: b, row: i})
+			obstacles = append(obstacles, captionObstacle{bounds: b, row: i, stroke: true})
 		}
 	}
 	return obstacles
@@ -133,12 +134,12 @@ func messageObstacles(obstacles []captionObstacle, c *d2target.Connection, i int
 			// A long caption can fit between the legs of a self-call
 			// and still cross the vertical segment at its bend.
 			leg := bounds{a.X - radius, min(a.Y, b.Y), a.X + radius, max(a.Y, b.Y)}
-			obstacles = append(obstacles, captionObstacle{leg, i, 0})
+			obstacles = append(obstacles, captionObstacle{bounds: leg, row: i, stroke: true})
 		} else {
 			slope := (b.Y - a.Y) / (b.X - a.X)
 			r := radius * math.Hypot(1, slope)
 			leg := bounds{min(a.X, b.X), min(a.Y, b.Y) - r, max(a.X, b.X), max(a.Y, b.Y) + r}
-			obstacles = append(obstacles, captionObstacle{leg, i, slope})
+			obstacles = append(obstacles, captionObstacle{bounds: leg, row: i, slope: slope, stroke: true})
 		}
 	}
 	obstacles = messageCaptionObstacles(obstacles, c, i)
@@ -151,7 +152,7 @@ func endpointObstacles(obstacles []captionObstacle, c *d2target.Connection, i in
 			continue
 		}
 		p := c.GetArrowheadLabelPosition(k == 1)
-		obstacles = append(obstacles, captionObstacle{bounds{p.X, p.Y, p.X + float64(t.LabelWidth), p.Y + float64(t.LabelHeight)}, i, 0})
+		obstacles = append(obstacles, captionObstacle{bounds: bounds{p.X, p.Y, p.X + float64(t.LabelWidth), p.Y + float64(t.LabelHeight)}, row: i})
 	}
 	return obstacles
 }
@@ -160,11 +161,11 @@ func messageCaptionObstacles(obstacles []captionObstacle, c *d2target.Connection
 	if c.HasLabel() {
 		p := c.GetLabelTopLeft()
 		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
-		obstacles = append(obstacles, captionObstacle{bounds{x, y, x + w, y + h}, i, 0})
+		obstacles = append(obstacles, captionObstacle{bounds: bounds{x, y, x + w, y + h}, row: i})
 	}
 	if icon := c.GetIconPosition(); icon != nil {
 		size := float64(c.IconSize())
-		obstacles = append(obstacles, captionObstacle{bounds{icon.X, icon.Y, icon.X + size, icon.Y + size}, i, 0})
+		obstacles = append(obstacles, captionObstacle{bounds: bounds{icon.X, icon.Y, icon.X + size, icon.Y + size}, row: i})
 	}
 	return obstacles
 }
@@ -303,7 +304,7 @@ func (d *diagram) clearSpanCaptions() bool {
 		}
 		// Subsequent captions and badges must clear the actual icon stack.
 		box := spanAppendixBounds(s, width, s.SequenceAppendixLeft)
-		obstacles = append(obstacles, captionObstacle{box, d.spanStart[s], 0})
+		obstacles = append(obstacles, captionObstacle{bounds: box, row: d.spanStart[s]})
 	}
 	type conflict struct {
 		span *d2graph.Object
@@ -984,6 +985,15 @@ func (d *diagram) shortLabelClear(i int, endpoints bool, obstacles []captionObst
 		parts = endpointObstacles(parts, &c, i)
 	} else {
 		parts = messageCaptionObstacles(parts, &c, i)
+		if d.timeline[i].betweenTurns && (c.SrcLabel != nil || c.DstLabel != nil) {
+			// An inline shift can bring the mask down onto its own tag.
+			var tags [2]captionObstacle
+			for _, tag := range endpointObstacles(tags[:0], &c, i) {
+				if tag.blockedBy(parts) {
+					return false
+				}
+			}
+		}
 	}
 	for _, part := range parts {
 		if part.blockedBy(obstacles) {

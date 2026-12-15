@@ -111,7 +111,10 @@ func (d *diagram) positionOvertakes(ctx context.Context) (bool, error) {
 }
 
 func (it *item) reserveFlightCaption(box bounds) bool {
-	above, below := math.Ceil(it.y-box.minY), math.Ceil(box.maxY-it.y)
+	// Grow by whole pixels. A fractional shift of the whole run
+	// changes rounding at a turn that already cleared its neighbor.
+	above := it.above + math.Ceil(it.y-box.minY-it.above)
+	below := it.below + math.Ceil(box.maxY-it.y-it.below)
 	if above <= it.above && below <= it.below {
 		return false
 	}

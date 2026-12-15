@@ -94,6 +94,39 @@ App -> Store: x {height: 71; vertical-gap: -64}
 Store -> App: A short note {height: 90; vertical-gap: -44; style.stroke-width: 6; target-arrowhead: ID}
 App -> Store: Reply {height: 183; vertical-gap: -126}
 Store -> App: x {height: 296}`, []int{-64, -44, -126}},
+		{"fractional turn clearance", 0, `shape.numbered: filled
+App; Relay; Store
+App -> Store: Reply {height: 12; vertical-gap: 10; style.stroke-dash: 3}
+App -> Store: Confirmed {height: 16; vertical-gap: 15}
+Store -> App: Confirmed {height: 8; vertical-gap: 14; style.stroke-width: 7}
+App -> Store.out: x {height: 27; style.stroke-width: 2}`, []int{10, 15, 14}},
+		{"inline caption and own endpoint label", 1124, `shape.numbered: false
+App; Relay; Store
+App -> Store: Send new request {height: 9; vertical-gap: 6}
+Store <- App:  {height: 11; vertical-gap: 30}
+Store <- App: A short note {height: 12; vertical-gap: 14}
+App.in -> Store: x {height: 9; vertical-gap: 6}
+App -> Relay: A short note {height: 0; vertical-gap: 29; style.stroke-dash: 3; target-arrowhead: ID}
+Store <- App: x {height: 41; vertical-gap: 35}
+App -> Store: Reply {height: 20; style.stroke-width: 6}`, []int{6, 30, 14, 6, 29, 35}},
+		{"wrapped neighbor with endpoint label", 412, `shape.numbered: false
+App; Relay; Store
+App -> Store:  {height: 2; vertical-gap: 15; style.stroke-dash: 3}
+App -> Relay: A short note {height: 34; vertical-gap: 23; style.stroke-width: 4; target-arrowhead: ID}
+App.in -> Store: A short note {height: 10; vertical-gap: 8}
+App -> Store: Reply {height: 1; vertical-gap: 9; style.stroke-width: 3; target-arrowhead: ID}
+App.in -> Store: Send new request {height: 29; vertical-gap: 16}
+App -> Store:  {height: 34}`, []int{15, 23, 8, 9, 16}},
+		{"pinned captions on overlapping replies", 912, `shape.numbered: tinted
+App; Relay; Store
+App -> Store:  {height: 25; vertical-gap: 8; style.stroke-dash: 3}
+App -> Store: A short note {height: 36; vertical-gap: -12; style.stroke-dash: 3}
+App -> Store: Send new request {height: 121; vertical-gap: 1; style.stroke-dash: 3; target-arrowhead: ID}
+Store -> App: Send new request {height: 61; vertical-gap: -3; label.near: center-center}
+Store -> App: Send new request {height: 102; vertical-gap: -36; label.near: outside-top-right}
+App -> Store: Reply {height: 88; vertical-gap: -79}
+App -> Store: x {height: 260; vertical-gap: -115; style.stroke-width: 6; target-arrowhead: ID}
+Store -> App: Send new request {height: 83}`, []int{8, -12, 1, -3, -36, -79, -115}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, _ := lostMessageLayout(t, tc.src, tc.width)
@@ -164,5 +197,39 @@ func TestTimedActivationsKeepMasksClear(t *testing.T) {
 			}
 		}
 		masks = append(masks, box)
+	}
+}
+
+func TestShortLegClearsPinnedReply(t *testing.T) {
+	g := compile(t, `shape.numbered: tinted
+App; Relay; Store
+App -> Store: Send new request {height: 32; vertical-gap: 12}
+App -> Store: x {height: 5; vertical-gap: 41; style.stroke-dash: 3}
+Store -> App: Reply {height: 11; vertical-gap: 13}
+App -> Relay: Send new request {height: 30; vertical-gap: 14}
+Store -> App: x {height: 22; vertical-gap: 39; style.stroke-width: 7; label.near: outside-top-right}
+App.in -> Store: Confirmed {height: 34; vertical-gap: 38}
+App.in -> Store: x {height: 25}`)
+	edges := messages(g)
+	_, tip := flightEnds(edges[3])
+	c := d2exporter.ToConnection(edges[4], nil)
+	if p := c.GetLabelTopLeft(); p.X <= tip.X {
+		t.Fatalf("pinned caption at %v overlaps the preceding tip at %v", p, tip)
+	}
+}
+
+func TestEndpointBetweenCloseStrokes(t *testing.T) {
+	g := compile(t, `shape.numbered: filled
+App; Relay; Store
+App -> Store: Send new request {height: 17; vertical-gap: 21; style.stroke-width: 6; style.stroke-dash: 3}
+App -> Store: Send new request {height: 12; vertical-gap: 23; target-arrowhead: ID}
+App -> Store.out: Reply {height: 16}`)
+	edges := messages(g)
+	c := d2exporter.ToConnection(edges[1], nil)
+	p := c.GetArrowheadLabelPosition(true)
+	_, arrival := flightEnds(edges[1])
+	_, reply := flightEnds(edges[2])
+	if p.Y < arrival.Y || p.Y+float64(c.DstLabel.LabelHeight) > reply.Y {
+		t.Fatalf("endpoint tag at %v must fit between arrivals %v and %v", p, arrival, reply)
 	}
 }

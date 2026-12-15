@@ -833,8 +833,9 @@ unless you set `horizontal-gap` or `grid-gap`. If necessary, it then adds line
 breaks to plain messages and auto-sized page notes, including shared notes.
 A note with an explicit width, height, icon or label position keeps its
 original line breaks. D2 preserves font sizes, authored breaks, code and
-Markdown. If the content still needs more room, D2 warns and keeps the
-wider layout. Compile again for a different column width.
+Markdown. If wrapping makes a caption too tall for the time between two
+messages, D2 tries fewer lines. If the content still needs more room, D2
+warns and keeps the wider layout. Compile again for a different column width.
 
 Printed footnotes, such as those added by `--force-appendix` in SVG,
 use the same width target. D2 leaves room for the numbered marker and
@@ -895,8 +896,14 @@ reply that turns back at the end of a slanted message goes below the wire.
 D2 puts arrowhead labels on the open side of each turn. Between two
 immediate turns, the middle message carries its caption on the wire.
 If both captions are pinned to the same side of a shallow turn, they
-can stack in reading order. When there is too little room to keep
-labels clear, increase `height` or leave more time between messages.
+can stack in reading order.
+
+With several messages close together, D2 can slide an automatic caption
+along its wire, move an arrowhead label to the other side, or widen the
+space between actors. These adjustments preserve the specified times.
+Two labels pinned to the same spot can still overlap. In that case,
+change one label position, increase `height`, or leave more time between
+messages with `vertical-gap`.
 
 Use `outside-bottom-center` for text below. Left and right alternatives move
 the label toward that side of the page, including on replies that point left.
