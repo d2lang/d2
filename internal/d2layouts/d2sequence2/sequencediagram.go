@@ -330,7 +330,6 @@ func (d *diagram) collect(parent, actor *d2graph.Object, depth int) error {
 						o.Box = geo.NewBox(geo.NewPoint(0, 0), actor.Width, actor.Height)
 						o.LabelPosition = actor.LabelPosition
 						o.IconPosition = actor.IconPosition
-						o.SequenceAppendixLeft = actor.SequenceAppendixLeft
 						o.Class = actor.Class
 						o.SQLTable = actor.SQLTable
 						o.ContentAspectRatio = actor.ContentAspectRatio
@@ -477,6 +476,7 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 					it.below = max(it.below, below)
 				}
 			case o.Shape.Value == d2target.ShapeSequenceDiagramActor:
+				o.SequenceAppendixLeft = d.owner[o].SequenceAppendixLeft
 				_, it.above, it.below = headerBounds(o)
 			case o.IsSequenceDiagramSpan():
 				it.above, it.below = spanPadding, spanPadding
@@ -569,10 +569,10 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 			}
 			it.above, it.below = math.Max(it.above, -b.minY), math.Max(it.below, b.maxY)
 		}
-		for _, o := range []*d2graph.Object{e.Src, e.Dst} {
-			it.reserveBoundary(o)
-			if absent != nil && o.SequenceBoundary {
-				absent[o.Parent] = o.SequenceLifetimeEvent() == "delete"
+		if sender, end := e.SequenceEndpoints(); end.SequenceBoundary {
+			it.reserveBoundary(end, d.rank[d.owner[sender]] > d.rank[end.Parent])
+			if absent != nil {
+				absent[end.Parent] = end.SequenceLifetimeEvent() == "delete"
 			}
 		}
 	}
