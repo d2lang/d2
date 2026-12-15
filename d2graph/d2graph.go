@@ -248,6 +248,8 @@ type Object struct {
 	// SequenceDecisionTitle distinguishes a spoken title from a fallback ID
 	// while building the pre-layout accessibility description.
 	SequenceDecisionTitle bool `json:"-"`
+	// SequenceCallout is the visible box of a positioned participant or event tooltip.
+	SequenceCallout *d2target.TextDimensions `json:"-"`
 	// SequencePath preserves an imported timeline item's address before its actor is hoisted.
 	SequencePath []string `json:"sequencePath,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even
@@ -2355,6 +2357,16 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 
 	for _, obj := range g.Objects {
 		obj.Box = &geo.Box{}
+
+		obj.SequenceCallout = nil
+		if obj.Tooltip != nil && obj.Tooltip.Value != "" && obj.TooltipPosition != nil && obj.TooltipPosition.Value != "" &&
+			obj.SequenceTimelineOwner() != nil && obj.SequenceDiagramActor() != nil && !obj.IsSequenceDiagramSpan() && ruler != nil {
+			font := resolveStyleFont(obj.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
+			w, h, err := textmeasure.MeasureMarkdown(obj.Tooltip.Value, ruler, font, monoFontFamily, d2fonts.FONT_SIZE_M)
+			if err == nil {
+				obj.SequenceCallout = &d2target.TextDimensions{Width: w + 20, Height: h + 20}
+			}
+		}
 
 		// user-specified label/icon positions
 		if obj.HasLabel() && obj.Attributes.LabelPosition != nil {

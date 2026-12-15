@@ -293,3 +293,30 @@ steps: {
 		require.True(t, sequenceObject(t, g.Steps[1], path).SequenceNoteContinuation)
 	}
 }
+
+func TestSequenceSharedNoteIcon(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `shape: sequence-diagram
+Shop; Bank; Ledger
+Shop.hold: Expires at noon {
+	shape: page
+	icon: ./warning.svg {near: center-left; style.border-radius: 3}
+}
+Bank.hold: {shape: page}
+Ledger.hold: {shape: page}
+scenarios: {
+	direct: {Shop: suspend}
+	omit: {Shop.hold: null; Bank.hold.icon: null}
+	change: {Shop: suspend; Bank.hold.icon: ./info.svg}
+}`)
+	owner := sequenceObject(t, g, "Shop.hold")
+	page := sequenceObject(t, g.Scenarios[0], "Bank.hold")
+	require.NotNil(t, page.Icon)
+	require.Equal(t, owner.Icon, page.Icon)
+	require.NotSame(t, owner.Icon, page.Icon)
+	require.Equal(t, "center-left", page.Attributes.IconPosition.Value)
+	require.Equal(t, "3", page.IconStyle.BorderRadius.Value)
+	require.True(t, sequenceObject(t, g.Scenarios[0], "Ledger.hold").SequenceNoteContinuation)
+	require.Nil(t, sequenceObject(t, g.Scenarios[1], "Bank.hold").Icon)
+	require.Equal(t, "./info.svg", sequenceObject(t, g.Scenarios[2], "Bank.hold").Icon.String())
+}

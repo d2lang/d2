@@ -83,15 +83,23 @@ func (d *diagram) placeBoundaries() {
 	}
 }
 
-// A label or icon on the arrival side is part of the new header. Use the
-// same margin for the lane distance and for clipping the creation arrow.
+// A label, icon or pinned tooltip on the arrival side is part of the new
+// header. Use the same margin to space the lanes and clip the arrow.
 func boundaryMargin(o *d2graph.Object, fromLeft bool) float64 {
 	if o.SequenceLifetimeEvent() != "create" {
 		return 0
 	}
-	margin := objectMargin(o.Parent)
-	if o.Parent.LabelPosition != nil {
-		label.FromString(*o.Parent.LabelPosition).ReserveBorderHalf(&margin, float64(o.Parent.LabelDimensions.Width), float64(o.Parent.LabelDimensions.Height))
+	a := o.Parent
+	margin := objectMargin(a)
+	if a.SequenceCallout != nil {
+		b := emptyBounds().withCallout(a)
+		if b.minY <= a.Center().Y && a.Center().Y <= b.maxY {
+			margin.Left = max(margin.Left, a.TopLeft.X-b.minX)
+			margin.Right = max(margin.Right, b.maxX-a.TopLeft.X-a.Width)
+		}
+	}
+	if a.LabelPosition != nil {
+		label.FromString(*a.LabelPosition).ReserveBorderHalf(&margin, float64(a.LabelDimensions.Width), float64(a.LabelDimensions.Height))
 	}
 	if fromLeft {
 		return margin.Left
@@ -99,17 +107,21 @@ func boundaryMargin(o *d2graph.Object, fromLeft bool) float64 {
 	return margin.Right
 }
 
-// If the name overhangs the top of a created header, the message must
-// fit before that overhang. A slanted wire also has to pass below the
-// nearest corner of the name on its way to the side of the shape.
+// If a name or tooltip overhangs the top of a created header, keep the
+// message before that overhang. A slanted wire must also pass below it.
 func creationClearance(o *d2graph.Object, fromLeft bool, drop float64) (inset, run float64) {
 	a := o.Parent
-	if o.SequenceLifetimeEvent() != "create" || a.LabelPosition == nil || !a.HasLabel() {
+	if o.SequenceLifetimeEvent() != "create" {
 		return 0, 0
 	}
-	box := captionBounds(a, label.FromString(*a.LabelPosition))
+	box := emptyBounds().withCallout(a)
 	if box.maxY > a.TopLeft.Y {
-		return 0, 0
+		box = emptyBounds()
+	}
+	if a.LabelPosition != nil && a.HasLabel() {
+		if name := captionBounds(a, label.FromString(*a.LabelPosition)); name.maxY <= a.TopLeft.Y {
+			box.include(name)
+		}
 	}
 	extra := a.TopLeft.X - box.minX
 	if !fromLeft {
