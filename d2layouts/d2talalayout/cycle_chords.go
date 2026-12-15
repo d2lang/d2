@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -37,7 +38,7 @@ func (m *cycleMember) reserveMarker(head d2target.Arrowhead, sw float64) {
 // direction where possible and move only crowded contacts.
 func (r *cycleRing) reserveChords(m *cycleMember) {
 	n := len(r.rim)
-	slices.Sort(m.chords)
+	xsort.Ordered(m.chords)
 	m.bearings = make([]float64, len(m.chords))
 	const limit = math.Pi/2 - .15
 	// A diameter bends around a center even if this peer has no
