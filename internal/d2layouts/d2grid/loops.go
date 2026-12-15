@@ -24,16 +24,23 @@ func (gd *gridDiagram) routeCells(ctx context.Context, g *d2graph.Graph, direct 
 
 	// A standalone router requires a complete route for each unselected
 	// edge in its graph. The ordinary links have no routes yet.
-	err := func() error {
+	routeLoops := func() error {
 		edges := g.Edges
 		defer func() { g.Edges = edges }()
 		g.Edges = loops
 		return router(ctx, g, loops)
-	}()
-	if err != nil {
+	}
+	if err := routeLoops(); err != nil {
 		return err
 	}
-	gd.spaceLoops(loops)
+	if gd.mapped == nil {
+		gd.spaceLoops(loops)
+	} else if gd.spaceMapLoops(g.Root.GridMap, loops) {
+		// Widening a gutter can resize another loop's spanning owner.
+		if err := routeLoops(); err != nil {
+			return err
+		}
+	}
 	var links []*d2graph.Edge
 	for _, e := range direct {
 		if e.Src != e.Dst {

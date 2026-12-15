@@ -3,9 +3,12 @@ package d2grid
 import (
 	"context"
 	"math"
+	"strings"
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/gridmap"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/util-go/go2"
@@ -164,10 +167,38 @@ func routeEdge(e *d2graph.Edge, group *lanes) {
 			a.X += offset
 			b.X += offset
 		}
+	case e.Src.Parent != nil && e.Src.Parent.GridMap != nil && e.Src.Parent == e.Dst.Parent:
+		alignMapEdge(e.Src, e.Dst, a, b)
 	}
 	e.Route = route
 	start, end := e.TraceToShape(e.Route, 0, len(e.Route)-1)
 	e.Route = e.Route[start : end+1]
+}
+
+// A bar spanning several cells can meet each immediate neighbor at the
+// midpoint of their shared face, instead of sending every edge to its center.
+func alignMapEdge(src, dst *d2graph.Object, a, b *geo.Point) {
+	for _, o := range []*d2graph.Object{src, dst} {
+		if (o.Shape.Value != "" && !strings.EqualFold(o.Shape.Value, d2target.ShapeRectangle)) || o.GetMargin() != (geo.Spacing{}) {
+			return
+		}
+	}
+	areas := src.Parent.GridMap
+	s, d := areas[gridmap.Fold(src.IDVal)], areas[gridmap.Fold(dst.IDVal)]
+	if (s.Columns > 1 || d.Columns > 1) && (s.Row+s.Rows == d.Row || d.Row+d.Rows == s.Row) {
+		left := max(src.TopLeft.X, dst.TopLeft.X)
+		right := min(src.TopLeft.X+src.Width, dst.TopLeft.X+dst.Width)
+		if left < right {
+			a.X, b.X = (left+right)/2, (left+right)/2
+		}
+	}
+	if (s.Rows > 1 || d.Rows > 1) && (s.Column+s.Columns == d.Column || d.Column+d.Columns == s.Column) {
+		top := max(src.TopLeft.Y, dst.TopLeft.Y)
+		bottom := min(src.TopLeft.Y+src.Height, dst.TopLeft.Y+dst.Height)
+		if top < bottom {
+			a.Y, b.Y = (top+bottom)/2, (top+bottom)/2
+		}
+	}
 }
 
 // When two straight shafts are too close for centered captions, put each

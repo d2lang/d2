@@ -8,6 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/internal/d2key"
+	"github.com/d2lang/d2/internal/gridmap"
 )
 
 // TODO: edges with shared path should be fmted as <rel>.(x -> y)
@@ -422,11 +423,39 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		} else {
 			p.sb.WriteByte(' ')
 		}
+		value := mk.Value.Unbox()
+		if block := mk.Value.BlockString; block != nil && (block.ImplicitTag || block.Tag == "") {
+			// A bare block in vars may be passed to grid-map, even by an
+			// importing file. Preserve its omitted tag and original spacing.
+			layout := isGridMap(p.keyScope, mk)
+			if layout || valueScope == d2key.VariableFields {
+				bare := *block
+				bare.Tag = ""
+				if layout {
+					bare.Value = gridmap.Align(block)
+				}
+				value = &bare
+			}
+		}
 		parent := p.keyScope
 		p.keyScope = valueScope
-		p.nodeAt(mk.Value.Unbox(), valuePos)
+		p.nodeAt(value, valuePos)
 		p.keyScope = parent
 	}
+}
+
+func isGridMap(scope d2key.Scope, mk *d2ast.Key) bool {
+	if mk.Key == nil || len(mk.Edges) != 0 || mk.Ampersand || mk.NotAmpersand {
+		return false
+	}
+	for i, part := range mk.Key.Path {
+		keyword := d2ast.Keyword(part.Unbox())
+		if i == len(mk.Key.Path)-1 {
+			return (scope == d2key.BoardFields || scope == d2key.ShapeFields) && keyword == "grid-map"
+		}
+		scope = scope.Child(keyword)
+	}
+	return false
 }
 
 // fieldPath follows scopes through dotted assignments just as through nested maps.

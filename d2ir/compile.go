@@ -21,6 +21,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2key"
+	"github.com/d2lang/d2/internal/gridmap"
 	"github.com/d2lang/d2/internal/htmlentity"
 )
 
@@ -79,6 +80,8 @@ type compiler struct {
 	// and glob state cannot leak between import sites.
 	parsedImports   map[string]*d2ast.Map
 	importTemplates map[string]*importTemplate
+	// A single glob may supply the same grid map to many containers.
+	gridMaps map[*d2ast.BlockString]*gridmap.Map
 	// Composite maps may be revisited through valid variable aliases. Report a
 	// rejected cycle once at its source substitution rather than once per alias.
 	reportedCompositeCycles map[*d2ast.Substitution]struct{}
@@ -1014,9 +1017,14 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 			s.Value = c.resolveMarkdown(node, s.Value, varsStack, markdownOuterStart)
 		}
 	}
-	if f, ok := node.(*Field); ok && !missing && f.Primary() != nil && d2ast.Keyword(f.Name) == "link" {
-		if ref := f.LastPrimaryRef(); ref != nil {
-			c.compileLink(f, ref.Context())
+	if f, ok := node.(*Field); ok && !missing && f.Primary() != nil {
+		switch d2ast.Keyword(f.Name) {
+		case "link":
+			if ref := f.LastPrimaryRef(); ref != nil {
+				c.compileLink(f, ref.Context())
+			}
+		case "grid-map":
+			c.resolveGridAreas(f)
 		}
 	}
 	return removedField
@@ -2269,6 +2277,16 @@ func (c *compiler) compileField(dst *Map, kp *d2ast.KeyPath, refctx *RefContext)
 		}
 		before := f.Primary()
 		c._compileField(f, refctx)
+		if f.primary != before && f.primary != nil {
+			if block, ok := f.primary.Value.(*d2ast.BlockString); ok && d2ast.Keyword(f.Name) == "grid-map" {
+				if hasSubstitution(block) {
+					// Resolve interpolations on a private copy of the layout.
+					f.primary.Value = cloneASTScalar(block)
+				} else {
+					c.declareGridAreas(ParentMap(f), block, refctx, nil)
+				}
+			}
+		}
 		if c.sequenceGlobs != nil && f.Primary() != before && f.Primary() != nil && hasSubstitution(f.Primary().Value) {
 			c.resolveSubstitutions(declarationScopes(f, nil), f)
 		}

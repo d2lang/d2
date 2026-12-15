@@ -247,6 +247,17 @@ regions: "Regions" {
 }
 ```
 
+Use `grid-map` to place objects explicitly. Each line is a row. Repeat a name to span a rectangle and use `_` for an empty cell. The map declares its children and determines both dimensions. Omit `grid-rows` and `grid-columns`. D2 sizes the cells from their contents.
+
+```d2
+grid-map: |
+  Web  Mobile  Logs
+  API  API     Logs
+  DB   _       Logs
+|
+Web: Merchant dashboard
+```
+
 ## Sequence diagrams
 
 Use `shape: sequence-diagram` for new diagrams. The deprecated
