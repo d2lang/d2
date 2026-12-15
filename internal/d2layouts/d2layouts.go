@@ -102,6 +102,12 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 	// TALA places and compares complete networks, including their real
 	// connection endpoints. Give it the authored graph before projecting
 	// any ports or extracting child scopes.
+	if g.HasCycles() {
+		if graphInfo.LayoutEngine != "" && !strings.EqualFold(graphInfo.LayoutEngine, "tala") {
+			return fmt.Errorf(`shape "cycle" requires the TALA layout engine (use --layout=tala)`)
+		}
+		return coreLayout(ctx, g)
+	}
 	if g.HasEdgeEndpoints() && strings.EqualFold(graphInfo.LayoutEngine, "tala") {
 		return coreLayout(ctx, g)
 	}

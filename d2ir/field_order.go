@@ -177,6 +177,30 @@ func DeclarationOrder(n Node) ([]uint64, int) {
 	return declarationOrder(n, nil)
 }
 
+// CycleChildOrder puts declarations before implicit members. Within
+// either group, prefer occurrences inside the cycle over a dotted
+// reference from a caller. Import and spread sites remain significant.
+func CycleChildOrder(f *Field) []uint64 {
+	priority := func(ref *FieldReference) uint64 {
+		if ref.DueToGlob() || ref.KeyPath == nil || ref.Context().Key.EdgeIndex != nil {
+			return 3
+		}
+		if ref.Primary() && !ref.InEdge() {
+			return 0
+		}
+		if ref.KeyPathIndex() == 0 {
+			return 1
+		}
+		return 2
+	}
+	rank := uint64(3)
+	for _, ref := range f.References {
+		rank = min(rank, priority(ref))
+	}
+	path, _ := declarationOrder(f, func(ref *FieldReference) bool { return priority(ref) == rank })
+	return append([]uint64{rank}, path...)
+}
+
 // BranchDeclarationOrder prefers the branch declaration over property
 // references so an early style cannot move an empty branch on the timeline.
 func BranchDeclarationOrder(f *Field) ([]uint64, int) {

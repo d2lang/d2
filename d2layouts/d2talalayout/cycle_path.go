@@ -1,0 +1,149 @@
+package d2talalayout
+
+import (
+	"math"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+// A path is parameterized by distance. A zero radius denotes a line.
+type cyclePath struct {
+	origin                       geo.Point
+	axis                         geo.Point
+	radius, start, sweep, length float64
+}
+
+func cycleArc(center geo.Point, radius, start, sweep float64) cyclePath {
+	return cyclePath{origin: center, radius: radius, start: start, sweep: sweep, length: radius * math.Abs(sweep)}
+}
+
+func cycleLine(a, b geo.Point, offset float64) cyclePath {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	length := math.Hypot(dx, dy)
+	axis := geo.Point{X: dx / length, Y: dy / length}
+	return cyclePath{origin: geo.Point{X: a.X - axis.Y*offset, Y: a.Y + axis.X*offset}, axis: axis, length: length}
+}
+
+// bend replaces the chord with the circular arc of signed sagitta h.
+func (p cyclePath) bend(h float64) cyclePath {
+	radius := h/2 + p.length*p.length/(8*h)
+	mid, _ := p.at(p.length / 2)
+	center := cycleShift(mid, geo.Point{X: -p.axis.Y, Y: p.axis.X}, h-radius)
+	theta := math.Atan2(p.origin.Y-center.Y, p.origin.X-center.X)
+	return cycleArc(center, math.Abs(radius), theta, -4*math.Atan(2*h/p.length))
+}
+
+func (p cyclePath) distance(pt geo.Point) float64 {
+	end, _ := p.at(p.length)
+	if p.radius == 0 {
+		return math.Sqrt(cycleDistance2(p.origin, pt, end))
+	}
+	dx, dy := pt.X-p.origin.X, pt.Y-p.origin.Y
+	angle := math.Atan2(dy, dx) - p.start
+	if p.sweep < 0 {
+		angle = -angle
+	}
+	if math.Mod(angle+2*math.Pi, 2*math.Pi) <= math.Abs(p.sweep) {
+		return math.Abs(math.Hypot(dx, dy) - p.radius)
+	}
+	start, _ := p.at(0)
+	return min(math.Hypot(pt.X-start.X, pt.Y-start.Y), math.Hypot(pt.X-end.X, pt.Y-end.Y))
+}
+
+func (p cyclePath) at(s float64) (geo.Point, geo.Point) {
+	if p.radius == 0 {
+		return cycleShift(p.origin, p.axis, s), p.axis
+	}
+	dir := math.Copysign(1, p.sweep)
+	sn, cs := math.Sincos(p.start + dir*s/p.radius)
+	return geo.Point{X: p.origin.X + p.radius*cs, Y: p.origin.Y + p.radius*sn}, geo.Point{X: -dir * sn, Y: dir * cs}
+}
+
+func cycleShift(p, direction geo.Point, length float64) geo.Point {
+	return geo.Point{X: p.X + direction.X*length, Y: p.Y + direction.Y*length}
+}
+
+// Find the point at which the painted terminal clears the stroked outline,
+// along the actual arc, rather than intersecting the chord with the node.
+func (p cyclePath) trim(b *cycleOutline, end bool, head d2target.Arrowhead, stroke, border float64) (float64, bool) {
+	clear := func(s float64) bool {
+		if end {
+			s = p.length - s
+		}
+		pt, out := p.at(s)
+		if end {
+			out.X, out.Y = -out.X, -out.Y
+		}
+		return b.clear(pt, out, head, stroke, border)
+	}
+	limit := p.length
+	if math.Abs(p.sweep) > math.Pi {
+		limit /= 2
+	}
+	extent := max(math.Hypot(b.rx, b.ry), b.minTip)
+	for other := b.extra; other != nil; other = other.extra {
+		extent = max(extent, math.Hypot(other.center.X-b.center.X, other.center.Y-b.center.Y)+math.Hypot(other.rx, other.ry))
+	}
+	low, high := 0., min(limit, 2*extent+6*stroke+border+12)
+	if !clear(high) {
+		return 0, false
+	}
+	for high-low > .005 {
+		mid := (low + high) / 2
+		if clear(mid) {
+			high = mid
+		} else {
+			low = mid
+		}
+	}
+	return high, true
+}
+
+func (p cyclePath) route(e *d2graph.Edge, src, dst *cycleOutline) bool {
+	sw := e.StrokeWidth()
+	srcStroke, dstStroke := e.EndpointStrokeWidths()
+	a, b := e.Arrowheads()
+	first, ok := p.trim(src, false, a, sw, srcStroke)
+	if !ok {
+		return false
+	}
+	tail, ok := p.trim(dst, true, b, sw, dstStroke)
+	if !ok {
+		return false
+	}
+	last := p.length - tail
+	if last-first < 2 {
+		return false
+	}
+
+	c := d2target.Connection{StrokeWidth: sw, SrcArrow: a, DstArrow: b}
+	insets := c.EndpointInsets(srcStroke, dstStroke)
+	start, from := p.at(first)
+	finish, to := p.at(last)
+	// The renderer trims the two endpoints along their tangents. Extend
+	// just those points, so its final cubic endpoints and handles all
+	// describe the same circle (also used for animation and branch taps).
+	startRoute := cycleShift(start, from, -insets[0])
+	endRoute := cycleShift(finish, to, insets[1])
+	e.IsCurve = p.radius > 0
+	if !e.IsCurve {
+		e.Route = []*geo.Point{&startRoute, &endRoute}
+		return true
+	}
+	theta := (last - first) / p.radius
+	// At most 30 degrees per cubic bounds the radial error to < 4e-7 R.
+	n := int(math.Ceil(theta / (math.Pi / 6)))
+	handle := 4 * p.radius / 3 * math.Tan(theta/(4*float64(n)))
+	e.Route = make([]*geo.Point, 3*n+1)
+	e.Route[0] = &startRoute
+	for i := 1; i <= n; i++ {
+		next, tangent := p.at(first + (last-first)*float64(i)/float64(n))
+		a, b := cycleShift(start, from, handle), cycleShift(next, tangent, -handle)
+		e.Route[3*i-2], e.Route[3*i-1], e.Route[3*i] = &a, &b, &next
+		start, from = next, tangent
+	}
+	e.Route[3*n] = &endRoute
+	return true
+}

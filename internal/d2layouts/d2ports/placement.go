@@ -230,6 +230,12 @@ func (h *host) measure(o *d2graph.Object) {
 	if o.HasLabel() && ((l+r > 0 && t == 0 && !diamond) || h.body != nil) {
 		h.header = float64(o.LabelDimensions.Height) + 16
 	}
+	if h.node.IsCycle() && len(h.sides) == 0 {
+		// Keep the axis of the ring on the centerline used by outer
+		// placement. A title at the top should not skew every spoke.
+		bottom = max(bottom, h.header+8)
+		top = bottom - h.header
+	}
 	if t > 0 && h.header > 0 {
 		h.titleWidth = float64(o.LabelDimensions.Width) + 24
 		left += h.titleWidth

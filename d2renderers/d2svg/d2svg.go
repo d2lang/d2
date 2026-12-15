@@ -1835,7 +1835,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		}
 
 	// TODO should standardize "" to rectangle
-	case d2target.ShapeRectangle, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
+	case d2target.ShapeRectangle, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, d2target.ShapeCycle, "":
 		if !sketch && targetShape.DrawingOutline() {
 			body := svgtheme.NewThemableElement("rect", inlineTheme)
 			body.X, body.Y, body.Width, body.Height = tl.X, tl.Y, width, height

@@ -281,6 +281,33 @@ type SequenceOptions struct {
 	NumberStyle string `json:"numberStyle,omitempty"`
 }
 
+// CycleOptions control placement of a scope's immediate children. Center
+// names a child by ID, never by display label or edge degree.
+type CycleOptions struct {
+	Center string `json:"center,omitempty"`
+	Start  string `json:"start,omitempty"`
+}
+
+func (obj *Object) IsCycle() bool {
+	return obj != nil && obj.Shape.Value == d2target.ShapeCycle
+}
+
+// HasCycles reports whether the board asks for circular placement.
+func (g *Graph) HasCycles() bool {
+	if g == nil {
+		return false
+	}
+	if g.Root.IsCycle() {
+		return true
+	}
+	for _, o := range g.Objects {
+		if o.IsCycle() {
+			return true
+		}
+	}
+	return false
+}
+
 type HierarchyOptions struct {
 	Orthogonal bool `json:"orthogonal"`
 }
@@ -335,6 +362,7 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 type Attributes struct {
 	Sequence  *SequenceOptions  `json:"sequence,omitempty"`
 	Hierarchy *HierarchyOptions `json:"hierarchy,omitempty"`
+	Cycle     *CycleOptions     `json:"cycle,omitempty"`
 	Port      *PortOptions      `json:"port,omitempty"`
 	// SequenceOrder orders v2 timeline items at their import or spread occurrence.
 	SequenceOrder []uint64 `json:"sequenceOrder,omitempty"`
@@ -799,7 +827,7 @@ func (obj *Object) GetFill() string {
 		return color.N7
 	}
 
-	if shape == "" || strings.EqualFold(shape, d2target.ShapeSquare) || strings.EqualFold(shape, d2target.ShapeCircle) || strings.EqualFold(shape, d2target.ShapeOval) || strings.EqualFold(shape, d2target.ShapeRectangle) || strings.EqualFold(shape, d2target.ShapeHierarchy) {
+	if shape == "" || strings.EqualFold(shape, d2target.ShapeSquare) || strings.EqualFold(shape, d2target.ShapeCircle) || strings.EqualFold(shape, d2target.ShapeOval) || strings.EqualFold(shape, d2target.ShapeRectangle) || strings.EqualFold(shape, d2target.ShapeHierarchy) || strings.EqualFold(shape, d2target.ShapeCycle) {
 		if level == 1 {
 			if !obj.IsContainer() {
 				return color.B6

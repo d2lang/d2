@@ -1119,6 +1119,9 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 				active = obj.Port.Marker != def
 			}
 			reset = &d2ast.Null{}
+		case obj.Cycle != nil:
+			active = option.Name == "center" && obj.Cycle.Center != "" || option.Name == "start" && obj.Cycle.Start != ""
+			reset = &d2ast.Null{}
 		case option.Name == "numbered" && obj.IsSequenceDiagramV2():
 			active = obj.Sequence != nil && obj.Sequence.NumberStyle != option.Values.Default
 			reset = d2ast.FlatUnquotedString(option.Values.Default)

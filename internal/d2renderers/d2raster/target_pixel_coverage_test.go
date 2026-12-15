@@ -62,6 +62,7 @@ func TestTargetShapePixels(t *testing.T) {
 		d2target.ShapeSequenceDiagramActorGroup,
 		d2target.ShapeSequenceDiagramActor,
 		d2target.ShapeHierarchy,
+		d2target.ShapeCycle,
 	}
 	// Checkpoints expand into participant headers (covered in sequence_v2).
 	// Ports export as rectangles or text, covered by TestPortExport.

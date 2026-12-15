@@ -723,6 +723,9 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		obj.Hierarchy = &d2graph.HierarchyOptions{Orthogonal: true}
 	}
 	switch obj.Shape.Value {
+	case d2target.ShapeCycle:
+		c.compileCycle(obj, m, shapeOptions)
+		shapeOptions = nil
 	case d2target.ShapePort:
 		c.compilePort(obj, m, shapeOptions)
 		shapeOptions = nil
@@ -2164,11 +2167,10 @@ func (c *compiler) removeStructuredMembers(obj *d2graph.Object) {
 	}
 }
 
-// styleShape returns the shape whose styles obj takes. shape: hierarchy only
-// switches on layered layout: a shape with it is drawn as a rectangle, and the
-// diagram as the board, which has no shape.
+// Layout shapes draw an ordinary rectangle when nested and have no
+// visible boundary when applied to the board itself.
 func styleShape(obj *d2graph.Object) string {
-	if !strings.EqualFold(obj.Shape.Value, d2target.ShapeHierarchy) {
+	if !strings.EqualFold(obj.Shape.Value, d2target.ShapeHierarchy) && !obj.IsCycle() {
 		return obj.Shape.Value
 	}
 	if obj.Parent == nil {
@@ -2472,7 +2474,13 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 		inHierarchy := strings.EqualFold(o.Parent.Shape.Value, d2target.ShapeHierarchy)
 		seqDiagram := o.OuterSequenceDiagram()
 		inGrid := o.Parent.GridColumns != nil || o.Parent.GridRows != nil
-		if !inHierarchy && seqDiagram == nil && !inGrid {
+		if o.Parent.IsCycle() && o.NearKey != nil {
+			if !c.isImplicitNear(&o.Attributes) {
+				c.errorf(o.NearKey, `near cannot be used on a direct child of shape "cycle"`)
+			}
+			o.NearKey = nil
+		}
+		if !inHierarchy && !o.Parent.IsCycle() && seqDiagram == nil && !inGrid {
 			continue
 		}
 		for _, field := range []**d2graph.Scalar{&o.Top, &o.Left} {
@@ -2487,8 +2495,8 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 				*field = nil
 				continue
 			}
-			if inHierarchy {
-				c.errorf(pos.MapKey, `position keywords cannot be used with shape "hierarchy"`)
+			if inHierarchy || o.Parent.IsCycle() {
+				c.errorf(pos.MapKey, "position keywords cannot be used with shape %q", o.Parent.Shape.Value)
 			}
 			if seqDiagram != nil {
 				c.errorf(pos.MapKey, "position keywords cannot be used inside shape %q", seqDiagram.Shape.Value)

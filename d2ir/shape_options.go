@@ -68,6 +68,10 @@ func clearedOptionKey(name d2ast.String) (string, bool) {
 		return "side", true
 	case "marker":
 		return "marker", true
+	case "center":
+		return "center", true
+	case "start":
+		return "start", true
 	default:
 		return "", false
 	}
