@@ -503,7 +503,7 @@ func (a *ASCIIartist) crossedFlights(forward, backward []flight, rows, cols grid
 // The first part turns closest to the receiver. Each subsequent part
 // passes beside it. Peak concurrency bounds the width.
 func (a *ASCIIartist) pipeline(run []flight, rows, cols gridGaps, bends map[int]flightBend) {
-	depth := 0
+	depth, receiver := 0, 0
 	var width float64
 	for i, first := 0, 0; i < len(run); i++ {
 		for run[first].to.Y <= run[i].from.Y {
@@ -511,6 +511,22 @@ func (a *ASCIIartist) pipeline(run []flight, rows, cols gridGaps, bends map[int]
 		}
 		depth = max(depth, i-first+1)
 		width = max(width, a.flightCaptionWidth(run[i]))
+		// A later wire passes beside the preceding delivery. Make room
+		// for the whole endpoint label, including spaces and punctuation.
+		c := &a.diagram.Connections[run[i].index]
+		end := c.DstLabel
+		if c.Route[0] == run[i].to {
+			end = c.SrcLabel
+		}
+		if end != nil {
+			columns, _ := (asciicanvas.Caption{Text: end.Label, DisplayWidth: true}).Size()
+			// With a left-to-right route the label uses the two cells
+			// already reserved on the receiving side of the bend.
+			if c.Route[0].X < c.Route[1].X && c.SequenceEndpointSide == "" {
+				columns -= 2
+			}
+			receiver = max(receiver, columns)
+		}
 	}
 	// A batch of 'depth' sends needs at most depth-1 additional columns
 	// for the previous batch's remaining deliveries.
@@ -520,11 +536,11 @@ func (a *ASCIIartist) pipeline(run []flight, rows, cols gridGaps, bends map[int]
 	}
 	p := run[0]
 	cell := math.Copysign(a.fw/a.scale, p.to.X-p.from.X)
-	inset := float64(1+2*lanes) * cell
+	inset := float64(receiver+1+2*lanes) * cell
 	gap := width + math.Abs(inset) + 3*math.Abs(cell) - math.Abs(p.to.X-p.from.X)
 	a.reserveRun(cols, p.from.X, p.to.X, gap)
 	for i, f := range run {
-		elbow := float64(3+2*(lanes-depth+i%depth)) * cell
+		elbow := float64(receiver+3+2*(lanes-depth+i%depth)) * cell
 		bends[f.index] = flightBend{elbow: elbow, caption: inset / 2}
 		if i == 0 || i%depth != 0 {
 			continue

@@ -1082,6 +1082,8 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 		if parent.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && len(f.References) > 1 &&
 			c.sequenceShapeValue(d2ir.ParentMap(f), true) == "true" {
 			obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.BranchDeclarationOrder(f)
+		} else if len(f.References) > 1 && (obj.IsSequenceDiagramEvent() || obj.IsSequenceDiagramNote() || obj.IsSequenceDiagramActorRepeat()) {
+			obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.TimelineItemOrder(f)
 		} else {
 			obj.SequenceOrder, obj.SequenceDeclarationIndex = d2ir.DeclarationOrder(f)
 		}

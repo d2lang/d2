@@ -16,6 +16,8 @@ func sequenceDescription(g *d2graph.Graph) string {
 	if len(g.Edges) == 0 || len(g.Edges) > 12 {
 		return ""
 	}
+	// A displayed name can occur on several lifelines in different groups.
+	names := make(map[string]int)
 	var frames []*d2graph.Object
 	for _, o := range g.Objects {
 		if o.SequenceTimelineOwner() != g.Root || o.Style.Opacity != nil || o.Language != "" {
@@ -24,7 +26,9 @@ func sequenceDescription(g *d2graph.Graph) string {
 		switch {
 		case o.IsSequenceDiagramGroup(), o.IsSequenceDiagramBranch():
 			frames = append(frames, o)
-		case o.IsSequenceDiagramActor(), o.IsSequenceDiagramSpan(), o.IsSequenceDiagramActorGroup(),
+		case o.IsSequenceDiagramActor():
+			names[spokenLabel(o.Label.Value)]++
+		case o.IsSequenceDiagramSpan(), o.IsSequenceDiagramActorGroup(),
 			o.IsSequenceDiagramCheckpoint(), o.IsSequenceDiagramActorRepeat():
 		default:
 			return ""
@@ -54,7 +58,7 @@ func sequenceDescription(g *d2graph.Graph) string {
 				return ""
 			}
 		}
-		a, b, msg := spokenLabel(sender.Label.Value), spokenLabel(receiver.Label.Value), spokenLabel(e.Label.Value)
+		a, b, msg := spokenActor(sender, names), spokenActor(receiver, names), spokenLabel(e.Label.Value)
 		if a == "" || b == "" || msg == "" {
 			return ""
 		}
@@ -100,11 +104,7 @@ func sequenceDescription(g *d2graph.Graph) string {
 			if label == "" {
 				return ""
 			}
-			if strings.EqualFold(label, "otherwise") {
-				out.WriteString("Otherwise, ")
-			} else {
-				out.WriteString("If " + label + ", ")
-			}
+			out.WriteString(label + ", ")
 		}
 		switch {
 		case e.IsSequenceSeparator():
@@ -117,7 +117,8 @@ func sequenceDescription(g *d2graph.Graph) string {
 				out.WriteString("Wait")
 			}
 			msg = strings.TrimSuffix(msg, ".")
-			if first, rest, _ := strings.Cut(msg, " "); strings.EqualFold(first, "wait") {
+			first, rest, _ := strings.Cut(msg, " ")
+			if strings.EqualFold(first, "wait") || strings.EqualFold(first, "waiting") {
 				msg = rest
 			}
 			if msg != "" {
@@ -145,7 +146,28 @@ func sequenceDescription(g *d2graph.Graph) string {
 	return out.String()
 }
 
+func spokenActor(actor *d2graph.Object, names map[string]int) string {
+	name := spokenLabel(actor.Label.Value)
+	if name == "" || names[name] < 2 {
+		return name
+	}
+	var path string
+	for group := actor.Parent; group.IsSequenceDiagramActorGroup(); group = group.Parent {
+		if label := spokenLabel(group.Label.Value); label != "" {
+			if path != "" {
+				label += " / " + path
+			}
+			path = label
+		}
+	}
+	if path == "" {
+		return name
+	}
+	return name + " (" + path + ")"
+}
+
 func spokenGuard(label string) string {
+	label = spokenLabel(label)
 	// Strip one enclosing pair from [User == owners[0]]. In a guard
 	// like [User] == owners[0], both pairs belong to the expression.
 	if len(label) >= 2 && label[0] == '[' && label[len(label)-1] == ']' {
@@ -157,24 +179,43 @@ func spokenGuard(label string) string {
 			case ']':
 				depth--
 				if depth == 0 && i < len(label)-1 {
-					return label
+					return "If " + label
 				}
 			}
 		}
 		label = strings.TrimSpace(label[1 : len(label)-1])
 	}
-	first, n := utf8.DecodeRuneInString(label)
-	if !unicode.IsUpper(first) || n == len(label) {
-		return label
+	if label == "" {
+		return ""
 	}
-	// Lowercase ordinary sentence-case words after “If”. Keep the spelling
-	// of expressions, acronyms and mixed-case identifiers.
-	for _, r := range label[n:] {
-		if r != ' ' && !unicode.IsLower(r) {
-			return label
+	// A guard can already be a conditional phrase. Match whole words
+	// so identifiers such as IfReady keep their spelling.
+	word, rest, _ := strings.Cut(label, " ")
+	switch {
+	case strings.EqualFold(label, "otherwise"), strings.EqualFold(label, "else"):
+		return "Otherwise"
+	case rest != "" && strings.EqualFold(word, "if"):
+		return "If " + rest
+	case rest != "" && strings.EqualFold(word, "when"):
+		return "When " + rest
+	case strings.EqualFold(word, "else"):
+		if next, condition, ok := strings.Cut(rest, " "); ok && strings.EqualFold(next, "if") {
+			return "Else if " + condition
 		}
 	}
-	return string(unicode.ToLower(first)) + label[n:]
+
+	// Lowercase ordinary sentence-case words after “If”. Keep the spelling
+	// of expressions, acronyms and mixed-case identifiers.
+	first, n := utf8.DecodeRuneInString(label)
+	if unicode.IsUpper(first) && n < len(label) {
+		for _, r := range label[n:] {
+			if r != ' ' && !unicode.IsLower(r) {
+				return "If " + label
+			}
+		}
+		label = string(unicode.ToLower(first)) + label[n:]
+	}
+	return "If " + label
 }
 
 func spokenLabel(s string) string {
