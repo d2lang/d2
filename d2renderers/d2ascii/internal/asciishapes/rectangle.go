@@ -46,6 +46,9 @@ func DrawRect(ctx *Context, x, y, w, h float64, label, labelPosition, symbol str
 				ctx.Canvas.Set(xi, yi, ctx.Chars.Vertical())
 			} else if yi == y1 || yi == y2 {
 				ctx.Canvas.Set(xi, yi, ctx.Chars.Horizontal())
+			} else if ctx.SequenceLabel && ctx.Canvas.Get(xi, yi) == ctx.Chars.Vertical() {
+				// A sequence header or event covers the lifeline behind it.
+				ctx.Canvas.Set(xi, yi, " ")
 			} else {
 				continue
 			}

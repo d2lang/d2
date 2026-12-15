@@ -49,7 +49,9 @@ func DrawDiamond(ctx *Context, x, y, w, h float64, label, labelPosition string) 
 		}
 	}
 
-	if label != "" {
+	if ctx.SequenceLabel {
+		DrawShapeLabel(ctx, x1, y1, x2, y2, iw, ih, label, labelPosition)
+	} else if label != "" {
 		ly := LabelY(ctx.Ctx, y1, y2, ih, label, labelPosition)
 		lx := x1 + (iw-utf8.RuneCountInString(label))/2
 		ctx.Canvas.DrawLabel(lx, ly, label)

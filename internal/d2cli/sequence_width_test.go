@@ -67,3 +67,38 @@ A -> B: this is going to be a long line to wrap across the diagram and overflow.
 		}
 	}
 }
+
+func TestSingleSequenceBoard(t *testing.T) {
+	const src = `shape: sequence-diagram
+Client -> API: Request an export of every transaction in the last ninety days
+API -> Client: Export ready`
+	width := func(input string, args ...string) string {
+		t.Helper()
+		svg, err := imageCLI(t, t.TempDir(), input, append(args, "--stdout-format=svg", "-")...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(`viewBox="0 0 ([0-9]+) `).FindSubmatch(svg)
+		if m == nil || !bytes.Contains(svg, []byte("transaction")) {
+			t.Fatal("missing SVG width or message")
+		}
+		return string(m[1])
+	}
+	for _, tc := range []struct{ input, target string }{
+		{src + "\nscenarios: {other: {API -> Client: Done}}", ""},
+		{src + "\nscenarios: {late: {API -> Client: Done}}", "scenarios.late"},
+		{src + "\nsteps: {late: {API -> Client: Done}}", "late"},
+		{"layers: {log: {\n" + src + "\n}}", "layers.log"},
+		{"layers: {log: {\n" + src + "\nsteps: {\"late.us\": {API -> Client: Done}}}}", `log.steps."late.us"`},
+	} {
+		t.Run("target="+tc.target, func(t *testing.T) {
+			for _, flags := range [][]string{nil, {"--sequence-width=360"}, {"--sequence-width=360", "--pad=0"}} {
+				want := width(src, flags...)
+				got := width(tc.input, append([]string{"--target=" + tc.target}, flags...)...)
+				if got != want {
+					t.Errorf("flags %q: target width %s, standalone %s", flags, got, want)
+				}
+			}
+		})
+	}
+}

@@ -79,7 +79,11 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 			for _, id := range so["ChildrenArray"].([]any) {
 				o := idToObj[id.(string)]
 				childrenArray = append(childrenArray, o)
-				children[strings.ToLower(o.ID)] = o
+				key := o.ID
+				if o.SequencePath != nil {
+					key = o.AbsID()
+				}
+				children[strings.ToLower(key)] = o
 
 				o.Parent = idToObj[so["AbsID"].(string)]
 			}
