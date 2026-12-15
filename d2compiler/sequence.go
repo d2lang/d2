@@ -497,8 +497,13 @@ func (c *compiler) compileSequenceDiagrams(g, base *d2graph.Graph) {
 			obj.ID = obj.SequencePath[len(obj.SequencePath)-1]
 			obj.Parent.Children[strings.ToLower(obj.AbsID())] = obj
 		}
-		if obj.IsSequenceDiagramBranch() && obj.Shape.Value != "" && c.isImplicitShape(&obj.Attributes) {
-			obj.Shape = d2graph.Scalar{}
+		// A recursive shape default can style actor headers. Keep implicit
+		// endpoints below them as spans, but leave off-timeline objects alone.
+		if obj.Shape.Value != "" && c.isImplicitShape(&obj.Attributes) {
+			if obj.IsSequenceDiagramBranch() || (obj.SequenceTimelineOwner() != nil &&
+				obj.Parent.SequenceDiagramActor() != nil && obj.SequenceEndpointOnly()) {
+				obj.Shape = d2graph.Scalar{}
+			}
 		}
 		switch obj.Shape.Value {
 		case d2target.ShapeSequenceDiagramV2:

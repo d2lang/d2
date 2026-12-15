@@ -224,6 +224,22 @@ Store -> App: Saved`, tc.order, tc.anchor, tc.anchor))
 	}
 }
 
+func TestOvertakingFollowedByShortGap(t *testing.T) {
+	// A crossing chooses its captions together. The next pair still
+	// needs the ordinary short-row pass to move its endpoint labels.
+	g := compile(t, `App -> Store: Slow {height: 160; vertical-gap: -100}
+App -> Store: Fast {height: 40}
+Store -> App: Saved {target-arrowhead: first; vertical-gap: 24}
+Store -> App: Saved {target-arrowhead: second}`)
+	checkDeliveryRun(t, g, [][2]int{{0, 160}, {60, 100}})
+	es := messages(g)
+	a, b := d2exporter.ToConnection(es[2], nil), d2exporter.ToConnection(es[3], nil)
+	if b.Route[0].Y-a.Route[0].Y != 24 || a.GetArrowheadLabelPosition(true).Y+float64(a.DstLabel.LabelHeight) >= a.Route[1].Y ||
+		b.GetArrowheadLabelPosition(true).Y <= b.Route[1].Y || b.GetLabelTopLeft().Y <= b.Route[0].Y {
+		t.Fatal("the short replies must keep their gap with captions and tags on opposite sides")
+	}
+}
+
 func TestOvertakingWrappedCaptions(t *testing.T) {
 	const width = 460
 	g, _ := lostMessageLayout(t, `App -> Store: Release package for network delivery {height: 230; vertical-gap: -135}
