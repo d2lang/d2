@@ -1,6 +1,6 @@
 # Cycles and hubs
 
-Use `layout: cycle` when the order of peers matters or you want to put a shared service at the center. D2 selects TALA automatically. Run `d2 token-ring.d2 token-ring.svg` to render the first one. The [layout guide](../../layout.md#cycles-and-hubs) covers the placement rules.
+Use `layout: cycle` when the order of peers matters or you want to put a shared service at the center. D2 selects TALA automatically. Run `d2 --omit-version token-ring.d2 token-ring.svg` to reproduce the first SVG. The [layout guide](../../layout.md#cycles-and-hubs) covers the placement rules.
 
 ## Give two clients a short route to a token ring
 
