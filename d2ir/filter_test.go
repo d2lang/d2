@@ -126,7 +126,7 @@ a -> z: delta
 				assertQuery(t, m, 0, 0, 0.5, "p.style.opacity")
 				assertQuery(t, m, 0, 0, 0.1, "a.style.opacity")
 				assertQuery(t, m, 0, 0, 0.1, "z.style.opacity")
-				assertQuery(t, m, 0, 0, "diamond", "(a -> z).target-arrowhead.shape")
+				assertQuery(t, m, 0, 0, "diamond", "(a -> z)[0].target-arrowhead.shape")
 			},
 		},
 		{

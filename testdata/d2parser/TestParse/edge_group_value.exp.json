@@ -1,10 +1,10 @@
 {
   "ast": {
-    "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,0:0:0-2:0:22",
+    "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,0:0:0-2:0:25",
     "nodes": [
       {
         "map_key": {
-          "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:0:1-1:20:21",
+          "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:0:1-1:23:24",
           "key": {
             "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:0:1-1:1:2",
             "path": [
@@ -60,12 +60,17 @@
               "dst_arrow": ">"
             }
           ],
+          "edge_index": {
+            "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:10:11-1:13:14",
+            "int": 0,
+            "glob": false
+          },
           "edge_key": {
-            "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:11:12-1:12:13",
+            "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:14:15-1:15:16",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:11:12-1:12:13",
+                  "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:14:15-1:15:16",
                   "value": [
                     {
                       "string": "z",
@@ -79,7 +84,7 @@
           "primary": {},
           "value": {
             "unquoted_string": {
-              "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:14:15-1:20:21",
+              "range": "d2/testdata/d2parser/TestParse/edge_group_value.d2,1:17:18-1:23:24",
               "value": [
                 {
                   "string": "(rawr)",

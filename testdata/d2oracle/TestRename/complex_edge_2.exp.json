@@ -3,11 +3,11 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2oracle/TestRename/complex_edge_2.d2,0:0:0-1:0:31",
+      "range": "d2/testdata/d2oracle/TestRename/complex_edge_2.d2,0:0:0-1:0:16",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2oracle/TestRename/complex_edge_2.d2,0:0:0-0:30:30",
+            "range": "d2/testdata/d2oracle/TestRename/complex_edge_2.d2,0:0:0-0:15:15",
             "key": {
               "range": "d2/testdata/d2oracle/TestRename/complex_edge_2.d2,0:0:0-0:3:3",
               "path": [
@@ -74,33 +74,6 @@
                 "dst_arrow": ">"
               }
             ],
-            "edge_key": {
-              "range": "d2/testdata/d2oracle/TestRename/complex_edge_2.d2,0:16:16-0:30:30",
-              "path": [
-                {
-                  "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestRename/complex_edge_2.d2,0:16:16-0:21:21",
-                    "value": [
-                      {
-                        "string": "style",
-                        "raw_string": "style"
-                      }
-                    ]
-                  }
-                },
-                {
-                  "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestRename/complex_edge_2.d2,0:22:22-0:30:30",
-                    "value": [
-                      {
-                        "string": "animated",
-                        "raw_string": "animated"
-                      }
-                    ]
-                  }
-                }
-              ]
-            },
             "primary": {},
             "value": {}
           }

@@ -3707,12 +3707,12 @@ more.(ok.q.z -> p.k): "furbling, v.:"
 		{
 			name: "complex_edge_1",
 
-			text: `a.b.(x -> y).style.animated
+			text: `a.b.(x -> y)
 `,
 			key:     "a.b",
 			newName: "ooo",
 
-			exp: `a.ooo.(x -> y).style.animated
+			exp: `a.ooo.(x -> y)
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				if len(g.Objects) != 4 {
@@ -3726,12 +3726,12 @@ more.(ok.q.z -> p.k): "furbling, v.:"
 		{
 			name: "complex_edge_2",
 
-			text: `a.b.(x -> y).style.animated
+			text: `a.b.(x -> y)
 `,
 			key:     "a.b.x",
 			newName: "papa",
 
-			exp: `a.b.(papa -> y).style.animated
+			exp: `a.b.(papa -> y)
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				if len(g.Objects) != 4 {
@@ -3746,12 +3746,12 @@ more.(ok.q.z -> p.k): "furbling, v.:"
 				{
 					name: "complex_edge_3",
 
-					text: `a.b.(x -> y).q.z
+					text: `a.b.(x -> y); a.b.(x -> y)[0].q.z
 		`,
 					key:     "a.b.(x -> y)[0].q",
 					newName: "zoink",
 
-					exp: `a.b.(x -> y).zoink.z
+					exp: `a.b.(x -> y); a.b.(x -> y)[0].zoink.z
 		`,
 					assertions: func(t *testing.T, g *d2graph.Graph) {
 						if len(g.Objects) != 4 {
@@ -3788,12 +3788,14 @@ more.(ok.q.z -> p.k): "furbling, v.:"
 		{
 			name: "arrows_complex",
 
-			text: `a.b.(x -- y).style.animated
+			text: `a.b.(x -- y)
+a.b.(x -- y)[0].style.animated: true
 `,
 			key:     "a.b.(x -- y)[0]",
 			newName: "(x <-> y)[0]",
 
-			exp: `a.b.(x <-> y).style.animated
+			exp: `a.b.(x <-> y)
+a.b.(x <-> y)[0].style.animated: true
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				if len(g.Objects) != 4 {
