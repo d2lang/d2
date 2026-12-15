@@ -258,10 +258,6 @@ direction: down
   label: ""
   style: {stroke: transparent; fill: transparent}
 }
-blank*: {
-  label: ""
-  style: {stroke: transparent; fill: transparent}
-}
 blank_ot -> blank_t -> blank_c -> blank_b -> blank_ob
 blank_ot: {
   blank1

@@ -171,6 +171,10 @@ type CompileOptions struct {
 	FS fs.FS
 }
 
+// Share the error path across IR diagnostics. Inlining the append and
+// type assertion at each call site adds 24 KiB to the macOS/amd64 CLI.
+//
+//go:noinline
 func (c *compiler) errorf(n d2ast.Node, f string, v ...interface{}) {
 	c.err.Errors = append(c.err.Errors, d2parser.Errorf(n, f, v...).(d2ast.Error))
 }
