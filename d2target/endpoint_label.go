@@ -23,11 +23,17 @@ func (icon MovingIconFootprint) EndpointLabelLane(c *Connection) (bottom, offset
 		return true, false
 	}
 	src, dst := c.Route[0], c.Route[len(c.Route)-1]
+	// The open side of a turn is a page direction. Convert to the
+	// written route before docking the two endpoint captions.
+	if c.SequenceEndpointSide != "" && c.isInterLaneMessage() {
+		return (dst.X > src.X) == (c.SequenceEndpointSide == "bottom"), c.HasLabel()
+	}
 	// Sequence self-calls reserve room for both labels between their two
 	// legs. The written arrow direction determines which side faces inward.
 	if c.SequenceRole == "message" && len(c.Route) == 4 {
 		pos := label.FromString(c.LabelPosition)
-		return src.Y < dst.Y, c.HasLabel() && (pos == label.UnlockedTop || pos == label.UnlockedBottom)
+		right := c.Route[1].X > src.X
+		return (src.Y < dst.Y) == right, c.HasLabel() && (pos == label.UnlockedTop || pos == label.UnlockedBottom)
 	}
 	bottom = dst.X > src.X && !slices.ContainsFunc(c.Route[1:], func(p *geo.Point) bool {
 		return p.Y != src.Y
@@ -114,6 +120,10 @@ func (c *Connection) GetArrowheadLabelPosition(dst bool) *geo.Point {
 		return text.MotionTopLeft.Copy()
 	}
 	bottom, _ := c.EndpointLabelLane()
+	if c.SequenceEndpointSide == "split" && c.IsSlantedMessage() {
+		a, b := c.Route[0], c.Route[1]
+		bottom = (b.X > a.X) == ((a.Y < b.Y) != dst)
+	}
 	return c.ArrowheadLabelDock(dst, bottom, text)
 }
 

@@ -32,6 +32,14 @@ func drawSegmentBetweenPoints(ctx context.Context, rd RouteDrawer, start, end *g
 	log.Debug(ctx, "step vector", slog.Float64("x", sx), slog.Float64("y", sy), slog.Float64("steps", step))
 
 	fx, fy := ax, ay
+	// A long sequence caption or a wide lane gap can put the tip
+	// past 200 columns. Each step advances one cell on the longer
+	// axis, so bound the walk by the allocated grid in that direction.
+	limit := MaxRouteAttempts
+	if conn.SequenceRole == "message" {
+		canvas := rd.GetCanvas()
+		limit = max(limit, 2+max(canvas.Width(), canvas.Height()))
+	}
 	attempt := 0
 	x := int(math.Round(ax))
 	y := int(math.Round(ay))
@@ -45,9 +53,9 @@ func drawSegmentBetweenPoints(ctx context.Context, rd RouteDrawer, start, end *g
 
 	for {
 		attempt++
-		if x == int(math.Round(cx)) && y == int(math.Round(cy)) || attempt == MaxRouteAttempts {
-			if attempt == MaxRouteAttempts {
-				log.Debug(ctx, "max route attempts reached", slog.Int("attempts", MaxRouteAttempts))
+		if x == int(math.Round(cx)) && y == int(math.Round(cy)) || attempt == limit {
+			if attempt == limit {
+				log.Debug(ctx, "max route attempts reached", slog.Int("attempts", limit))
 			} else {
 				log.Debug(ctx, "reached segment endpoint", slog.Int("x", x), slog.Int("y", y))
 			}

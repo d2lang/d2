@@ -18,7 +18,9 @@ type sequenceDeletion struct {
 	order    fieldOrder
 	// Retain only the shape selectors of a removed object. A nested frame
 	// may have the same ID as an actor on the enclosing diagram.
-	selectors []*Field
+	selectors  []*Field
+	imported   bool
+	hasImports bool // Includes earlier clears and nested import histories.
 }
 
 func combineSequenceDeletions(previous, included *sequenceDeletion, site *fieldOrder) *sequenceDeletion {
@@ -29,6 +31,7 @@ func combineSequenceDeletions(previous, included *sequenceDeletion, site *fieldO
 		return included
 	}
 	d := &sequenceDeletion{previous: previous, included: included}
+	d.hasImports = included.hasImports || previous != nil && previous.hasImports
 	if site != nil {
 		d.order = *site
 	}
@@ -54,6 +57,7 @@ func (m *Map) rememberSequenceDeletion(f *Field, order fieldOrder) {
 	slices.Reverse(path)
 	deletion := sequenceDeletion{path: path, order: order}
 	if len(path) == 1 && f.Map() != nil {
+		deletion.imported = f.ImportAST() != nil
 		for _, name := range []string{"shape", "class"} {
 			if attr := f.Map().GetField(d2ast.FlatUnquotedString(name)); attr != nil {
 				selector := &Field{Name: attr.Name}
@@ -80,6 +84,7 @@ func (m *Map) rememberSequenceDeletion(f *Field, order fieldOrder) {
 		previous = previous.previous
 	}
 	deletion.previous = previous
+	deletion.hasImports = deletion.imported || previous != nil && previous.hasImports
 	m.sequenceDeletes = &deletion
 }
 
@@ -133,10 +138,43 @@ func (d *sequenceDeletion) walk(ctx context.Context, budget *variableExpansionBu
 	return nil
 }
 
+// ClearedSequenceInteractions distinguishes an omitted link or tooltip on a
+// continuation page from an explicit null. Live values take precedence over
+// this history if the author later sets the property again.
+func (m *Map) ClearedSequenceInteractions(ctx context.Context) (link, tooltip bool, err error) {
+	err = m.sequenceDeletes.walk(ctx, ensureVariableExpansionBudget(m), func(d *sequenceDeletion, _ fieldOrder) {
+		if len(d.path) == 1 {
+			switch d2ast.Keyword(d.path[0]) {
+			case "link":
+				link = true
+			case "tooltip":
+				tooltip = true
+			}
+		}
+	})
+	return
+}
+
+// VisitDeletedSequenceImports recovers the shape of a removed import before
+// deciding whether its name is shared across participant declarations.
+func (m *Map) VisitDeletedSequenceImports(ctx context.Context, visit func(*Field)) error {
+	if m.sequenceDeletes == nil || !m.sequenceDeletes.hasImports {
+		return nil
+	}
+	return m.sequenceDeletes.walk(ctx, ensureVariableExpansionBudget(m), func(d *sequenceDeletion, _ fieldOrder) {
+		if d.imported && len(d.selectors) != 0 {
+			original := &Field{Name: d.path[0], parent: m}
+			original.Composite = &Map{parent: original, Fields: d.selectors}
+			visit(original)
+		}
+	})
+}
+
 // ApplySequenceDeletions shares null assignments among maps that declare the
 // same participant or timeline item. The maps still have their original edges,
 // which lets removal of an endpoint also remove its earlier messages.
-func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Field) bool) error {
+// Additional targets receive deletions without contributing their own.
+func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Field) bool, targets ...*Map) error {
 	if len(scopes) == 0 {
 		return nil
 	}
@@ -148,7 +186,7 @@ func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Fi
 	budget := ensureVariableExpansionBudget(scopes[0])
 	for _, m := range scopes {
 		err := m.sequenceDeletes.walk(ctx, budget, func(deletion *sequenceDeletion, order fieldOrder) {
-			if accepts != nil && len(deletion.selectors) != 0 {
+			if accepts != nil && (len(deletion.selectors) != 0 || m.sequenceDeletes.hasImports && len(deletion.path) == 1) {
 				original := &Field{Name: deletion.path[0], parent: m}
 				original.Composite = &Map{parent: original, Fields: deletion.selectors}
 				if !accepts(original) {
@@ -195,9 +233,107 @@ func ApplySequenceDeletions(ctx context.Context, scopes []*Map, accepts func(*Fi
 		}
 	}
 	if len(root.children) != 0 {
-		for _, m := range scopes {
+		for _, m := range append(scopes, targets...) {
 			apply(m, root)
 		}
 	}
 	return nil
+}
+
+// A path escaping vars writes to the enclosing diagram at definition time.
+// It has no template occurrence to remove, even if the variable is unused.
+func (ctx *RefContext) escapesVariables() bool {
+	if ctx.ScopeMap == nil {
+		return ctx.importedVarsEscape
+	}
+	depth := ctx.parentDepth()
+	if depth == 0 || !IsVar(ctx.ScopeMap) {
+		return false
+	}
+	target := ctx.ScopeMap
+	for ; depth > 0 && target != nil; depth-- {
+		target = ParentMap(target)
+	}
+	return !IsVar(target)
+}
+
+func parentDepth(k *d2ast.KeyPath) int {
+	if k != nil {
+		for i, part := range k.Path {
+			s := part.Unbox()
+			if !s.IsUnquoted() || s.ScalarString() != "_" {
+				return i
+			}
+		}
+	}
+	return 0
+}
+
+func (ctx *RefContext) parentDepth() int {
+	if ctx.Key == nil {
+		return 0
+	}
+	if n := parentDepth(ctx.Key.Key); n > 0 {
+		return n
+	}
+	if ctx.Edge != nil {
+		return max(parentDepth(ctx.Edge.Src), parentDepth(ctx.Edge.Dst))
+	}
+	return 0
+}
+
+// PruneSequenceFrameReferences drops timeline entries whose lexical frame
+// was removed. Parent-relative keys can live outside that frame in the IR,
+// even in the root map. A board copy has its own map pointers, so compare
+// the declaring path and order in the current board.
+func (m *Map) PruneSequenceFrameReferences(diagram *Map, base []d2ast.String, frame func(*Map) bool, removedInstance func(Reference) bool) {
+	removed := func(r Reference) bool {
+		ctx := r.Context()
+		if ctx == nil || ctx.parentDepth() == 0 {
+			return false
+		}
+		scope := ctx.ScopeMap
+		if scope == nil || IsVar(scope) {
+			return ctx.Scope != nil && (ctx.Key.Key == nil || parentDepth(ctx.Key.Key) > 0) &&
+				!ctx.escapesVariables() && removedInstance(r)
+		}
+		path := BoardIDA(scope)
+		if len(path) <= len(base) || !edgePathEqual(path[:len(base)], base) {
+			return false
+		}
+		for len(path) > len(base) {
+			if frame(scope) {
+				f := diagram.getFieldIndexed(path[len(base):]...)
+				return f == nil || ParentField(scope).declaration.before(f.declaration)
+			}
+			scope = ParentMap(scope)
+			path = path[:len(path)-1]
+		}
+		return false
+	}
+	for i := len(m.Edges) - 1; i >= 0; i-- {
+		e := m.Edges[i]
+		if len(e.References) == 0 {
+			continue
+		}
+		matches := func(r *EdgeReference) bool { return removed(r) }
+		if slices.ContainsFunc(e.References, matches) {
+			_, decl := DeclarationOrder(e)
+			if removed(e.References[decl]) {
+				m.removeEdge(i)
+				continue
+			}
+			e.References = slices.DeleteFunc(e.References, matches)
+		}
+	}
+	for i := len(m.Fields) - 1; i >= 0; i-- {
+		f := m.Fields[i]
+		if len(f.References) == 0 || f.Name == nil || d2ast.Keyword(f.Name) != "" {
+			continue
+		}
+		f.References = slices.DeleteFunc(f.References, func(r *FieldReference) bool { return removed(r) })
+		if len(f.References) == 0 {
+			m.removeField(i)
+		}
+	}
 }

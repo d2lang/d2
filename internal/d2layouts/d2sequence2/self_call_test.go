@@ -1,12 +1,57 @@
 package sequencediagram_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/label"
 )
+
+func TestSelfCallStaticIcon(t *testing.T) {
+	for _, tc := range []struct {
+		call     string
+		bottom   bool
+		fraction float64
+	}{
+		{"API.call -> API.call: Hash {icon: ./logo.svg}", false, .5},
+		{"API.call <- API.call: Check {icon: ./logo.svg; label.near: outside-bottom-left}", true, .25},
+		{"API.call <- API.call: {icon: ./logo.svg; label.near: outside-top-right}", false, .75},
+		{"API.call -> API.call: Sign {icon.shape: square; label.near: outside-bottom-center; source-arrowhead: raw; target-arrowhead: signed}", true, .5},
+	} {
+		t.Run(tc.call, func(t *testing.T) {
+			g := compile(t, "App -> API.call: Pay\nf: {shape: edge-group; "+tc.call+"}\nAPI.call -> App: Done")
+			finiteBounds(t, g)
+			c := d2exporter.ToConnection(messages(g)[1], nil)
+			icon, size := c.GetIconPosition(), float64(c.IconSize())
+			right := c.GetLabelTopLeft().X + float64(c.LabelWidth)
+			start, end := c.Route[0], c.Route[1]
+			if tc.bottom != (start.Y > c.Route[3].Y) {
+				start, end = c.Route[3], c.Route[2]
+			}
+			if icon.X <= start.X || right >= end.X || math.Abs((icon.X+right)/2-(start.X+tc.fraction*(end.X-start.X))) > .5 {
+				t.Fatalf("icon and caption at %g..%g, want fraction %g on %v..%v", icon.X, right, tc.fraction, start, end)
+			}
+			gap := start.Y - (icon.Y + size)
+			if tc.bottom {
+				gap = icon.Y - start.Y
+			}
+			if gap < label.PADDING+c.StrokeWidth/2-.5 {
+				t.Fatalf("only %gpx between icon and wire", gap)
+			}
+			frame := obj(t, g, "f")
+			if icon.Y < frame.TopLeft.Y || icon.Y+size > frame.TopLeft.Y+frame.Height {
+				t.Fatalf("icon at %v escapes %v", icon, frame.Box)
+			}
+		})
+	}
+	plain := messages(compile(t, "API -> API: Hash"))[0]
+	image := messages(compile(t, "API -> API: Hash {icon: ./logo.svg}"))[0]
+	if extra := image.Route[1].X - image.Route[0].X - (plain.Route[1].X - plain.Route[0].X); extra != d2target.DEFAULT_ICON_SIZE+d2target.CONNECTION_ICON_LABEL_GAP {
+		t.Fatalf("icon added %gpx to the loop", extra)
+	}
+}
 
 func TestReversedSelfCall(t *testing.T) {
 	const tail = ": Inspect {vertical-gap: 52}\nWorker.audit -> Queue: Ready"

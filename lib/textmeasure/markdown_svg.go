@@ -189,9 +189,7 @@ func ValidateNativeMarkdown(mdText string) error {
 	return ValidateNativeMarkdownHTML(rendered)
 }
 
-// LayoutMarkdown parses Markdown once, measures it with D2's existing box
-// model, and paints that same box model into native SVG primitives.
-func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int) (*MarkdownLayout, error) {
+func markdownBody(mdText string) (*html.Node, error) {
 	render, err := RenderMarkdown(mdText)
 	if err != nil {
 		return nil, err
@@ -203,7 +201,16 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	if err := validateMarkdownSVGNodes(root); err != nil {
 		return nil, err
 	}
-	body := firstElement(root, "body")
+	return firstElement(root, "body"), nil
+}
+
+// LayoutMarkdown parses Markdown once, measures it with D2's existing box
+// model, and paints that same box model into native SVG primitives.
+func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int) (*MarkdownLayout, error) {
+	body, err := markdownBody(mdText)
+	if err != nil {
+		return nil, err
+	}
 	if body == nil {
 		return &MarkdownLayout{}, nil
 	}

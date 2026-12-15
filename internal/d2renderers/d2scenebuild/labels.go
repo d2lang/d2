@@ -288,9 +288,10 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 					return nil, fmt.Errorf("scene: connection %q label: %w", connection.ID, err)
 				}
 				fontColor := connection.GetFontColor()
-				if connection.Link != "" {
-					// Linked connection labels are underlined and use unvisited-link blue.
+				if connection.UsesLinkColor() {
 					fontColor = "blue"
+				}
+				if connection.Link != "" {
 					text.Underline = true
 					text.UnderlineProgress = nil
 				}

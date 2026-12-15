@@ -424,37 +424,30 @@ func (b *builder) buildShapeIcon(targetShape d2target.Shape, structured bool) (*
 	}
 	object := fmt.Sprintf("shape %q", targetShape.ID)
 	position := label.FromString(targetShape.IconPosition)
-	if !position.IsShapePosition() {
+	if !position.IsShapePosition() && !targetShape.HasSequenceTitleIcon() {
 		return nil, invalidField(object, "iconPosition", targetShape.IconPosition, "must identify a supported icon position")
 	}
-	var box *geo.Box
+	var icon *geo.Box
+	radius := float64(targetShape.IconBorderRadius)
 	if structured {
 		// Class and SQL table rendering uses the raw target box, including for
 		// positions that ordinary shapes place in an inner box.
-		box = geo.NewBox(
+		box := geo.NewBox(
 			geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)),
 			float64(targetShape.Width), float64(targetShape.Height),
 		)
-	} else {
-		geometry := targetGeometry(targetShape)
-		if position.IsOutside() {
-			box = geometry.GetBox()
-		} else {
-			box = geometry.GetInnerBox()
-		}
-	}
-	size := d2target.GetIconSize(box, targetShape.IconPosition)
-	topLeft := position.GetPointOnBox(box, label.PADDING, float64(size), float64(size))
-	if topLeft == nil {
-		return nil, invalidField(object, "iconPosition", targetShape.IconPosition, "must identify a supported icon position")
-	}
-	radius := float64(targetShape.IconBorderRadius)
-	if structured {
+		size := float64(d2target.GetIconSize(box, targetShape.IconPosition))
+		icon = geo.NewBox(position.GetPointOnBox(box, label.PADDING, size, size), size, size)
 		// The dedicated class/table SVG paths do not apply IconBorderRadius.
 		radius = 0
+	} else {
+		icon = targetShape.IconBounds(targetGeometry(targetShape))
+	}
+	if icon.TopLeft == nil {
+		return nil, invalidField(object, "iconPosition", targetShape.IconPosition, "must identify a supported icon position")
 	}
 	return b.buildImageNode(object, targetShape.ID+":icon", targetShape.Icon.String(), d2scene.Box{
-		X: topLeft.X, Y: topLeft.Y, Width: float64(size), Height: float64(size),
+		X: icon.TopLeft.X, Y: icon.TopLeft.Y, Width: icon.Width, Height: icon.Height,
 	}, radius, false)
 }
 
