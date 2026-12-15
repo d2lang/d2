@@ -235,10 +235,17 @@ type Object struct {
 	// SequenceBoundary distinguishes a create/delete endpoint from an ordinary
 	// activation after the compiler has resolved references and quoting.
 	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
+	// Sequence badges can dock on the left to clear a label or the first message.
+	SequenceAppendixLeft bool `json:"sequenceAppendixLeft,omitempty"`
 	// WrappedLabel preserves display-only breaks without changing the note's source text.
 	WrappedLabel string `json:"wrappedLabel,omitempty"`
 	// An unlabeled page extending the previous note is still addressable by ID.
 	SequenceNoteContinuation bool `json:"sequenceNoteContinuation,omitempty"`
+	// SequenceDecisionTitle distinguishes a spoken title from a fallback ID
+	// while building the pre-layout accessibility description.
+	SequenceDecisionTitle bool `json:"-"`
+	// SequencePath preserves an imported timeline item's address before its actor is hoisted.
+	SequencePath []string `json:"sequencePath,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even
 	// replacing it with a new scalar of the same size, takes precedence.
 	layoutFont      *Scalar
@@ -295,7 +302,10 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 		if obj.Sequence == nil {
 			return nil
 		}
-		if name == "branched" {
+		switch name {
+		case "numbered":
+			return &obj.Sequence.Numbered
+		case "branched":
 			return &obj.Sequence.Branched
 		}
 	case d2target.ShapeHierarchy:
@@ -917,6 +927,9 @@ func (obj *Object) HasIcon() bool {
 }
 
 func (obj *Object) AbsID() string {
+	if obj.SequencePath != nil {
+		return strings.Join(obj.SequencePath, ".")
+	}
 	if obj.Parent != nil && obj.Parent.ID != "" {
 		return obj.Parent.AbsID() + "." + obj.ID
 	}
@@ -924,6 +937,9 @@ func (obj *Object) AbsID() string {
 }
 
 func (obj *Object) AbsIDArray() []string {
+	if obj.SequencePath != nil {
+		return slices.Clone(obj.SequencePath)
+	}
 	if obj.Parent == nil {
 		return nil
 	}
@@ -1063,6 +1079,35 @@ func (obj *Object) hasChild(ids []string, near bool) (*Object, bool) {
 			key := strings.ToLower(value)
 			if _, reserved := d2ast.ReservedKeywords[key]; reserved {
 				child, ok = obj.Children[key]
+			}
+		}
+	}
+	if child != nil && child.SequencePath != nil {
+		// The frame-qualified index is not a literal child of this actor.
+		child, ok = nil, false
+	}
+	if !ok && !near && obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+		// Imported timeline items have a source address within their frame
+		// and a physical parent on the shared lifeline.
+		if (obj.IsSequenceDiagramGroup() || obj.IsSequenceDiagramBranch()) && len(ids) != 0 {
+			parent := append([]string{id}, ids[:len(ids)-1]...)
+			if actor, found := obj.OuterSequenceDiagram().hasChild(parent, false); found {
+				path := append(append(obj.AbsIDArray(), id), ids...)
+				candidate := actor.Children[strings.ToLower(strings.Join(path, "."))]
+				if candidate != nil && slices.EqualFunc(path, candidate.SequencePath, strings.EqualFold) {
+					return candidate, true
+				}
+			}
+		} else if len(ids) == 0 {
+			// Preserve unqualified lookup for a single imported declaration.
+			for _, candidate := range obj.ChildrenArray {
+				path := candidate.SequencePath
+				if len(path) != 0 && strings.EqualFold(path[len(path)-1], id) {
+					if child != nil {
+						return nil, false
+					}
+					child, ok = candidate, true
+				}
 			}
 		}
 	}
@@ -1325,7 +1370,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				return nil, err
 			}
 			dims = d2target.NewTextDimensions(width, height)
-		} else if obj.Language != "" && obj.Language != "markdown" && shapeType == d2target.ShapePage && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && obj.IsSequenceDiagramNote() {
+		} else if obj.Language != "" && obj.Language != "markdown" && obj.isSequencePageNote() {
 			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
 			if dims != nil {
 				// A code snippet inside a v2 note has a half-em inset on each side.
@@ -1622,9 +1667,15 @@ func (obj *Object) IsConstantNear() bool {
 
 type Edge struct {
 	SequenceNumber      int    `json:"sequenceNumber,omitempty"`
+	SequenceNumberText  string `json:"sequenceNumberText,omitempty"`
 	SequenceNumberStyle string `json:"sequenceNumberStyle,omitempty"`
 	// SequenceNumberWidth includes the gap after a badge or a separate rich-label ordinal.
 	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
+
+	// SequenceEndpointSide keeps arrowhead captions outside an immediate turn.
+	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
+	SequenceLabelOffsetY float64 `json:"sequenceLabelOffsetY,omitempty"`
 
 	// WrappedLabel holds optional display-only breaks in a plain sequence label.
 	WrappedLabel string `json:"wrappedLabel,omitempty"`
@@ -1783,6 +1834,10 @@ func (a *Attributes) HasEndpointLabelPill() bool {
 	return true
 }
 
+func (e *Edge) SequenceOrdinal() string {
+	return d2target.SequenceOrdinal(e.SequenceNumber, e.SequenceNumberText)
+}
+
 func (e *Edge) hasSequenceBadge() bool {
 	return e.SequenceNumber > 0 && d2target.IsSequenceBadge(e.SequenceNumberStyle)
 }
@@ -1791,14 +1846,14 @@ func (e *Edge) hasSequenceBadge() bool {
 func (e *Edge) measurementText() *d2target.MText {
 	t := e.Text()
 	if t.Language == "" && !e.hasSequenceBadge() {
-		t.Text = d2target.NumberedCaption(e.SequenceNumber, t.Text)
+		t.Text = d2target.SequenceCaption(e.SequenceOrdinal(), t.Text)
 	}
 	return t
 }
 
 func (e *Edge) ordinalText() *d2target.MText {
 	t := e.Text()
-	t.Text = strconv.Itoa(e.SequenceNumber) + "."
+	t.Text = e.SequenceOrdinal() + "."
 	t.Language = ""
 	return t
 }
@@ -2307,7 +2362,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 
 		var numberHeight int
 		if edge.hasSequenceBadge() {
-			edge.SequenceNumberWidth, numberHeight = d2target.SequenceBadgeSize(edge.SequenceNumber, edge.Text().FontSize, edge.Label.Value != "")
+			edge.SequenceNumberWidth, numberHeight = d2target.SequenceBadgeTextSize(edge.SequenceOrdinal(), edge.Text().FontSize, edge.Label.Value != "")
 			// A stand-alone badge needs neither a gap nor a measured text run.
 			if edge.Label.Value == "" {
 				edge.LabelDimensions = d2target.TextDimensions{Width: edge.SequenceNumberWidth, Height: numberHeight}

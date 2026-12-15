@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -20,6 +21,7 @@ import (
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 const (
@@ -77,12 +79,13 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape) (asciiroute.Point, asciirout
 
 	// Use the same calibration logic as the drawing functions
 	shapeCtx := &asciishapes.Context{
-		Canvas: a.canvas,
-		Chars:  a.chars,
-		FW:     a.fw,
-		FH:     a.fh,
-		Scale:  a.scale,
-		Ctx:    a.ctx,
+		Canvas:        a.canvas,
+		SequenceLabel: s.IsSequenceHeader(),
+		Chars:         a.chars,
+		FW:            a.fw,
+		FH:            a.fh,
+		Scale:         a.scale,
+		Ctx:           a.ctx,
 	}
 	x1, y1, wC, hC := shapeCtx.Calibrate(posX, posY, width, height)
 	if s.SequenceRole == "span" {
@@ -162,7 +165,9 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 	tl, br = diagram.NestedBoundingBox()
 
 	for _, conn := range diagram.Connections {
-		if conn.Label != "" && len(conn.Route) > 1 {
+		// NestedBoundingBox already includes a Markdown message's measured
+		// viewport. Its raw source (including URLs) is never drawn.
+		if conn.Label != "" && len(conn.Route) > 1 && !(conn.SequenceRole == "message" && conn.Language == "markdown") {
 			maxDiff := 0.0
 			bestX := 0.0
 			width, height := a.labelGridSize(conn.Label)
@@ -273,6 +278,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	yOffset := 0
 	a.diagram = *diagram
 	tl, br := a.calculateExtendedBounds(diagram)
+	if err := a.prepareSequenceText(&tl, &br); err != nil {
+		return nil, err
+	}
 	if tl.X < 0 {
 		xOffset = -tl.X
 		br.X += -tl.X
@@ -283,6 +291,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		br.Y += -tl.Y
 		tl.Y = 0
 	}
+	bends := a.planSequenceGrid(yOffset, &br)
+	a.avoidFlightEvents(bends)
+	diagram = &a.diagram
 	w := int(math.Ceil(float64(br.X - tl.X)))
 	h := int(math.Ceil(float64(br.Y - tl.Y)))
 
@@ -307,19 +318,15 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// A message and a note or repeated headers below it can round to the same
 	// terminal row. Keep the earliest wire on each row so the whole set
 	// of headers moves together, including lanes the wire does not cross.
-	type messageRow struct {
-		y       float64
-		slanted bool
-	}
-	messageRows := make(map[int]messageRow)
+	messageRows := make(map[int]float64)
 	// Lifelines are behind frame borders, actors and activations. Their
 	// routes already contain the gaps for notes and repeated headers.
 	for _, conn := range diagram.Connections {
 		if conn.SequenceRole == "message" && conn.Opacity > 0 {
 			for _, p := range conn.Route {
 				_, row := a.calibrateXY(0, p.Y+float64(yOffset))
-				if wire, exists := messageRows[int(row)]; !exists || p.Y < wire.y {
-					messageRows[int(row)] = messageRow{p.Y, conn.IsSlantedMessage()}
+				if wire, exists := messageRows[int(row)]; !exists || p.Y < wire {
+					messageRows[int(row)] = p.Y
 				}
 			}
 		}
@@ -382,9 +389,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		if shape.SequenceRole == "branch" || (shape.SequenceRole != "" && shape.Opacity == 0) {
 			continue
 		}
-		// The text grid draws the frame caption at its layout anchor after the
-		// routes. The generic rectangle centers it on top of the first guard.
-		if shape.SequenceRole == "group" {
+		// The text grid anchors frame titles and outside captions after
+		// routing. A generic rectangle would center them inside the body.
+		if shape.SequenceRole == "group" || sequenceOutsideLabel(&shape) {
 			shape.Label = ""
 		}
 		log.Debug(ctx, "processing shape", slog.Int("index", i), slog.String("id", shape.ID), slog.String("type", shape.Type), slog.Float64("x", float64(shape.Pos.X)), slog.Float64("y", float64(shape.Pos.Y)), slog.Float64("width", float64(shape.Width)), slog.Float64("height", float64(shape.Height)))
@@ -392,6 +399,23 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		originalX, originalY := shape.Pos.X, shape.Pos.Y
 		adjustedX := shape.Pos.X + xOffset
 		adjustedY := shape.Pos.Y + yOffset
+		if a.sequenceText(&shape) {
+			// Titles and footers have no border. Center their display cells
+			// in the adjusted grid, including any space added for messages.
+			if shape.Label != "" {
+				caption := asciicanvas.Caption{Text: shape.Label, DisplayWidth: true}
+				w, h := caption.Size()
+				x, y := a.calibrateXY(float64(adjustedX)+float64(shape.Width)/2, float64(adjustedY))
+				_, height := a.calibrateXY(0, float64(shape.Height))
+				left, top := max(0, int(x)-w/2), int(y)+max(0, (int(height)-h)/2)
+				if a.sequenceCaptionCollides(left, top, caption, true) {
+					a.canvas.DrawCaptionAbove(left, top, caption)
+				} else {
+					a.canvas.DrawCaption(left, top, caption)
+				}
+			}
+			continue
+		}
 		if shape.SequenceRole == "delete" {
 			if shape.StrokeWidth > 0 && color.PaintVisibleThroughout(shape.Stroke) {
 				x, y := a.calibrateXY(float64(adjustedX+shape.Width/2), float64(adjustedY+shape.Height/2))
@@ -406,12 +430,13 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		log.Debug(ctx, "edge connections", slog.Bool("preserveWidth", preserveWidth))
 
 		shapeCtx := &asciishapes.Context{
-			Canvas: a.canvas,
-			Chars:  a.chars,
-			FW:     a.fw,
-			FH:     a.fh,
-			Scale:  a.scale,
-			Ctx:    ctx,
+			Canvas:        a.canvas,
+			SequenceLabel: shape.IsSequenceHeader() || shape.SequenceRole == "note" || shape.SequenceRole == "event",
+			Chars:         a.chars,
+			FW:            a.fw,
+			FH:            a.fh,
+			Scale:         a.scale,
+			Ctx:           ctx,
 		}
 
 		if shape.SequenceRole == "span" {
@@ -445,22 +470,18 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 
 		if shape.SequenceRole == "actor" && (shape.Type == d2target.ShapeRectangle || shape.Type == d2target.ShapeSquare) {
 			drawY = a.sequenceHeaderTop(shape, yOffset)
-		} else if shape.SequenceRole == "repeat" || shape.SequenceRole == "note" {
+		} else if shape.SequenceRole == "repeat" || shape.SequenceRole == "note" || shape.SequenceRole == "event" {
 			_, row := a.calibrateXY(0, drawY)
-			if wire, exists := messageRows[int(row)]; exists && wire.y < float64(shape.Pos.Y) {
-				// DrawPage already drops the first row of a labeled page
-				// with an even height to center its text.
-				_, h := a.calibrateXY(0, drawHeight)
-				if shape.SequenceRole != "note" || shape.Label == "" || h <= 2 || int(h)%2 != 0 {
-					drawY = (row + 1) * a.fh / a.scale
-				}
+			if wire, exists := messageRows[int(row)]; exists && wire < float64(shape.Pos.Y) {
+				drawY = (row + 1) * a.fh / a.scale
 			}
 		} else if shape.SequenceRole == "group" {
-			// A delayed arrival can round onto the frame's bottom rule.
-			_, top, _, height := shapeCtx.Calibrate(drawX, drawY, drawWidth, drawHeight)
-			if wire := messageRows[top+height]; wire.slanted && wire.y < float64(shape.Pos.Y+shape.Height) {
-				drawHeight += a.fh / a.scale
-			}
+			// Round both corners in the same coordinate system. Rounding
+			// the size separately can put a nested frame outside its parent.
+			left, top := a.calibrateXY(drawX, drawY)
+			right, bottom := a.calibrateXY(drawX+drawWidth, drawY+drawHeight)
+			drawWidth = (right - left) * a.fw / a.scale
+			drawHeight = (bottom - top) * a.fh / a.scale
 		}
 
 		if shape.Multiple {
@@ -529,7 +550,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// Paint arrowless guides before messages, then place sequence captions on
 	// top so spaces and punctuation remain legible where a lifeline crosses.
 	for _, arrows := range []bool{false, true} {
-		for _, conn := range diagram.Connections {
+		for i, conn := range diagram.Connections {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
@@ -544,27 +565,53 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			for i, point := range conn.Route {
 				route[i] = geo.NewPoint(point.X+float64(xOffset), point.Y+float64(yOffset))
 			}
-			conn.Route = route
 			if conn.SequenceRole == "message" {
 				conn.Label = ""
-				// Step midway between lifelines so the arrow meets the
-				// receiver horizontally instead of running down its span.
-				if conn.IsSlantedMessage() {
-					mid := (route[0].X + route[1].X) / 2
-					conn.Route = []*geo.Point{route[0], geo.NewPoint(mid, route[0].Y), geo.NewPoint(mid, route[1].Y), route[1]}
+				if len(route) == 2 {
+					_, y0 := a.calibrateXY(0, route[0].Y)
+					_, y1 := a.calibrateXY(0, route[1].Y)
+					if y0 != y1 {
+						route = bends[i].route(route[0], route[1])
+					}
 				}
 			}
+			conn.Route = route
 			asciiroute.DrawRoute(routeDrawer{a: a}, conn)
 		}
 	}
 	for _, s := range diagram.Shapes {
-		if (s.SequenceRole == "branch" || s.SequenceRole == "group" || s.SequenceRole == "span") && s.Opacity > 0 && s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
+		outside := sequenceOutsideLabel(&s)
+		if (outside || s.SequenceRole == "branch" || s.SequenceRole == "group" || s.SequenceRole == "span") && s.Opacity > 0 && s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
 			pos := label.FromString(s.LabelPosition)
 			at := s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry()))
 			if at == nil {
 				continue
 			}
-			x, y := a.sequenceCaptionCell(s.Text, at, xOffset, yOffset)
+			caption := asciicanvas.Caption{Text: s.VisualLabel(), DisplayWidth: true}
+			x, y := a.sequenceCaptionCell(s.Text, caption, at, xOffset, yOffset)
+			if outside {
+				// Graphical anchoring can round onto the shape's outline.
+				// Keep side labels outside the terminal body as well.
+				left, top := a.calibrateXY(float64(s.Pos.X+xOffset), float64(s.Pos.Y+yOffset))
+				w, h := a.calibrateXY(float64(s.Width), float64(s.Height))
+				columns, lines := caption.Size()
+				switch {
+				case strings.HasPrefix(s.LabelPosition, "OUTSIDE_LEFT_"):
+					x = max(0, min(x, int(left)-columns-1))
+				case strings.HasPrefix(s.LabelPosition, "OUTSIDE_RIGHT_"):
+					x = max(x, int(left+w)+2)
+				case strings.HasPrefix(s.LabelPosition, "OUTSIDE_TOP_"):
+					y = max(0, min(y, int(top)-lines))
+				case strings.HasPrefix(s.LabelPosition, "OUTSIDE_BOTTOM_"):
+					y = max(y, int(top+h)+1)
+				}
+				if a.sequenceCaptionCollides(x, y, caption, true) {
+					a.canvas.DrawCaptionAbove(x, y, caption)
+				} else {
+					a.canvas.DrawCaption(x, y, caption)
+				}
+				continue
+			}
 			if strings.HasPrefix(s.LabelPosition, "INSIDE_TOP_") {
 				_, border := a.calibrateXY(0, float64(s.Pos.Y+yOffset))
 				y = max(y, int(border)+1)
@@ -572,34 +619,52 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			if strings.HasSuffix(s.LabelPosition, "_LEFT") {
 				x = int(math.Ceil((at.X + float64(xOffset)) / a.fw * a.scale))
 			}
-			if s.SequenceRole == "span" && !pos.IsOutside() {
+			if (s.SequenceRole == "span" || s.SequenceRole == "group") && !pos.IsOutside() {
 				left, _ := a.calibrateXY(float64(s.Pos.X+xOffset), 0)
-				spanWidth, _ := a.calibrateXY(float64(s.Width), 0)
-				captionWidth := 0
-				for _, line := range strings.Split(s.Label, "\n") {
-					captionWidth = max(captionWidth, utf8.RuneCountInString(line))
+				width, _ := a.calibrateXY(float64(s.Width), 0)
+				if s.SequenceRole == "group" {
+					right, _ := a.calibrateXY(float64(s.Pos.X+xOffset+s.Width), 0)
+					width = right - left
 				}
-				if captionWidth >= int(spanWidth) {
-					x = int(left+spanWidth) + 1
+				captionWidth, _ := caption.Size()
+				if captionWidth >= int(width) {
+					x = int(left+width) + 1
 				} else {
-					x = max(int(left)+1, min(x, int(left+spanWidth)-captionWidth))
+					x = max(int(left)+1, min(x, int(left+width)-captionWidth))
 				}
 			}
-			a.canvas.DrawLabel(x, y, s.Label)
+			a.canvas.DrawCaption(x, y, caption)
 		}
 	}
-	for _, c := range diagram.Connections {
-		c.Label = c.PlainCaption()
-		if c.SequenceRole != "message" || c.Opacity == 0 || c.Label == "" || !color.PaintVisibleThroughout(c.GetFontColor()) || len(c.Route) < 2 {
+	for i, c := range diagram.Connections {
+		if c.SequenceRole != "message" || c.Opacity == 0 || !c.HasLabel() || !color.PaintVisibleThroughout(c.GetFontColor()) || len(c.Route) < 2 {
 			continue
 		}
 		at := c.GetLabelTopLeft()
 		if at == nil {
 			continue
 		}
-		x, y := a.sequenceCaptionCell(c.Text, at, xOffset, yOffset)
+		caption := asciicanvas.Caption{DisplayWidth: true}
+		if c.Language == "markdown" {
+			visible, err := a.markdownCaption(&c)
+			if err != nil {
+				return nil, err
+			}
+			caption.Text = visible
+		} else {
+			caption.Text = c.PlainCaption()
+		}
+		x, y := a.sequenceCaptionCell(c.Text, caption, at, xOffset, yOffset)
 		if isDottedSeparator(&c) {
-			a.drawSeparatorCaption(x, y, &c)
+			if label.FromString(c.LabelPosition) == label.InsideMiddleCenter {
+				// Center between the rounded endpoints. Rounding the
+				// graphical midpoint separately can cost a whole cell.
+				left, _ := a.calibrateXY(c.Route[0].X+float64(xOffset), 0)
+				right, _ := a.calibrateXY(c.Route[1].X+float64(xOffset), 0)
+				w, _ := caption.Size()
+				x = max(0, (int(left+right)-w+1)/2)
+			}
+			a.drawSeparatorCaption(x, y, &c, caption)
 			continue
 		}
 		// Preserve the chosen side of the wire even when the text and wire
@@ -617,9 +682,24 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			above = at.Y+float64(c.LabelHeight)/2 < first+fraction*(last-first)
 			below = !above
 		}
+		if bend, ok := bends[i]; ok {
+			mid := (c.Route[0].X+c.Route[1].X)/2 - bend.caption
+			at.X = mid - float64(c.LabelWidth)/2
+			x, _ = a.sequenceCaptionCell(c.Text, caption, at, xOffset, yOffset)
+		} else {
+			// An explicit edge anchor can place wide terminal glyphs
+			// across one endpoint even though the measured label fits.
+			a0, _ := a.calibrateXY(c.Route[0].X+float64(xOffset), 0)
+			a1, _ := a.calibrateXY(c.Route[1].X+float64(xOffset), 0)
+			left, right := int(min(a0, a1)), int(max(a0, a1))
+			width, _ := caption.Size()
+			if right-left > width {
+				x = max(left+1, min(x, right-width))
+			}
+		}
 		insertAt := y
 		if above {
-			y = min(y, int(top)-strings.Count(c.Label, "\n")-1)
+			y = min(y, int(top)-strings.Count(caption.Text, "\n")-1)
 			insertAt = int(top)
 		} else if below {
 			y = max(y, int(bottom)+1)
@@ -628,13 +708,62 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		// An outside caption may span more terminal cells than its measured
 		// text box. Insert any extra rows against its own wire so it cannot
 		// cover a header, another arrow, or a previous message's caption.
-		if a.sequenceCaptionCollides(x, y, c.Label, above || below) {
-			a.canvas.DrawLabelAbove(x, insertAt, c.Label)
+		if a.sequenceCaptionCollides(x, y, caption, above || below) {
+			a.canvas.DrawCaptionAbove(x, insertAt, caption)
 		} else {
-			a.canvas.DrawLabel(x, y, c.Label)
+			a.canvas.DrawCaption(x, y, caption)
 		}
 	}
 	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
+}
+
+func (a *ASCIIartist) sequenceText(s *d2target.Shape) bool {
+	return a.diagram.Root.SequenceRole == "container" && s.SequenceRole == "" && s.Type == d2target.ShapeText
+}
+
+// A title or footer can overhang the diagram in a monospace font. Grow
+// the canvas at either end without widening the lanes. Use only the text
+// that will actually be drawn, preserving the source for graphical exports.
+func (a *ASCIIartist) prepareSequenceText(tl, br *d2target.Point) error {
+	copied := false
+	for i := range a.diagram.Shapes {
+		s := &a.diagram.Shapes[i]
+		standalone := a.sequenceText(s)
+		if (!standalone && s.SequenceRole == "") || s.Label == "" {
+			continue
+		}
+		text := s.Label
+		if s.Opacity <= 0 || !color.PaintVisibleThroughout(s.GetFontColor()) {
+			text = ""
+		} else if s.Language == "markdown" {
+			visible, err := textmeasure.MarkdownText(text)
+			if err != nil {
+				return err
+			}
+			text = visible
+		}
+		if text != s.Label {
+			if !copied {
+				a.diagram.Shapes = slices.Clone(a.diagram.Shapes)
+				copied = true
+			}
+			a.diagram.Shapes[i].Label = text
+		}
+		if !standalone {
+			// Other sequence labels get their cells from reserveTextCells.
+			continue
+		}
+		columns, _ := (asciicanvas.Caption{Text: text, DisplayWidth: true}).Size()
+		half := float64(columns) * a.fw / a.scale / 2
+		center := float64(s.Pos.X) + float64(s.Width)/2
+		tl.X = min(tl.X, int(math.Floor(center-half)))
+		br.X = max(br.X, int(math.Ceil(center+half)))
+	}
+	return nil
+}
+
+func sequenceOutsideLabel(s *d2target.Shape) bool {
+	return (s.IsSequenceHeader() || s.SequenceRole == "note" || s.SequenceRole == "event" || s.SequenceRole == "span") && label.FromString(s.LabelPosition).IsOutside()
 }
 
 // Keep explicit solid lines, endpoint labels, self-loops, and dashed replies
@@ -646,21 +775,23 @@ func isDottedSeparator(c *d2target.Connection) bool {
 		(!c.HasLabel() || label.FromString(c.LabelPosition).IsOnEdge())
 }
 
-func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection) {
+func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection, caption asciicanvas.Caption) {
 	// Leave one empty cell on either side of the inline caption.
-	caption := " " + strings.ReplaceAll(c.Label, "\n", " \n ") + " "
+	// On a separate row those spaces would erase an endpoint lifeline.
+	above := caption
+	caption.Text = " " + strings.ReplaceAll(caption.Text, "\n", " \n ") + " "
 	x--
 	// A proportional caption can occupy more cells on a terminal. Keep
 	// the rule intact if the caption would consume it or cover an actor.
 	columns, _ := a.calibrateXY(math.Abs(c.Route[1].X-c.Route[0].X), 0)
-	lines := strings.Split(caption, "\n")
+	lines := strings.Split(caption.Text, "\n")
 	row := y + len(lines)/2
 	width := 0
 	for _, line := range lines {
-		width = max(width, utf8.RuneCountInString(line))
+		width = max(width, caption.LineWidth(line))
 	}
 	if width >= int(columns)-1 {
-		a.canvas.DrawLabelAbove(max(0, x), row, caption)
+		a.canvas.DrawCaptionAbove(max(0, x+1), row, above)
 		return
 	}
 	// Slide the caption within its own gap before adding an extra row.
@@ -678,38 +809,43 @@ func (a *ASCIIartist) drawSeparatorCaption(x, y int, c *d2target.Connection) {
 		x = max(left, min(x, right-width))
 	}
 	for i, line := range lines {
-		for j := range utf8.RuneCountInString(line) {
+		for j := range caption.LineWidth(line) {
 			cell := a.canvas.Get(x+j, y+i)
 			if cell != " " && cell != a.chars.Dot() {
-				a.canvas.DrawLabelAbove(max(0, x), row, caption)
+				a.canvas.DrawCaptionAbove(max(0, x+1), row, above)
 				return
 			}
 		}
 	}
-	a.canvas.DrawLabel(x, y, caption)
+	a.canvas.DrawCaption(x, y, caption)
 }
 
 // Center the terminal glyphs in the same measured text box as the graphical
 // exports. A fixed-width cell and a proportional SVG glyph have different widths.
-func (a *ASCIIartist) sequenceCaptionCell(text d2target.Text, topLeft *geo.Point, xOffset, yOffset int) (int, int) {
+func (a *ASCIIartist) sequenceCaptionCell(text d2target.Text, caption asciicanvas.Caption, topLeft *geo.Point, xOffset, yOffset int) (int, int) {
 	x, y := a.calibrateXY(topLeft.X+float64(xOffset)+float64(text.LabelWidth)/2, topLeft.Y+float64(yOffset)+float64(text.LabelHeight)/2)
-	lines := strings.Split(text.Label, "\n")
-	width := 0
-	for _, line := range lines {
-		width = max(width, utf8.RuneCountInString(line))
-	}
-	return int(x) - width/2, int(y) - len(lines)/2
+	width, height := caption.Size()
+	return max(0, min(int(x)-width/2, a.canvas.Width()-width)), int(y) - height/2
 }
 
-func (a *ASCIIartist) sequenceCaptionCollides(x, y int, text string, outside bool) bool {
-	for i, line := range strings.Split(text, "\n") {
-		for j := range utf8.RuneCountInString(line) {
+func (a *ASCIIartist) sequenceCaptionCollides(x, y int, caption asciicanvas.Caption, outside bool) bool {
+	for i, line := range strings.Split(caption.Text, "\n") {
+		if y+i < 0 || y+i >= a.canvas.Height() {
+			return true
+		}
+		width := caption.LineWidth(line)
+		// Rounded labels can be disjoint yet read as one word, particularly
+		// where a stepped message shares its row with an endpoint caption.
+		if a.canvas.TouchesText(x, y+i, width) {
+			return true
+		}
+		for j := range width {
 			cell := a.canvas.Get(x+j, y+i)
 			if outside && cell != "" && cell != " " && cell != a.chars.Vertical() {
 				return true
 			}
 			switch cell {
-			case a.chars.ArrowLeft(), a.chars.ArrowRight(), a.chars.ArrowUp(), a.chars.ArrowDown():
+			case "X", a.chars.ArrowLeft(), a.chars.ArrowRight(), a.chars.ArrowUp(), a.chars.ArrowDown():
 				return true
 			}
 		}

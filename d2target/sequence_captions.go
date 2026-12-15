@@ -16,10 +16,68 @@ const (
 	SequenceTitleIconWidth = SequenceTitleIconSize + 6 // Includes the gap before the text.
 )
 
+// AppendixIconRadius is shared by the SVG badges and their numbered static replacements.
+const AppendixIconRadius = 16
+
+// SequenceAppendixOffset keeps the badges below a pinned top caption.
+func SequenceAppendixOffset(pos label.Position, height int) int {
+	switch pos {
+	case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight:
+		return AppendixIconRadius
+	case label.BorderTopLeft, label.BorderTopCenter, label.BorderTopRight:
+		return AppendixIconRadius + (height+1)/2 + label.PADDING
+	}
+	return 0
+}
+
+// A title pinned to the right corner leaves the left corner for badges.
+func SequenceFrameBadgesLeft(p label.Position) bool {
+	switch p {
+	case label.InsideTopRight, label.OutsideTopRight, label.BorderTopRight, label.BorderRightTop, label.OutsideRightTop:
+		return true
+	}
+	return false
+}
+
+// SequenceAppendixCenters docks icons alongside an activation or on a free corner.
+// The link paints to the left of the tooltip. A positioned tooltip has its own box.
+func (s *Shape) SequenceAppendixCenters() (tip, link Point, ok bool) {
+	if s.SequenceRole != "span" && s.SequenceRole != "group" && s.SequenceRole != "branch" && !s.SequenceAppendixLeft {
+		return
+	}
+	badge := s.Tooltip != "" && s.TooltipPosition == ""
+	if !badge && s.Link == "" {
+		return
+	}
+	offset := label.PADDING + AppendixIconRadius
+	extra := 0
+	if badge && s.Link != "" {
+		extra = 2 * AppendixIconRadius
+	}
+	if s.SequenceRole == "branch" {
+		// A guard is a short line of text with no upper corner.
+		x, y := s.Pos.X+s.Width+AppendixIconRadius, s.Pos.Y+s.Height/2
+		return Point{X: x + extra, Y: y}, Point{X: x, Y: y}, true
+	}
+	if s.SequenceRole != "span" {
+		x := s.Pos.X + s.Width - extra
+		if s.SequenceAppendixLeft || SequenceFrameBadgesLeft(label.FromString(s.LabelPosition)) {
+			x = s.Pos.X
+		}
+		return Point{X: x + extra, Y: s.Pos.Y}, Point{X: x, Y: s.Pos.Y}, true
+	}
+	x := s.Pos.X + s.Width + offset
+	if s.SequenceAppendixLeft {
+		x = s.Pos.X - offset - extra
+	}
+	y := s.Pos.Y + SequenceAppendixOffset(label.FromString(s.LabelPosition), s.LabelHeight)
+	return Point{X: x + extra, Y: y}, Point{X: x, Y: y}, true
+}
+
 // HasSequenceTitleIcon pairs an unpositioned group icon with its title.
 // An explicit icon.near uses ordinary shape icon placement.
 func (s *Shape) HasSequenceTitleIcon() bool {
-	return s.SequenceRole == "group" && s.Icon != nil && s.IconPosition == ""
+	return s.Icon != nil && s.IconPosition == "" && (s.SequenceRole == "group" || s.SequenceRole == "branch")
 }
 
 // HasSequenceFrameTitle includes explicitly centered titles on both actor
@@ -130,4 +188,27 @@ func (s *Shape) OverlaySequenceCaption(shapes []Shape, sketch bool) bool {
 		}
 	}
 	return false
+}
+
+// IsHiddenSequenceNote reports whether a page reserves time but has no visible
+// content or interactive region in this frame.
+func (s *Shape) IsHiddenSequenceNote() bool {
+	return s.SequenceRole == "note" && s.Opacity == 0
+}
+
+// IsHiddenSequenceShape reports whether the shape keeps its space but has
+// no visible content or interactive region in this frame.
+func (s *Shape) IsHiddenSequenceShape() bool {
+	return s.SequenceRole != "" && s.Opacity == 0
+}
+
+// IsHiddenSequenceConnection is the counterpart for messages and waits.
+func (c *Connection) IsHiddenSequenceConnection() bool {
+	return c.SequenceRole != "" && c.Opacity == 0
+}
+
+// UsesLinkColor keeps sequence messages and waits in the caption's own color.
+// An underline still identifies the link on light and dark backgrounds.
+func (c *Connection) UsesLinkColor() bool {
+	return c.Link != "" && c.SequenceRole != "message"
 }
