@@ -208,7 +208,7 @@ consecutive ranks together can preserve the order of their connecting edges
 and remove crossings on the neighboring ranks. Small hierarchies can also
 try a sweep from the other end. The selection uses crossings in the routed
 drawing, where ports and bends determine what a reader sees. A scope the
-author ranked with `shape: hierarchy` gets a trial of both without the
+author ranked with `layout: hierarchical` gets a trial of both without the
 budget: when they find an order with fewer crossings between its ranks than
 the single sweep, the selected seed is finished in both orders and the
 finished drawing that scores better is kept. Comparing as first placed would
@@ -304,7 +304,7 @@ ordinary one when it runs more of them forward, separates the ends of more of
 them along the flow in a smaller drawing, scores better, or is smaller without
 more wire. Running more forward or separating more ends may score worse on
 bends, diagonal segments, crossings and label placement taken together only
-when the source declares a direction: a written direction or `shape: hierarchy`
+when the source declares a direction: a written direction or `layout: hierarchical`
 on the diagram or on a container. Forward is down unless a written direction
 says otherwise, and a hierarchy that TALA picks on its own declares none.
 
@@ -374,7 +374,7 @@ a label, when moving it would break up a fan or a rank, when the graph has a
 near or an outside label or icon that overhangs its node, or when a direction
 is written and the gap is already within the target. Unlike for the nested
 drawing, a direction on a shape with nothing inside counts here, and
-`shape: hierarchy` alone does not.
+`layout: hierarchical` alone does not.
 
 Children of a container that connect into the same sibling container form a
 herd. Placement draws its members toward the side that faces the sibling and

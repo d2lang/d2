@@ -1,10 +1,10 @@
 # Cycles and hubs
 
-Use `shape: cycle` when the order of peers matters or you want to put a shared service at the center. Each example selects TALA in the source. Run `d2 token-ring.d2 token-ring.svg` to render the first one. The [shape options guide](../../shape-options.md#cycles-and-hubs) covers the placement rules.
+Use `layout: cycle` when the order of peers matters or you want to put a shared service at the center. D2 selects TALA automatically. Run `d2 token-ring.d2 token-ring.svg` to render the first one. The [layout guide](../../layout.md#cycles-and-hubs) covers the placement rules.
 
 ## Give two clients a short route to a token ring
 
-In [token-ring.d2](token-ring.d2), the arrows on the rim show token order. Two clients connect to B and E. Change their targets to A and D to rotate the ring while preserving its clockwise order. To hold A on the left across both drawings, set `cluster.shape.start: left`.
+In [token-ring.d2](token-ring.d2), the arrows on the rim show token order. Two clients connect to B and E. Change their targets to A and D to rotate the ring while preserving its clockwise order. To hold A on the left across both drawings, set `cluster.layout.start: left`.
 
 ![Two clients facing opposite members of a six-node token ring](token-ring.svg)
 

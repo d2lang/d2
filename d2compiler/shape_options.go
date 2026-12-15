@@ -58,17 +58,9 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 		var value string
 		if f.Primary() != nil {
 			value = f.Primary().Value.ScalarString()
-			if obj.Shape.Value == d2target.ShapePort || obj.IsCycle() && spec.Name == "start" {
+			if obj.Shape.Value == d2target.ShapePort {
 				value = strings.ToLower(value)
 			}
-		}
-		if obj.IsCycle() && spec.Name == "center" {
-			if f.Composite != nil || value == "" {
-				c.errorf(f.LastRef().AST(), "cycle shape.center must name a direct child")
-			} else {
-				obj.Cycle.Center = value
-			}
-			continue
 		}
 		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, value) {
 			// A glob that sets a diagram style can also reach its frames.
@@ -80,17 +72,8 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			c.errorf(f.LastRef().AST(), "%s shape.%s must be %s or %s", owner, spec.Name, strings.Join(values[:len(values)-1], ", "), values[len(values)-1])
 			continue
 		}
-		if obj.IsCycle() {
-			obj.Cycle.Start = value
-			continue
-		}
 		if spec.Name == "numbered" && obj.IsSequenceDiagramV2() {
-			style := d2target.CanonicalSequenceNumbering(value)
-			obj.Sequence.Numbered = style != "false"
-			obj.Sequence.NumberStyle = ""
-			if obj.Sequence.Numbered {
-				obj.Sequence.NumberStyle = style
-			}
+			setSequenceNumbering(obj, value)
 			continue
 		}
 		if obj.Shape.Value == d2target.ShapePort {
@@ -108,5 +91,14 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			continue
 		}
 		*flag = value == "true"
+	}
+}
+
+func setSequenceNumbering(obj *d2graph.Object, value string) {
+	style := d2target.CanonicalSequenceNumbering(value)
+	obj.Sequence.Numbered = style != "false"
+	obj.Sequence.NumberStyle = ""
+	if obj.Sequence.Numbered {
+		obj.Sequence.NumberStyle = style
 	}
 }

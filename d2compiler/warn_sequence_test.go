@@ -11,7 +11,7 @@ import (
 
 func TestReusedSequenceEvent(t *testing.T) {
 	t.Parallel()
-	const first = "shape: sequence-diagram\nAPI.status: Queued {shape: diamond}\n"
+	const first = "layout: sequence\nAPI.status: Queued {shape: diamond}\n"
 	const change = "API.status: Processed {shape: diamond}"
 	for _, tc := range []struct {
 		name, between, last string
@@ -66,7 +66,7 @@ func TestReusedBranchSpan(t *testing.T) {
 		{"wait", "", call, "API -- DB.write; DB.write -> API", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			src := "shape: sequence-diagram\nApp; API; DB\n" + tc.before + "\noutcome: {shape: edge-group {branched: true}\n  yes: {" + tc.first + "}\n  no: {" + tc.second + "}\n}\n" + tc.after
+			src := "layout: sequence\nApp; API; DB\n" + tc.before + "\noutcome: {shape: edge-group {branched: true}\n  yes: {" + tc.first + "}\n  no: {" + tc.second + "}\n}\n" + tc.after
 			r, err := d2compiler.Validate("save.d2", strings.NewReader(src), nil)
 			require.NoError(t, err)
 			require.True(t, r.Valid, "%+v", r.Diagnostics)

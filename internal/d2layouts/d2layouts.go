@@ -104,7 +104,7 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 	// any ports or extracting child scopes.
 	if g.HasCycles() {
 		if graphInfo.LayoutEngine != "" && !strings.EqualFold(graphInfo.LayoutEngine, "tala") {
-			return fmt.Errorf(`shape "cycle" requires the TALA layout engine (use --layout=tala)`)
+			return fmt.Errorf(`layout: cycle requires TALA (use --layout=tala)`)
 		}
 		return coreLayout(ctx, g)
 	}

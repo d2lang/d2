@@ -6,9 +6,9 @@ test("TALA cycles preserve options and painted arcs across cached edits", async 
   try {
     for (const start of ["left", "right", "left"]) {
       const { graph, diagram, renderOptions } = await d2.compile(
-        `vars.d2-config.layout-engine: tala
-mesh: {
-  shape: cycle {center: H; start: ${start}}
+        `mesh: {
+  shape: package
+  layout: cycle {center: H; start: ${start}}
   A -> B -> C -> D -> A
   H -> *
 }
@@ -16,6 +16,8 @@ mesh: {
         { layoutCache: true }
       );
       const mesh = graph.objects.find((o) => o.id === "mesh");
+      expect(mesh.attributes.shape.value).toBe("package");
+      expect(mesh.attributes.layout.value).toBe("cycle");
       expect(mesh.attributes.cycle).toEqual({ center: "H", start });
       const position = (id) => diagram.shapes.find((s) => s.id === "mesh." + id).pos;
       expect(position("A").x < position("H").x).toBe(start === "left");
@@ -25,7 +27,7 @@ mesh: {
       expect(svg).toContain("connection-junction");
       expect(svg).not.toMatch(/NaN|Infinity/);
     }
-    const invalid = await d2.validate("shape: cycle {center: H}\nA -> B");
+    const invalid = await d2.validate("layout: cycle {center: H}\nA -> B");
     expect(invalid.valid).toBe(false);
     expect(invalid.diagnostics[0].message).toContain("direct child");
   } finally {

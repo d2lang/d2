@@ -1,8 +1,11 @@
 package d2ir
 
-import "github.com/d2lang/d2/d2ast"
+import (
+	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2target"
+)
 
-// Skip the declaration pass when no shape or class could affect a filter.
+// Skip the declaration pass when no shape, layout or class could affect a filter.
 func mayHaveFilterClasses(source *d2ast.Map) bool {
 	found := false
 	d2ast.Walk(source, func(n d2ast.Node) bool {
@@ -14,7 +17,7 @@ func mayHaveFilterClasses(source *d2ast.Map) bool {
 		case *d2ast.KeyPath:
 			for _, part := range n.Path {
 				switch d2ast.Keyword(part.Unbox()) {
-				case "shape", "class", "classes":
+				case "shape", "layout", "grid-rows", "grid-columns", "grid-map", "class", "classes":
 					found = true
 				}
 			}
@@ -146,42 +149,119 @@ func (g *globFilter) classProperties(owner Node, kp *d2ast.KeyPath, live []*Fiel
 		}
 		classes = board.lookupField(d2ast.FlatUnquotedString("classes")).Map()
 	}
+	if key == "layout" && len(path) == 2 {
+		return layoutFilterOption(object, class, classes, path, live)
+	}
 	inherited := classProperty(class, classes, path...)
-	if inherited == nil && key != "shape" {
+	typed := key == "shape" || key == "layout"
+	if inherited == nil && !typed {
 		return live, nil
 	}
-	var shape *Field
-	if key == "shape" && len(path) == 2 {
-		shape = object.lookupField(path[0])
-		if shape == nil || shape.primary == nil {
-			shape = classProperty(class, classes, path[0])
+	var attribute *Field
+	if typed && len(path) == 2 {
+		attribute = object.lookupField(path[0])
+		if attribute == nil || attribute.primary == nil {
+			attribute = classProperty(class, classes, path[0])
 		}
 	}
-	// A position-only label and an option-only shape do not supply a
+	// A position-only label and an option-only attribute do not supply a
 	// primary value. Look through them to the class.
 	if direct := object.getFieldIndexed(path...); direct != nil {
 		if direct.primary != nil || direct.Composite != nil && direct.Map() == nil {
-			return []*Field{direct}, shape
+			return []*Field{direct}, attribute
 		}
 	}
 	if inherited == nil {
-		return live, shape
+		if key == "layout" && len(path) == 1 && (len(live) == 0 || live[0].primary == nil) {
+			if mode := g.legacyLayout(object, class, classes, owner.Map()); mode != "" {
+				return []*Field{{primary: &Scalar{Value: d2ast.FlatUnquotedString(mode)}}}, nil
+			}
+		}
+		return live, attribute
 	}
 	if key == "label" && len(path) == 1 && object != nil {
 		if s := object.Parent().Primary(); s != nil {
-			return []*Field{{primary: s}}, shape
+			return []*Field{{primary: s}}, attribute
 		}
 	}
-	if shape != nil {
-		// Clearing an option or replacing its shape discards inherited options.
+	if attribute != nil {
+		// Clearing an option or replacing its type discards inherited options.
 		if own := object.lookupField(path[0]); own.Map().HasClearedField(path[1].ScalarString()) {
-			return live, shape
+			return live, attribute
 		}
-		if prev := ParentField(inherited); prev != nil && prev.primary != nil && shape.primary != nil {
-			if same, known := sameShapeScalar(prev.primary.Value, shape.primary.Value); known && !same {
-				return live, shape
+		if prev := ParentField(inherited); prev != nil && prev.primary != nil && attribute.primary != nil {
+			if same, known := attribute.sameOptionScalar(prev.primary.Value, attribute.primary.Value); known && !same {
+				return live, attribute
 			}
 		}
 	}
-	return []*Field{inherited}, shape
+	return []*Field{inherited}, attribute
+}
+
+// Resolve layout options in class order. A mode change discards earlier
+// options even if a later class or the object restores the original mode.
+func layoutFilterOption(object *Map, class *Field, classes *Map, path []d2ast.String, live []*Field) ([]*Field, *Field) {
+	var mode, option *Field
+	var cleared bool
+	apply := func(scope *Map) {
+		f := scope.lookupField(path[0])
+		if f == nil {
+			return
+		}
+		options := f.Map()
+		if f.primary != nil {
+			if mode != nil && !f.sameOptionType(mode.primary.Value.ScalarString(), f.primary.Value.ScalarString()) {
+				option, cleared = nil, false
+				options = f.ShapeOptionsAfterPrimary().Map()
+			}
+			mode = f
+		}
+		if value := options.lookupField(path[1]); value != nil {
+			option = value
+		} else if options.HasClearedField(path[1].ScalarString()) {
+			option, cleared = nil, true
+		}
+	}
+	if classes != nil {
+		class.eachClassName(func(name string) {
+			apply(classes.lookupField(d2ast.FlatUnquotedString(name)).Map())
+		})
+	}
+	apply(object)
+	if option != nil {
+		return []*Field{option}, mode
+	}
+	// A glob may supply an undeclared option. An explicit value still
+	// live before a later mode change or null must not match.
+	if cleared || mode != nil && len(live) == 1 && !live[0].primary.FromGlob() {
+		return nil, mode
+	}
+	return live, mode
+}
+
+// Legacy declarations identify the same layout for &layout filters. Check
+// later explicit declarations and classes before falling back to earlier rules.
+func (g *globFilter) legacyLayout(object *Map, class *Field, classes, live *Map) string {
+	for _, name := range []string{"grid-rows", "grid-columns", "grid-map", "shape"} {
+		key := d2ast.FlatUnquotedString(name)
+		f := object.lookupField(key)
+		if f == nil {
+			f = classProperty(class, classes, key)
+		}
+		if f == nil {
+			f = live.lookupField(key)
+		}
+		if f == nil || f.primary == nil {
+			continue
+		}
+		if name != "shape" {
+			return d2target.LayoutGrid
+		}
+		if value := g.scalar(f.primary, false); value != nil {
+			if mode, ok := d2target.DeprecatedLayoutShape(value.ScalarString()); ok {
+				return mode
+			}
+		}
+	}
+	return ""
 }

@@ -453,12 +453,12 @@ func containersStackedSideBySide(a, b *geo.Box, dir geo.Orientation) bool {
 
 func groupBoardSupported(g *d2graph.Graph) bool {
 	if len(g.Objects) > 40 || len(g.Edges) > 48 || !supportsRefinementStyles(g) ||
-		g.Root.Shape.Value != "" && g.Root.Shape.Value != d2target.ShapeRectangle {
+		g.Root.IsHierarchical() || g.Root.Shape.Value != "" && g.Root.Shape.Value != d2target.ShapeRectangle {
 		return false
 	}
 	for _, n := range g.Objects {
 		if n.Shape.Value != "" && n.Shape.Value != d2target.ShapeRectangle && n.Shape.Value != d2target.ShapeSquare ||
-			n.Direction.Value != "" || n.Language != "" || n.ZIndex != 0 || continuityHidden(n.Style) ||
+			n.IsHierarchical() || n.IsOrthogonal() || n.Direction.Value != "" || n.Language != "" || n.ZIndex != 0 || continuityHidden(n.Style) ||
 			n.IsContainer() && (n.WidthAttr != nil || n.HeightAttr != nil || n.Shape.Value == d2target.ShapeSquare) ||
 			n.LabelDimensions.Width > int(n.Width) || n.LabelDimensions.Height > int(n.Height) {
 			return false

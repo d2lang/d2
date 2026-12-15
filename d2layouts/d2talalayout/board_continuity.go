@@ -27,7 +27,7 @@ func ContinueBoard(ctx context.Context, previous, current *d2graph.Graph) (bool,
 		return false, err
 	}
 	if previous == nil || current == nil || previous.Root == nil || current.Root == nil || previous.Root == current.Root ||
-		previous.Root.Direction.Value != current.Root.Direction.Value ||
+		previous.Root.Direction.Value != current.Root.Direction.Value || !sameBoardLayout(previous.Root, current.Root) ||
 		!reflect.DeepEqual(previous.Data["tala-seeds"], current.Data["tala-seeds"]) ||
 		!boardCanAlign(previous) || !boardCanAlign(current) {
 		return false, nil
@@ -36,6 +36,12 @@ func ContinueBoard(ctx context.Context, previous, current *d2graph.Graph) (bool,
 		return ok, err
 	}
 	return alignBoard(ctx, previous, current)
+}
+
+// Treat an omitted layout and explicit auto identically across boards.
+func sameBoardLayout(a, b *d2graph.Object) bool {
+	return a.IsHierarchical() == b.IsHierarchical() && a.IsOrthogonal() == b.IsOrthogonal() &&
+		a.IsNonOrthogonalHierarchy() == b.IsNonOrthogonalHierarchy()
 }
 
 func continueBoardLeaf(ctx context.Context, previous, current *d2graph.Graph) (bool, error) {
@@ -167,7 +173,7 @@ func continuityEdges(g *d2graph.Graph) map[string]*d2graph.Edge {
 
 func boardLeafSupported(g *d2graph.Graph) bool {
 	r := g.Root
-	if r.Shape.Value != "" && r.Shape.Value != d2target.ShapeRectangle || len(r.Children) != len(g.Objects) {
+	if r.IsHierarchical() || r.Shape.Value != "" && r.Shape.Value != d2target.ShapeRectangle || len(r.Children) != len(g.Objects) {
 		return false
 	}
 	for _, n := range g.Objects {

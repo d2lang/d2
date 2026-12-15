@@ -62,7 +62,7 @@ func TestCyclePlacement(t *testing.T) {
 		{"auto", -math.Pi / 2}, {"top", -math.Pi / 2}, {"right", 0}, {"bottom", math.Pi / 2}, {"left", math.Pi},
 	} {
 		t.Run(tc.side, func(t *testing.T) {
-			src := fmt.Sprintf("shape: cycle {start: %s}\nA; B.shape: circle; C.width: 260; D.shape: cylinder; E.shape: diamond", tc.side)
+			src := fmt.Sprintf("layout: cycle {start: %s}\nA; B.shape: circle; C.width: 260; D.shape: cylinder; E.shape: diamond", tc.side)
 			d, _ := compileContinuity(t, src, nil)
 			checkCycle(t, d, tc.angle, "", "A", "B", "C", "D", "E")
 			if len(d.Shapes) != 5 || len(d.Connections) != 0 {
@@ -85,7 +85,7 @@ func TestCycleCallers(t *testing.T) {
 Reports.out: "" {shape: port {side: left}}
 Orders.out -> db.%s: writes
 Reports.out -> db.%s: reads
-db: {shape: cycle %s; A -> B -> C -> D -> E -> F -> A}`, tc.left, tc.right, tc.opt)
+db: {layout: cycle %s; A -> B -> C -> D -> E -> F -> A}`, tc.left, tc.right, tc.opt)
 		d, _ := compileContinuity(t, src, nil)
 		checkCycle(t, d, tc.rotation, "", "db.A", "db.B", "db.C", "db.D", "db.E", "db.F")
 		portOnSide(t, d, "Orders", "out", "right")
@@ -165,7 +165,7 @@ func checkTriangle(t *testing.T, node d2target.Shape, end, control geo.Point, sw
 }
 
 func TestCyclePaintedGeometry(t *testing.T) {
-	const src = `shape: cycle
+	const src = `layout: cycle
 A: {width: 107; height: 54; style.stroke-width: 7}
 B: {shape: circle; width: 139; style.stroke-width: 3}
 C: {width: 267; height: 58; style.border-radius: 17}
@@ -212,7 +212,7 @@ A <-> E
 
 func TestCycleCaptionOnPaintedArc(t *testing.T) {
 	for _, op := range []string{"->", "<-", "<->", "--"} {
-		d, _ := compileContinuity(t, `shape: cycle
+		d, _ := compileContinuity(t, `layout: cycle
 A: {width: 360; height: 75}
 B: {shape: circle; width: 140}
 A `+op+` B: replicate {style.stroke-width: 7}
@@ -243,7 +243,7 @@ B `+op+` A: refresh`, nil)
 
 func TestCycleHubAndBranch(t *testing.T) {
 	const src = `edge: {
-  shape: cycle {center: Origin}
+  layout: cycle {center: Origin}
   SFO; ORD; IAD; FRA; SIN; SYD
   Origin.release: "" {shape: port {side: left; marker: square}}
   Origin -> *
@@ -270,15 +270,15 @@ Deploy -> edge.Origin.release
 }
 
 func TestCycleReuse(t *testing.T) {
-	const src = `shape: cycle {center: H}
+	const src = `layout: cycle {center: H}
 A; B; C; D; H.style.fill: blue
 A -> B -> C -> D -> A
 H -> *
 scenarios: {
   restyle: {H.style.fill: green}
-  rotate: {shape.start: right}
-  promote: {shape.center: A}
-  clear: {shape.center: null}
+  rotate: {layout.start: right}
+  promote: {layout.center: A}
+  clear: {layout.center: null}
 }`
 	d, calls := compilePortReplay(t, src, "tala", true)
 	fresh, all := compilePortReplay(t, src, "tala", false)
@@ -293,7 +293,7 @@ scenarios: {
 }
 
 func TestCycleSmallAndParallel(t *testing.T) {
-	for _, src := range []string{"shape: cycle", "shape: cycle; Solo", "shape: cycle {center: H}; H", "shape: cycle; Solo -> Solo: retry"} {
+	for _, src := range []string{"layout: cycle", "layout: cycle; Solo", "layout: cycle {center: H}; H", "layout: cycle; Solo -> Solo: retry"} {
 		d, _ := compileContinuity(t, src, nil)
 		if err := d2target.ValidateRenderTarget(d); err != nil {
 			t.Fatal(src, err)
@@ -302,7 +302,7 @@ func TestCycleSmallAndParallel(t *testing.T) {
 			t.Fatal("lost self-loop")
 		}
 	}
-	d, _ := compileContinuity(t, "shape: cycle; primary -> standby -> primary", nil)
+	d, _ := compileContinuity(t, "layout: cycle; primary -> standby -> primary", nil)
 	center := checkCycle(t, d, -math.Pi/2, "", "primary", "standby")
 	for i, c := range d.Connections {
 		if !c.IsCurve {
@@ -313,7 +313,7 @@ func TestCycleSmallAndParallel(t *testing.T) {
 			t.Fatal("reciprocal arrows share a half-circle")
 		}
 	}
-	d, _ = compileContinuity(t, `shape: cycle {center: H; start: left}
+	d, _ = compileContinuity(t, `layout: cycle {center: H; start: left}
 A; B; C; D
 H -> *: send
 H <- *: reply
@@ -333,8 +333,8 @@ A <- B <- C <- D <- A`, nil)
 
 func TestCycleNestedScopes(t *testing.T) {
 	const src = `system: {
-  shape: cycle {center: queue}
-  East: {shape: cycle; a -> b -> c -> a}
+  layout: cycle {center: queue}
+  East: {layout: cycle; a -> b -> c -> a}
   West: {grid-columns: 2; x; y; z}
   Core: {ingress -> processor}
   queue: {broker -> log}
@@ -356,8 +356,40 @@ func TestCycleNestedScopes(t *testing.T) {
 	}
 }
 
+func TestCycleContainerInteriors(t *testing.T) {
+	for _, kind := range []string{"rectangle", "diamond", "package", "cylinder", "oval", "circle", "cloud", "hexagon", "page", "person", "c4-person"} {
+		t.Run(kind, func(t *testing.T) {
+			src := fmt.Sprintf(`cluster: {
+              shape: %s
+              layout: cycle {center: Hub}
+              A -> B -> C -> D -> E -> F -> A
+              Hub -> *
+            }`, kind)
+			d, g := compileContinuity(t, src, nil)
+			owner := g.Root.Children["cluster"]
+			checkCycle(t, d, -math.Pi/2, "cluster.Hub", "cluster.A", "cluster.B", "cluster.C", "cluster.D", "cluster.E", "cluster.F")
+			inner := owner.LayoutInnerBox()
+			for _, member := range owner.ChildrenArray {
+				if member.TopLeft.X < inner.TopLeft.X || member.TopLeft.Y < inner.TopLeft.Y ||
+					member.TopLeft.X+member.Width > inner.TopLeft.X+inner.Width || member.TopLeft.Y+member.Height > inner.TopLeft.Y+inner.Height {
+					t.Errorf("%s escaped %s interior", member.ID, kind)
+				}
+			}
+		})
+	}
+}
+
+func TestCycleShorthand(t *testing.T) {
+	const source = `ring: {shape: cycle {center: H; start: left}; A -> B -> C -> A; H -> *}`
+	d, _ := compileContinuity(t, source, nil)
+	checkCycle(t, d, math.Pi, "ring.H", "ring.A", "ring.B", "ring.C")
+	if len(d.Connections) != 6 {
+		t.Fatal("lost ring or spokes")
+	}
+}
+
 func TestCycleObstructions(t *testing.T) {
-	d, _ := compileContinuity(t, `shape: cycle {center: Hub; start: top}
+	d, _ := compileContinuity(t, `layout: cycle {center: Hub; start: top}
 A; B; C; D; E; F
 Hub -> *
 A -> B -> C -> D -> E -> F -> A
@@ -369,7 +401,7 @@ A -> D: failover`, nil)
 			t.Fatal("chord intersects the hub")
 		}
 	}
-	d, _ = compileContinuity(t, `shape: cycle {center: Hub; start: top}
+	d, _ = compileContinuity(t, `layout: cycle {center: Hub; start: top}
 A; B; C; D
 Hub.tx: "" {shape: port {side: right; marker: square}}
 Hub -> *
@@ -392,11 +424,11 @@ func TestCycleSharedDestinations(t *testing.T) {
 		name, src, dst string
 		want           int
 	}{
-		{"nested callers", `ring: {shape: cycle {center: H}; A; B; C; D; H -> *; A -> B -> C -> D -> A}
+		{"nested callers", `ring: {layout: cycle {center: H}; A; B; C; D; H -> *; A -> B -> C -> D -> A}
 ring -> store
 ring.H -> store
 ring.H -> store: again`, "store", 3},
-		{"parallel loops", `shape: cycle
+		{"parallel loops", `layout: cycle
 A -> B -> C -> D -> A
 A -> A: retry
 A -> A`, "A", 3},
@@ -425,7 +457,7 @@ A -> A`, "A", 3},
 }
 
 func TestCycleFixedHubDensity(t *testing.T) {
-	src := "shape: cycle {center: hub}\n"
+	src := "layout: cycle {center: hub}\n"
 	for i := 0; i < 16; i++ {
 		src += fmt.Sprintf("n%d\n", i)
 	}
@@ -456,7 +488,7 @@ func TestCycleFixedHubDensity(t *testing.T) {
 
 func TestCycleBoundaryPorts(t *testing.T) {
 	d, _ := compileContinuity(t, `ring: {
-  shape: cycle
+  layout: cycle
   A -> B -> C -> D -> A
   in.shape: port {side: left}
   out.shape: port {side: right}
@@ -478,7 +510,7 @@ func TestCycleRaisedFaces(t *testing.T) {
 		{"3d", d2target.THREE_DEE_OFFSET},
 		{"multiple", d2target.MULTIPLE_OFFSET},
 	} {
-		d, _ := compileContinuity(t, "shape: cycle {center: H}\nA; B; C; D\nH <-> *\n*.style."+tc.style+": true", nil)
+		d, _ := compileContinuity(t, "layout: cycle {center: H}\nA; B; C; D\nH <-> *\n*.style."+tc.style+": true", nil)
 		h := shapeByID(t, d, "H")
 		up := continuityWire(t, d, "H", "A")
 		right := continuityWire(t, d, "H", "B")
@@ -490,7 +522,7 @@ func TestCycleRaisedFaces(t *testing.T) {
 
 func TestCycleEntryGap(t *testing.T) {
 	for _, closed := range []bool{false, true} {
-		src := `edge: {shape: cycle {center: H}; A; B; C; D; E; F; H -> *; A -> B -> C -> D -> E -> F}
+		src := `edge: {layout: cycle {center: H}; A; B; C; D; E; F; H -> *; A -> B -> C -> D -> E -> F}
 Deploy -> edge.H`
 		if closed {
 			src += "\nedge.F -> edge.A"
@@ -516,7 +548,7 @@ func TestCycleImageCaller(t *testing.T) {
 	const source = `classes.client: {shape: image; icon: https://example.org/node.svg; width: 90; height: 90}
 Users.class: client
 cluster: {
-  shape: cycle
+  layout: cycle
   A.class: client
   B.class: client
   C.class: client
@@ -576,11 +608,11 @@ func TestCycleExamples(t *testing.T) {
 
 func TestCycleOtherEngines(t *testing.T) {
 	for _, engine := range []string{"dagre", "elk"} {
-		_, _, err := Compile(t.Context(), "shape: cycle\nA -> B", &CompileOptions{
+		_, _, err := Compile(t.Context(), "layout: cycle\nA -> B", &CompileOptions{
 			Ruler: layoutReuseTestRuler, Layout: &engine,
 			LayoutFunc: func(context.Context, *d2graph.Graph) error { t.Fatal("unsupported layout invoked"); return nil },
 		})
-		if err == nil || !strings.Contains(err.Error(), "--layout=tala") {
+		if err == nil || !strings.Contains(err.Error(), "requires TALA") {
 			t.Errorf("layout %q got %v", engine, err)
 		}
 	}

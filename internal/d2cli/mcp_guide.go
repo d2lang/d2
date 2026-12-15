@@ -39,8 +39,8 @@ var mcpStyleDescriptions = map[string]string{
 	"text-transform": "one of the text transforms below",
 	"shadow":         "`true` or `false`, shapes only",
 	"multiple":       "`true` or `false`, shapes only",
-	"double-border":  "`true` or `false`, on squares, rectangles, circles, and ovals (`shape: hierarchy` and `shape: cycle` count as rectangles)",
-	"3d":             "`true` or `false`, on squares, rectangles, and hexagons (`shape: hierarchy` and `shape: cycle` count as rectangles)",
+	"double-border":  "`true` or `false`, on squares, rectangles, circles, and ovals",
+	"3d":             "`true` or `false`, on squares, rectangles, and hexagons",
 	"animated":       "`true` or `false`. Makes a shape float or animates the dashes on a connection",
 	"filled":         "`true` or `false`, connections only",
 }
@@ -71,7 +71,12 @@ func mcpReference() string {
 	list := func(title string, items []string) {
 		fmt.Fprintf(&b, "\n## %s\n%s\n", title, strings.Join(items, ", "))
 	}
-	list("Shapes", d2target.Shapes)
+	shapes := slices.DeleteFunc(slices.Clone(d2target.Shapes), func(shape string) bool {
+		_, deprecated := d2target.DeprecatedLayoutShape(shape)
+		return deprecated || shape == d2target.ShapeSequenceDiagram
+	})
+	list("Shapes", shapes)
+	list("Layout modes", d2target.Layouts)
 	list("Arrowhead shapes", slices.Sorted(maps.Keys(d2target.Arrowheads)))
 	b.WriteString("\n## Style keywords\nWrite these under `style`, for example `style.fill: \"#fff\"`.\n")
 	for _, key := range slices.Sorted(maps.Keys(d2ast.StyleKeywords)) {

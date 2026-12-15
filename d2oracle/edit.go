@@ -805,6 +805,11 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 				reservedKey = mk.Key.Path[reservedIndex].Unbox().ScalarString()
 			}
 			switch reservedKey {
+			case "layout":
+				if len(mk.Key.Path[reservedIndex:]) == 1 && inlined(attrs.Layout) {
+					attrs.Layout.MapKey.SetScalar(mk.Value.ScalarBox())
+					return nil
+				}
 			case "shape":
 				if len(mk.Key.Path[reservedIndex:]) == 1 && inlined(&attrs.Shape) {
 					attrs.Shape.MapKey.SetScalar(mk.Value.ScalarBox())
@@ -1068,7 +1073,7 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 	return nil
 }
 
-// editShapeProperty uses the full IR path to edit individual shape options
+// editShapeProperty uses the full IR path to edit shape and layout options
 // and frame or caption fills. Inherited properties need a local override.
 func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk *d2ast.Key, remove bool) (bool, error) {
 	if len(mk.Edges) != 0 || mk.Key == nil {
@@ -1092,7 +1097,11 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 	}
 	if !remove && property+1 == len(path) && parts[property] == "shape" && (obj.Sequence != nil || obj.Port != nil) &&
 		mk.Value.Unbox() != nil && d2target.CanonicalShape(mk.Value.ScalarBox().ScalarString()) != d2target.CanonicalShape(obj.Shape.Value) {
-		return replaceShapeWithOptions(board, boardPath, baseAST, mk)
+		return replaceAttributeWithOptions(board, boardPath, baseAST, mk)
+	}
+	if !remove && property+1 == len(path) && d2ast.Keyword(path[property]) == "layout" && obj.Layout != nil &&
+		mk.Value.Unbox() != nil && !strings.EqualFold(mk.Value.ScalarBox().ScalarString(), obj.Layout.Value) {
+		return replaceAttributeWithOptions(board, boardPath, baseAST, mk)
 	}
 	if property+1 >= len(path) {
 		return false, nil
@@ -1101,6 +1110,37 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 	var reset d2ast.Scalar
 	key := strings.ToLower(strings.Join(parts[property:], "."))
 	switch {
+	case len(parts) == property+2 && d2ast.Keyword(path[property]) == "layout":
+		if obj.Layout == nil {
+			return false, nil
+		}
+		option := d2target.FindLayoutOption(obj.Layout.Value, parts[property+1])
+		if option == nil {
+			return false, nil
+		}
+		reset = &d2ast.Null{}
+		switch key {
+		case "layout.map":
+			active = obj.GridMap != nil
+		case "layout.rows":
+			active = obj.GridMap == nil && obj.GridRows != nil
+		case "layout.columns":
+			active = obj.GridMap == nil && obj.GridColumns != nil
+		case "layout.gap":
+			active = obj.GridGap != nil
+		case "layout.horizontal-gap":
+			active = obj.HorizontalGap != nil
+		case "layout.vertical-gap":
+			active = obj.VerticalGap != nil
+		case "layout.flow":
+			active = obj.GridRowsFirst != nil && !*obj.GridRowsFirst
+		case "layout.orthogonal":
+			active = obj.Hierarchy != nil && !obj.Hierarchy.Orthogonal
+		case "layout.numbered":
+			active = obj.Sequence != nil && obj.Sequence.NumberStyle != option.Values.Default
+		case "layout.mirrored":
+			active = obj.Sequence != nil && obj.Sequence.Mirrored
+		}
 	case len(parts) == property+2 && strings.EqualFold(parts[property], "shape"):
 		option := d2target.FindShapeOption(obj.Shape.Value, parts[property+1])
 		if option == nil {
@@ -2407,7 +2447,7 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 				}
 				break
 			}
-			if isFillPatternPath(fieldPath) {
+			if keyword == "layout" || isFillPatternPath(fieldPath) {
 				if _, err := deleteObjField(g, boardPath, baseAST, obj, fieldPath); err != nil {
 					return nil, err
 				}

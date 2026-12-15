@@ -483,8 +483,11 @@ func (l *cycleLayout) Place(ctx context.Context, owner *d2graph.Object, offset g
 		sn, cs := math.Sincos(m.angle)
 		// D2 emits integer node bounds. Snap once in board coordinates,
 		// leaving the arc center and radius at full precision.
-		x := math.Round(r.center.X + radius*cs - m.proxy.Width/2)
-		y := math.Round(r.center.Y + radius*sn - m.proxy.Height/2)
+		// Sincos can differ by an ulp between Go and WebAssembly.
+		// Resolve half-pixel ties identically before snapping node boxes.
+		snap := func(x float64) float64 { return math.Round(math.Round(x*1e8) / 1e8) }
+		x := snap(r.center.X + radius*cs - m.proxy.Width/2)
+		y := snap(r.center.Y + radius*sn - m.proxy.Height/2)
 		m.proxy.TopLeft = geo.NewPoint(x-offset.X, y-offset.Y)
 	}
 	if r.hub != nil {

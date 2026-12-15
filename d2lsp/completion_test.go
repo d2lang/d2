@@ -576,6 +576,12 @@ func TestGetCompletionItemsUTF16(t *testing.T) {
 		want   []CompletionItem
 	}{
 		{
+			name:   "layout after non-BMP key",
+			text:   "😀.layout:",
+			column: 10,
+			want:   getLayoutCompletions(),
+		},
+		{
 			name:   "shape after non-BMP key",
 			text:   "😀.shape:",
 			column: 9,
@@ -746,6 +752,16 @@ func TestSequenceShapeSuggestions(t *testing.T) {
 		frame, group, repeat bool
 	}{
 		{"ordinary.shape:", false, false, false},
+		{"layout: sequence\na.shape:", true, true, false},
+		{"layout: sequence\nlayers: {other: {a.shape:", false, false, false},
+		{"layout: sequence\nscenarios: {other: {a.shape:", true, true, false},
+		{"layout: sequence\nsteps: {other: {layout: grid; a.shape:", false, false, false},
+		{"s.shape: package\ns.layout: sequence {numbered: paired; mirrored: true}\ns.a.shape:", true, true, false},
+		{"s: {layout: sequence; svc: {shape: actor-group}}\ns.svc.user.shape:", false, true, false},
+		{"s.layout: SEQUENCE\ns.a.note.shape:", false, false, true},
+		{"layout: sequence\nf: {shape: edge-group {branched: true}}\nf.yes.child.shape:", true, true, false},
+		{"s.layout: sequence\ns.layout: auto\ns.a.shape:", false, false, false},
+		{"s.\"layout\": sequence\ns.a.shape:", false, false, false},
 		{"s.shape: sequence_diagram\ns.a.shape:", false, false, false},
 		{"s.shape: sequence-diagram\ns.a.shape:", true, true, false},
 		{"s.shape: sequence-diagram\ns.a.note.shape:", false, false, true},
@@ -761,11 +777,11 @@ func TestSequenceShapeSuggestions(t *testing.T) {
 		got := map[string]bool{}
 		for _, item := range items {
 			got[item.Label] = true
-			if item.Label == "sequence_diagram" && !strings.Contains(item.Detail, "Deprecated") {
-				t.Fatalf("legacy shape lacks deprecation guidance: %v", item)
-			}
 		}
-		if got["sequence_diagram"] != got["sequence-diagram"] || (tc.source == "ordinary.shape:" && !got["sequence_diagram"]) || got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
+		if got["sequence_diagram"] || got["sequence-diagram"] || got["hierarchy"] {
+			t.Fatalf("%s: layout offered as a shape: %v", tc.source, got)
+		}
+		if got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
 			t.Fatalf("%s: unexpected shape completions %v", tc.source, got)
 		}
 	}
@@ -1150,5 +1166,82 @@ func TestFillPatternColorCompletions(t *testing.T) {
 				t.Fatalf("got %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLayoutCompletions(t *testing.T) {
+	modes := []string{"auto", "cycle", "grid", "hierarchical", "orthogonal", "sequence"}
+	sequence := []string{"gap", "horizontal-gap", "mirrored", "numbered", "vertical-gap"}
+	numbering := []string{"false", "filled", "inline", "paired", "tinted", "true"}
+	grid := []string{"columns", "flow", "gap", "horizontal-gap", "map", "rows", "vertical-gap"}
+	for _, tc := range []struct {
+		source string
+		want   []string
+	}{
+		{"layout: |", modes},
+		{"service.layout: |", modes},
+		{"classes.card: {layout: |}", modes},
+		{"layout: grid { | }", grid},
+		{"layout: sequence { | }", sequence},
+		{"layout: sequence\nscenarios: {other: {layout.|}}", sequence},
+		{"layout.|", []string{"center", "columns", "flow", "gap", "horizontal-gap", "map", "mirrored", "numbered", "orthogonal", "rows", "start", "vertical-gap"}},
+		{"layout: cycle { | }", []string{"center", "start"}},
+		{"layout: cycle {center: |}", []string{"(child ID)"}},
+		{"ring.layout: cycle\nring.layout.start: |", []string{"auto", "bottom", "left", "right", "top"}},
+		{"layout: sequence {horizontal-gap: |}", []string{"(nonnegative pixels)"}},
+		{"a: {shape: package; layout: sequence}\na.layout.|", sequence},
+		{"a.layout: sequence\na: {layout.numbered: |}", numbering},
+		{"layout: sequence {numbered: |}", numbering},
+		{"layout: sequence {mirrored: |}", []string{"false", "true"}},
+		{"layout: sequence {branched: |}", nil},
+		{"layout: sequence {columns: |}", nil},
+		{"layout: grid {mirrored: |}", nil},
+		{"service.LAYOUT: GRID\nservice.layout.|", grid},
+		{"layout: hierarchical { | }", []string{"orthogonal"}},
+		{"a: {b.layout: grid}\na.b.layout.|", grid},
+		{"a.layout: grid\na: {layout: hierarchical}\na.layout.|", []string{"orthogonal"}},
+		{"a: {layout: hierarchical {orthogonal: |}}", []string{"false", "true"}},
+		{"layout: hierarchical\nlayout.orthogonal: |", []string{"false", "true"}},
+		{"a.layout: grid {flow: |}", []string{"column", "row"}},
+		{"a.layout: grid\na.layout.flow: |", []string{"column", "row"}},
+		{"layout: grid {map: |}", []string{"(grid map)"}},
+		{"a.layout: grid\na.layout.map: |", []string{"(grid map)"}},
+		{"grid-map: |", []string{"(grid map)"}},
+		{"layout.columns: |", []string{"(positive integer)"}},
+		{"layout: grid {horizontal-gap: |}", []string{"(nonnegative pixels)"}},
+		{`"layout".layout: |`, modes},
+		{`"layout": |`, nil},
+		{`"layout".flow: |`, nil},
+		{"layout: grid {orthogonal: |}", nil},
+		{"layout: hierarchical\nlayout.flow: |", nil},
+		{"a.layout: auto\na.layout.|", nil},
+		{"a.layout: orthogonal\na.layout.|", nil},
+		{"a -> b: {layout: |}", nil},
+		{"(a -> b)[0].layout.flow: |", nil},
+		{"vars: {layout: |}", nil},
+		{"vars.layout.flow: |", nil},
+		{"classes.layout: |", nil},
+		{"classes.layout: {layout: |}", modes},
+		{"layers.layout: {layout: |}", modes},
+		{"layers.layout: {layout: grid { | }}", grid},
+		{"layers.layout.flow: |", nil},
+	} {
+		before, _, _ := strings.Cut(tc.source, "|")
+		lines := strings.Split(before, "\n")
+		items, err := GetCompletionItems(strings.Replace(tc.source, "|", "", 1), len(lines)-1, len(lines[len(lines)-1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var labels []string
+		for _, item := range items {
+			labels = append(labels, item.Label)
+			if item.Detail == "" || (item.InsertText == "" && !strings.HasPrefix(item.Label, "(")) {
+				t.Errorf("%q: incomplete item %+v", tc.source, item)
+			}
+		}
+		slices.Sort(labels)
+		if !slices.Equal(labels, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.source, labels, tc.want)
+		}
 	}
 }

@@ -238,9 +238,17 @@ func oppositeFilters(m *d2ast.Map) (first, second *d2ast.Key) {
 			continue
 		}
 		val := value.ScalarString()
+		if p := k.Key.Path; len(p) >= 2 && d2ast.Keyword(p[len(p)-2].Unbox()) == "layout" {
+			val = strings.ToLower(val)
+			if strings.EqualFold(p[len(p)-1].ScalarString(), "numbered") {
+				val = canonicalLayoutNumbering(val)
+			}
+		}
 		switch globFilterKey(k.Key.Last().Unbox()) {
 		case "shape":
 			val = d2target.CanonicalShape(val)
+		case "layout":
+			val = strings.ToLower(val)
 		case "constraint":
 			val = d2target.CanonicalSQLConstraint(val)
 		}

@@ -7,7 +7,7 @@ type keywordDoc struct {
 
 var keywordDocs = map[string]keywordDoc{
 	"label":                {"attribute", "Text shown on the shape or connection. Also holds `label.near` to position it."},
-	"shape":                {"attribute", "What the node looks like, such as `cylinder`, `person`, `queue`, `image`, `sql-table`, `class` or `sequence-diagram`. The deprecated `sequence_diagram` selects legacy sequence rules until D2 1.0. Default `rectangle`. Some shapes accept nested options: `image` accepts `shape.src`, `shape.fit`, and `shape.position`; `sql-table` accepts `shape.primary-key`; `sequence-diagram` accepts `shape.numbered` and `shape.mirrored`; `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.marker`. Use `shape: cycle` with TALA to place children clockwise with an optional hub."},
+	"shape":                {"attribute", "Choose the node's appearance, such as `package`, `person`, `image`, or `sql-table`. The default is `rectangle`. Images accept `shape.src`, `shape.fit`, and `shape.position`. Tables accept `shape.primary-key`. A sequence `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.marker`. For D2 1.0, replace `shape: hierarchy` with `layout: hierarchical` and `shape: sequence-diagram` with `layout: sequence`. The legacy `sequence_diagram` uses different rules."},
 	"icon":                 {"attribute", "URL or local path of an image on a shape or connection. Use `icon.near` to position it. On a connection, `icon.shape` accepts `circle`, `square`, `triangle`, or `diamond`. Use `icon.style.animated` to send icons along its route."},
 	"style":                {"attribute", "Holds style keywords such as `fill`, `stroke`, `opacity` and `font-size`."},
 	"class":                {"attribute", "Name of a class from `classes` to apply, or an array of names."},
@@ -21,12 +21,13 @@ var keywordDocs = map[string]keywordDoc{
 	"height":               {"attribute", "Height in pixels. Integer."},
 	"top":                  {"attribute", "Fixed distance from the top in pixels. Supported by the TALA layout engine."},
 	"left":                 {"attribute", "Fixed distance from the left in pixels. Supported by the TALA layout engine."},
+	"layout":               {"attribute", "Arrange the children of a board or container. Choose `auto` (default), `hierarchical`, `orthogonal`, `grid`, `cycle`, or `sequence`. Use `layout: cycle {center: bus}` to arrange peers around the child named bus. Set options in a block such as `layout: grid {columns: 3}` or with a dotted key such as `layout.columns: 3`. To show actors and messages, explicitly set `layout: sequence`. Use `layout.numbered` for message numbering and `layout.mirrored` to repeat actors at the bottom."},
 	"direction":            {"attribute", "Flow of the layout: `up`, `down`, `right` or `left`."},
 	"constraint":           {"attribute", "Constraint on an `sql-table` column, such as `primary-key`, `foreign-key` or `unique`."},
-	"grid-map":             {"attribute", "Explicit grid layout. Repeat a name to span a rectangle. Use _ for an empty cell."},
-	"grid-rows":            {"attribute", "Number of rows. Makes the container a grid."},
-	"grid-columns":         {"attribute", "Number of columns. Makes the container a grid."},
-	"grid-gap":             {"attribute", "Gap between grid cells in pixels."},
+	"grid-map":             {"attribute", "Explicit grid layout. Use `layout: grid {map: | a b |}`. Repeat a name to span a rectangle. Use _ for an empty cell."},
+	"grid-rows":            {"attribute", "Number of rows. Use `layout.rows` with `layout: grid`."},
+	"grid-columns":         {"attribute", "Number of columns. Use `layout.columns` with `layout: grid`."},
+	"grid-gap":             {"attribute", "Gap between grid cells in pixels. Use `layout.gap` with `layout: grid`."},
 	"vertical-gap":         {"attribute", "Vertical gap between grid cells in pixels."},
 	"horizontal-gap":       {"attribute", "Horizontal gap between grid cells in pixels."},
 	"source-arrowhead":     {"connection", "Label and shape of the arrowhead at the source end."},
@@ -57,16 +58,24 @@ var keywordDocs = map[string]keywordDoc{
 	"filled":               {"style", "Fills the arrowhead. `true` or `false`. Arrowheads only."},
 }
 
+// Gap options have different meanings in grids and sequences.
+var layoutGapDocs = map[string]string{
+	"gap":            "Spacing in pixels along both axes, between grid cells or between sequence actors and timeline events.",
+	"horizontal-gap": "Spacing in pixels between grid columns or between sequence actors.",
+	"vertical-gap":   "Spacing in pixels between grid rows or between timeline events.",
+}
+
 var shapeOptionDocs = map[string]keywordDoc{
 	"center":      {"shape option", "For `shape: cycle`, name a direct child by ID to place it at the center. Only authored connections are drawn."},
 	"start":       {"shape option", "Pin the first rim member to the `top`, `right`, `bottom` or `left`. With `auto` (default), TALA can rotate the ring toward callers."},
+	"orthogonal":  {"shape option", "Route hierarchy connections at right angles. For D2 1.0, move this setting to `layout: hierarchical {orthogonal: true}`."},
 	"side":        {"shape option", "Place a port on its parent's `left`, `right`, `top` or `bottom` side. With `auto` (default), inputs face upstream and outputs face downstream."},
 	"marker":      {"shape option", "Draw a port as a `square` (default) or a labeled `tab` across the border. Use `none` to show only the label. An explicitly empty label defaults to `none`."},
 	"src":         {"shape option", "Image URL or file path for `shape: image`. Takes precedence over `icon`."},
 	"fit":         {"shape option", "How an `image` shape fits its box: `contain` (default), `cover`, `fill`, `none`, or `scale-down`."},
 	"position":    {"shape option", "Anchor position for a fitted `image` shape: `center` (default), `top-left`, `top-center`, `top-right`, `center-left`, `center-center`, `center-right`, `bottom-left`, `bottom-center`, or `bottom-right`."},
 	"primary-key": {"shape option", "Composite primary key for `shape: sql-table`: an array of at least two column names, such as `[tenant_id; project_id]`, or `[]` to clear an inherited key."},
-	"numbered":    {"shape option", "Choose how `shape: sequence-diagram` numbers messages. Use `paired` (default), `inline`, `filled`, or `tinted`. `true` selects `paired` and `false` hides numbers. On a branched `edge-group`, `true` starts alternatives at the same step with letters such as `2a` and `2b`."},
-	"mirrored":    {"shape option", "Repeat actors at the bottom of `shape: sequence-diagram`. `true` or `false`."},
+	"numbered":    {"shape option", "On a branched `edge-group`, `true` starts alternatives at the same step with letters such as `2a` and `2b`. For D2 1.0, move the `numbered` option on `shape: sequence-diagram` to `layout: sequence`. Use `paired` (default), `inline`, `filled`, or `tinted`. `true` selects `paired` and `false` hides numbers."},
+	"mirrored":    {"shape option", "Repeat actors at the bottom of `shape: sequence-diagram`. For D2 1.0, use `layout: sequence {mirrored: true}`."},
 	"branched":    {"shape option", "Divide a sequence `edge-group` into named branches. `true` or `false`."},
 }

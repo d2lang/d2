@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/internal/gridmap"
 )
 
 func (s *Server) definition(doc document, snap *snapshot, pos lspPosition) *location {
@@ -200,6 +201,9 @@ func (s *Server) rename(ctx context.Context, doc document, snap *snapshot, pos l
 		if root := snap.unresolvedSources[use.rng.Path]; root != "" {
 			return nil, &rpcError{-32803, fmt.Sprintf("cannot resolve references in %s", root)}
 		}
+		if use.computedGrid {
+			return nil, &rpcError{-32803, "cannot rename a shape in a computed grid map"}
+		}
 		if use.near != nil && use.near.computed {
 			return nil, &rpcError{-32803, "cannot rename this shape because a near value referring to it is computed"}
 		}
@@ -244,6 +248,14 @@ func (s *Server) rename(ctx context.Context, doc document, snap *snapshot, pos l
 		change := textEdit{Range: toLSPRange(o.rng), NewText: replacement}
 		if o.near != nil {
 			change = o.near.rename(name)
+		}
+		if o.gridCell {
+			if strings.Contains(newName, "|") || strings.Contains(newName, "${") || strings.TrimSpace(newName) == "" {
+				return nil, &rpcError{-32803, "invalid grid cell name"}
+			}
+			if _, err := gridmap.CellName(replacement, o.rng); err != nil {
+				change.NewText = d2format.Format(d2ast.FlatDoubleQuotedString(newName))
+			}
 		}
 		if o.sqlKey != nil {
 			change.NewText = sqlKeyRename(newName)

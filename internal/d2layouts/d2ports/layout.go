@@ -300,7 +300,10 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 			if o.IsCycle() {
 				// This is the outside of a measured cycle. Only its
 				// inner scope should request circular placement.
-				o.Shape.Value, o.Cycle = d2target.ShapeRectangle, nil
+				o.Layout, o.Cycle = nil, nil
+				if o.Shape.Value == d2target.ShapeCycle {
+					o.Shape.Value = d2target.ShapeRectangle
+				}
 			}
 			o.Box = &geo.Box{Width: child.Width, Height: child.Height}
 			o.Graph, o.Parent = part, parent
@@ -566,6 +569,15 @@ func (s *scope) restore(p *plan) {
 			}
 		}
 		orig.ZIndex, orig.ContentAspectRatio = o.ZIndex, o.ContentAspectRatio
+		if h := p.owners[orig]; h.isCycleBody() {
+			// The parent (especially a grid) may have enlarged the
+			// proxy. Center the measured body in its final interior.
+			box := orig.LayoutInnerBox()
+			h.body.inset = geo.Point{
+				X: box.TopLeft.X - orig.TopLeft.X + (box.Width-h.body.bounds.Width)/2,
+				Y: box.TopLeft.Y - orig.TopLeft.Y + (box.Height-h.body.bounds.Height)/2,
+			}
+		}
 		orig.MotionOffset = o.MotionOffset
 	}
 	for _, edge := range s.graph.Edges {

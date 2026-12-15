@@ -32,7 +32,7 @@ func cycleFixture(t testing.TB, src string) *d2graph.Graph {
 }
 
 func TestCycleCancelAtCommit(t *testing.T) {
-	const src = `shape: cycle {center: Leader}
+	const src = `layout: cycle {center: Leader}
 A; B; C; D; E; F
 A -> B -> C -> D -> E -> F -> A: replicate
 Leader -> *
@@ -70,7 +70,7 @@ func TestCycleValidation(t *testing.T) {
 		{"bad dimension", "supported range", func(g *d2graph.Graph) { g.Objects[2].Height = math.Inf(1) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := cycleFixture(t, "shape: cycle\nA -> B -> C -> A")
+			g := cycleFixture(t, "layout: cycle\nA -> B -> C -> A")
 			tc.change(g)
 			if err := DefaultLayout(t.Context(), g); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected %q, got %v", tc.want, err)
@@ -140,9 +140,9 @@ func BenchmarkCycleLayout(b *testing.B) {
 					ids[i] = fmt.Sprintf("p%d", i)
 				}
 				ids[n] = ids[0]
-				src := "shape: cycle\n" + strings.Join(ids, " -> ")
+				src := "layout: cycle\n" + strings.Join(ids, " -> ")
 				if hub {
-					src += "\nshape.center: H\nH -> *"
+					src += "\nlayout.center: H\nH -> *"
 				}
 				g := cycleFixture(b, src)
 				b.ReportAllocs()

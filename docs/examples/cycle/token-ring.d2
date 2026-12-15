@@ -1,8 +1,8 @@
-vars.d2-config: {layout-engine: tala; pad: 28}
+vars.d2-config.pad: 28
 
 # Ring arrows denote token order. The client arrows show two entry points.
 cluster: Cassandra {
-  shape: cycle
+  layout: cycle
   A -> B -> C -> D -> E -> F -> A
   *.shape: circle
 }

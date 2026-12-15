@@ -1,29 +1,32 @@
 # Shape options
 
 An object’s `shape` can own a map of settings. The shape name selects which
-options are available. For example, these two declarations configure the same
-sequence diagram:
+options are available. These declarations configure the same message frame
+inside a sequence diagram.
 
 ```d2
-checkout: {
-  shape: sequence-diagram {numbered: tinted; mirrored: true}
-  buyer -> shop: Pay
+layout: sequence
+result: {
+  shape: edge-group {branched: true; numbered: true}
+  approved: {Bank -> Shop: Accepted}
+  declined: {Bank -> Shop: Declined}
 }
 ```
 
 ```d2
-checkout.shape: sequence-diagram
-checkout.shape.numbered: tinted
-checkout.shape.mirrored: true
-checkout: {buyer -> shop: Pay}
+layout: sequence
+result.shape: edge-group
+result.shape.branched: true
+result.shape.numbered: true
+result.approved: {Bank -> Shop: Accepted}
+result.declined: {Bank -> Shop: Declined}
 ```
 
-Each sequence diagram can choose how to number messages and repeat actors.
+[Sequence options](layout.md#sequence-options) control message numbering and
+mirrored headers across the whole diagram.
 
 | Shape | Option | Values | Default | Effect |
 | --- | --- | --- | --- | --- |
-| `sequence-diagram` | `numbered` | `paired`, `filled`, `tinted`, `inline`, `true`, `false` | `paired` | Number arrows in timeline order, skipping `--` waits. `true` selects `paired` and `false` hides numbers. |
-| `sequence-diagram` | `mirrored` | `true`, `false` | `false` | Repeat the participant headers at the bottom. |
 | `edge-group` | `branched` | `true`, `false` | `false` | Divide a frame into named alternatives. |
 | `edge-group` | `numbered` | `true`, `false` | `false` | In a branched frame, start alternatives at the same step and add letters such as `2a` and `2b`. The diagram controls the number style. |
 
@@ -33,64 +36,7 @@ ordered list of columns, such as `shape.primary-key: [tenant_id; project_id]`.
 See the [image sizing example](examples/image-shape-options/diagram.d2) and
 the [composite primary key example](examples/composite-primary-keys.d2).
 
-## Cycles and hubs
-
-With TALA, `shape: cycle` places direct children clockwise on a circle.
-Use it on the board or on a single container. The children stay upright
-and keep their own shapes. Only connections you write are drawn.
-
-```d2
-vars.d2-config.layout-engine: tala
-
-cluster: {
-  shape: cycle
-  A -> B -> C -> D -> A
-}
-Client -> cluster.B
-```
-
-A center is optional. Name a direct child by ID to put it at the center.
-The ID can be declared later in the same scope. A port, a grandchild or
-a display label cannot stand in for the child ID.
-
-```d2
-vars.d2-config.layout-engine: tala
-shape: cycle {center: bus; start: top}
-bus: Event bus
-Billing
-Search
-Warehouse
-Archive
-bus -> *
-```
-
-| Option | Values | Default |
-| --- | --- | --- |
-| `shape.center` | One direct child ID | No center |
-| `shape.start` | `auto`, `top`, `right`, `bottom`, `left` | `auto` |
-
-Explicit declarations set the order. Children introduced only by
-connections follow in order of first local use. An earlier outside
-reference cannot move a locally declared child to the front. The hub
-and named ports take no slots on the rim.
-
-With `auto`, TALA starts at the top when there are no outside callers.
-Otherwise it can rotate the whole ring so callers face their entry points
-or reach the hub through a gap. Set `shape.start: left` to keep the first
-rim member on the left. Routing preserves clockwise order in both cases.
-
-Neighboring connections follow the rim, including the link between the last
-and first children. Two peers can use opposite semicircles for reciprocal
-connections. A spoke goes directly to the hub when possible. Other links
-can cross the circle. A named port keeps its specified side. TALA reserves
-space for arrows on a busy hub. If a fixed size leaves too little perimeter,
-the incoming tips can stop short of the border to stay separated.
-
-Use `shape: circle` on a child to draw it as a circle. Use a separate scope
-for grid placement. A cycle cannot also set `grid-map`, `grid-rows` or
-`grid-columns`, and its direct children cannot set `top`, `left` or `near`.
-
-[See the rendered token ring, peer network, event bus and edge distribution examples](examples/cycle/README.md).
+For `shape: cycle`, see [cycles and hubs](layout.md#cycles-and-hubs).
 
 ## Named ports
 
@@ -162,12 +108,12 @@ also resolves ports supplied by classes, globs and imports.
 
 Each shape defines its keys and accepted values. The compiler checks options
 against the object’s resolved shape, including a shape supplied by a class.
-A typo on a sequence diagram or message frame reports the available keys.
+A typo on a message frame reports the available keys.
 Shapes without declared options continue to use a scalar, such as
-`shape: rectangle`. Existing settings such as `grid-rows` keep their own syntax.
+`shape: rectangle`. Use [layout](layout.md) to arrange children independently of the shape.
 
 Option names are local to the map. A child named `numbered` is an ordinary
-object. A glob such as `*: {&shape.numbered: paired; style.stroke: blue}`
+object. A glob such as `*: {&layout.numbered: paired; style.stroke: blue}`
 matches diagrams that declare `paired` or `true` and those that use the default.
 
 For examples of branches, headers and message numbering, see

@@ -14,7 +14,7 @@ import (
 func freeLayoutScopes(input seedInput, minChildren int) map[layoutgraph.EntityID]bool {
 	free := make(map[layoutgraph.EntityID]bool)
 	isFree := func(o *d2graph.Object) bool {
-		return (o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle) &&
+		return !o.IsHierarchical() && !o.IsOrthogonal() && (o.Shape.Value == "" || o.Shape.Value == d2target.ShapeRectangle) &&
 			o.WidthAttr == nil && o.HeightAttr == nil
 	}
 	for o, id := range input.bindings.objectIDs {

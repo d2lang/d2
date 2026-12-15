@@ -563,6 +563,7 @@ func (b *layoutSignatureBuilder) writeAttributes(attrs *d2graph.Attributes) {
 	b.writeInt(attrs.LabelDimensions.Width)
 	b.writeInt(attrs.LabelDimensions.Height)
 	b.writeString(attrs.Shape.Value)
+	b.writeOptionalScalar(attrs.Layout)
 	b.writeBool(attrs.Hierarchy != nil && !attrs.Hierarchy.Orthogonal)
 	if attrs.Cycle != nil {
 		b.writeString(attrs.Cycle.Center)
@@ -577,6 +578,7 @@ func (b *layoutSignatureBuilder) writeAttributes(attrs *d2graph.Attributes) {
 	b.writeOptionalScalar(attrs.Left)
 	b.writeOptionalScalar(attrs.GridRows)
 	b.writeOptionalScalar(attrs.GridColumns)
+	b.writeBool(attrs.GridRowsFirst != nil && *attrs.GridRowsFirst)
 	b.writeOptionalScalar(attrs.GridGap)
 	b.writeOptionalScalar(attrs.VerticalGap)
 	b.writeOptionalScalar(attrs.HorizontalGap)

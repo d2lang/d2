@@ -12,30 +12,7 @@ import (
 	"github.com/d2lang/d2/internal/xsort"
 )
 
-func (c *compiler) compileCycle(obj *d2graph.Object, fields *d2ir.Map, entries []shapeOptionEntry) {
-	obj.Cycle = &d2graph.CycleOptions{}
-	var center d2ast.Node
-	for _, entry := range entries {
-		m := entry.field.Map()
-		if m.HasClearedField("center") {
-			obj.Cycle.Center = ""
-		}
-		if m.HasClearedField("start") {
-			obj.Cycle.Start = ""
-		}
-		if m != nil {
-			if f := m.GetField(d2ast.FlatUnquotedString("center")); f != nil {
-				center = fieldErrorNode(f)
-			}
-		}
-		c.compileShapeOptions(obj, entry)
-	}
-	if obj.IsGridDiagram() {
-		c.errorf(obj.Shape.MapKey, `shape "cycle" cannot also be a grid`)
-	}
-	if obj.OuterSequenceDiagram() != nil {
-		c.errorf(obj.Shape.MapKey, `shape "cycle" cannot be used inside a sequence diagram`)
-	}
+func (c *compiler) resolveCycle(obj *d2graph.Object, fields *d2ir.Map, entries []shapeOptionEntry) {
 	// ChildrenArray survives graph serialization and is part of layout
 	// reuse. Resolve order here while the full IR is still available.
 	order := make(map[*d2graph.Object][]uint64, len(obj.ChildrenArray))
@@ -61,8 +38,13 @@ func (c *compiler) compileCycle(obj *d2graph.Object, fields *d2ir.Map, entries [
 			return
 		}
 	}
-	if center == nil {
-		center = obj.Shape.MapKey
+	var center d2ast.Node = obj.Layout.MapKey
+	for _, entry := range entries {
+		if m := entry.field.Map(); m != nil {
+			if f := m.GetField(d2ast.FlatUnquotedString("center")); f != nil {
+				center = fieldErrorNode(f)
+			}
+		}
 	}
-	c.errorf(center, "cycle shape.center %q must name a direct child other than a port", obj.Cycle.Center)
+	c.errorf(center, "cycle layout.center %q must name a direct child other than a port", obj.Cycle.Center)
 }

@@ -2892,6 +2892,53 @@ scenarios: {
 	}
 }
 
+func TestEditLayout(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source, key, value, want string
+	}{
+		{"set", "layout: grid {columns: 2; flow: row}", "layout.columns", "3", "layout: grid {columns: 3; flow: row}"},
+		{"sequence option", "layout: sequence {numbered: inline; mirrored: true}\nnumbered -> mirrored", "layout.numbered", "tinted", "layout: sequence {numbered: tinted; mirrored: true}\nnumbered -> mirrored"},
+		{"sequence gap", "s: {shape: package; layout: sequence {gap: 8; numbered: paired}}", "s.layout.gap", "16", "s: {shape: package; layout: sequence {gap: 16; numbered: paired}}"},
+		{"clear sequence option", "s: {shape: package; layout: sequence {mirrored: true}}\ns.layout.mirrored: false", "s.layout.mirrored", "", "s: {shape: package; layout: sequence}"},
+		{"clear sequence layout", "s: {shape: package; layout: sequence {numbered: paired; mirrored: true}}", "s.layout", "", "s: {shape: package}"},
+		{"change sequence layout", "s: {shape: package; layout: sequence {numbered: paired}}\ns.layout.mirrored: true", "s.layout", "grid", "s: {shape: package; layout: grid}"},
+		{"change sequence shape", "s: {shape: package; layout: sequence {numbered: paired}}", "s.shape", "rectangle", "s: {shape: rectangle; layout: sequence {numbered: paired}}"},
+		{"default sequence numbering", "classes.trace.layout: sequence {numbered: true}\na.class: trace", "a.layout.numbered", "", "classes.trace.layout: sequence {numbered: true}\na.class: trace"},
+		{"change mode", "a.layout: grid {rows: 2}\na.layout.columns: 2", "a.layout", "hierarchical", "a.layout: hierarchical"},
+		{"remove", "a.layout: grid\na.layout.columns: 2", "a.layout", "", "a"},
+		{"remove option", "a: {layout: hierarchical {orthogonal: false}}", "a.layout.orthogonal", "", "a: {layout: hierarchical}"},
+		{"override class", "classes.tiles.layout: grid {gap: 5}\na.class: tiles", "a.layout.gap", "8", "classes.tiles.layout: grid {gap: 5}\na.class: tiles\na.layout.gap: 8"},
+		{"reset class option", "classes.tiles.layout: grid {gap: 5}\na.class: tiles", "a.layout.gap", "", "classes.tiles.layout: grid {gap: 5}\na.class: tiles\na.layout.gap: null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("layout.d2", strings.NewReader(tc.source), nil)
+			assert.Success(t, err)
+			if tc.value == "" {
+				g, err = d2oracle.Delete(g, nil, tc.key)
+			} else {
+				g, err = d2oracle.Set(g, nil, tc.key, nil, &tc.value)
+			}
+			assert.Success(t, err)
+			assert.String(t, tc.want+"\n", d2format.Format(g.AST))
+		})
+	}
+}
+
+func TestResetInheritedSequenceLayoutOptions(t *testing.T) {
+	const source = "classes.trace.layout: sequence {numbered: false; mirrored: true}\na.class: trace\nb.class: trace"
+	g, _, err := d2compiler.Compile("layout.d2", strings.NewReader(source), nil)
+	assert.Success(t, err)
+	for _, key := range []string{"a.layout.numbered", "a.layout.mirrored"} {
+		g, err = d2oracle.Delete(g, nil, key)
+		assert.Success(t, err)
+	}
+	assert.String(t, source+"\na.layout.numbered: null\na.layout.mirrored: null\n", d2format.Format(g.AST))
+	a, b := g.Root.Children["a"].Sequence, g.Root.Children["b"].Sequence
+	assert.True(t, a.Numbered && a.NumberStyle == "paired" && !a.Mirrored)
+	assert.True(t, !b.Numbered && b.Mirrored)
+}
+
 func TestEditSequenceShapeOption(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

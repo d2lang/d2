@@ -80,6 +80,10 @@ configured.then((response) => {
     // @ts-expect-error Rotation is automatic or fixed to one of four sides.
     cycle.start = "north";
   }
+  response.graph.objects[0]?.attributes.layout?.value satisfies string | undefined;
+  response.graph.objects[0]?.attributes.hierarchy?.orthogonal satisfies
+    | boolean
+    | undefined;
   const port = response.graph.objects[0]?.attributes.port;
   if (port) {
     port.side satisfies PortSide;

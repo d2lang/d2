@@ -691,9 +691,9 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 			c.connections = nil
 		}()
 	}
-	var shapeOptions []shapeOptionEntry
+	var shapeOptions, layoutOptions []shapeOptionEntry
 	imageIconStyle := obj.IconStyle
-	c.compileMapFields(obj, m, &shapeOptions, &imageIconStyle)
+	c.compileMapFields(obj, m, &shapeOptions, &layoutOptions, &imageIconStyle)
 	// Sequence normalization detaches aliased maps. No timeline child
 	// is a class definition, so avoid scanning the whole board per row.
 	if c.stopped() || (len(c.sequenceScopes) == 0 || obj.SequenceTimelineOwner() == nil) && m.IsClass() {
@@ -724,8 +724,18 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	}
 	switch obj.Shape.Value {
 	case d2target.ShapeCycle:
-		c.compileCycle(obj, m, shapeOptions)
-		shapeOptions = nil
+		// The shorthand has exactly the same options and engine selection
+		// as layout: cycle. A separate layout would be ambiguous.
+		if obj.Layout != nil {
+			c.errorf(obj.Layout.MapKey, "layout cannot be set alongside shape %q. Use layout: cycle on its own", obj.Shape.Value)
+			return
+		}
+		if obj.OuterSequenceDiagram() != nil {
+			c.errorf(obj.Shape.MapKey, "cycle layout cannot be used inside a sequence diagram")
+			return
+		}
+		obj.Layout = &d2graph.Scalar{Value: d2target.LayoutCycle, MapKey: obj.Shape.MapKey}
+		layoutOptions, shapeOptions = shapeOptions, nil
 	case d2target.ShapePort:
 		c.compilePort(obj, m, shapeOptions)
 		shapeOptions = nil
@@ -746,6 +756,15 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	}
 	for _, options := range shapeOptions {
 		c.compileShapeOptions(obj, options)
+	}
+	if obj.Layout != nil {
+		if obj.Layout.Value == d2target.LayoutCycle {
+			obj.Cycle = &d2graph.CycleOptions{}
+		}
+		c.compileLayoutOptions(obj, layoutOptions)
+		if obj.Cycle != nil {
+			c.resolveCycle(obj, m, layoutOptions)
+		}
 	}
 	if c.stopped() {
 		return
@@ -777,7 +796,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	}
 }
 
-func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptions *[]shapeOptionEntry, imageIconStyle *d2graph.Style) {
+func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptions, layoutOptions *[]shapeOptionEntry, imageIconStyle *d2graph.Style) {
 	if c.stopped() {
 		return
 	}
@@ -820,7 +839,7 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 						return
 					}
 					c.classNames = append(c.classNames, className)
-					c.compileMapFields(obj, classMap, shapeOptions, imageIconStyle)
+					c.compileMapFields(obj, classMap, shapeOptions, layoutOptions, imageIconStyle)
 					c.classNames = c.classNames[:len(c.classNames)-1]
 					c.endClass(classMap)
 					m = m.WithoutClassOverrides(classMap)
@@ -857,11 +876,21 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 			c.errorf(fieldErrorNode(shape), "reserved field shape does not accept composite")
 		}
 	}
+	// Sequence layout changes how children, endpoints and timeline events
+	// compile. Resolve it before visiting any child, even with a trailing
+	// layout declaration. Apply the options after all fields are known.
+	if layout := m.GetField(d2ast.FlatUnquotedString("layout")); layout != nil {
+		*layoutOptions = append(*layoutOptions, shapeOptionEntry{field: layout, fromClass: c.inClass()})
+	}
+	if !c.inClass() && len(*layoutOptions) != 0 {
+		*layoutOptions = c.resolveLayout(obj, *layoutOptions)
+	}
 	for _, f := range m.Fields {
 		if c.stopped() {
 			return
 		}
-		if d2ast.Keyword(f.Name) == "shape" {
+		switch d2ast.Keyword(f.Name) {
+		case "shape", "layout":
 			continue
 		}
 		if _, ok := d2ast.BoardKeywords[d2ast.Keyword(f.Name)]; ok {
@@ -1001,7 +1030,8 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 					if d2ast.Keyword(cf.Name) == "" {
 						c.errorf(cf.LastRef().AST(), "%s is an invalid class field, must be reserved keyword", cf.Name.ScalarString())
 					}
-					if d2ast.Keyword(cf.Name) == "grid-map" {
+					if d2ast.Keyword(cf.Name) == "grid-map" || d2ast.Keyword(cf.Name) == "layout" &&
+						cf.Map() != nil && cf.Map().GetField(d2ast.FlatUnquotedString("map")) != nil {
 						c.errorf(cf.LastRef().AST(), "grid-map declares children and cannot appear in a class. Set it on the container instead.")
 					}
 					if d2ast.Keyword(cf.Name) == "class" {
@@ -1282,7 +1312,10 @@ func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) bool {
 	scalar := f.Primary().Value
 	shapeVal := d2target.CanonicalShape(scalar.ScalarString())
 	if shapeVal == d2target.ShapeSequenceDiagram {
-		c.warnAt("deprecated-sequence-diagram", scalar.GetRange(), `shape "sequence_diagram" uses the legacy sequence rules and will be removed in D2 1.0. To migrate, use "sequence-diagram" and mark message groups with "shape: edge-group".`)
+		c.warnAt("deprecated-sequence-diagram", scalar.GetRange(), `shape "sequence_diagram" uses the legacy sequence rules and will be removed in D2 1.0. To migrate, use "layout: sequence" and mark message groups with "shape: edge-group".`)
+	}
+	if mode, deprecated := d2target.DeprecatedLayoutShape(shapeVal); deprecated {
+		c.warnAt("deprecated-layout-shape", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, scalar.ScalarString(), mode))
 	}
 	if canonical, deprecated := d2target.DeprecatedShapeName(scalar.ScalarString()); deprecated {
 		c.warnAt("deprecated-shape-name", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, scalar.ScalarString(), canonical))
@@ -1355,6 +1388,13 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 	}
 	if attrs.GridMap != nil && (keyword == "grid-rows" || keyword == "grid-columns") {
 		c.errorf(fieldErrorNode(f), mixedGridPlacement)
+		return
+	}
+	if keyword == "layout" {
+		// Object layouts are collected by compileMapFields.
+		if !c.isImplicitField(f) {
+			c.errorf(fieldErrorNode(f), "connections and arrowheads cannot declare a layout")
+		}
 		return
 	}
 	if keyword == "shape" && f.Composite != nil {
@@ -1564,74 +1604,8 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		}
 		attrs.Constraint = append(attrs.Constraint, c.compileConstraint(scalar))
 		c.setImplicitConstraint(attrs, c.isImplicitPrimary(f))
-	case "grid-rows":
-		v, err := strconv.Atoi(scalar.ScalarString())
-		if err != nil {
-			c.errorf(scalar, "non-integer grid-rows %#v: %s", scalar.ScalarString(), err)
-			return
-		}
-		if v <= 0 {
-			c.errorf(scalar, "grid-rows must be a positive integer: %#v", scalar.ScalarString())
-			return
-		}
-		if v > d2graph.MaxGridDimension {
-			c.errorf(scalar, "grid-rows %d exceeds the maximum of %d", v, d2graph.MaxGridDimension)
-			return
-		}
-		if attrs.GridRows == nil && attrs.GridColumns != nil {
-			attrs.GridRowsFirst = go2.Pointer(false)
-		}
-		attrs.GridRows = &d2graph.Scalar{}
-		attrs.GridRows.Value = scalar.ScalarString()
-		attrs.GridRows.MapKey = f.LastPrimaryKey()
-	case "grid-columns":
-		v, err := strconv.Atoi(scalar.ScalarString())
-		if err != nil {
-			c.errorf(scalar, "non-integer grid-columns %#v: %s", scalar.ScalarString(), err)
-			return
-		}
-		if v <= 0 {
-			c.errorf(scalar, "grid-columns must be a positive integer: %#v", scalar.ScalarString())
-			return
-		}
-		if v > d2graph.MaxGridDimension {
-			c.errorf(scalar, "grid-columns %d exceeds the maximum of %d", v, d2graph.MaxGridDimension)
-			return
-		}
-		if attrs.GridColumns == nil && attrs.GridRows != nil {
-			attrs.GridRowsFirst = go2.Pointer(true)
-		}
-		attrs.GridColumns = &d2graph.Scalar{}
-		attrs.GridColumns.Value = scalar.ScalarString()
-		attrs.GridColumns.MapKey = f.LastPrimaryKey()
-	case "grid-gap":
-		v, err := strconv.Atoi(scalar.ScalarString())
-		if err != nil {
-			c.errorf(scalar, "non-integer grid-gap %#v: %s", scalar.ScalarString(), err)
-			return
-		}
-		if v < 0 {
-			c.errorf(scalar, "grid-gap must be a non-negative integer: %#v", scalar.ScalarString())
-			return
-		}
-		attrs.GridGap = &d2graph.Scalar{}
-		attrs.GridGap.Value = scalar.ScalarString()
-		attrs.GridGap.MapKey = f.LastPrimaryKey()
-	case "vertical-gap":
-		c.compileVerticalGap(attrs, f, nil)
-	case "horizontal-gap":
-		v, err := strconv.Atoi(scalar.ScalarString())
-		if err != nil {
-			c.errorf(scalar, "non-integer horizontal-gap %#v: %s", scalar.ScalarString(), err)
-			return
-		}
-		if v < 0 {
-			c.errorf(scalar, "horizontal-gap must be a non-negative integer: %#v", scalar.ScalarString())
-			return
-		}
-		attrs.HorizontalGap = &d2graph.Scalar{}
-		attrs.HorizontalGap.Value = scalar.ScalarString()
-		attrs.HorizontalGap.MapKey = f.LastPrimaryKey()
+	case "grid-rows", "grid-columns", "grid-gap", "vertical-gap", "horizontal-gap":
+		c.compileGridAttribute(attrs, f, keyword)
 	case "class":
 		attrs.Classes = append(attrs.Classes, scalar.ScalarString())
 	case "classes":
@@ -2170,7 +2144,7 @@ func (c *compiler) removeStructuredMembers(obj *d2graph.Object) {
 // Layout shapes draw an ordinary rectangle when nested and have no
 // visible boundary when applied to the board itself.
 func styleShape(obj *d2graph.Object) string {
-	if !strings.EqualFold(obj.Shape.Value, d2target.ShapeHierarchy) && !obj.IsCycle() {
+	if !strings.EqualFold(obj.Shape.Value, d2target.ShapeHierarchy) && obj.Shape.Value != d2target.ShapeCycle {
 		return obj.Shape.Value
 	}
 	if obj.Parent == nil {
@@ -2471,12 +2445,12 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 		if o.Parent == nil {
 			continue
 		}
-		inHierarchy := strings.EqualFold(o.Parent.Shape.Value, d2target.ShapeHierarchy)
+		inHierarchy := o.Parent.IsHierarchical()
 		seqDiagram := o.OuterSequenceDiagram()
-		inGrid := o.Parent.GridColumns != nil || o.Parent.GridRows != nil
+		inGrid := o.Parent.IsGridDiagram()
 		if o.Parent.IsCycle() && o.NearKey != nil {
 			if !c.isImplicitNear(&o.Attributes) {
-				c.errorf(o.NearKey, `near cannot be used on a direct child of shape "cycle"`)
+				c.errorf(o.NearKey, `near cannot be used on a direct child of a cycle layout`)
 			}
 			o.NearKey = nil
 		}
@@ -2495,8 +2469,15 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 				*field = nil
 				continue
 			}
-			if inHierarchy || o.Parent.IsCycle() {
-				c.errorf(pos.MapKey, "position keywords cannot be used with shape %q", o.Parent.Shape.Value)
+			if o.Parent.IsCycle() {
+				c.errorf(pos.MapKey, "position keywords cannot be used with cycle layout")
+			}
+			if inHierarchy {
+				if o.Parent.Layout != nil {
+					c.errorf(pos.MapKey, "position keywords cannot be used with hierarchical layout")
+				} else {
+					c.errorf(pos.MapKey, `position keywords cannot be used with shape "hierarchy"`)
+				}
 			}
 			if seqDiagram != nil {
 				c.errorf(pos.MapKey, "position keywords cannot be used inside shape %q", seqDiagram.Shape.Value)

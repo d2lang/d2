@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/lib/geo"
 )
 
 func TestGridDeclarationOrder(t *testing.T) {
@@ -67,5 +68,38 @@ func TestGridDeclarationOrderInOlderGraphs(t *testing.T) {
 	}
 	if !gd.rowDirected {
 		t.Fatal("legacy graph without ordering metadata should fill by row")
+	}
+}
+
+func TestGridLayoutDimensions(t *testing.T) {
+	for _, tc := range []struct {
+		source        string
+		rows, columns int
+		rowDirected   bool
+	}{
+		{"layout: grid", 1, 1, true},
+		{"layout: grid; a; b; c; d; e", 2, 3, true},
+		{"layout: grid {flow: column}; a; b; c; d; e", 3, 2, false},
+		{"layout: grid {columns: 2}; a; b; c; d; e", 3, 2, true},
+		{"layout: grid {rows: 2; flow: column}; a; b; c; d; e", 2, 3, false},
+		{"layout: grid {columns: 2; rows: 2}; a; b; c; d; e", 3, 2, true},
+		{"layout: grid {rows: 2; columns: 2; flow: column}; a; b; c; d; e", 2, 3, false},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("", strings.NewReader(tc.source), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range g.Objects {
+				o.Box = &geo.Box{}
+			}
+			gd, err := newGridDiagram(g.Root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gd.rows != tc.rows || gd.columns != tc.columns || gd.rowDirected != tc.rowDirected {
+				t.Errorf("got %d x %d, row first %t", gd.rows, gd.columns, gd.rowDirected)
+			}
+		})
 	}
 }

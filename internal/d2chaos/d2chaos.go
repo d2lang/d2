@@ -48,7 +48,7 @@ type dslGenState struct {
 // so random diagrams exercise participant hoisting, source order and layout.
 func (gs *dslGenState) sequence(maxi int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "shape: sequence-diagram {numbered: %t; mirrored: %t}\n", gs.randBool(), gs.randBool())
+	fmt.Fprintf(&b, "layout: sequence {numbered: %t; mirrored: %t}\n", gs.randBool(), gs.randBool())
 	b.WriteString("team: {shape: actor-group; api; db}\n")
 	actors := []string{"client", "team.api", "team.db", "worker"}
 	for row, n := 0, 1+gs.rand.Intn(maxi); row < n; row++ {

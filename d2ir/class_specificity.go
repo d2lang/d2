@@ -101,6 +101,22 @@ func (f *Field) withoutClassOverride(class *Field) *Field {
 	return &view
 }
 
+// Visit the applied classes in declaration order, including a scalar class.
+func (class *Field) eachClassName(visit func(string)) {
+	if class == nil {
+		return
+	}
+	if class.Primary() != nil {
+		visit(class.Primary().String())
+	} else if names, ok := class.Composite.(*Array); ok {
+		for _, value := range names.Values {
+			if name, ok := value.(*Scalar); ok {
+				visit(name.Value.ScalarString())
+			}
+		}
+	}
+}
+
 // Later classes override earlier ones in a D2 class array.
 func classProperty(class *Field, classes *Map, path ...d2ast.String) *Field {
 	if class == nil || classes == nil {

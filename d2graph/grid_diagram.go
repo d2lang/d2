@@ -3,6 +3,7 @@ package d2graph
 import (
 	"fmt"
 
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/gridmap"
 )
 
@@ -44,7 +45,7 @@ type GridArea struct {
 
 func (obj *Object) IsGridDiagram() bool {
 	return obj != nil &&
-		(obj.GridRows != nil || obj.GridColumns != nil)
+		(obj.GridRows != nil || obj.GridColumns != nil || obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid)
 }
 
 func (obj *Object) ClosestGridDiagram() *Object {

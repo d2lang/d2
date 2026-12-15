@@ -230,7 +230,7 @@ func (h *host) measure(o *d2graph.Object) {
 	if o.HasLabel() && ((l+r > 0 && t == 0 && !diamond) || h.body != nil) {
 		h.header = float64(o.LabelDimensions.Height) + 16
 	}
-	if h.node.IsCycle() && len(h.sides) == 0 {
+	if h.isCycleBody() {
 		// Keep the axis of the ring on the centerline used by outer
 		// placement. A title at the top should not skew every spoke.
 		bottom = max(bottom, h.header+8)
@@ -292,6 +292,17 @@ func (h *host) measure(o *d2graph.Object) {
 	}
 	if o.Shape.Value == d2target.ShapeSquare {
 		w, ht = max(w, ht), max(w, ht)
+	}
+	// Each projected container in a ring has a measured body. For
+	// shaped containers reserve the same usable rectangle that D2
+	// uses for grids, e.g. below a package tab or inside an oval.
+	// A diamond with ports already has its own fit above.
+	if h.isCycleBody() {
+		fitted := *h.node
+		fitted.Box = geo.NewBox(geo.NewPoint(0, 0), 0, 0)
+		fitted.SizeToContent(max(innerW+left+right+40, float64(o.LabelDimensions.Width)+48, 144), innerH+top+bottom+h.header, 0, 0)
+		w, ht = fitted.Width, fitted.Height
+		o.ContentAspectRatio = fitted.ContentAspectRatio
 	}
 	// Reserve the halves of tabs that protrude beyond the owner and
 	// space for parallel tracks. Keep explicit coordinates and grid cells fixed.

@@ -11,6 +11,12 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+// Containers participating in a ring without port banks can use the
+// whole interior rectangle, independent of the shape of their outline.
+func (h *host) isCycleBody() bool {
+	return h != nil && h.body != nil && len(h.sides) == 0 && (h.node.IsCycle() || h.node.Parent.IsCycle())
+}
+
 // A lone, uncaptioned socket needs no separate header or bank of slots.
 // Keep a rim node (or a caller facing it) at its measured leaf size.
 func (h *host) singleSocket() bool {
