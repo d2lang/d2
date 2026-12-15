@@ -100,3 +100,32 @@ func (f *Field) withoutClassOverride(class *Field) *Field {
 	}
 	return &view
 }
+
+// Later classes override earlier ones in a D2 class array.
+func classProperty(class *Field, classes *Map, path ...d2ast.String) *Field {
+	if class == nil || classes == nil {
+		return nil
+	}
+	lookup := func(name string) *Field {
+		f := classes.lookupField(d2ast.FlatUnquotedString(name)).Map().getFieldIndexed(path...)
+		// A later class can add shape options or position a label
+		// without replacing the value set by an earlier class.
+		if f != nil && f.primary == nil && f.Map() != nil {
+			return nil
+		}
+		return f
+	}
+	if class.Primary() != nil {
+		return lookup(class.Primary().String())
+	}
+	if names, ok := class.Composite.(*Array); ok {
+		for i := len(names.Values) - 1; i >= 0; i-- {
+			if name, ok := names.Values[i].(*Scalar); ok {
+				if field := lookup(name.Value.ScalarString()); field != nil {
+					return field
+				}
+			}
+		}
+	}
+	return nil
+}

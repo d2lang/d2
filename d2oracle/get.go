@@ -132,6 +132,13 @@ func IsImportedObj(ast *d2ast.Map, obj *d2graph.Object) bool {
 		if ref.Key.Range.Path != ast.Range.Path {
 			return true
 		}
+		// A declaration in a glob body can supply the same child to many
+		// objects. Edit an individual child with a local override.
+		if ref.Scope != ast {
+			if _, _, _, inGlob := inspectASTKey(ast, ref.MapKey, false, false, false); inGlob {
+				return true
+			}
+		}
 	}
 
 	return false
