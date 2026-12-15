@@ -23,14 +23,13 @@ type lanes struct {
 // RouteEdges is the fallback router for placed cells and cross-graph edges.
 // Parallel and reciprocal connections share a set of distinct attachment lanes.
 func RouteEdges(ctx context.Context, _ *d2graph.Graph, edges []*d2graph.Edge) error {
-	type pair struct{ src, dst *d2graph.Object }
-	groups := make(map[pair]*lanes, len(edges))
+	groups := make(map[cellPair]*lanes, len(edges))
 	for _, e := range edges {
-		key := pair{e.Src, e.Dst}
+		key := cellPair{e.Src, e.Dst}
 		group := groups[key]
 		if group == nil {
 			group = &lanes{}
-			groups[key], groups[pair{e.Dst, e.Src}] = group, group
+			groups[key], groups[cellPair{e.Dst, e.Src}] = group, group
 		}
 		group.count++
 		if e.Label.Value != "" {
@@ -43,7 +42,11 @@ func RouteEdges(ctx context.Context, _ *d2graph.Graph, edges []*d2graph.Edge) er
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		group := groups[pair{e.Src, e.Dst}]
+		if path := BarRoute(ctx, e); path != nil {
+			e.Route, e.IsCurve = path, false
+			continue
+		}
+		group := groups[cellPair{e.Src, e.Dst}]
 		routeEdge(e, group)
 		if e.Label.Value != "" {
 			e.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
@@ -167,7 +170,7 @@ func routeEdge(e *d2graph.Edge, group *lanes) {
 			a.X += offset
 			b.X += offset
 		}
-	case e.Src.Parent != nil && e.Src.Parent.GridMap != nil && e.Src.Parent == e.Dst.Parent:
+	case e.Src.Parent != nil && e.Src.Parent.GridMap != nil && e.Src.Parent == e.Dst.Parent && plainCell(e.Src) && plainCell(e.Dst):
 		alignMapEdge(e.Src, e.Dst, a, b)
 	}
 	e.Route = route
@@ -175,14 +178,13 @@ func routeEdge(e *d2graph.Edge, group *lanes) {
 	e.Route = e.Route[start : end+1]
 }
 
+func plainCell(o *d2graph.Object) bool {
+	return (o.Shape.Value == "" || strings.EqualFold(o.Shape.Value, d2target.ShapeRectangle)) && o.GetMargin() == (geo.Spacing{})
+}
+
 // A bar spanning several cells can meet each immediate neighbor at the
 // midpoint of their shared face, instead of sending every edge to its center.
-func alignMapEdge(src, dst *d2graph.Object, a, b *geo.Point) {
-	for _, o := range []*d2graph.Object{src, dst} {
-		if (o.Shape.Value != "" && !strings.EqualFold(o.Shape.Value, d2target.ShapeRectangle)) || o.GetMargin() != (geo.Spacing{}) {
-			return
-		}
-	}
+func alignMapEdge(src, dst *d2graph.Object, a, b *geo.Point) bool {
 	areas := src.Parent.GridMap
 	s, d := areas[gridmap.Fold(src.IDVal)], areas[gridmap.Fold(dst.IDVal)]
 	if (s.Columns > 1 || d.Columns > 1) && (s.Row+s.Rows == d.Row || d.Row+d.Rows == s.Row) {
@@ -190,6 +192,7 @@ func alignMapEdge(src, dst *d2graph.Object, a, b *geo.Point) {
 		right := min(src.TopLeft.X+src.Width, dst.TopLeft.X+dst.Width)
 		if left < right {
 			a.X, b.X = (left+right)/2, (left+right)/2
+			return true
 		}
 	}
 	if (s.Rows > 1 || d.Rows > 1) && (s.Column+s.Columns == d.Column || d.Column+d.Columns == s.Column) {
@@ -197,8 +200,10 @@ func alignMapEdge(src, dst *d2graph.Object, a, b *geo.Point) {
 		bottom := min(src.TopLeft.Y+src.Height, dst.TopLeft.Y+dst.Height)
 		if top < bottom {
 			a.Y, b.Y = (top+bottom)/2, (top+bottom)/2
+			return true
 		}
 	}
+	return false
 }
 
 // When two straight shafts are too close for centered captions, put each
