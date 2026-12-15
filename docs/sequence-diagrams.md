@@ -577,10 +577,11 @@ for stock and risk checks, then creates a worker to confirm the order.
 
 ![Parallel checks followed by worker creation, a confirmation and deletion](examples/sequence-v2/checkout.svg)
 
-Both boundaries are optional. Without creation the actor starts at the top.
-Without deletion the lifeline continues to the bottom. The arrow can point
-either way in the source, for example `Worker.create <- Queue: Start`. An
-actor can end its own lifeline with `Worker -> Worker.delete: Idle timeout`.
+Outside branches, both boundaries are optional. Without creation the actor
+starts at the top. Without deletion the lifeline continues to the bottom.
+The arrow can point either way in the source, for example
+`Worker.create <- Queue: Start`. An actor can end its own lifeline with
+`Worker -> Worker.delete: Idle timeout`.
 The cross marks the return of the self-call. Incoming messages must arrive
 before the cross. D2 checks this during layout, when it knows the height
 of the loop. Use a [lost message](#lost-messages) for a job that never
@@ -602,8 +603,19 @@ Numbering counts each of these messages once. Checkpoints and mirrored headers
 only repeat actors that are alive at that point.
 
 An actor has one lifetime per timeline. Place its messages and events within
-that interval. If the diagram has alternatives, put the boundaries outside
-the branched frame so they apply to every path.
+that interval. To share a worker across alternatives, create it before the
+branched frame and delete it afterwards.
+
+To start a worker only on one path, put both `Worker.create` and
+`Worker.delete` in that branch. In the [camera example](examples/sequence-v2/camera.d2),
+the pipeline starts a worker for a new source. A blank frame needs no worker.
+
+![Worker created and retired in the New source branch, absent from Blank field](examples/sequence-v2/camera.svg)
+
+Ordinary message groups can separate the two boundaries. If you nest
+alternatives, both boundaries must belong to the same innermost branch.
+For example, a worker created before a nested decision and deleted after
+it can serve all paths through that decision.
 
 Only unquoted lowercase `create` and `delete` directly under an actor have this
 meaning, and only when used exclusively as implicit receivers of one-way

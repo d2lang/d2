@@ -1,0 +1,40 @@
+# This one is fully automatic. Add another tool without moving any shapes.
+vars.d2-config: {layout-engine: tala; pad: 36}
+direction: right
+style.fill: "#F5F8FC"
+classes: {
+  terminal: {
+    width: 175
+    height: 88
+    style: {stroke: "#132E52"; fill: "#132E52"; font-color: "#FFFFFF"; font-size: 21; border-radius: 13; bold: true}
+  }
+  tool: {
+    height: 97
+    width: 204
+    style: {fill: "#FFFFFF"; font-color: "#193753"; stroke: "#93A8C1"; border-radius: 10; font-size: 20}
+  }
+  contribute: {
+    target-arrowhead.shape: circle
+    style: {stroke: "#057E83"; stroke-width: 2; fill: transparent; font-color: "#02605C"; font-size: 17}
+  }
+  inspect.style: {stroke: "#5358C7"; stroke-width: 2.5; font-color: "#4547A2"; font-size: 17; fill: transparent}
+}
+main: "main\nEnglish source" {class: terminal}
+release: "v2.14\n18 languages" {class: terminal}
+main -> release: "Version control   /   Translation catalog" {
+  style: {stroke: "#132E52"; stroke-width: 3; font-color: "#132E52"; fill: transparent; font-size: 24; bold: true}
+}
+
+# Editors contribute to one catalog. Validation and previews follow changes.
+cli: "Developer CLI\nextract strings" {class: tool}
+ide: "IDE extension\nrename keys" {class: tool}
+web: "Web editor\ntranslate" {class: tool}
+checks: "Pull request\nquality checks" {class: tool}
+preview: "Staging site\nvisual review" {class: tool}
+cdn: "Locale bundles\npublish to CDN" {class: tool}
+cli -> (main -> release)[0]: add keys {class: contribute}
+ide -> (main -> release)[0]: refactor {class: contribute}
+web -> (main -> release)[0]: localize {class: contribute}
+(main -> release)[0] -> checks: lint {class: inspect}
+(main -> release)[0] -> preview: render {class: inspect}
+(main -> release)[0] -> cdn: package {class: inspect}

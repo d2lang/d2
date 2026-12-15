@@ -277,7 +277,7 @@ func PlaceLeafBankPipeline(ctx context.Context, g *layoutgraph.Graph) (bool, err
 		neighbors[a] = append(neighbors[a], neighborEntry{peer: b, stage: sb, dist: d})
 		neighbors[b] = append(neighbors[b], neighborEntry{peer: a, stage: sa, dist: d})
 	}
-	xsort.Func(corridorKeys, func(a, b corridorKey) int {
+	xsort.SharedFunc(corridorKeys, func(a, b corridorKey) int {
 		if d := cmp.Compare(a.a, b.a); d != 0 {
 			return d
 		}
@@ -372,7 +372,7 @@ func PlaceLeafBankPipeline(ctx context.Context, g *layoutgraph.Graph) (bool, err
 			}
 			items[i] = item{node: n, score: score, orig: i}
 		}
-		xsort.Func(items, func(a, b item) int {
+		xsort.SharedFunc(items, func(a, b item) int {
 			if math.Abs(a.score-b.score) > 1e-9 {
 				return cmp.Compare(a.score, b.score)
 			}

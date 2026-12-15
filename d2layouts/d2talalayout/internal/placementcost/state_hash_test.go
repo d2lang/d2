@@ -79,3 +79,16 @@ func TestPlacementEdgeLengthStateMatchesHashFNV(t *testing.T) {
 		t.Fatalf("unpositioned node: state %#x, want invalid", got)
 	}
 }
+
+func TestStateHashZeroRuns(t *testing.T) {
+	for _, h := range []stateHash{0, fnv64Offset, math.MaxUint64} {
+		for bit := range 64 {
+			for _, v := range []uint64{1 << bit, (1 << bit) - 1, math.MaxUint64 << bit} {
+				want := h.word(v)
+				if h.id(v) != want || h.coordinate(math.Float64frombits(v)) != want {
+					t.Fatalf("state %#x word %#x: expected %#x", h, v, want)
+				}
+			}
+		}
+	}
+}

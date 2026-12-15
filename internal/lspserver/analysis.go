@@ -110,15 +110,16 @@ const (
 )
 
 type occurrence struct {
-	rng    d2ast.Range
-	field  *d2ir.Field
-	edge   *d2ir.Edge
-	kind   symbolKind
-	glob   bool
-	name   d2ast.String   // nil for edges
-	group  int            // shared by all copies of an authored symbol
-	near   *nearReference // non-nil for a path component inside a near value
-	sqlKey *sqlKeyReference
+	rng      d2ast.Range
+	field    *d2ir.Field
+	edge     *d2ir.Edge
+	kind     symbolKind
+	glob     bool
+	name     d2ast.String   // nil for edges
+	group    int            // shared by all copies of an authored symbol
+	near     *nearReference // non-nil for a path component inside a near value
+	sqlKey   *sqlKeyReference
+	endpoint bool // A use inside an indexed connection endpoint, never a declaration.
 }
 
 type walkContext int
@@ -134,6 +135,7 @@ const (
 
 func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 	var out, valueUses []occurrence
+	endpointUses := root.IndexEndpointReferences()
 	type scope struct {
 		m   *d2ir.Map
 		ctx walkContext
@@ -171,6 +173,14 @@ func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 					glob: generatedFieldRef(ref),
 				})
 			}
+			if kind == kindObject {
+				for _, use := range endpointUses[f] {
+					name := use.(d2ast.String)
+					valueUses = append(valueUses, occurrence{
+						rng: s.fieldRange(doc, name, lines), field: f, kind: kind, name: name, endpoint: true,
+					})
+				}
+			}
 			walk(f.Map(), next)
 		}
 		for _, e := range m.Edges {
@@ -182,6 +192,11 @@ func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 				out = append(out, occurrence{
 					rng: n.GetRange(), edge: e, kind: kindEdge,
 					glob: ref.DueToGlob() || ref.DueToLazyGlob(),
+				})
+			}
+			for _, use := range endpointUses[e] {
+				valueUses = append(valueUses, occurrence{
+					rng: use.GetRange(), edge: e, kind: kindEdge, endpoint: true,
 				})
 			}
 			walk(e.Map(), ctxKeywords)
@@ -316,7 +331,7 @@ func groupSymbols(index []occurrence) {
 		key := owner{o.field, o.edge, o.kind}
 		if prev, ok := owners[key]; ok {
 			parent[i] = root(prev)
-		} else if o.near != nil || o.sqlKey != nil {
+		} else if o.near != nil || o.sqlKey != nil || o.endpoint {
 			// There is no authored declaration to rename with this use.
 			o.group = -1
 			continue
@@ -325,7 +340,7 @@ func groupSymbols(index []occurrence) {
 		}
 		// The same imported value can resolve differently on two boards.
 		// Only authored keys establish identity across copies.
-		if o.near != nil || o.sqlKey != nil {
+		if o.near != nil || o.sqlKey != nil || o.endpoint {
 			continue
 		}
 		site := source{o.rng, o.kind}

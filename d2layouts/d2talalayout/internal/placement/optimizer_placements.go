@@ -20,8 +20,8 @@ type placementRow struct {
 }
 
 // countPlacementPoints is generatePlacementPoints with a counting charge
-// (charge.guard == nil): the same points in the same order, the same scratch
-// state and the same units. Around every diamond point the stepped generator
+// (charge.guard == nil): the same points in the same order, retained key count
+// and work units. Around every diamond point the stepped generator
 // visits a box of offsets (columns currentX times rows currentY) and rounds,
 // keys and fixed-origin-checks each offset; the rows do not depend on the
 // column, so they are computed once per diamond point here, with the same
@@ -37,6 +37,13 @@ func (optim *sizedOptimizer) countPlacementPoints(
 	if charge.guard != nil {
 		return optim.generatePlacementPoints(node, median, dist, minimizingSelf, scratch, charge)
 	}
+	if units, ok := optim.patternPoints(node, median, dist, minimizingSelf, scratch); ok {
+		if err := charge.add(units); err != nil {
+			return err
+		}
+		return optim.generatePlacementTail(node, median, scratch, charge)
+	}
+	optim.resetPlacementWindow(node, median, dist, scratch)
 	var units uint64
 	for x := dist; x >= -dist; x-- {
 		units++
@@ -201,7 +208,7 @@ func (optim *sizedOptimizer) countPlacementsAroundPoint(
 					scratch.seenCount = seenCount
 					return placementLimitError()
 				}
-				scratch.seen[key] = struct{}{}
+				scratch.markOutside(key)
 			}
 			seenCount++
 			points = append(points, geo.Point{X: pX, Y: row.y})
@@ -240,7 +247,7 @@ func (optim *sizedOptimizer) countPlacement(pX, pY float64, scratch *placementPo
 		if len(scratch.points) >= maxOptimizerPlacementCandidates {
 			return placementLimitError()
 		}
-		scratch.seen[key] = struct{}{}
+		scratch.markOutside(key)
 	}
 	scratch.seenCount++
 	scratch.points = append(scratch.points, geo.Point{X: pX, Y: pY})

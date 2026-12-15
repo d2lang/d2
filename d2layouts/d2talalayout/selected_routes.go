@@ -198,7 +198,7 @@ func finishSelectedLayout(ctx context.Context, graph *d2graph.Graph, input seedI
 		return seedResult{}, err
 	}
 	if best.graph != nil {
-		best.hasMetrics = false
+		best.flags &^= seedHasMetrics
 		if score, err := quality.Evaluate(ctx, best.graph); err == nil && isFiniteResultNumber(score.Penalty) {
 			penalty := score.Penalty
 			if anchorCrossings, err := placementcost.NestedAnchorCrossings(ctx, best.graph); err == nil && anchorCrossings > 0 {
@@ -210,7 +210,7 @@ func finishSelectedLayout(ctx context.Context, graph *d2graph.Graph, input seedI
 					penalty:     penalty, area: score.Area, skew: score.Skew,
 				}
 				best.metrics = metrics
-				best.hasMetrics = true
+				best.flags |= seedHasMetrics
 			}
 		}
 	}

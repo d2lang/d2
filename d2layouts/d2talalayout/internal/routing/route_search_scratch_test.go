@@ -107,6 +107,18 @@ func TestRouteSearchScratchCleanAfterRelease(t *testing.T) {
 			if _, _, err := router.search(context.Background(), edge); err != nil {
 				t.Fatal(err)
 			}
+			// entryNode records every push, including the states already
+			// popped. Improving a state should decrease its key in place.
+			seen := make(map[uint32]bool)
+			for i, state := range router.scratch.queue.entryNode {
+				if i > 0 && state>>1 == router.scratch.queue.entryNode[0]>>1 {
+					t.Fatalf("trial %d: expanded the source twice", trial)
+				}
+				if seen[state] {
+					t.Fatalf("trial %d: enqueued node %d, axis %d twice", trial, state>>1, state&1)
+				}
+				seen[state] = true
+			}
 		}
 		scratch := router.scratch
 		router.releaseSearchScratch()
@@ -128,6 +140,56 @@ func TestRouteSearchScratchCleanAfterRelease(t *testing.T) {
 		}
 		if router.states != nil || router.scratch != nil {
 			t.Fatalf("trial %d: router still refers to released scratch", trial)
+		}
+	}
+}
+
+// Keep the first routes alive while other graphs reuse their OVG storage.
+// None of the published points may refer to a recycled slab.
+func TestRecycledOVGKeepsRoutePoints(t *testing.T) {
+	route := func(seed int64, size int, recycle bool) *layoutgraph.Graph {
+		g := randomRoutingGraph(rand.New(rand.NewSource(seed)), size)
+		if _, err := RouteGraph(context.Background(), g, GraphRouteOptions{RecycleOVG: recycle}); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	want := route(31, 12, false)
+	got := route(31, 12, true)
+	for i := range 4 {
+		route(int64(i), 4+i*3, true)
+	}
+	for i, edge := range want.Edges {
+		points := got.Edges[i].Points
+		if len(points) != len(edge.Points) {
+			t.Fatalf("edge %d: got %d points, want %d", i, len(points), len(edge.Points))
+		}
+		for j, point := range edge.Points {
+			if *points[j] != *point {
+				t.Fatalf("edge %d point %d: got %v, want %v", i, j, *points[j], *point)
+			}
+		}
+	}
+}
+
+func TestSlingshotMemosResetPerEdge(t *testing.T) {
+	var router ovgEdgeRouter
+	a, b := new(OVGNode), new(OVGNode)
+	for i := range 2 {
+		blocked := router.newFallibleRouteChecker(func(from, to *OVGNode) (bool, error) { return (from == a) == (i == 0), nil })
+		crossings := router.newRouteCrossingCounter(func(from, to *OVGNode) (int, error) {
+			if from == a {
+				return i, nil
+			}
+			return i + 1, nil
+		})
+		for j, seg := range [][2]*OVGNode{{a, b}, {b, a}} {
+			if got, err := blocked.check(seg[0], seg[1]); err != nil || got != (i == j) {
+				t.Fatalf("edge %d direction %d: blocked %v (%v)", i, j, got, err)
+			}
+			if got, err := crossings.count(seg[0], seg[1]); err != nil || got != i+j {
+				t.Fatalf("edge %d direction %d: crossings %d (%v)", i, j, got, err)
+			}
 		}
 	}
 }

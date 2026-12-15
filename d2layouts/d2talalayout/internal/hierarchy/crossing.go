@@ -12,6 +12,7 @@ import (
 const crossingComparisonPrecision = 0.0001
 
 type crossingScratch struct {
+	blocks     []crossingBlock
 	segments   []layoutgraph.CrossingSegment
 	rankCounts [][2]int
 }
@@ -84,19 +85,15 @@ Then, their descendants only need to be optimized against themselves without con
 func minimizeCrossings(nodes []*placementNode, byLevel map[int][]*placementNode, isTopDown bool, scratch *crossingScratch) {
 	sortLevelNodesByAdacencyPosition(nodes, isTopDown)
 	computeLevelRanks(byLevel[nodes[0].level])
-	segments := scratch.crossLevelSegments(nodes, true, true)
-	crossings := scratch.countCrossings(segments)
-	length := addLengths(segments)
+	row, length := scratch.row(nodes, true, true)
+	crossings := row.crossings
 	for j := 0; j < len(nodes); j++ {
-		newCrossings, newLength, swapIndex := bestIndexBySwappingNeighbors(nodes, j, byLevel, scratch)
-		if newCrossings < crossings {
+		newCrossings, newLength, swapIndex := row.bestSwap(j, byLevel)
+		if newCrossings < crossings ||
+			newCrossings == crossings && geo.PrecisionCompare(newLength, length, crossingComparisonPrecision) == -1 {
 			crossings = newCrossings
 			length = newLength
-			nodes[j], nodes[swapIndex] = nodes[swapIndex], nodes[j]
-		} else if newCrossings == crossings && geo.PrecisionCompare(newLength, length, crossingComparisonPrecision) == -1 {
-			crossings = newCrossings
-			length = newLength
-			nodes[j], nodes[swapIndex] = nodes[swapIndex], nodes[j]
+			row.swap(j, swapIndex)
 		}
 		computeLevelRanks(byLevel[nodes[0].level])
 	}
@@ -112,18 +109,17 @@ Swap a given node with it's 3 neighbors to the right and returns the best crossi
 This function returns the level nodes as they were, it does not change their position.
 For the last nodes, it tries to swap them with the first ones in a sort of "circular" approach.
 */
-func bestIndexBySwappingNeighbors(levelNodes []*placementNode, nodeIndex int, byLevel map[int][]*placementNode, scratch *crossingScratch) (int64, float64, int) {
+func (row *crossingRow) bestSwap(nodeIndex int, byLevel map[int][]*placementNode) (int64, float64, int) {
+	levelNodes := row.nodes
 	bestCrossing := int64(math.MaxInt64)
 	bestLength := math.Inf(1)
 	bestIndex := 0
 	for i := nodeIndex + 1; i < nodeIndex+4; i++ {
 		// swap to count new crossings
 		j := i % len(levelNodes)
-		levelNodes[nodeIndex], levelNodes[j] = levelNodes[j], levelNodes[nodeIndex]
+		row.swap(nodeIndex, j)
 		computeLevelRanks(byLevel[levelNodes[nodeIndex].level])
-		segments := scratch.crossLevelSegments(levelNodes, true, true)
-		newCrossings := scratch.countCrossings(segments)
-		newLength := addLengths(segments)
+		newCrossings, newLength := row.score(bestCrossing)
 		if newCrossings < bestCrossing {
 			bestCrossing = newCrossings
 			bestIndex = j
@@ -134,7 +130,7 @@ func bestIndexBySwappingNeighbors(levelNodes []*placementNode, nodeIndex int, by
 			bestLength = newLength
 		}
 		// swap back, so that node[j] swaps with the next one
-		levelNodes[j], levelNodes[nodeIndex] = levelNodes[nodeIndex], levelNodes[j]
+		row.swap(j, nodeIndex)
 	}
 	return bestCrossing, bestLength, bestIndex
 }

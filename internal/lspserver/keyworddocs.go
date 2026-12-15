@@ -7,7 +7,7 @@ type keywordDoc struct {
 
 var keywordDocs = map[string]keywordDoc{
 	"label":                {"attribute", "Text shown on the shape or connection. Also holds `label.near` to position it."},
-	"shape":                {"attribute", "What the node looks like, such as `cylinder`, `person`, `queue`, `image`, `sql-table`, `class` or `sequence-diagram`. The deprecated `sequence_diagram` selects legacy sequence rules until D2 1.0. Default `rectangle`. Some shapes accept nested options: `image` accepts `shape.src`, `shape.fit`, and `shape.position`; `sql-table` accepts `shape.primary-key`; `sequence-diagram` accepts `shape.numbered` and `shape.mirrored`; `edge-group` accepts `shape.branched` and `shape.numbered`."},
+	"shape":                {"attribute", "What the node looks like, such as `cylinder`, `person`, `queue`, `image`, `sql-table`, `class` or `sequence-diagram`. The deprecated `sequence_diagram` selects legacy sequence rules until D2 1.0. Default `rectangle`. Some shapes accept nested options: `image` accepts `shape.src`, `shape.fit`, and `shape.position`; `sql-table` accepts `shape.primary-key`; `sequence-diagram` accepts `shape.numbered` and `shape.mirrored`; `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.marker`."},
 	"icon":                 {"attribute", "URL or local path of an image on a shape or connection. Use `icon.near` to position it. On a connection, `icon.shape` accepts `circle`, `square`, `triangle`, or `diamond`. Use `icon.style.animated` to send icons along its route."},
 	"style":                {"attribute", "Holds style keywords such as `fill`, `stroke`, `opacity` and `font-size`."},
 	"class":                {"attribute", "Name of a class from `classes` to apply, or an array of names."},
@@ -57,6 +57,8 @@ var keywordDocs = map[string]keywordDoc{
 }
 
 var shapeOptionDocs = map[string]keywordDoc{
+	"side":        {"shape option", "Place a port on its parent's `left`, `right`, `top` or `bottom` side. With `auto` (default), inputs face upstream and outputs face downstream."},
+	"marker":      {"shape option", "Draw a port as a `square` (default) or a labeled `tab` across the border. Use `none` to show only the label. An explicitly empty label defaults to `none`."},
 	"src":         {"shape option", "Image URL or file path for `shape: image`. Takes precedence over `icon`."},
 	"fit":         {"shape option", "How an `image` shape fits its box: `contain` (default), `cover`, `fill`, `none`, or `scale-down`."},
 	"position":    {"shape option", "Anchor position for a fitted `image` shape: `center` (default), `top-left`, `top-center`, `top-right`, `center-left`, `center-center`, `center-right`, `bottom-left`, `bottom-center`, or `bottom-right`."},

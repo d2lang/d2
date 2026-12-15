@@ -251,13 +251,13 @@ func sourceFiles(files map[string]string, requestedPath *string) (string, *memfs
 	return path, fs, nil
 }
 
-func Compile(args []js.Value) (interface{}, error) {
+func (api *D2API) Compile(args []js.Value) (interface{}, error) {
 	input, err := parseCompileRequest(args)
 	if err != nil {
 		return nil, err
 	}
 	// Two-phase callers can request an animated target later in render().
-	result, err := input.compile(go2.Pointer(input.Opts.ASCII == nil || !*input.Opts.ASCII))
+	result, err := api.compile(input, go2.Pointer(input.Opts.ASCII == nil || !*input.Opts.ASCII))
 	if err != nil {
 		return nil, err
 	}
@@ -323,7 +323,7 @@ func hasExplicitIconPeriod(board *d2target.Diagram) bool {
 	return false
 }
 
-func RenderSVG(args []js.Value) (interface{}, error) {
+func (api *D2API) RenderSVG(args []js.Value) (interface{}, error) {
 	input, err := parseCompileRequest(args)
 	if err != nil {
 		return nil, err
@@ -337,7 +337,7 @@ func RenderSVG(args []js.Value) (interface{}, error) {
 	} else if input.Opts.AnimateInterval != nil {
 		animateTweens = go2.Pointer(*input.Opts.AnimateInterval > 0)
 	}
-	result, err := input.compile(animateTweens)
+	result, err := api.compile(input, animateTweens)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +385,8 @@ func validateAnimateInterval(interval *int64) error {
 	return nil
 }
 
-func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, error) {
+func (api *D2API) compile(input *CompileRequest, animateTweens *bool) (*CompileResponse, error) {
+	cache := api.layoutCache(input.Opts.LayoutCache)
 	inputPath, fs, err := sourceFiles(input.FS, input.InputPath)
 	if err != nil {
 		return nil, err
@@ -396,6 +397,7 @@ func (input *CompileRequest) compile(animateTweens *bool) (*CompileResponse, err
 		SequenceAppendix: d2lib.SequenceAppendix{Enabled: input.Opts.ForceAppendix},
 		UTF16Pos:         true,
 		LayoutReuse:      true,
+		LayoutCache:      cache,
 		AnimateTweens:    animateTweens,
 		AnimateDuration:  input.Opts.AnimateDuration,
 

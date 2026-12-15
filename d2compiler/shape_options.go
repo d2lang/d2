@@ -55,7 +55,14 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			c.errorf(f.LastRef().AST(), "unknown %s shape option %q (available: %s)", owner, f.Name.ScalarString(), strings.Join(names, ", "))
 			continue
 		}
-		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, f.Primary().Value.ScalarString()) {
+		var value string
+		if f.Primary() != nil {
+			value = f.Primary().Value.ScalarString()
+			if obj.Shape.Value == d2target.ShapePort {
+				value = strings.ToLower(value)
+			}
+		}
+		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, value) {
 			// A glob that sets a diagram style can also reach its frames.
 			// Keep ignoring that style on shapes that do not support it.
 			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && spec.Name == "numbered" && isImplicitShapeOption(entry, f) {
@@ -66,11 +73,20 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			continue
 		}
 		if spec.Name == "numbered" && obj.IsSequenceDiagramV2() {
-			style := d2target.CanonicalSequenceNumbering(f.Primary().Value.ScalarString())
+			style := d2target.CanonicalSequenceNumbering(value)
 			obj.Sequence.Numbered = style != "false"
 			obj.Sequence.NumberStyle = ""
 			if obj.Sequence.Numbered {
 				obj.Sequence.NumberStyle = style
+			}
+			continue
+		}
+		if obj.Shape.Value == d2target.ShapePort {
+			switch spec.Name {
+			case "side":
+				obj.Port.Side = value
+			case "marker":
+				obj.Port.Marker = value
 			}
 			continue
 		}
@@ -79,6 +95,6 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			c.errorf(f.LastRef().AST(), "unsupported %s shape option %q", owner, spec.Name)
 			continue
 		}
-		*flag = f.Primary().Value.ScalarString() == "true"
+		*flag = value == "true"
 	}
 }

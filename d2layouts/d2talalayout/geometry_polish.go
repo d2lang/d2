@@ -112,17 +112,7 @@ func considerGeometryPolish(
 			}
 			return nil
 		}
-		cand.seed = best.seed
-		cand.horizontalSource = best.horizontalSource
-		cand.directionEligible = best.directionEligible
-		cand.staggeredHerd = best.staggeredHerd
-		cand.centeredBranches = best.centeredBranches
-		cand.elasticAllowRelayout = best.elasticAllowRelayout
-		cand.elasticDirected = best.elasticDirected
-		cand.elasticRefineRoutes = best.elasticRefineRoutes
-		cand.elasticTightGaps = best.elasticTightGaps
-		cand.elasticHerdRows = best.elasticHerdRows
-		cand.hierarchyOptions = best.hierarchyOptions
+		cand.inheritPlacement(&best)
 
 		candSnap, snapErr := snapshotElasticQuality(ctx, cand)
 		if snapErr != nil {
@@ -142,7 +132,7 @@ func considerGeometryPolish(
 
 	// Tier 1: Rerouted structural compaction (bounded to compact graphs).
 	if len(best.graph.Nodes) <= 45 && len(best.graph.Edges) <= 65 {
-		polG, polErr := engine.GeometryPolishCandidate(routing.WithElasticMultiPorts(ctx), best.graph, input.graph, best.elasticDirected)
+		polG, polErr := engine.GeometryPolishCandidate(routing.WithElasticMultiPorts(ctx), best.graph, input.graph, best.has(seedElasticDirected))
 		if polErr != nil {
 			if isContextCancelErr(ctx, polErr) {
 				return seedResult{}, polErr

@@ -386,6 +386,11 @@ func (frame packingFrame) score(nodes layoutgraph.Nodes, guard *limits.WorkGuard
 	if err != nil {
 		return packingScore{}, err
 	}
+	return frame.scoreBounds(topLeft, bottomRight, guard)
+}
+
+func (frame packingFrame) scoreBounds(topLeft, bottomRight geo.Point, guard *limits.WorkGuard) (packingScore, error) {
+	var err error
 	width := bottomRight.X - topLeft.X
 	height := bottomRight.Y - topLeft.Y
 	excessArea, footprint := frame.scoreDimensions(width, height)

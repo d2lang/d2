@@ -30,7 +30,7 @@ func TestBestRoutePreservesCancellation(t *testing.T) {
 	target := layoutgraph.NewNode(2, 10, 10)
 	target.TopLeft = geo.NewPoint(100, 0)
 	ctx := &cancelAfterErrChecks{Context: context.Background(), remaining: 1}
-	_, err := router.bestRoute(ctx, source, target, nil, &OVGNode{}, nil, nil, nil)
+	_, err := router.bestRoute(ctx, source, target, nil, &OVGNode{}, nil, nil, nil, nil)
 	requireCanceledAt(t, err, "EdgeRouting")
 }
 

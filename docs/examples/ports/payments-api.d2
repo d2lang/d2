@@ -1,0 +1,122 @@
+# Eight external connections, declared once. Open the API, open the ledger, then follow a refund.
+# d2 --animate-interval 2400 --animate-progress=false payments-api.d2 payments-api.svg
+vars.d2-config: {layout-engine: tala; pad: 28}
+direction: right
+style.fill: "#FFFFFF"
+
+classes: {
+  app: {
+    width: 142
+    height: 54
+    style: {stroke: "#8998B4"; stroke-width: 1; fill: white; font-color: "#1C2D4C"; font-size: 18; border-radius: 9}
+  }
+  box: {
+    style: {fill: white; stroke: "#344971"; stroke-width: 2; font-size: 21; bold: true; font-color: "#142845"; border-radius: 18}
+  }
+  pin: {shape: port; style: {font-size: 16; bold: true}}
+  stage: {
+    width: 140
+    height: 58
+    style: {fill: "#F5F8FF"; stroke: "#96ACD6"; font-color: "#20324E"; font-size: 17; border-radius: 8}
+  }
+  sale: {style: {stroke: "#245CDB"; stroke-width: 2; font-color: "#154BBB"}}
+  refund: {style: {stroke: "#BD471B"; stroke-width: 2; font-color: "#AD370F"}}
+  read: {style: {stroke: "#067C74"; stroke-width: 2; font-color: "#046C62"}}
+}
+web: Checkout {class: app}
+pos: Retail POS {class: app}
+support: Customer care {class: app}
+ops: Finance {class: app}
+ship: Fulfillment {class: app}
+receipt: Receipts {class: app}
+returns: Returns {class: app}
+reports: Payouts {class: app}
+
+payments: Payments API {
+  class: box
+  width: 364
+  height: 426
+  pay: "POST /charges" {class: [pin; sale]}
+  reverse: "POST /refunds" {class: [pin; refund]}
+  report: "GET /balance" {class: [pin; read]}
+  paid: "charge.paid" {class: [pin; sale]}
+  returned: "refund.sent" {class: [pin; refund]}
+  balance: "balance.json" {class: [pin; read]}
+}
+
+web -> payments.pay: {class: sale}
+pos -> payments.pay: {class: sale}
+support -> payments.reverse: {class: refund}
+ops -> payments.report: {class: read}
+payments.paid -> ship: {class: sale}
+payments.paid -> receipt: {class: sale}
+payments.returned -> returns: {class: refund}
+payments.balance -> reports: {class: read}
+
+steps: {
+  inside: {
+    payments: {
+      risk: Fraud check {class: stage; style: {fill: "#E9F0FF"; stroke: "#7099EF"; font-color: "#1E469C"}; left: 0; top: 75}
+      lookup: Find charge {class: stage; style: {fill: "#FFF5EC"; stroke: "#EDAD90"; font-color: "#893815"}; left: 0; top: 202}
+      auth: Verify scope {class: stage; style: {fill: "#E6FAF4"; stroke: "#69BBAC"; font-color: "#07554E"}; left: 0; top: 329}
+      ledger: Ledger {
+        class: box
+        left: 220
+        top: 0
+        width: 222
+        height: 422
+        style: {fill: "#F1F5FB"; stroke: "#9AAECE"; font-size: 19}
+        debit: Debit {class: [pin; sale]}
+        credit: Credit {class: [pin; refund]}
+        read: Query {class: [pin; read]}
+        booked: Posted {class: [pin; sale]}
+        reversed: Reversed {class: [pin; refund]}
+        result: Result {class: [pin; read]}
+      }
+      pay -> risk -> ledger.debit: {class: sale}
+      reverse -> lookup -> ledger.credit: {class: refund}
+      report -> auth -> ledger.read: {class: read}
+      ledger.booked -> paid: {class: sale}
+      ledger.reversed -> returned: {class: refund}
+      ledger.result -> balance: {class: read}
+    }
+  }
+  journal: {
+    payments.ledger: {
+      post: Capture {class: stage; left: 0; top: 0}
+      cancel: Reversal {class: stage; left: 0; top: 127}
+      sum: Sum entries {class: stage; left: 0; top: 254}
+      debit -> post -> booked: {class: sale}
+      credit -> cancel -> reversed: {class: refund}
+      read -> sum -> result: {class: read}
+    }
+  }
+  trace: {
+    # Reduce the contrast of the unrelated paths.
+    classes.sale.style.opacity: 0.25
+    classes.read.style.opacity: 0.25
+    web.style.opacity: 0.22
+    pos.style.opacity: 0.22
+    ship.style.opacity: 0.22
+    receipt.style.opacity: 0.22
+    ops.style.opacity: 0.22
+    reports.style.opacity: 0.22
+    payments: {
+      risk.style.opacity: 0.22
+      auth.style.opacity: 0.22
+      ledger.post.style.opacity: 0.22
+      ledger.sum.style.opacity: 0.22
+    }
+    (support -> payments.reverse)[0].style.animated: true
+    payments: {
+      (reverse -> lookup)[0].style.animated: true
+      (lookup -> ledger.credit)[0].style.animated: true
+      ledger: {
+        (credit -> cancel)[0].style.animated: true
+        (cancel -> reversed)[0].style.animated: true
+      }
+      (ledger.reversed -> returned)[0].style.animated: true
+    }
+    (payments.returned -> returns)[0].style.animated: true
+  }
+}

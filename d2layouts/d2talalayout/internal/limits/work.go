@@ -144,14 +144,17 @@ func (guard *WorkGuard) Release() {
 	workGuardPool.Put(guard)
 }
 
-// Step charges one work unit.
+// Step charges one work unit. Share the check across the hundreds of
+// loops that call it. Inlining the check in every caller adds about
+// 120 KiB to the amd64 release binary.
 //
-// The fast path returns nil exactly when the charged unit is within the limit
-// and is not a polling boundary: both strides are powers of two, so
-// used&strideMask != 0 is used%stride != 0 for every int64 (including the
-// wrapped negative values a saturated guard could reach). Every other case
-// takes the original sequence in stepSlow.
-func (guard *WorkGuard) Step() error {
+//go:noinline
+func (guard *WorkGuard) Step() error { return guard.StepInline() }
+
+// StepInline is Step for the innermost loops in graph validation and
+// drawing evaluation. Both strides are powers of two, so used&strideMask
+// detects polling boundaries even after signed overflow.
+func (guard *WorkGuard) StepInline() error {
 	guard.used++
 	if guard.used&guard.strideMask == 0 || guard.used > guard.limit {
 		return guard.stepSlow()

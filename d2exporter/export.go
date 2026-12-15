@@ -259,12 +259,12 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 			return
 		}
 		if theme.SpecialRules.OuterContainerDoubleBorder {
-			if obj.Level() == 1 && len(obj.ChildrenArray) > 0 {
+			if obj.Level() == 1 && obj.IsContainer() {
 				shape.DoubleBorder = true
 			}
 		}
 		if theme.SpecialRules.ContainerDots {
-			if len(obj.ChildrenArray) > 0 {
+			if obj.IsContainer() {
 				shape.FillPattern = "dots"
 			}
 		} else if theme.SpecialRules.AllPaper {
@@ -273,7 +273,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 		if theme.SpecialRules.Mono {
 			shape.FontFamily = "mono"
 		}
-		if theme.SpecialRules.C4 && len(obj.ChildrenArray) > 0 {
+		if theme.SpecialRules.C4 && obj.IsContainer() {
 			if obj.Style.Fill == nil {
 				shape.Fill = "transparent"
 			}
@@ -287,7 +287,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 				shape.Color = color.N1
 			}
 		}
-		if theme.SpecialRules.C4 && obj.Level() == 1 && len(obj.ChildrenArray) == 0 &&
+		if theme.SpecialRules.C4 && obj.Level() == 1 && !obj.IsContainer() &&
 			obj.Shape.Value != d2target.ShapePerson && obj.Shape.Value != d2target.ShapeC4Person {
 			if obj.Style.Fill == nil {
 				shape.Fill = color.B6
@@ -304,7 +304,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 				shape.Stroke = color.B1
 			}
 		}
-		if theme.SpecialRules.C4 && obj.Level() > 1 && len(obj.ChildrenArray) == 0 &&
+		if theme.SpecialRules.C4 && obj.Level() > 1 && !obj.IsContainer() &&
 			obj.Shape.Value != d2target.ShapePerson && obj.Shape.Value != d2target.ShapeC4Person {
 			if obj.Style.Fill == nil {
 				shape.Fill = color.B4
@@ -375,6 +375,37 @@ func applyStyles(shape *d2target.Shape, obj *d2graph.Object) {
 
 func usesSyntaxHighlighting(language string) bool {
 	return language != "" && language != "latex" && language != "markdown"
+}
+
+// A port keeps its own ID and connection endpoints. Its box and caption have
+// already been placed on the owner's boundary, so all renderers can use the
+// ordinary rectangle or text primitives, including a zero-size bare anchor.
+func applyPort(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Theme) {
+	shape.PortMarker = "square"
+	if obj.Port != nil && obj.Port.Marker != "" {
+		shape.PortMarker = obj.Port.Marker
+	}
+	shape.SetType(d2target.ShapeRectangle)
+	if shape.PortMarker == "tab" {
+		shape.BorderRadius = 6
+		if theme == nil || !theme.SpecialRules.C4 {
+			shape.Fill = color.B5
+		}
+		return
+	}
+	if shape.PortMarker == "none" {
+		shape.SetType(d2target.ShapeText)
+		shape.Fill, shape.Stroke = "transparent", "transparent"
+	} else {
+		shape.BorderRadius = 2
+		shape.Fill = color.N7
+	}
+	// These captions sit on the owner's fill, unlike text inside a tab.
+	if obj.Parent.Style.FontColor != nil {
+		shape.Color = obj.Parent.Style.FontColor.Value
+	} else if theme != nil && theme.SpecialRules.C4 && obj.Parent.IsContainer() {
+		shape.Color = color.N1
+	}
 }
 
 func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
@@ -497,23 +528,37 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 
 	applyStyles(shape, obj)
 	applyTheme(shape, obj, g.Theme)
-	if g.Theme != nil && g.Theme.SpecialRules.NoCornerRadius && obj.Style.BorderRadius == nil {
-		shape.BorderRadius = 0
-	}
 	if g.Theme != nil && ((g.Theme.SpecialRules.OuterContainerDoubleBorder && obj.Level() == 1 && obj.IsContainer()) || g.Theme.SpecialRules.C4) {
 		shape.StrokeOpacity = 0
 	}
 	shape.Color = text.GetColor(shape.Italic)
 	if g.Theme != nil && g.Theme.SpecialRules.C4 {
 		if obj.Style.FontColor == nil {
-			if len(obj.ChildrenArray) > 0 {
+			if obj.IsContainer() {
 				shape.Color = color.N1
 			} else {
 				shape.Color = color.N7
 			}
 		}
 	}
+	if obj.Shape.Value == d2target.ShapePort {
+		applyPort(shape, obj, g.Theme)
+	}
+	if g.Theme != nil && g.Theme.SpecialRules.NoCornerRadius && obj.Style.BorderRadius == nil {
+		shape.BorderRadius = 0
+	}
 	applyStyles(shape, obj)
+	if obj.Shape.Value == d2target.ShapePort && shape.PortMarker == "none" {
+		shape.Fill, shape.Stroke = "transparent", "transparent"
+		shape.StrokeWidth = 0
+		shape.StrokeDash = 0
+		shape.BorderRadius = 0
+		shape.Shadow = false
+		shape.DoubleBorder = false
+		shape.ThreeDee = false
+		shape.Multiple = false
+		shape.FillPattern = ""
+	}
 
 	switch strings.ToLower(obj.Shape.Value) {
 	case d2target.ShapeClass:
@@ -633,6 +678,24 @@ func toPrettyLink(g *d2graph.Graph, link string) string {
 	return link
 }
 
+// Re-sample a moving host at the same fraction of its painted path.
+// Long runs and tight bends need not move by the same amount.
+func attachmentOffset(host *d2graph.Edge, at float64, theme *d2themes.Theme) geo.Point {
+	if host.Src.MotionOffset == nil && host.Dst.MotionOffset == nil {
+		return geo.Point{}
+	}
+	moved := ToConnection(host, theme)
+	path := moved.EndpointMotionPath(host.EndpointStrokeWidths())
+	q := path.PointAt(at * path.Length())
+	static, src, dst := *host, *host.Src, *host.Dst
+	src.MotionOffset, dst.MotionOffset = nil, nil
+	static.Src, static.Dst = &src, &dst
+	base := ToConnection(&static, theme)
+	path = base.EndpointMotionPath(host.EndpointStrokeWidths())
+	p := path.PointAt(at * path.Length())
+	return geo.Point{X: q.X - p.X, Y: q.Y - p.Y}
+}
+
 // ToConnection builds the render-target representation of a routed edge.
 func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection {
 	connection := d2target.BaseConnection()
@@ -655,8 +718,18 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	connection.SequenceEndpointSide = edge.SequenceEndpointSide
 	connection.SequenceLabelOffsetY = edge.SequenceLabelOffsetY
 	connection.ID = edge.AbsID()
+	connection.SrcIsConnection = edge.SrcEdge != nil
+	connection.DstIsConnection = edge.DstEdge != nil
 	connection.Classes = edge.Classes
 	connection.ZIndex = edge.ZIndex
+	// Keep even a forward reference above its host. Otherwise the host
+	// stroke would run through the middle of a hollow circle.
+	if edge.SrcEdge != nil {
+		connection.ZIndex = max(connection.ZIndex, edge.SrcEdge.ZIndex+1)
+	}
+	if edge.DstEdge != nil {
+		connection.ZIndex = max(connection.ZIndex, edge.DstEdge.ZIndex+1)
+	}
 	text := edge.Text()
 
 	connection.SrcArrow, connection.DstArrow = edge.Arrowheads()
@@ -771,6 +844,12 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 	if edge.Dst.MotionOffset != nil {
 		to = *edge.Dst.MotionOffset
+	}
+	if edge.SrcEdge != nil {
+		from = attachmentOffset(edge.SrcEdge, edge.SrcEdgePosition, theme)
+	}
+	if edge.DstEdge != nil {
+		to = attachmentOffset(edge.DstEdge, edge.DstEdgePosition, theme)
 	}
 	route := edge.Route
 	if connection.SequenceRole == "divider" && len(route) == 2 {

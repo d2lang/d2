@@ -16,7 +16,7 @@ func TestSeedSketchAndContainment(t *testing.T) {
 	g.Edges[1].IsInvisible = true
 	e := g.Connect(g.Edges[0].From, g.Edges[1].From)
 	e.Points = geo.Route{geo.NewPoint(140, 100), geo.NewPoint(170, 100), geo.NewPoint(170, 580), geo.NewPoint(140, 580)}
-	s := sketchSeed(seedResult{graph: g, staggeredHerd: true}, -7)
+	s := sketchSeed(seedResult{graph: g, flags: seedStaggeredHerd}, -7)
 	if s.internalBends != 2 || s.externalBends != 4 || !s.staggered || s.seed != -7 {
 		t.Fatalf("unexpected seed summary %+v", s)
 	}

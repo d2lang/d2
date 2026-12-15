@@ -22,7 +22,7 @@ func considerLoopClearance(ctx context.Context, input seedInput, incumbent seedR
 			if err != nil || before.LoopConflicts == 0 {
 				return incumbent, err
 			}
-			options := incumbent.hierarchyOptions
+			options := incumbent.hierarchyTrialOptions()
 			options.Seed = incumbent.seed
 			options.LoopClearance = true
 			graph, err := engine.Layout(ctx, input.graph, options)
@@ -35,7 +35,7 @@ func considerLoopClearance(ctx context.Context, input seedInput, incumbent seedR
 			}
 			candidate, err := evaluateSeedResult(ctx, input, graph)
 			candidate.seed = incumbent.seed
-			candidate.hierarchyOptions = options
+			candidate.hierarchyOptions = &options
 			return candidate, err
 		})
 	}

@@ -30,6 +30,9 @@ type GraphRouteOptions struct {
 	RoutesPreviouslyCompleted bool
 	Observer                  SubgraphRouteObserver
 	CompletionObserver        RouteCompletionObserver
+	// RecycleOVG permits reuse after SubgraphRouted. The observer must
+	// retain neither the graph nor any of its nodes, points, or edges.
+	RecycleOVG bool
 }
 
 // RouteGraph runs the complete graph-routing stage. The returned boolean is
@@ -119,7 +122,11 @@ func RouteGraphWithWorkLimit(ctx context.Context, graph *layoutgraph.Graph, opti
 		if err := guard.add(uint64(len(subgraphs))); err != nil {
 			return err
 		}
-		for _, subgraph := range subgraphs {
+		last := len(subgraphs) - 1
+		for last >= 0 && len(subgraphs[last].Edges) == 0 {
+			last--
+		}
+		for i, subgraph := range subgraphs {
 			if err := guard.step(); err != nil {
 				return err
 			}
@@ -179,6 +186,9 @@ func RouteGraphWithWorkLimit(ctx context.Context, graph *layoutgraph.Graph, opti
 				return err
 			}
 			subgraph.ComputeCellSize()
+			if i == last {
+				ovgGuard.tailUnits = restorationUnits(graph, subgraphs, i)
+			}
 			ovg, routeErr := routeEdgesWithResourceGuards(routingCtx, subgraph, nodesInBoundingBox, ovgGuard, maxRouteSearchWorkUnits)
 			if routeErr != nil {
 				return routeErr
@@ -192,6 +202,9 @@ func RouteGraphWithWorkLimit(ctx context.Context, graph *layoutgraph.Graph, opti
 				if err := options.Observer.SubgraphRouted(ovg); err != nil {
 					return err
 				}
+			}
+			if options.RecycleOVG {
+				ovg.recycle()
 			}
 		}
 
@@ -260,4 +273,28 @@ func RouteGraphWithWorkLimit(ctx context.Context, graph *layoutgraph.Graph, opti
 		return nil
 	})
 	return routingComplete, err
+}
+
+// After the last routed component, charge one step after routing, one
+// for each remaining empty component and at most one per ownership
+// reference. The restoration walk expands each node at most once.
+func restorationUnits(g *layoutgraph.Graph, parts []*layoutgraph.Graph, at int) uint64 {
+	units := uint64(len(parts) - at)
+	for _, part := range parts {
+		units += uint64(len(part.Nodes))
+	}
+	for _, children := range g.Containers {
+		units += uint64(len(children))
+	}
+	for _, c := range g.Clusters {
+		if c != nil {
+			units += uint64(len(c.Nodes))
+		}
+	}
+	for _, s := range g.Sequences {
+		if s != nil {
+			units += uint64(len(s.Nodes))
+		}
+	}
+	return units
 }

@@ -36,6 +36,14 @@ func CanonicalSequenceNumbering(value string) string {
 }
 
 var shapeOptionSchemas = map[string][]ShapeOption{
+	ShapePort: {
+		{Name: "side", Detail: "Attach the port to this side of its owner", Values: &ShapeOptionValues{
+			Type: "port side", Allowed: []string{"auto", "left", "right", "top", "bottom"}, Default: "auto",
+		}},
+		{Name: "marker", Detail: "Draw a marker where connections meet the port", Values: &ShapeOptionValues{
+			Type: "port marker", Allowed: []string{"square", "tab", "none"}, Default: "square",
+		}},
+	},
 	ShapeSequenceDiagramV2: {
 		{Name: "numbered", Detail: "Number sequence messages (default paired)", Values: &sequenceNumberOption},
 		{Name: "mirrored", Detail: "Repeat actors at the bottom of the sequence", Values: &boolShapeOption},
@@ -47,6 +55,16 @@ var shapeOptionSchemas = map[string][]ShapeOption{
 	ShapeHierarchy: {
 		{Name: "orthogonal", Detail: "Route hierarchy connections orthogonally", Values: &defaultTrueBoolShapeOption},
 	},
+}
+
+// CanHavePorts reports whether a shape supports named ports on its boundary.
+// The compiler separately checks the enclosing scope (board, sequence, etc.).
+func CanHavePorts(shape string) bool {
+	switch CanonicalShape(shape) {
+	case "", ShapeRectangle, ShapeSquare, ShapeDiamond, ShapeHierarchy:
+		return true
+	}
+	return false
 }
 
 // ShapeOptions returns the registered scalar options in completion order.

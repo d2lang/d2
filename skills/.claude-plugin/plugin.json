@@ -1,0 +1,23 @@
+{
+  "name": "d2",
+  "displayName": "D2",
+  "version": "0.11.0",
+  "description": "Write, check, render, and animate D2 diagrams with the official D2 skill and the D2 MCP server.",
+  "author": {
+    "name": "D2",
+    "url": "https://d2lang.com"
+  },
+  "homepage": "https://d2lang.com/tour/mcp/",
+  "repository": "https://github.com/d2lang/d2",
+  "license": "MPL-2.0",
+  "keywords": ["d2", "diagrams", "diagram-as-code", "architecture", "mcp"],
+  "documentationUrl": "https://d2lang.com/tour/mcp/",
+  "supportUrl": "https://github.com/d2lang/d2/issues",
+  "skills": "./",
+  "mcpServers": {
+    "d2": {
+      "command": "uvx",
+      "args": ["d2lang==0.11.0", "mcp"]
+    }
+  }
+}

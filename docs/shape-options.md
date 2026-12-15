@@ -33,6 +33,74 @@ ordered list of columns, such as `shape.primary-key: [tenant_id; project_id]`.
 See the [image sizing example](examples/image-shape-options/diagram.d2) and
 the [composite primary key example](examples/composite-primary-keys.d2).
 
+## Named ports
+
+[Explore the examples](examples/ports/README.md) covering a nested API, a synthesizer patch, a switch fabric, a live broadcast and a stereo camera processor.
+
+A port gives a connection a stable address on the boundary of its parent.
+The same port can receive several connections and continue a path inside the
+parent. Both callers below reach the same REST endpoint.
+
+```d2
+direction: right
+Orders: {
+  REST.shape: port
+  created.shape: port
+  REST -> API -> created
+}
+Web -> Orders.REST
+Mobile -> Orders.REST
+Orders.created -> Queue
+```
+
+Remove the line with `API` to show only the interface. All three external
+connections keep their addresses. The [Orders example](examples/ports/orders.d2)
+adds a second input and a database.
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `shape.side` | `auto`, `left`, `right`, `top`, `bottom` | `auto` |
+| `shape.marker` | `square`, `tab`, `none` | `square`, or `none` for an explicitly empty label |
+
+Automatic inputs face upstream and outputs face downstream. With
+`direction: right`, inputs are on the left. With no direction, the flow is
+down. An edge from a port to a child counts as an input to the parent.
+Ties and unconnected ports use the output side. Ports on each side keep
+declaration order, including [unconnected sockets](examples/ports/switches.d2).
+
+Use `charge.shape: port {side: left; marker: tab}` to put a label across the
+border. Use `marker: none` to keep a caption without the square. An empty
+label, as in `yes: "" {shape: port {side: right}}`, makes an invisible
+[anchor on a decision](examples/ports/decision.d2). An explicit marker can
+still draw a socket with no caption.
+
+Rectangles, squares, diamonds and hierarchy shapes can own ports. Ports are
+leaf endpoints. Their marker and label determine their size, and their side
+determines their placement. They cannot have children or icons, or use
+`near`, `top`, `left`, `width`, `height` or `label.near`. Sequence diagrams
+and SQL column references keep their own endpoint syntax.
+
+### Layout and tooling
+
+TALA, Dagre and ELK place the owning shapes. D2 then places the ports on
+their boundaries and routes the connections. A wire to a child uses the
+inner face. A wire from outside uses the outer face. Wires sharing a port
+can share a segment. Crossings can still occur, particularly with fixed
+positions or many connections. When setting `left` and `top` yourself,
+leave room between boxes for the outer halves of tabs and for turns.
+
+Go callers should use `d2lib.Compile` so the nested layout pass runs.
+Calling a layout engine directly skips port placement. In D2.js, the
+compiled graph retains the declared options in `attributes.port`, including
+`side: "auto"`. The rendered diagram uses `portMarker` on each port shape.
+Connections refer to the port's full ID in both directions.
+
+When editing a connection, type the owner's name followed by a dot to get
+suggestions for ports declared directly in the current file. The compiler
+also resolves ports supplied by classes, globs and imports.
+
+## Option resolution
+
 Each shape defines its keys and accepted values. The compiler checks options
 against the object’s resolved shape, including a shape supplied by a class.
 A typo on a sequence diagram or message frame reports the available keys.

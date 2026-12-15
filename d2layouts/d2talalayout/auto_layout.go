@@ -245,7 +245,7 @@ func selectAutomaticLayout(ctx context.Context, src *d2graph.Graph, input seedIn
 	return refineSeedResult(ctx, best, func() (seedResult, error) {
 		// Geometry-only passes can retain the earlier score and metrics.
 		original := best
-		original.hasMetrics = false
+		original.flags &^= seedHasMetrics
 		b, err := measureAlternative(ctx, original)
 		if err != nil {
 			return best, err

@@ -110,12 +110,12 @@ func considerFlexibleRanks(ctx context.Context, input seedInput, incumbent seedR
 			if err != nil {
 				return best, err
 			}
-			selected.seed, selected.hierarchyOptions = opts.Seed, opts
+			selected.seed, selected.hierarchyOptions = opts.Seed, &opts
 			before, beforeBacktrack, long = after, backtrack, hasLong
 			return selected, nil
 		})
 	}
-	opts := incumbent.hierarchyOptions
+	opts := incumbent.hierarchyTrialOptions()
 	opts.Seed = incumbent.seed
 	best := incumbent
 	if canReorder && before.InteriorCrossings > 0 {

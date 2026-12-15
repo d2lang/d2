@@ -27,7 +27,7 @@ func TestMCPGuide(t *testing.T) {
 		topic, title string
 		contains     []string
 	}{
-		{"", "guide", []string{"## House style"}},
+		{"", "guide", []string{"## House style", "submit.shape: port", "orders.submit", "shape.marker"}},
 		{"reference", "reference", []string{"cylinder", "stroke-width", "top-center", "tala", "\n0 Neutral Default\n", "animate-progress", "animate-progress-color"}},
 	} {
 		t.Run(tc.title, func(t *testing.T) {

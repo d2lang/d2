@@ -984,7 +984,7 @@ func assignDenseCrossCoords(
 		if err != nil {
 			return nil, err
 		}
-		solved, _, err := problem.solve(initialX, optGuard, false)
+		solved, _, _, err := problem.solve(initialX, optGuard, false)
 		if err != nil {
 			return nil, err
 		}

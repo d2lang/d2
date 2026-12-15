@@ -3,9 +3,9 @@ package hierarchy
 import (
 	"context"
 	"math"
-	"math/rand"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
@@ -134,7 +134,7 @@ func PlaceMatchedBranches(ctx context.Context, g *layoutgraph.Graph, headers map
 	if m == nil {
 		return false, false, nil
 	}
-	p := nestedPlacement{g: g, guard: guard, random: rand.New(rand.NewSource(0)), headers: headers}
+	p := nestedPlacement{g: g, guard: guard, random: lazyrand.New(0), headers: headers}
 	ok, err := p.rebuild(ctx, nil, geo.Bottom)
 	if !ok || err != nil {
 		return false, false, err

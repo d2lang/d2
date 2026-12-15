@@ -60,6 +60,7 @@ func nudgeChannelsGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 		if err != nil {
 			return err
 		}
+		defer snapshot.release()
 		closed, err := channelInventoryIsClosed(g, snapshot, guard)
 		if err != nil {
 			return err
@@ -116,7 +117,7 @@ func nudgeChannelsGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 // Route-stage snapshots can reach owners outside the graph's direct slices.
 // Such owners are not obstacles in this bounded model, so do not risk moving
 // an uninspected route or node through an aliased point.
-func channelInventoryIsClosed(g *layoutgraph.Graph, snapshot routeMutationSnapshot, guard *routeWorkGuard) (bool, error) {
+func channelInventoryIsClosed(g *layoutgraph.Graph, snapshot *routeMutationSnapshot, guard *routeWorkGuard) (bool, error) {
 	nodes := make(map[*layoutgraph.Node]bool, len(g.Nodes))
 	edges := make(map[*layoutgraph.Edge]bool, len(g.Edges))
 	for _, n := range g.Nodes {

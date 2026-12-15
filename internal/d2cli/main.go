@@ -731,8 +731,8 @@ type videoOptions struct {
 	quality  videoQuality
 }
 
-func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, renderOptions *d2svg.RenderOpts, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, animateIntervalFlag, animateDurationFlag *int64, video videoOptions, inputPath, outputPath string, boardPath []string, noChildren, bundle bool, forceAppendixFlag *bool, ext exportExtension, asciiMode string, watchURLPath *string) (_ []byte, written bool, _ error) {
-	wantPreview := watchURLPath != nil
+func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, renderOptions *d2svg.RenderOpts, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, animateIntervalFlag, animateDurationFlag *int64, video videoOptions, inputPath, outputPath string, boardPath []string, noChildren, bundle bool, forceAppendixFlag *bool, ext exportExtension, asciiMode string, watch *watchPreview) (_ []byte, written bool, _ error) {
+	wantPreview := watch != nil
 
 	start := time.Now()
 	input, err := ms.ReadPath(inputPath)
@@ -794,6 +794,9 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	defer cancel()
 
 	applyRenderOptsToCompile(opts, renderOptions)
+	if watch != nil {
+		opts.LayoutCache = &watch.layout
+	}
 	rootDiagram, g, err := d2lib.Compile(ctx, string(input), opts)
 	if err != nil {
 		return nil, false, err
@@ -1046,8 +1049,8 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 
 		var boards [][]byte
 		var selection *boardOutputPreview
-		if watchURLPath != nil && *watchURLPath != "" {
-			selection = &boardOutputPreview{path: watchBoardOutput(*watchURLPath, outputPath, linkToOutput)}
+		if watch != nil && watch.path != "" {
+			selection = &boardOutputPreview{path: watchBoardOutput(watch.path, outputPath, linkToOutput)}
 		}
 		var outputWritten bool
 		if !noChildren {
@@ -1084,7 +1087,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		}
 		if selection != nil {
 			if !selection.found {
-				return nil, true, fmt.Errorf("preview board %q not found", *watchURLPath)
+				return nil, true, fmt.Errorf("preview board %q not found", watch.path)
 			}
 			return selection.data, true, nil
 		}

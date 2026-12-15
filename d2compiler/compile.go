@@ -429,6 +429,10 @@ func (c *compiler) compileLegend(g *d2graph.Graph, m *d2ir.Map) {
 	}
 
 	for _, edge := range legendGraph.Edges {
+		if edge.IsBranch() {
+			c.errorf(edge.GetAstEdge(), "connection endpoints are not supported in legends")
+			continue
+		}
 		if c.stopped() {
 			return
 		}
@@ -591,6 +595,7 @@ type pendingSequenceEdge struct {
 }
 
 type compiler struct {
+	connections         map[string]connectionFamily
 	sequenceEdges       []pendingSequenceEdge
 	sequenceNoteSources map[*d2graph.Object]sequenceNoteSource
 	sequenceNoteClears  map[*d2graph.Object]*d2ir.Map
@@ -666,6 +671,16 @@ func (c *compiler) errorf(n d2ast.Node, f string, v ...interface{}) {
 }
 
 func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
+	// Only index the subtree of a map containing a connection endpoint.
+	// Every path in a resolved IR edge is relative to this map.
+	if c.connections == nil && slices.ContainsFunc(m.Edges, func(e *d2ir.Edge) bool { return e.ID.HasEdgeEndpoint() }) {
+		c.connections = make(map[string]connectionFamily)
+		first := len(obj.Graph.Edges)
+		defer func() {
+			restoreUnreferencedMembers(obj.Graph.Edges[first:])
+			c.connections = nil
+		}()
+	}
 	var shapeOptions []shapeOptionEntry
 	imageIconStyle := obj.IconStyle
 	c.compileMapFields(obj, m, &shapeOptions, &imageIconStyle)
@@ -696,6 +711,9 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		obj.Hierarchy = &d2graph.HierarchyOptions{Orthogonal: true}
 	}
 	switch obj.Shape.Value {
+	case d2target.ShapePort:
+		c.compilePort(obj, m, shapeOptions)
+		shapeOptions = nil
 	case d2target.ShapeImage:
 		obj.IconStyle = imageIconStyle
 		if len(shapeOptions) != 0 {
@@ -718,11 +736,14 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		return
 	}
 
+	var branches []*d2ir.Edge
 	for _, e := range m.Edges {
 		if c.stopped() {
 			return
 		}
-		if e.SequenceKey != nil {
+		if e.ID.HasEdgeEndpoint() {
+			branches = append(branches, e)
+		} else if e.SequenceKey != nil {
 			c.sequenceEdges = append(c.sequenceEdges, pendingSequenceEdge{obj, e})
 		} else {
 			c.compileEdge(obj, e)
@@ -734,6 +755,10 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 			c.compileEdge(pending.scope, pending.edge)
 		}
 		c.sequenceEdges = nil
+	}
+	// A host can be declared after the branch or brought in by a spread.
+	for _, e := range branches {
+		c.compileEdge(obj, e)
 	}
 }
 
@@ -1387,6 +1412,10 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		c.compileLabel(attrs, f)
 		c.compilePosition(attrs, f, obj)
 	case "shape":
+		if attrs != &obj.Attributes && d2target.CanonicalShape(scalar.ScalarString()) == d2target.ShapePort {
+			c.errorf(scalar, "connections and arrowheads cannot be ports")
+			return
+		}
 		c.compileShape(attrs, f)
 	case "near":
 		nearKey, err := d2parser.ParseKey(scalar.ScalarString())
@@ -1746,10 +1775,25 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 	if c.stopped() {
 		return
 	}
-	edge, err := obj.Connect(e.ID.SrcPath, e.ID.DstPath, e.ID.SrcArrow, e.ID.DstArrow, "")
+	var edge *d2graph.Edge
+	var err error
+	if e.ID.HasEdgeEndpoint() {
+		edge, err = c.connectBranch(obj, e)
+	} else {
+		edge, err = obj.Connect(e.ID.SrcPath, e.ID.DstPath, e.ID.SrcArrow, e.ID.DstArrow, "")
+	}
 	if err != nil {
 		c.errorf(e.References[0].AST(), err.Error())
 		return
+	}
+	if edge == nil {
+		return
+	}
+	if c.connections != nil && e.SequenceKey == nil {
+		keepMemberAddress(obj, e.ID, edge)
+		if !edge.IsBranch() {
+			c.registerConnection(obj, e.ID, edge)
+		}
 	}
 	if c.authored != nil && obj.Shape.Value == d2target.ShapeClass {
 		c.warnGenericMethodEdge(e)
@@ -2268,6 +2312,14 @@ func (c *compiler) validateNear(g *d2graph.Graph) {
 			nearObj, isKey := obj.NearTarget()
 			_, isConst := d2ast.NearConstants[d2graph.Key(obj.NearKey)[0]]
 			if isKey {
+				if nearObj.Port != nil {
+					if c.isImplicitNear(&obj.Attributes) {
+						obj.NearKey = nil
+					} else {
+						c.errorf(obj.NearKey, "near cannot target a port, use its parent shape")
+					}
+					continue
+				}
 				// Doesn't make sense to set near to an ancestor or descendant
 				nearIsAncestor := false
 				for curr := obj; curr != nil; curr = curr.Parent {
@@ -2449,6 +2501,10 @@ func (c *compiler) validateEdges(g *d2graph.Graph) {
 	for _, edge := range g.Edges {
 		if c.stopped() {
 			return
+		}
+		if edge.IsBranch() && (edge.Src.OuterSequenceDiagram() != nil || edge.Dst.OuterSequenceDiagram() != nil) {
+			c.errorf(edge.GetAstEdge(), sequenceBranchError)
+			continue
 		}
 		if !c.hasPendingLinkLabel(edge) {
 			c.validateEdgeIconPosition(edge)

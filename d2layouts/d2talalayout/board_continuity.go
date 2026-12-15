@@ -11,6 +11,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -176,8 +177,8 @@ func boardLeafSupported(g *d2graph.Graph) bool {
 			float64(n.LabelDimensions.Width) > n.Width || float64(n.LabelDimensions.Height) > n.Height {
 			return false
 		}
-		if unpaintedBody(n, g) {
-			_, alpha := paintAlphaRange(n.Style.FontColor)
+		if talapaint.UnpaintedBody(n, g) {
+			_, alpha := talapaint.AlphaRange(n.Style.FontColor)
 			if alpha == 0 || strings.TrimSpace(n.Label.Value) == "" {
 				return false
 			}
@@ -191,7 +192,7 @@ func boardLeafSupported(g *d2graph.Graph) bool {
 		if e.Style.StrokeWidth != nil && e.Style.StrokeWidth.TweenOffset != 0 {
 			return false
 		}
-		if _, alpha := paintAlphaRange(e.Style.Stroke); alpha == 0 {
+		if _, alpha := talapaint.AlphaRange(e.Style.Stroke); alpha == 0 {
 			return false
 		}
 	}
