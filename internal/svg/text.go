@@ -9,9 +9,18 @@ import (
 )
 
 func EscapeText(text string) string {
-	buf := new(bytes.Buffer)
-	_ = xml.EscapeText(buf, []byte(text))
-	return buf.String()
+	// Most attributes are coordinates, class names or path data. Return
+	// that printable ASCII unchanged. Let encoding/xml handle all other
+	// cases, including replacement of malformed UTF-8 and control bytes.
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c < ' ' || c >= utf8.RuneSelf || c == '&' || c == '<' || c == '>' || c == '"' || c == '\'' {
+			var buf bytes.Buffer
+			_ = xml.EscapeText(&buf, []byte(text))
+			return buf.String()
+		}
+	}
+	return text
 }
 
 // EscapeAttribute escapes a value for use in a double-quoted XML attribute.
