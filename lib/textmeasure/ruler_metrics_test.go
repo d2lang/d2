@@ -2,6 +2,7 @@ package textmeasure
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"unicode"
 	"unicode/utf8"
@@ -117,6 +118,7 @@ func TestRulerMetricsMatchLegacy(t *testing.T) {
 						r.LineHeightFactor = lineHeight
 						r.boundsWithDot = withDot
 						old := *r
+						old.bounds = nil
 						old.buf = append([]byte(nil), r.buf...)
 						for _, text := range []string{"", "AVATAR To. Wjgy", " \t  ", "first\nsecond\n\nthird", "reset\rtext\tend", "aé界🙂e\u0301", string([]byte{0xff, 'A', 0xc3})} {
 							gotW, gotH := r.MeasurePrecise(spec, text)
@@ -163,5 +165,57 @@ func TestDrawRuneMetricsMatchLegacy(t *testing.T) {
 	_, _, bounds, returned := a.DrawRune('A', 'B', dot)
 	if !sameRect(bounds, newRect()) || returned != dot || *dot != (geo.Point{X: 1, Y: 2}) {
 		t.Fatal("missing replacement glyph changed")
+	}
+}
+
+func TestAtlasLookupMatchesGlyphMap(t *testing.T) {
+	data, _ := d2fonts.LookupFace(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR))
+	parsed, err := parseFont(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	face := parsed.newFace(16)
+	for _, a := range []*atlas{
+		newAtlas(face, []rune{' ', 'A', 'é'}),
+		parsed.sharedAtlas(face, 16),
+		parsed.sharedAtlas(face, 16),
+		{mapping: map[rune]glyph{'z': {frame: newRect()}}},
+	} {
+		check := func(r rune) {
+			t.Helper()
+			want, ok := a.mapping[r]
+			if a.contains(r) != ok || a.glyph(r) != want {
+				t.Fatalf("glyph lookup disagrees with mapping for %U", r)
+			}
+		}
+		for r := rune(-1); r < utf8.RuneSelf; r++ {
+			check(r)
+		}
+		check('é')
+		check('界')
+		check(unicode.ReplacementChar)
+	}
+}
+
+func TestDrawBufKeepsIncompleteRune(t *testing.T) {
+	r, err := NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	font := d2fonts.SourceSansPro.Font(16, d2fonts.FONT_STYLE_REGULAR)
+	prefix := strings.Repeat("abc", 24000)
+	r.MeasurePrecise(font, prefix+"\xe7\x95")
+	if string(r.buf) != "\xe7\x95" || cap(r.buf) >= len(prefix) {
+		t.Fatalf("retained %d bytes for suffix %q", cap(r.buf), r.buf)
+	}
+	r.buf = append(r.buf, 0x8c)
+	r.drawBuf(font)
+	dot := *r.Dot
+	if r.prevR != '界' || len(r.buf) != 0 {
+		t.Fatal("did not complete the split rune")
+	}
+	r.MeasurePrecise(font, prefix+"界")
+	if *r.Dot != dot {
+		t.Fatalf("split and complete runs ended at different positions: %v, %v", dot, *r.Dot)
 	}
 }

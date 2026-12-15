@@ -297,11 +297,23 @@ func (t *Ruler) cssNormalLineHeight(fontSpec d2fonts.Font, size float64) (float6
 	return math.Round(float64(metrics.Height) / 64), true
 }
 
+func hasMultibyte(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *Ruler) scaleUnicode(w float64, font d2fonts.Font, s string) float64 {
 	// Keep D2's established approximation for ordinary labels. Native
 	// Markdown has a separate CSS fallback path below; changing this function
 	// would resize unrelated diagrams that happen to contain Unicode text.
-	if uniseg.GraphemeClusterCount(s) != len(s) {
+	// Measure normalizes carriage returns and invalid UTF-8 first.
+	// Every remaining ASCII byte is one grapheme. A non-ASCII rune
+	// takes multiple bytes, even when it forms a cluster by itself.
+	if hasMultibyte(s) {
 		atlas := t.atlases[font]
 		if atlas == nil {
 			return w
@@ -679,7 +691,10 @@ func (t *Ruler) MeasurePrecise(font d2fonts.Font, s string) (width, height float
 func (txt *Ruler) clear() {
 	txt.buf = txt.buf[:0]
 	txt.prevR = -1
-	txt.bounds = &rect{tl: txt.Orig.Copy(), br: txt.Orig.Copy()}
+	if txt.bounds == nil {
+		txt.bounds = newRect()
+	}
+	*txt.bounds.tl, *txt.bounds.br = *txt.Orig, *txt.Orig
 	txt.Dot = txt.Orig.Copy()
 }
 
@@ -712,35 +727,48 @@ func (txt *Ruler) drawBuf(font d2fonts.Font) {
 	// the atlas once per run and reuse the buffer for the next one.
 	a := txt.atlases[font]
 	rest := txt.buf
-	for utf8.FullRune(rest) {
-		r, l := utf8.DecodeRune(rest)
-		rest = rest[l:]
+	for len(rest) != 0 {
+		r, size := rune(rest[0]), 1
+		if r >= utf8.RuneSelf {
+			if !utf8.FullRune(rest) {
+				break
+			}
+			r, size = utf8.DecodeRune(rest)
+		}
+		rest = rest[size:]
 
-		var control bool
-		txt.Dot, control = txt.controlRune(r, txt.Dot, font)
-		if control {
-			continue
+		if r < ' ' {
+			var control bool
+			txt.Dot, control = txt.controlRune(r, txt.Dot, font)
+			if control {
+				continue
+			}
 		}
 
 		_, bounds, _ := a.measureRune(txt.prevR, r, txt.Dot)
 		txt.prevR = r
 
 		if txt.boundsWithDot {
-			txt.bounds.tl.X = math.Min(txt.bounds.tl.X, txt.Dot.X)
-			txt.bounds.tl.Y = math.Min(txt.bounds.tl.Y, txt.Dot.Y)
-			txt.bounds.br.X = math.Max(txt.bounds.br.X, txt.Dot.X)
-			txt.bounds.br.Y = math.Max(txt.bounds.br.Y, txt.Dot.Y)
+			txt.bounds.tl.X = min(txt.bounds.tl.X, txt.Dot.X)
+			txt.bounds.tl.Y = min(txt.bounds.tl.Y, txt.Dot.Y)
+			txt.bounds.br.X = max(txt.bounds.br.X, txt.Dot.X)
+			txt.bounds.br.Y = max(txt.bounds.br.Y, txt.Dot.Y)
 		} else if txt.bounds.w()*txt.bounds.h() == 0 {
 			*txt.bounds.tl, *txt.bounds.br = bounds.tl, bounds.br
 			continue
 		}
-		txt.bounds.tl.X = math.Min(txt.bounds.tl.X, bounds.tl.X)
-		txt.bounds.tl.Y = math.Min(txt.bounds.tl.Y, bounds.tl.Y)
-		txt.bounds.br.X = math.Max(txt.bounds.br.X, bounds.br.X)
-		txt.bounds.br.Y = math.Max(txt.bounds.br.Y, bounds.br.Y)
+		txt.bounds.tl.X = min(txt.bounds.tl.X, bounds.tl.X)
+		txt.bounds.tl.Y = min(txt.bounds.tl.Y, bounds.tl.Y)
+		txt.bounds.br.X = max(txt.bounds.br.X, bounds.br.X)
+		txt.bounds.br.Y = max(txt.bounds.br.Y, bounds.br.Y)
 	}
 	// Keep an incomplete final rune for a subsequent write.
-	txt.buf = txt.buf[:copy(txt.buf, rest)]
+	// Avoid retaining a whole pasted document for a few trailing bytes.
+	if cap(txt.buf) > 64<<10 {
+		txt.buf = append([]byte(nil), rest...)
+	} else {
+		txt.buf = txt.buf[:copy(txt.buf, rest)]
+	}
 }
 
 func (ruler *Ruler) spaceWidth(font d2fonts.Font) float64 {
