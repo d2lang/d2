@@ -60,7 +60,7 @@ func boardCanAlign(g *d2graph.Graph) bool { return validBoardGeometry(g, false) 
 func validBoardGeometry(g *d2graph.Graph, allowConstantNear bool) bool {
 	r := g.Root
 	if !g.IsWholeLayout() || r == nil || r.Parent != nil || r.Top != nil || r.Left != nil || r.NearKey != nil || r.WidthAttr != nil || r.HeightAttr != nil ||
-		r.GridRows != nil || r.GridColumns != nil || r.IsSequenceDiagram() || g.Legend != nil ||
+		r.IsGridDiagram() || r.IsSequenceDiagram() || g.Legend != nil ||
 		len(g.Objects) == 0 || len(g.Objects) > 256 || len(g.Edges) > 256 {
 		return false
 	}

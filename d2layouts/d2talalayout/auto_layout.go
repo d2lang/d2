@@ -82,6 +82,9 @@ func chooseAutomaticLayout(ctx context.Context, src *d2graph.Graph, input seedIn
 		}
 	case x > 0 && m.TextOcclusions > 0 && edges >= 16:
 		return automaticPlan{reseed, 23}
+	case g.IsRootOrthogonal:
+		// The remaining trials can force ranks across the entire board.
+		return automaticPlan{}
 	case x*2 >= edges:
 		// Many crossing pairs justify a sweep in both directions.
 		return automaticPlan{rankRoot, 1}

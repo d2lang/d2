@@ -337,7 +337,7 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 	// If this scope has no explicit direction, never bleed an ancestor direction
 	// into it. Push movable siblings to make room for grown directed children
 	// and refit the container frame when permitted.
-	if parentDir == geo.NONE {
+	if parentDir == geo.NONE || p.g.ForcesOrthogonal(parent) {
 		if err := resolveGrown(parent != nil && !canRefit); err != nil {
 			return false, nil, err
 		}
@@ -796,7 +796,7 @@ func translateSubtree(g *layoutgraph.Graph, root *layoutgraph.Node, dx, dy float
 // simply presents a clean port bank facing the outer flow.
 func (p *directedScopePlacer) isPortBankContainer(c *layoutgraph.Node, scopeSiblings map[*layoutgraph.Node]bool) (bool, error) {
 	g := p.g
-	if !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
+	if !c.IsContainer() || c.ForceOrthogonal || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
 		p.opts.FixedSize[c.ID] || c.DesiredWidth != nil || c.DesiredHeight != nil ||
 		(c.Shape != nil && c.Shape.AspectRatio1()) {
 		return false, nil
@@ -915,7 +915,7 @@ func (p *directedScopePlacer) packHybridDirectedBank(
 	scopeSiblings map[*layoutgraph.Node]bool,
 ) (bool, error) {
 	g := p.g
-	if c == nil || c.TopLeft == nil || !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
+	if c == nil || c.TopLeft == nil || !c.IsContainer() || c.ForceOrthogonal || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
 		p.opts.FixedSize[c.ID] || c.DesiredWidth != nil || c.DesiredHeight != nil ||
 		(c.Shape != nil && c.Shape.AspectRatio1()) {
 		return false, nil
@@ -2138,7 +2138,7 @@ func (p *directedScopePlacer) refineContainerInterfaces(
 	}
 	for _, b := range members {
 		c := b.original
-		if !c.IsContainer() || portBanks[c] || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible {
+		if !c.IsContainer() || portBanks[c] || c.ForceOrthogonal || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible {
 			continue
 		}
 		if !canSafelyReflectContainer(g, c, p.authoredNears) {
@@ -2357,7 +2357,7 @@ func canSafelyReflectContainer(g *layoutgraph.Graph, c *layoutgraph.Node, author
 		if n.TopLeft == nil || n.FixedTopLeft != nil || n.Sequence != nil || g.IsSequenceVessel(n) || n.IsClusterVessel() ||
 			n.Cluster != nil || g.NodeToTree[n] != nil || isTreeSentinelNode(g, n) ||
 			n.IsTable() || n.Hierarchy != nil || n.Is3D || n.IsMultiple || n.Icon != nil ||
-			authoredNears[n.ID] || g.Direction(n) != geo.NONE ||
+			authoredNears[n.ID] || n.ForceOrthogonal || g.Direction(n) != geo.NONE ||
 			(n.Label != nil && n.Label.Position.IsOutside()) ||
 			n.LoopOffsets[geo.Top] > 0 || n.LoopOffsets[geo.Bottom] > 0 || n.LoopOffsets[geo.Left] > 0 || n.LoopOffsets[geo.Right] > 0 {
 			return false

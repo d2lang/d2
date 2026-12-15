@@ -38,7 +38,7 @@ func clearPinnedFrameNeighbor(source *d2graph.Graph, g *layoutgraph.Graph) {
 		return
 	}
 	for _, obj := range source.Objects {
-		if obj.Shape.Value != "" && obj.Shape.Value != d2target.ShapeRectangle || obj.Direction.Value != "" && obj.Direction.Value != "down" ||
+		if obj.IsHierarchical() || obj.Shape.Value != "" && obj.Shape.Value != d2target.ShapeRectangle || obj.Direction.Value != "" && obj.Direction.Value != "down" ||
 			obj.NearKey != nil || obj.Icon != nil || len(obj.Classes) > 0 ||
 			obj.Style != (d2graph.Style{FontSize: obj.Style.FontSize}) || obj.Tooltip != nil || obj.Link != nil ||
 			obj.Language != "" || obj.IsGridDiagram() || obj.ContentAspectRatio != nil || (obj.Left == nil) != (obj.Top == nil) {

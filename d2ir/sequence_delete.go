@@ -44,7 +44,7 @@ func (m *Map) rememberSequenceDeletion(f *Field, order fieldOrder) {
 	// property deletions at the object where all of its declarations meet.
 	for p := ParentField(m); p != nil && p.Name != nil && p.Name.IsUnquoted(); p = ParentField(m) {
 		switch d2ast.Keyword(p.Name) {
-		case "style", "label", "shape", "icon", "fill-pattern":
+		case "style", "label", "shape", "layout", "icon", "fill-pattern":
 			path = append(path, p.Name)
 			m = ParentMap(p)
 		default:
@@ -58,7 +58,7 @@ func (m *Map) rememberSequenceDeletion(f *Field, order fieldOrder) {
 	deletion := sequenceDeletion{path: path, order: order}
 	if len(path) == 1 && f.Map() != nil {
 		deletion.imported = f.ImportAST() != nil
-		for _, name := range []string{"shape", "class"} {
+		for _, name := range []string{"shape", "layout", "class"} {
 			if attr := f.Map().GetField(d2ast.FlatUnquotedString(name)); attr != nil {
 				selector := &Field{Name: attr.Name}
 				if scalar := attr.Primary(); scalar != nil {

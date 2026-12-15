@@ -189,10 +189,11 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	if g.Root.Direction.Value != "" {
 		talaGraph.Directions[nil] = parseDirection(g.Root.Direction.Value)
 	}
-	if strings.EqualFold(g.Root.Shape.Value, d2target.ShapeHierarchy) {
+	if g.Root.IsHierarchical() {
 		talaGraph.IsRootHierarchy = true
 		talaGraph.RootHierarchyKeyword = true
 	}
+	talaGraph.IsRootOrthogonal = g.Root.IsOrthogonal()
 	talaGraph.RootKeepsDirection = talaGraph.RootHierarchyKeyword || g.Root.Direction.Value != ""
 
 	for _, visit := range visits {
@@ -224,12 +225,11 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			}
 		}
 
+		n.ForceHierarchy = obj.IsHierarchical()
+		n.HierarchyKeyword = n.ForceHierarchy
+		n.ForceOrthogonal = obj.IsOrthogonal()
 		if d2target.IsShape(obj.Shape.Value) {
 			dslShape := strings.ToLower(obj.Shape.Value)
-			if dslShape == d2target.ShapeHierarchy {
-				n.ForceHierarchy = true
-				n.HierarchyKeyword = true
-			}
 			if shapeType, ok := d2target.DSL_SHAPE_TO_SHAPE_TYPE[dslShape]; ok {
 				n.SetShape(shapeType)
 			}

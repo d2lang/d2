@@ -291,10 +291,21 @@ type PortOptions struct {
 	Marker string `json:"marker,omitempty"`
 }
 
-// IsNonOrthogonalHierarchy reports whether obj explicitly opts into
-// non-orthogonal (direct/curved) hierarchy routing via `shape: hierarchy { orthogonal: false }`.
+// IsHierarchical reports whether the children of this scope must be ranked.
+// A legacy hierarchy shape also requests ranked layout.
+func (obj *Object) IsHierarchical() bool {
+	return obj != nil && (strings.EqualFold(obj.Shape.Value, d2target.ShapeHierarchy) || obj.Layout != nil && strings.EqualFold(obj.Layout.Value, d2target.LayoutHierarchical))
+}
+
+// IsOrthogonal reports whether this scope forces regular TALA placement.
+// Hierarchical layouts can independently request orthogonal edge routing.
+func (obj *Object) IsOrthogonal() bool {
+	return obj != nil && obj.Layout != nil && strings.EqualFold(obj.Layout.Value, d2target.LayoutOrthogonal)
+}
+
+// IsNonOrthogonalHierarchy reports whether a hierarchy requests direct or curved routes.
 func (obj *Object) IsNonOrthogonalHierarchy() bool {
-	return obj != nil && obj.Shape.Value == d2target.ShapeHierarchy && obj.Hierarchy != nil && !obj.Hierarchy.Orthogonal
+	return obj.IsHierarchical() && obj.Hierarchy != nil && !obj.Hierarchy.Orthogonal
 }
 
 // ShapeOptionFlag returns the graph field for a registered boolean option.
@@ -333,6 +344,8 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 }
 
 type Attributes struct {
+	// Layout selects how to place this object's children. Nil leaves the choice to the engine.
+	Layout    *Scalar           `json:"layout,omitempty"`
 	Sequence  *SequenceOptions  `json:"sequence,omitempty"`
 	Hierarchy *HierarchyOptions `json:"hierarchy,omitempty"`
 	Port      *PortOptions      `json:"port,omitempty"`
@@ -376,7 +389,7 @@ type Attributes struct {
 	GridMap     map[string]GridArea `json:"gridMap,omitempty"`
 	GridRows    *Scalar             `json:"gridRows,omitempty"`
 	GridColumns *Scalar             `json:"gridColumns,omitempty"`
-	// GridRowsFirst records declaration order in the merged map when both axes exist.
+	// GridRowsFirst selects row-major placement. Legacy grids infer it from declaration order.
 	GridRowsFirst *bool   `json:"gridRowsFirst,omitempty"`
 	GridGap       *Scalar `json:"gridGap,omitempty"`
 	VerticalGap   *Scalar `json:"verticalGap,omitempty"`
@@ -869,6 +882,9 @@ func (obj *Object) StrokeWidth() float64 {
 	}
 	if obj.Shape.Value == d2target.ShapeSequenceDiagramActorGroup && obj.Style.Stroke == nil && obj.Style.StrokeDash == nil {
 		return 0
+	}
+	if obj.HasSequenceFrame() {
+		return 1
 	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
 		return 0
@@ -1645,8 +1661,8 @@ func (obj *Object) SizeToContent(contentWidth, contentHeight, paddingX, paddingY
 	s := shape.NewShape(shapeType, geo.NewBox(geo.NewPoint(0, 0), contentWidth, contentHeight))
 
 	var fitWidth, fitHeight float64
-	gridContainer := obj.IsGridDiagram() && len(obj.ChildrenArray) > 0
-	if gridContainer {
+	fixedContents := (obj.IsGridDiagram() || obj.IsSequenceDiagramV2()) && len(obj.ChildrenArray) > 0
+	if fixedContents {
 		fitWidth, fitHeight = shape.GridDimensionsToFit(s, contentWidth, contentHeight, paddingX, paddingY)
 	} else if shapeType == shape.PERSON_TYPE {
 		fitWidth = contentWidth + paddingX
@@ -1671,14 +1687,14 @@ func (obj *Object) SizeToContent(contentWidth, contentHeight, paddingX, paddingY
 		obj.Height = fitHeight
 	}
 
-	// A grid must reserve enough space for its children even when an authored
+	// Grids and timelines need space for their children even when an authored
 	// dimension is smaller than the shape needed to enclose them.
-	if obj.SQLTable != nil || obj.Class != nil || obj.Language != "" || gridContainer {
+	if obj.SQLTable != nil || obj.Class != nil || obj.Language != "" || fixedContents {
 		obj.Width = math.Max(float64(desiredWidth), fitWidth)
 		obj.Height = math.Max(float64(desiredHeight), fitHeight)
 	}
 
-	if gridContainer && shapeType == shape.C4_PERSON_TYPE {
+	if fixedContents && shapeType == shape.C4_PERSON_TYPE {
 		obj.Width, obj.Height = shape.FitC4PersonBody(obj.Width, obj.Height, contentHeight+paddingY)
 	}
 

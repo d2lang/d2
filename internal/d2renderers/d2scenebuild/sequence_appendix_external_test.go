@@ -19,7 +19,7 @@ func sequencePrint(t *testing.T, src string, width int64) (*d2scene.Document, []
 	var warnings []d2ast.Error
 	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
 	enabled := true
-	diagram, _, err := d2lib.Compile(ctx, "shape: sequence-diagram"+src, &d2lib.CompileOptions{
+	diagram, _, err := d2lib.Compile(ctx, "layout: sequence"+src, &d2lib.CompileOptions{
 		LayoutFunc: d2dagrelayout.DefaultLayout, SequenceWidth: &width,
 		SequenceAppendix: d2lib.SequenceAppendix{Enabled: &enabled, Native: true},
 	})

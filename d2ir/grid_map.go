@@ -1,14 +1,30 @@
 package d2ir
 
 import (
+	"strings"
+
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/internal/gridmap"
 )
 
+// Both grid-map and layout.map declare cells directly on the container.
+// The latter's immediate parent only holds options, never child objects.
+func gridAreaScope(f *Field) *Map {
+	if d2ast.Keyword(f.Name) == "grid-map" {
+		return ParentMap(f)
+	}
+	if f.Name != nil && strings.EqualFold(f.Name.ScalarString(), "map") {
+		if layout := ParentField(f); layout != nil && d2ast.Keyword(layout.Name) == "layout" {
+			return ParentMap(layout)
+		}
+	}
+	return nil
+}
+
 // The first occurrence of each area is a bare key in the grid's scope.
 // Compile it just like a written key so selectors, spreads and inherited
 // boards see the same objects. Keep the source block intact for editing.
-func (c *compiler) declareGridAreas(scope *Map, block *d2ast.BlockString, ref *RefContext, deleted map[fieldIndexKey]bool) {
+func (c *compiler) declareGridAreas(scope *Map, block *d2ast.BlockString, ref *RefContext, deleted map[fieldIndexKey]bool, missingOnly bool) {
 	// A key directly in vars names a variable. A grid inside a variable
 	// template, on the other hand, declares children of that template.
 	owner, ok := scope.parent.(*Field)
@@ -43,6 +59,10 @@ func (c *compiler) declareGridAreas(scope *Map, block *d2ast.BlockString, ref *R
 		if deleted != nil && deleted[makeFieldIndexKey(area.Name)] {
 			continue
 		}
+		// Spreading a whole container already copied its declared cells.
+		if missingOnly && scope.lookupField(area.Name) != nil {
+			continue
+		}
 		r := area.Name.GetRange()
 		key := &d2ast.KeyPath{Range: r, Path: []*d2ast.StringBox{d2ast.MakeValueBox(area.Name).StringBox()}}
 		c.compileKey(&RefContext{
@@ -54,18 +74,37 @@ func (c *compiler) declareGridAreas(scope *Map, block *d2ast.BlockString, ref *R
 	}
 }
 
+// A variable may supply a whole layout, or spread just its options. In
+// either case the original map is ordinary variable data, so its cells
+// must be declared at the use site rather than under the variable.
+func (c *compiler) resolveLayoutTemplate(layout *Field) {
+	area := layout.Map().lookupField(d2ast.FlatUnquotedString("map"))
+	if area == nil || area.primary == nil || area.primary.implicit&implicitVar == 0 {
+		return
+	}
+	block, ok := area.primary.Value.(*d2ast.BlockString)
+	if !ok {
+		return
+	}
+	source := area
+	if layout.primary != nil {
+		source = layout
+	}
+	if c.reserveVariableExpansion(block, int64(len(block.Value))) {
+		c.resolveGridAreas(source, ParentMap(layout), block, true)
+	}
+}
+
 // A variable can supply the entire block or individual cell names after the
 // initial walk. Respect later deletions and the declaration's lexical globs.
-func (c *compiler) resolveGridAreas(f *Field) {
-	block, ok := f.primary.Value.(*d2ast.BlockString)
-	if !ok || hasSubstitution(block) {
+func (c *compiler) resolveGridAreas(f *Field, scope *Map, block *d2ast.BlockString, missingOnly bool) {
+	if scope == nil || hasSubstitution(block) {
 		return
 	}
 	ref := f.PrimarySourceRef()
 	if ref == nil {
 		return
 	}
-	scope := ParentMap(f)
 	var deleted map[fieldIndexKey]bool
 	if scope.sequenceDeletes != nil {
 		// The deletion log retained for sequence frames records all ordinary
@@ -82,10 +121,10 @@ func (c *compiler) resolveGridAreas(f *Field) {
 	}
 
 	globs := scope.globs
-	if origin := ref.Context().ScopeMap; origin != nil && enclosingBoardMap(origin) == enclosingBoardMap(scope) {
+	if origin := ref.Context().ScopeMap; origin != nil && !isTypedOptionMap(origin) && enclosingBoardMap(origin) == enclosingBoardMap(scope) {
 		globs = origin.globs
 	}
 	c.globContextStack = append(c.globContextStack, globs)
-	c.declareGridAreas(scope, block, ref.Context(), deleted)
+	c.declareGridAreas(scope, block, ref.Context(), deleted, missingOnly)
 	c.globContextStack = c.globContextStack[:len(c.globContextStack)-1]
 }

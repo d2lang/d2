@@ -1,6 +1,6 @@
 # Sequence diagrams v2
 
-Use `shape: sequence-diagram` for new sequence diagrams. The old
+Use `layout: sequence` for new sequence diagrams. The old
 `shape: sequence_diagram` still compiles and renders with the original
 sequence rules. It emits a deprecation warning ahead of the planned cutover
 in D2 1.0. See [Migrating an existing diagram](#migrating-an-existing-diagram).
@@ -24,13 +24,12 @@ The following example also demonstrates an event and messages that share a row.
 Save it as `sequence.d2` and run `d2 sequence.d2 sequence.svg`:
 
 ```d2
-shape: sequence-diagram {
+layout: sequence {
   mirrored: true
   numbered: paired
+  horizontal-gap: 120
+  vertical-gap: 56
 }
-grid-gap: 40
-horizontal-gap: 120
-vertical-gap: 56
 
 client: Client {shape: person}
 service: Service {
@@ -57,7 +56,7 @@ client -> service.api: Next request
 `service` groups two actors. `request` groups messages and may introduce actors
 or spans through its connections. `service.api.work` is a labeled activation
 span. The note and diamond are events on the client's timeline. `client.again`
-repeats the client actor partway down, and `shape.mirrored` repeats the actors
+repeats the client actor partway down, and `layout.mirrored` repeats the actors
 still present at the bottom.
 
 ## Actors and actor groups
@@ -100,7 +99,7 @@ the icon independently.
 Use `shape: edge-group` to put a box and label around a sequence of messages:
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 handshake: {
   shape: edge-group
   alice -> bob: Hello
@@ -172,7 +171,7 @@ In the importing file, the status check appears between attempts. The
 override changes only the second reply.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 First: @attempt
 Client -> API: Check status
 Second: @attempt
@@ -198,7 +197,7 @@ The caption stays level. In this [payment example](examples/sequence-v2/height.d
 the request and reply each descend 24 pixels.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 Shop -> Bank: Authorize $80 {height: 24}
 Bank -> Shop: Approved {height: 24; style.stroke-dash: 3}
 ```
@@ -226,8 +225,10 @@ sends first. The cached copy arrives first and the app acknowledges it
 immediately.
 
 ```d2
-shape: sequence-diagram
-Origin; App; CDN
+layout: sequence
+Origin
+App
+CDN
 
 App -> Origin: Fetch {vertical-gap: 0}
 App -> CDN: Fetch
@@ -259,8 +260,7 @@ each part travels 120 pixels and the next leaves 46 pixels before receipt.
 The three sends are 74 pixels apart. Store replies after Part C arrives.
 
 ```d2
-shape: sequence-diagram
-horizontal-gap: 168
+layout: sequence {horizontal-gap: 168}
 App -> Store: Part A {height: 120; vertical-gap: -46}
 App -> Store: Part B {height: 120; vertical-gap: -46}
 App -> Store: Part C {height: 120}
@@ -280,8 +280,7 @@ after Part A (`160 - 100`). It travels 40 pixels, so it arrives at 100,
 60 pixels ahead of Part A. Store waits for both before replying.
 
 ```d2
-shape: sequence-diagram
-horizontal-gap: 192
+layout: sequence {horizontal-gap: 192}
 App -> Store: Part A {height: 160; vertical-gap: -100}
 App -> Store: Part B {height: 40; style.stroke: "#008363"}
 Store -> App: Both received {style.stroke-dash: 3}
@@ -301,8 +300,7 @@ A local event can occur while a message is traveling. In this
 through the return trip. It discards the result after delivery.
 
 ```d2
-shape: sequence-diagram
-horizontal-gap: 72
+layout: sequence {horizontal-gap: 72}
 Client -> Server: Fetch
 Server -> Client: Result {height: 180; vertical-gap: -90}
 Client.limit: Timeout {shape: diamond}
@@ -327,8 +325,7 @@ message. In this [order](examples/sequence-v2/crossing.d2), the buyer
 cancels 80 pixels before seeing the shipping confirmation.
 
 ```d2
-shape: sequence-diagram
-horizontal-gap: 156
+layout: sequence {horizontal-gap: 156}
 Buyer -> Store: Order
 Store -> Buyer: Shipped {height: 120; vertical-gap: -80}
 Buyer -> Store: Cancel {height: 120}
@@ -347,7 +344,7 @@ To show a response that never reached the client, put a cross on the
 receiving end and set the distance from the sender in pixels.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 Client -> Server: Place order
 Server -> Client: 201 {
   style.stroke-dash: 3
@@ -392,7 +389,7 @@ usual direction.
 A caption that already fits over the loop adds no further horizontal gap.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 API -> API.auth: Validate token {source-arrowhead: raw; target-arrowhead: valid}
 API.auth -> Store: Read profile
 ```
@@ -405,7 +402,7 @@ Stock replies while Risk waits, then Checkout confirms the order below the
 frame. D2 leaves the join point implicit and adds no footer.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 Stock
 Checkout
 Risk
@@ -440,7 +437,7 @@ waits while the service builds the report. The two actions share one
 row. Only the self-call gets a number.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 App -> Service: Request report
 Service -> App: Pending {style.stroke-dash: 3}
 
@@ -481,7 +478,7 @@ brackets, for example `"loop [every 5s]"`. The frame title is ordinary text. A l
 where it passes behind a branch label or other sequence text.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 result: Payment outcome {
   shape: edge-group {branched: true}
   approved: Approved {api -> client: Receipt}
@@ -576,7 +573,7 @@ bar to make room for a caption pinned there. Explicit gaps and span heights
 take precedence.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 client -> api.request
 api.request: Handling request {label.near: top-left}
 api.request -> client: Done
@@ -604,7 +601,7 @@ the arrow stops before the label. With automatic placement on a rectangular
 header, link and tooltip badges sit on the side opposite the creation arrow.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 Queue -> Worker.create: Start
 Queue -> Worker.job: Run export
 Worker.job -> Queue: CSV ready {style.stroke-dash: 3}
@@ -632,8 +629,10 @@ the other side and the cross clears the outgoing message. Client must
 stay alive until the result arrives.
 
 ```d2
-shape: sequence-diagram
-Client; Worker; Pool
+layout: sequence
+Client
+Worker
+Pool
 Worker -> Client: Result {height: 180; vertical-gap: -90}
 Pool -> Worker.delete: Retire
 ```
@@ -661,7 +660,7 @@ meaning, and only when used exclusively as implicit receivers of one-way
 messages. To keep an ordinary activation, write `Worker."create"` or
 `Worker."delete"`. A span declared explicitly, used to send a reply, or
 nested inside another span also keeps its ordinary meaning. These rules
-apply only to `shape: sequence-diagram`.
+apply only to `layout: sequence`.
 
 ### Sharing a note across actors
 
@@ -670,7 +669,7 @@ and omit the label. In this [reservation example](examples/sequence-v2/shared-no
 one note spans Shop and Bank. The App lifeline stays clear.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 App
 Shop
 Bank
@@ -712,7 +711,7 @@ timeline. To comment on a particular message, put an `annotation` on the
 message. It follows that arrow when earlier messages are added.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 client -> api: Read {annotation: Cache hit}
 api.memo: Ready to reply {shape: page}
 api -> client: Result
@@ -733,7 +732,7 @@ with a fenced code block for a title, or put the language directly on the
 connection for code alone. D2 applies the diagram theme to both code panels.
 
 ````d2
-shape: sequence-diagram
+layout: sequence
 
 App -> API: |md
   **POST /orders**
@@ -760,7 +759,7 @@ Text exports show the visible Markdown words and keep the step number.
 For example, `|md [Pay now](https://example.org/pay) |` on the first
 message reads as `1. Pay now`.
 
-For a message with only an icon, set `shape.numbered: false` on the diagram
+For a message with only an icon, set `layout.numbered: false` on the diagram
 and omit the message caption. D2 leaves room for the icon at its
 `icon.near` position, including inside a message group.
 
@@ -769,7 +768,7 @@ color from the theme or an explicit `style.font-color`.
 
 ## Spacing
 
-A standalone `sequence-diagram` has 24 pixels of outer padding by default.
+A standalone sequence diagram has 24 pixels of outer padding by default.
 Use `--pad`, `vars.d2-config.pad` or the render option to set an explicit
 margin, including zero. Use `--pad 100` for the previous margin. Selecting
 one sequence board with `--target` also gives it the 24 px default. Nested
@@ -779,7 +778,7 @@ D2 measures the distances required by all messages before assigning actor
 positions. Reordering messages with the same spacing constraints leaves the
 actor columns in place. If a long message spans several participants,
 D2 shares spare width among the intermediate lanes without moving the
-outer actors. Set `horizontal-gap` or `grid-gap` for explicit spacing.
+outer actors. Set `layout.horizontal-gap` or `layout.gap` for explicit spacing.
 
 Plain rectangular participants use the theme fill, gently rounded corners
 and a 1.5-pixel outline. A single-line header fits its name in 34 pixels
@@ -829,7 +828,7 @@ In D2.js, pass `{ sequenceWidth: 640 }` to `compile` or `renderSVG`. Add
 
 The CLI also accepts `D2_SEQUENCE_WIDTH`. With no width set, D2 uses natural
 message widths. With a width set, D2 first reduces unused space between actors
-unless you set `horizontal-gap` or `grid-gap`. If necessary, it then adds line
+unless you set `layout.horizontal-gap` or `layout.gap`. If necessary, it then adds line
 breaks to plain messages and auto-sized page notes, including shared notes.
 A note with an explicit width, height, icon or label position keeps its
 original line breaks. D2 preserves font sizes, authored breaks, code and
@@ -850,11 +849,11 @@ When two actors share a name, D2 includes their group labels. For example,
 a transfer can read `Sync · DB (East) → DB (West)`.
 Repeated identical calls also show which occurrence owns the tooltip.
 
-Set spacing on the sequence diagram:
+Use these layout options to set spacing for the whole sequence.
 
-- `horizontal-gap` controls the space between actors.
-- `vertical-gap` controls the space between successive messages and events.
-- `grid-gap` supplies a common gap; directional settings override it.
+- `layout.horizontal-gap` controls the space between actors.
+- `layout.vertical-gap` controls the space between successive messages and events.
+- `layout.gap` sets both gaps. The directional settings take precedence.
 
 Set `vertical-gap` on a message, note, event, checkpoint, or midway actor repeat to change
 the spacing **after** that item. A value of `0` puts the next item on the same
@@ -863,7 +862,7 @@ to start a step earlier. On a message group, `vertical-gap` sets the space below
 the next item. Consecutive zeroes within a frame can join three or more items:
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 a.ready: Ready {shape: page; vertical-gap: 0}
 b.ready: Listening {shape: page}
 a -> b: Request {label.near: outside-top-center}
@@ -885,8 +884,10 @@ collision that depends on those measurements can pass `d2 validate`
 and still fail when rendered.
 
 ```d2
-shape: sequence-diagram
-App; Hub; DB
+layout: sequence
+App
+Hub
+DB
 App -> DB: Ping {width: 90; target-arrowhead.shape: cross; vertical-gap: 0}
 Hub -> DB: Sync
 ```
@@ -922,14 +923,14 @@ request and its dashed reply easy to distinguish. Each arrow gets its own
 number, even when two share a row. A `--` wait leaves the counter alone.
 
 ```d2
-shape: sequence-diagram {numbered: paired}
+layout: sequence {numbered: paired}
 Shop -> Bank: Authorize
 Shop -- Bank: 2 seconds later
 Bank -> Shop: Approved {style.stroke-dash: 3}
 ```
 
 Here **Authorize** gets a filled 1 and **Approved** gets an outlined 2.
-Set `shape.numbered` separately on each diagram.
+Set `layout.numbered` separately on each diagram.
 
 | Value | Appearance |
 | --- | --- |
@@ -958,8 +959,8 @@ A nested numbered decision adds another letter, such as `3a.b`. Waits
 never consume a step. The diagram still controls the style and can hide
 all numbers. Other frames keep counting across alternatives.
 
-Set `shape.mirrored: true` to repeat the remaining actors at the bottom.
-Mirroring defaults to `false`. See [Shape options](shape-options.md).
+Set `layout.mirrored: true` to repeat the remaining actors at the bottom.
+Mirroring defaults to `false`. See [Sequence options](layout.md#sequence-options).
 
 To redraw participant headers midway, declare a checkpoint between messages.
 Give it any object ID. Actors in groups and actors first mentioned later also
@@ -967,7 +968,7 @@ appear on its row. A checkpoint skips actors awaiting creation and those already
 deleted. The same declaration works inside a frame or a named branch.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 alice -> bob: First exchange
 checkpoint: {shape: sequence-diagram-checkpoint}
 bob -> alice: Later exchange
@@ -983,7 +984,7 @@ To repeat a single participant, add a child with `shape: actor` at the point
 where its header should reappear.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 alice -> bob: First exchange
 alice.reminder: {shape: actor}
 alice -> bob: Later exchange
@@ -996,19 +997,25 @@ numbered and the refund message keeps its original label.
 ```d2
 vars: {show-steps: true}
 *: {
-  &shape: sequence-diagram
-  shape.numbered: ${show-steps}
-  shape.mirrored: true
+  &layout: sequence
+  layout.numbered: ${show-steps}
+  layout.mirrored: true
 }
-checkout: {shape: sequence-diagram; buyer -> shop: Pay}
-refund: {shape: sequence-diagram; shop -> buyer: Refund; shape.numbered: false}
+checkout: {layout: sequence; buyer -> shop: Pay}
+refund: {layout: sequence; shop -> buyer: Refund; layout.numbered: false}
 ```
 
 The same [glob filter](globs.md#filtering-by-class-properties) also matches
-diagrams that get their shape from a class. Use `&class: trace` to select
-members of that class even when they override the shape.
+diagrams that get their layout from a class. Use `&class: trace` to select
+members of that class even when they override the layout.
 
 ## Migrating an existing diagram
+
+For an existing v2 diagram, replace `shape: sequence-diagram` with
+`layout: sequence`. Move `shape.numbered` and `shape.mirrored` on the
+diagram to `layout.numbered` and `layout.mirrored`. Options on
+`shape: edge-group` still belong to that frame. The old diagram shape
+is deprecated ahead of D2 1.0.
 
 Through D2 0.x, `shape: sequence_diagram` selects the original sequence
 compiler and layout. Existing files keep their implicit message groups,
@@ -1025,11 +1032,11 @@ conversation: {
 }
 ```
 
-To opt into v2 ahead of D2 1.0, change the shape to `sequence-diagram` and
+To opt into v2 ahead of D2 1.0, set `layout: sequence` and
 mark the message group with `shape: edge-group`:
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 conversation: {
   shape: edge-group
   alice -> bob: Hello
@@ -1065,7 +1072,7 @@ Use `frame.(a -> b)[0]` to address a specific message there.
 ASCII and Unicode output keep arrows at distinct times on separate rows
 when rounding would draw one over the other. Disjoint simultaneous calls
 can still share a row. Branch conditions have room inside their frame,
-including both brackets, even with a narrow `horizontal-gap`.
+including both brackets, even with a narrow `layout.horizontal-gap`.
 
 ### Terminal titles and footers
 
@@ -1073,7 +1080,7 @@ Place a standalone `text` shape above or below the exchange. Both Unicode
 and standard ASCII output include its text at the chosen anchor.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 title: Refunds {shape: text; near: top-center}
 App -> API: Refund
 API -> App: Accepted

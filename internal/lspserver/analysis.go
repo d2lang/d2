@@ -6,12 +6,14 @@ import (
 	"reflect"
 	"runtime/debug"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/internal/gridmap"
 )
 
 // Snapshots belong to the request goroutine. An edit to any open file or a
@@ -110,16 +112,18 @@ const (
 )
 
 type occurrence struct {
-	rng      d2ast.Range
-	field    *d2ir.Field
-	edge     *d2ir.Edge
-	kind     symbolKind
-	glob     bool
-	name     d2ast.String   // nil for edges
-	group    int            // shared by all copies of an authored symbol
-	near     *nearReference // non-nil for a path component inside a near value
-	sqlKey   *sqlKeyReference
-	endpoint bool // A use inside an indexed connection endpoint, never a declaration.
+	rng          d2ast.Range
+	field        *d2ir.Field
+	edge         *d2ir.Edge
+	kind         symbolKind
+	glob         bool
+	name         d2ast.String   // nil for edges
+	group        int            // shared by all copies of an authored symbol
+	near         *nearReference // non-nil for a path component inside a near value
+	sqlKey       *sqlKeyReference
+	gridCell     bool // A shape declared inside a grid map.
+	computedGrid bool // The grid map contains substitutions and has no reliable cell ranges.
+	endpoint     bool // A use inside an indexed connection endpoint, never a declaration.
 }
 
 type walkContext int
@@ -142,6 +146,7 @@ func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 	}
 	seen := make(map[scope]bool)
 	lines := make(map[string][]string)
+	grids := make(map[d2ast.Range]map[string][]d2ast.Range)
 	var walk func(m *d2ir.Map, ctx walkContext)
 	walk = func(m *d2ir.Map, ctx walkContext) {
 		key := scope{m, ctx}
@@ -167,6 +172,29 @@ func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 				}
 				if name.IsUnquoted() && name.ScalarString() == "_" {
 					continue
+				}
+				// The IR gives every synthetic cell key the range of its entire
+				// block. Resolve literal spellings before grouping by source range.
+				r := name.GetRange()
+				if kind == kindObject && ref.Context().Key != nil && ref.Context().Key.Range == r {
+					cells, ok := grids[r]
+					if !ok {
+						raw := literalSource(s.sourceLines(doc, r.Path, lines), r)
+						if strings.HasPrefix(raw, "|") {
+							cells = gridCellRanges(raw, r)
+							grids[r] = cells
+						}
+					}
+					if cells != nil {
+						spans := cells[gridmap.Fold(name.ScalarString())]
+						if len(spans) == 0 {
+							out = append(out, occurrence{rng: r, field: f, kind: kind, name: name, computedGrid: true})
+						}
+						for _, span := range spans {
+							out = append(out, occurrence{rng: span, field: f, kind: kind, name: name, gridCell: true})
+						}
+						continue
+					}
 				}
 				out = append(out, occurrence{
 					rng: s.fieldRange(doc, name, lines), field: f, kind: kind, name: name,
@@ -207,6 +235,38 @@ func (s *Server) buildIndex(doc document, root *d2ir.Map) []occurrence {
 	out = append(out, valueUses...)
 	groupSymbols(out)
 	return out
+}
+
+// Use the original source to retain indentation, fences and UTF-16 positions.
+func gridCellRanges(raw string, r d2ast.Range) map[string][]d2ast.Range {
+	cells := make(map[string][]d2ast.Range)
+	fence := strings.IndexFunc(raw, unicode.IsSpace)
+	if fence < 1 || len(raw) < 2*fence || strings.Contains(raw, "${") {
+		return cells
+	}
+	pos := r.Start.AdvanceString(raw[:fence], true)
+	for body := raw[fence : len(raw)-fence]; body != ""; {
+		line := strings.TrimLeftFunc(body, unicode.IsSpace)
+		if line == "" {
+			break
+		}
+		pos = pos.AdvanceString(body[:len(body)-len(line)], true)
+		token, rest, err := gridmap.NextCell(line)
+		if err != nil {
+			break
+		}
+		span := d2ast.Range{Path: r.Path, Start: pos, End: pos.AdvanceString(token, true)}
+		body, pos = rest, span.End
+		if token != "_" {
+			name, err := gridmap.CellName(token, span)
+			if err != nil {
+				break
+			}
+			id := gridmap.Fold(name.ScalarString())
+			cells[id] = append(cells[id], span)
+		}
+	}
+	return cells
 }
 
 // A literal prefix in group.* is an authored use of group. A literal
@@ -264,7 +324,7 @@ func (snap *snapshot) symbolAt(path string, pos lspPosition) *symbol {
 		if o.near != nil && (o.near.computed || o.near.noHit) {
 			continue
 		}
-		if o.sqlKey != nil && o.sqlKey.computed {
+		if o.computedGrid || (o.sqlKey != nil && o.sqlKey.computed) {
 			continue
 		}
 		if o.group < 0 || o.rng.Path != path || !contains(o.rng, pos) {
@@ -340,7 +400,7 @@ func groupSymbols(index []occurrence) {
 		}
 		// The same imported value can resolve differently on two boards.
 		// Only authored keys establish identity across copies.
-		if o.near != nil || o.sqlKey != nil || o.endpoint {
+		if o.near != nil || o.sqlKey != nil || o.endpoint || o.computedGrid {
 			continue
 		}
 		site := source{o.rng, o.kind}

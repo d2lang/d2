@@ -144,6 +144,7 @@ type hierarchySnapshot struct {
 
 type graphSnapshot struct {
 	isRootHierarchy      bool
+	isRootOrthogonal     bool
 	rootHierarchyKeyword bool
 	rootKeepsDirection   bool
 	nodes                exactSliceSnapshot[[]*Node, *Node]
@@ -256,6 +257,7 @@ func (s edgeSnapshot) restore(edge *Edge) {
 func captureGraph(graph *Graph) graphSnapshot {
 	return graphSnapshot{
 		isRootHierarchy:      graph.IsRootHierarchy,
+		isRootOrthogonal:     graph.IsRootOrthogonal,
 		rootHierarchyKeyword: graph.RootHierarchyKeyword,
 		rootKeepsDirection:   graph.RootKeepsDirection,
 		nodes:                captureExactSlice(graph.Nodes),
@@ -336,6 +338,7 @@ func (gs *GraphState) captureGeometryStateContext(graph *Graph, guard *limits.Wo
 
 func (s graphSnapshot) restore(graph *Graph) {
 	graph.IsRootHierarchy = s.isRootHierarchy
+	graph.IsRootOrthogonal = s.isRootOrthogonal
 	graph.RootHierarchyKeyword = s.rootHierarchyKeyword
 	graph.RootKeepsDirection = s.rootKeepsDirection
 	graph.Nodes = s.nodes.restore()
