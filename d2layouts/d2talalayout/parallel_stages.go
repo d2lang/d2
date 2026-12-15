@@ -16,7 +16,7 @@ func considerParallelStages(ctx context.Context, source *d2graph.Graph, input se
 		return best, nil
 	}
 	root := source.Root
-	if root.IsNonOrthogonalHierarchy() || root.GridRows != nil || root.GridColumns != nil || root.WidthAttr != nil || root.HeightAttr != nil ||
+	if root.IsOrthogonal() || root.IsNonOrthogonalHierarchy() || root.IsGridDiagram() || root.WidthAttr != nil || root.HeightAttr != nil ||
 		root.Direction.Value != "" && root.Direction.Value != "down" || !supportsRefinementStyles(source) {
 		return best, nil
 	}
@@ -26,8 +26,8 @@ func considerParallelStages(ctx context.Context, source *d2graph.Graph, input se
 		}
 	}
 	for _, n := range source.Objects {
-		if n.IsNonOrthogonalHierarchy() || n.Direction.Value != "" || n.NearKey != nil || n.Left != nil || n.Top != nil ||
-			n.GridRows != nil || n.GridColumns != nil || n.LabelPosition != nil || n.Attributes.LabelPosition != nil {
+		if n.IsOrthogonal() || n.IsNonOrthogonalHierarchy() || n.Direction.Value != "" || n.NearKey != nil || n.Left != nil || n.Top != nil ||
+			n.IsGridDiagram() || n.LabelPosition != nil || n.Attributes.LabelPosition != nil {
 			return best, nil
 		}
 	}

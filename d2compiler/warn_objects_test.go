@@ -32,18 +32,18 @@ func TestObjectSettingWarnings(t *testing.T) {
 		{"grid supplied by scenario", "panel.grid-gap: 32\nscenarios.tiled: {panel.grid-columns: 1}", "", "", 0},
 		{"distinct layer grid", "panel.grid-gap: 32\nlayers.tiled.panel: {grid-columns: 1; grid-gap: 32}", "", grid, 1},
 		{"nested board gap", "layers.tiled: {\n panel.grid-gap: 32\n}", "", grid, 2},
-		{"sequence spacing", "shape: sequence-diagram\ngrid-gap: 10\nhorizontal-gap: 40\nvertical-gap: 50\na -> b: Hello", "", "", 0},
-		{"sequence spacing supplied by scenario", "panel.vertical-gap: 20\nscenarios.timed.panel: {shape: sequence-diagram; a -> b}", "", "", 0},
-		{"sequence timeline spacing", `shape: sequence-diagram
+		{"sequence spacing", "layout: sequence\ngrid-gap: 10\nhorizontal-gap: 40\nvertical-gap: 50\na -> b: Hello", "", "", 0},
+		{"sequence spacing supplied by scenario", "panel.vertical-gap: 20\nscenarios.timed.panel: {layout: sequence; a -> b}", "", "", 0},
+		{"sequence timeline spacing", `layout: sequence
 a.n: Note {shape: page; vertical-gap: 17}
 b.e: Event {shape: diamond; vertical-gap: 17}
 a.r: {shape: actor; vertical-gap: 17}
 cp: {shape: sequence-diagram-checkpoint; vertical-gap: 17}
 f: {shape: edge-group {branched: true}; vertical-gap: 17; ok: {vertical-gap: 17; a -> b}}
 b -> a`, "", "", 0},
-		{"horizontal gap on sequence note", "shape: sequence-diagram\na.note: {shape: page; horizontal-gap: 12}", "", grid, 2},
-		{"vertical gap on participant", "shape: sequence-diagram\na.vertical-gap: 12\na -> b", "", grid, 2},
-		{"vertical gap on positioned title", "shape: sequence-diagram\ntitle: {near: top-center; vertical-gap: 12}\na -> b", "", grid, 2},
+		{"horizontal gap on sequence note", "layout: sequence\na.note: {shape: page; horizontal-gap: 12}", "", grid, 2},
+		{"vertical gap on participant", "layout: sequence\na.vertical-gap: 12\na -> b", "", grid, 2},
+		{"vertical gap on positioned title", "layout: sequence\ntitle: {near: top-center; vertical-gap: 12}\na -> b", "", grid, 2},
 		{"explicit TALA", "vars.d2-config.layout-engine: tala\nentry.elk-layer-constraint: first", "", elk, 2},
 		{"ELK override", "vars.d2-config.layout-engine: tala\nentry.elk-layer-constraint: last", "elk", "", 0},
 		{"TALA override", "vars.d2-config.layout-engine: elk\nentry.elk-layer-constraint: last", "tala", elk, 2},

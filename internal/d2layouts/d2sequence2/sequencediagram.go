@@ -2830,11 +2830,22 @@ func (d *diagram) fitRoot() {
 	if math.IsInf(b.minX, 1) {
 		b = bounds{}
 	}
-	title := 0.
-	if d.graph.Root.HasLabel() {
-		title = float64(d.graph.Root.LabelDimensions.Height) + padding
+	root := d.graph.Root
+	setPosition(&root.LabelPosition, label.InsideTopCenter)
+	w := b.maxX - b.minX + padding*2
+	width := max(w, float64(root.LabelDimensions.Width)+padding*2)
+	h := b.maxY - b.minY + padding*2
+	dx, dy := padding-b.minX, padding-b.minY
+	root.Box = geo.NewBox(geo.NewPoint(0, 0), width, h)
+	if d.graph.RootLevel > 0 && root.HasSequenceFrame() {
+		x, y := fitShapedContainer(root, width, h)
+		dx += x + (width-w)/2
+		dy += y
+	} else if root.HasLabel() {
+		title := float64(root.LabelDimensions.Height) + padding
+		root.Height += title
+		dy = padding + title - b.minY
 	}
-	dx, dy := padding-b.minX, padding+title-b.minY
 	for _, o := range d.graph.Objects {
 		if o != d.graph.Root {
 			o.TopLeft.X += dx
@@ -2844,8 +2855,24 @@ func (d *diagram) fitRoot() {
 	for _, e := range d.graph.Edges {
 		e.Move(dx, dy)
 	}
-	w := math.Max(b.maxX-b.minX+padding*2, float64(d.graph.Root.LabelDimensions.Width)+padding*2)
-	h := b.maxY - b.minY + padding*2 + title
-	d.graph.Root.Box = geo.NewBox(geo.NewPoint(0, 0), w, h)
-	setPosition(&d.graph.Root.LabelPosition, label.InsideTopCenter)
+}
+
+// Fit the complete timeline, including its routes, inside the usable part of
+// the enclosing shape. A short package title can occupy the tab by itself.
+func fitShapedContainer(root *d2graph.Object, w, h float64) (float64, float64) {
+	if root.HasIcon() {
+		setPosition(&root.IconPosition, label.InsideTopLeft)
+	}
+	_, space := root.SpacingOpt(0, 0, true)
+	if root.Shape.Value == d2target.ShapePackage && space.Top > 0 && !root.HasIcon() {
+		root.SizeToContent(w, h, 0, 0)
+		if root.GetLabelTopLeft().Y+float64(root.LabelDimensions.Height) <= root.LayoutInnerBox().TopLeft.Y {
+			space.Top = 0
+		}
+	}
+	w += space.Left + space.Right
+	h += space.Top + space.Bottom
+	root.SizeToContent(w, h, 0, 0)
+	inner := root.LayoutInnerBox()
+	return inner.TopLeft.X + space.Left + (inner.Width-w)/2, inner.TopLeft.Y + space.Top + (inner.Height-h)/2
 }

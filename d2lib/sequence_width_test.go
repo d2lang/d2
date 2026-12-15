@@ -35,7 +35,7 @@ func sequencePixels(d *d2target.Diagram) int {
 }
 
 func TestSequenceWidthExport(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 Browser -> API: Request a CSV export of the last 90 days of activity
 API -> Queue: Enqueue export with the current filters and time zone
 API -> Browser: 202 Accepted
@@ -102,7 +102,7 @@ Worker -> Browser: The export is now ready for download`
 }
 
 func TestSequenceWidthNumbered(t *testing.T) {
-	const src = `shape: sequence-diagram {numbered: inline; mirrored: true}
+	const src = `layout: sequence {numbered: inline; mirrored: true}
 Client -> API.work: "Fetch pending orders and cancellations\nfrom the selected account"
 API.work -> API.work: Verify permission before writing the new orders
 checkpoint: {shape: sequence-diagram-checkpoint}
@@ -139,7 +139,7 @@ outcome: Result {
 }
 
 func TestSequenceWidthActorGroup(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 pool: Payment processing services {
   shape: actor-group
   API; Risk; Bank; Ledger
@@ -163,7 +163,7 @@ pool.Ledger -> pool.API: OK`
 }
 
 func TestSequenceWidthRelaxesOnlyDefaultSpacing(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 UI -> API: Get
 API -> DB: Read
 DB -> API: Row {style.stroke-dash: 3}
@@ -190,7 +190,7 @@ API -> UI: OK {style.stroke-dash: 3}`
 }
 
 func TestSequenceWidthImpossible(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 App -> API: /v1/exports/leave-this-opaque-identifier-alone
 API -> App: |json
   { "city": "San Francisco" }
@@ -214,7 +214,7 @@ App -> API: |md
 }
 
 func TestSequenceWidthScriptAndPremeasurement(t *testing.T) {
-	const src = `shape: sequence-diagram {numbered: true}
+	const src = `layout: sequence {numbered: true}
 Browser -> API: すべてのレポートをまとめて一度にダウンロードします
 API -> Browser: اكتمل تحميل الملفات وأصبح التقرير جاهزًا للمراجعة
 Browser -> API: Long message with several segments in bold {style.bold: true}`
@@ -250,7 +250,7 @@ Browser -> API: Long message with several segments in bold {style.bold: true}`
 
 func TestSequenceWidthLongProse(t *testing.T) {
 	msg := strings.Repeat("Read this record from the export request ", 10) + "before writing a new one"
-	d, _, warn := sequenceAtWidth(t, "shape: sequence-diagram\na -> b: "+msg, CompileOptions{SequenceWidth: go2.Pointer(int64(360))})
+	d, _, warn := sequenceAtWidth(t, "layout: sequence\na -> b: "+msg, CompileOptions{SequenceWidth: go2.Pointer(int64(360))})
 	if len(warn) > 0 || sequencePixels(d) > 360 {
 		t.Fatalf("width=%d warnings=%v", sequencePixels(d), warn)
 	}
@@ -261,14 +261,14 @@ func TestSequenceWidthLongProse(t *testing.T) {
 
 func TestSequenceWidthScope(t *testing.T) {
 	for _, w := range []int64{-1, 0} {
-		if _, _, err := Compile(t.Context(), "shape: sequence-diagram\na -> b", &CompileOptions{SequenceWidth: &w}); err == nil {
+		if _, _, err := Compile(t.Context(), "layout: sequence\na -> b", &CompileOptions{SequenceWidth: &w}); err == nil {
 			t.Fatal("expected a width validation error")
 		}
 	}
 	for _, src := range []string{
 		"a -> b: an ordinary graph label which should never be reflowed",
-		"s: {shape: sequence-diagram; a -> b: a nested sequence keeps natural width}",
-		"shape: sequence-diagram\na -> b: the first step keeps natural width\nsteps: {more: {b -> a: the next step does too}}",
+		"s: {layout: sequence; a -> b: a nested sequence keeps natural width}",
+		"layout: sequence\na -> b: the first step keeps natural width\nsteps: {more: {b -> a: the next step does too}}",
 		"shape: sequence_diagram\na -> b: preserve the legacy layout too",
 	} {
 		d, _, warn := sequenceAtWidth(t, src, CompileOptions{SequenceWidth: go2.Pointer(int64(10))})
@@ -288,7 +288,7 @@ func TestSequenceWidthScope(t *testing.T) {
 }
 
 func TestSequenceWidthWithActorLifetime(t *testing.T) {
-	const src = `shape: sequence-diagram {numbered: true; mirrored: true}
+	const src = `layout: sequence {numbered: true; mirrored: true}
 Queue -> Worker.create: Prepare a worker for the next batch of products
 Queue -> Worker.job: Calculate inventory and discounts
 Worker.job -> Queue: Updated
@@ -310,7 +310,7 @@ Queue -> Worker.delete: Shut down the temporary worker`
 }
 
 func TestSequenceWidthDetachedNears(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 a -> b: Review all the recent team activities for the current quarter to date
 title: Title {near: top-center}
 status: Status {near: center-right}
@@ -334,7 +334,7 @@ func TestSequenceWidthCJKIdentifiers(t *testing.T) {
 		"注文履歴_一覧取得",
 		"注文履歴-一覧取得",
 	} {
-		src := "shape: sequence-diagram\na -> b: \"すべてのレポートをまとめて一度にダウンロードします " + id + "\""
+		src := "layout: sequence\na -> b: \"すべてのレポートをまとめて一度にダウンロードします " + id + "\""
 		d, _, _ := sequenceAtWidth(t, src, CompileOptions{SequenceWidth: go2.Pointer(int64(330))})
 		wrapped := d.Connections[0].WrappedLabel
 		if !strings.Contains(wrapped, id) || !strings.Contains(wrapped, "\n") {
@@ -344,7 +344,7 @@ func TestSequenceWidthCJKIdentifiers(t *testing.T) {
 }
 
 func TestSequenceTargetScope(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 Client -> API: Request an export of every transaction in the last ninety days
 API -> Client: Export ready
 scenarios: {

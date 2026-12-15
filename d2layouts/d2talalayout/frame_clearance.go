@@ -32,7 +32,7 @@ func clearIsolatedFrameDecoration(source *d2graph.Graph, g *layoutgraph.Graph) {
 	// Font size has already been measured and is also written back by Layout.
 	// Other presentation styles can change the painted or visible footprint.
 	for _, obj := range source.Objects {
-		if obj.NearKey != nil || obj.Left != nil || obj.Top != nil || obj.GridRows != nil || obj.GridColumns != nil ||
+		if obj.NearKey != nil || obj.Left != nil || obj.Top != nil || obj.IsGridDiagram() ||
 			obj.Tooltip != nil || obj.Link != nil || obj.Language != "" || obj.ContentAspectRatio != nil || len(obj.Classes) != 0 ||
 			obj.Style != (d2graph.Style{FontSize: obj.Style.FontSize}) || obj.IconStyle != (d2graph.Style{}) || !plainCaptionSpacing(obj.Label.Value) {
 			return

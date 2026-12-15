@@ -64,7 +64,7 @@ func TestValidateWarningChannel(t *testing.T) {
 		{"json_above_limit", []string{"--json", "--max-warnings=0"}, color, 1, 1, 0},
 		{"legacy_sequence", []string{"--json"}, "shape: sequence_diagram\na -> b", 0, 1, 0},
 		{"strict_legacy_sequence", []string{"--json", "--max-warnings=0"}, "shape: sequence_diagram\na -> b", 1, 1, 0},
-		{"strict_modern_sequence", []string{"--json", "--max-warnings=0"}, "shape: sequence-diagram\na -> b", 0, 0, 0},
+		{"strict_modern_sequence", []string{"--json", "--max-warnings=0"}, "layout: sequence\na -> b", 0, 0, 0},
 		{"deprecated_sql_table_and_constraints", []string{"--json"}, "t: {shape: sql_table; id: int {constraint: primary_key}; ref: int {constraint: foreign_key}}\nb.shape: stored_data", 0, 4, 0},
 		{"strict_deprecated_shape", []string{"--json", "--max-warnings=0"}, "b.shape: stored_data", 1, 1, 0},
 		{"strict_canonical_shapes_and_constraints", []string{"--json", "--max-warnings=0"}, "t: {shape: sql-table; id: int {constraint: primary-key}; ref: int {constraint: foreign-key}}\nb.shape: stored-data", 0, 0, 0},

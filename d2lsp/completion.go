@@ -7,6 +7,7 @@
 package d2lsp
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -65,6 +66,9 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 	}
 
 	keyword := completionScope{root: ast}.keywordContext(text, ast, line, column, utf16Pos)
+	if owner, field, ok := strings.Cut(keyword, ".layout."); ok {
+		return getLayoutOptionCompletions(owner, field), nil
+	}
 	if owner, field, ok := strings.Cut(keyword, ".shape."); ok {
 		if field == "" {
 			return getShapeOptionCompletions(owner), nil
@@ -82,6 +86,10 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 	switch keyword {
 	case "annotation.style.font-color:", "annotation.style.stroke:":
 		return []CompletionItem{{Label: "(color name or hex code)", Kind: KeywordCompletion, Detail: `e.g. blue or "#ff0000"`}}, nil
+	case "grid-map:":
+		return getLayoutOptionCompletions(d2target.LayoutGrid, "map:"), nil
+	case "layout:":
+		return getLayoutCompletions(), nil
 	case "style", "style.":
 		return getStyleCompletions(), nil
 	case "shape", "shape:", "child.shape:", "sequence-lane.shape:", "sequence-actor-group.shape:", "sequence-frame.shape:", "sequence-item.shape:":
@@ -190,7 +198,7 @@ func getTextUntilPosition(text string, line, column int, utf16Pos bool) string {
 	return result
 }
 
-// Shape declarations can live in a different block from the property being edited.
+// Shape and layout declarations can live in a different block from the property being edited.
 type completionScope struct {
 	root                       *d2ast.Map
 	path                       []*d2ast.StringBox
@@ -216,7 +224,7 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			continue
 		}
 
-		var firstPart, lastPart string
+		var firstPart, lastPart, lastKeyword string
 		edgeField := s.edgeField
 		var key *d2ast.KeyPath
 		if len(n.MapKey.Edges) > 0 {
@@ -228,9 +236,10 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 		annotationField := AnnotationStylePath(s.annotationField, key)
 		if key != nil && len(key.Path) > 0 {
 			edgeField = connectionIconKey(edgeField, key)
+			lastKeyword = d2ast.Keyword(key.Last().Unbox())
 			firstKey := key.Path[0].Unbox()
 			if firstKey.IsUnquoted() {
-				firstPart = firstKey.ScalarString()
+				firstPart = strings.ToLower(firstKey.ScalarString())
 			} else if len(key.Path) == 1 && n.MapKey.Value.Map == nil {
 				continue
 			}
@@ -239,7 +248,7 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			if pathLen > 1 {
 				lastKey := key.Path[pathLen-1].Unbox()
 				if lastKey.IsUnquoted() {
-					lastPart = lastKey.ScalarString()
+					lastPart = strings.ToLower(lastKey.ScalarString())
 					_, isHolderLast := d2ast.ReservedKeywordHolders[lastPart]
 					if !isHolderLast {
 						_, isHolderLast = d2ast.CompositeReservedKeywords[lastPart]
@@ -249,11 +258,11 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 						if edgeField == "connection.icon" || edgeField == "connection.icon.style" {
 							return edgeField + "."
 						}
-						if lastPart == "shape" {
+						if lastPart == "shape" || lastPart == "layout" {
 							if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
 								return ""
 							}
-							return s.shapeOptionsContext(key.Path, "")
+							return s.optionsContext(key.Path, false)
 						}
 						if len(n.MapKey.Edges) == 0 {
 							if caption := s.captionContext(key); caption != "" {
@@ -263,6 +272,13 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 						return lastPart + "."
 					}
 				}
+			}
+		}
+		if lastKeyword == "layout" && !optionPath(s.qualified(key.Path)) {
+			// A variable, class or board named layout owns an ordinary map.
+			lastKeyword, lastPart = "", ""
+			if len(key.Path) == 1 {
+				firstPart = ""
 			}
 		}
 		if _, isBoard := d2ast.BoardKeywords[firstPart]; isBoard {
@@ -284,11 +300,11 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 				child = completionScope{root: s.root, path: s.qualified(key.Path)}
 			}
 			child.edgeField, child.annotationField = edgeField, annotationField
-			if key != nil && len(key.Path) > 0 && key.Last().Unbox().IsUnquoted() && strings.EqualFold(key.Last().Unbox().ScalarString(), "shape") {
+			if lastKeyword == "shape" || lastKeyword == "layout" {
 				if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
 					return ""
 				}
-				prefix := s.shapeOptionsContext(key.Path, "")
+				prefix := s.optionsContext(key.Path, false)
 				if prefix == "" {
 					return ""
 				}
@@ -362,16 +378,22 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			if edgeField == "connection.icon.near" || edgeField == "connection.icon.shape" || edgeField == "connection.icon.style.animated" {
 				return edgeField + ":"
 			}
-			if len(n.MapKey.Edges) == 0 && key != nil && key.Last().Unbox().IsUnquoted() && key.Last().ScalarString() == "shape" {
+			if lastKeyword == "layout" {
+				if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
+					return ""
+				}
+				return "layout:"
+			}
+			if len(n.MapKey.Edges) == 0 && lastKeyword == "shape" {
 				return s.shapeValueContext(s.qualified(key.Path[:len(key.Path)-1]))
 			}
 			if key != nil && len(key.Path) > 1 {
 				parent := key.Path[len(key.Path)-2].Unbox()
-				if parent.IsUnquoted() && strings.EqualFold(parent.ScalarString(), "shape") {
+				if kw := d2ast.Keyword(parent); kw == "shape" || kw == "layout" {
 					if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
 						return ""
 					}
-					prefix := s.shapeOptionsContext(key.Path[:len(key.Path)-1], "shape.")
+					prefix := s.optionsContext(key.Path[:len(key.Path)-1], true)
 					if prefix == "" {
 						return ""
 					}
@@ -399,11 +421,11 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			if edgeField == "connection.icon" || edgeField == "connection.icon.style" {
 				return edgeField + "."
 			}
-			if firstPart == "shape" {
+			if firstPart == "shape" || firstPart == "layout" {
 				if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
 					return ""
 				}
-				return s.shapeOptionsContext(key.Path, "")
+				return s.optionsContext(key.Path, false)
 			}
 			if len(n.MapKey.Edges) == 0 && key != nil {
 				if caption := s.captionContext(key); caption != "" {
@@ -424,14 +446,12 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 // ancestors, including declarations written in separate maps or dotted keys.
 func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
 	shapePath := d2ast.MakeKeyPath([]string{"shape"}).Path
+	layoutPath := d2ast.MakeKeyPath([]string{"layout"}).Path
 	context := "shape:"
-	boardRoot := 0
+	boardRoot := len(boardPrefixOf(owner))
 	legacySequence := false
-	for i := 0; i < len(owner); i++ {
+	for i := boardRoot; i < len(owner); i++ {
 		part := owner[i].Unbox()
-		if _, board := d2ast.BoardKeywords[d2ast.Keyword(part)]; board && i == boardRoot {
-			boardRoot += 2 // the board keyword and board name
-		}
 		if part.IsUnquoted() && part.ScalarString() == "annotation" {
 			return "annotation.shape:"
 		}
@@ -440,11 +460,12 @@ func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
 		}
 		path := append(owner[:i:i], shapePath...)
 		var name string
-		if shape := declaredShape(s.root, path); shape != nil {
+		if shape := declaredScalar(s.root, path); shape != nil {
 			name = strings.ToLower(shape.ScalarString())
 		}
+		layout := declaredScalar(s.root, append(owner[:i:i], layoutPath...))
 		switch {
-		case name == d2target.ShapeSequenceDiagramV2:
+		case name == d2target.ShapeSequenceDiagramV2 || layout != nil && strings.EqualFold(layout.ScalarString(), d2target.LayoutSequence):
 			context = "sequence-lane.shape:"
 		case context == "shape:":
 			legacySequence = legacySequence || name == d2target.ShapeSequenceDiagram
@@ -456,7 +477,7 @@ func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
 			context = "sequence-actor-group.shape:"
 		case name == d2target.ShapeSequenceDiagramEdgeGroup:
 			context = "sequence-frame.shape:"
-			branched := declaredShape(s.root, append(path, d2ast.MakeKeyPath([]string{"branched"}).Path...))
+			branched := declaredScalar(s.root, append(path, d2ast.MakeKeyPath([]string{"branched"}).Path...))
 			if branched != nil && strings.EqualFold(branched.ScalarString(), "true") {
 				context = "sequence-branch.shape:"
 			}
@@ -483,32 +504,62 @@ func (s completionScope) captionContext(key *d2ast.KeyPath) string {
 	}
 	// Append to a copy so the incomplete AST key still names the label.
 	path := append(key.Path[:i:i], d2ast.MakeKeyPath([]string{"shape"}).Path[0])
-	if shape := declaredShape(s.root, s.qualified(path)); shape != nil && strings.EqualFold(shape.ScalarString(), d2target.ShapeSequenceDiagramEdgeGroup) {
+	if shape := declaredScalar(s.root, s.qualified(path)); shape != nil && strings.EqualFold(shape.ScalarString(), d2target.ShapeSequenceDiagramEdgeGroup) {
 		return "edge-group." + option
 	}
 	return option
 }
 
-// Offer the options registered by the object's declared shape, including
-// declarations in a different block from the partially typed key.
-func (s completionScope) shapeOptionsContext(path []*d2ast.StringBox, unspecified string) string {
-	full := s.qualified(path)
+func optionPath(full []*d2ast.StringBox) bool {
+	// Skip board and class names, which can themselves be keywords.
+	for len(full) >= 2 {
+		kw := d2ast.Keyword(full[0].Unbox())
+		if _, board := d2ast.BoardKeywords[kw]; !board {
+			if kw == "classes" {
+				full = full[2:]
+			}
+			break
+		}
+		full = full[2:]
+	}
+	if len(full) == 0 {
+		return false
+	}
 	for _, seg := range full {
 		if d2ast.Keyword(seg.Unbox()) == "vars" {
-			return ""
+			return false
 		}
 	}
 	if len(full) >= 2 {
 		switch d2ast.Keyword(full[len(full)-2].Unbox()) {
 		case "annotation", "icon", "source-arrowhead", "target-arrowhead":
-			return ""
+			return false
 		}
 	}
-	shape := declaredShape(s.root, full)
-	if shape == nil {
-		return unspecified
+	return true
+}
+
+// Follow declarations across nested maps and dotted keys. When the layout
+// comes from a class or another file, offer the options of all layouts.
+func (s completionScope) optionsContext(path []*d2ast.StringBox, atValue bool) string {
+	full := s.qualified(path)
+	if !optionPath(full) {
+		return ""
 	}
-	name := d2target.CanonicalShape(shape.ScalarString())
+	value := declaredScalar(s.root, full)
+	if d2ast.Keyword(path[len(path)-1].Unbox()) == "layout" {
+		if value == nil {
+			return ".layout."
+		}
+		return strings.ToLower(value.ScalarString()) + ".layout."
+	}
+	if value == nil {
+		if atValue {
+			return "shape."
+		}
+		return ""
+	}
+	name := d2target.CanonicalShape(value.ScalarString())
 	if hasShapeOptions(name) {
 		return name + ".shape."
 	}
@@ -524,21 +575,37 @@ func hasShapeOptions(shape string) bool {
 	}
 }
 
+// Scenarios and steps can inherit their layout and shape from the base
+// board. A layer starts a fresh scope.
+func declaredScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
+	for {
+		if value := localScalar(m, path); value != nil {
+			return value
+		}
+		board := boardPrefixOf(path)
+		if len(board) == 0 || d2ast.Keyword(board[len(board)-2].Unbox()) == "layers" {
+			return nil
+		}
+		n := len(board) - 2
+		path = append(path[:n:n], path[n+2:]...)
+	}
+}
+
 // A declaration for a.b.shape may be split across maps or dotted keys.
-func declaredShape(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
+func localScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
 	for i := len(m.Nodes) - 1; i >= 0; i-- {
 		k := m.Nodes[i].MapKey
 		if k == nil || len(k.Edges) != 0 || k.NotAmpersand || k.Key == nil {
 			continue
 		}
 		n := len(k.Key.Path)
-		if n == 0 || n > len(path) || !k.Key.Equals(&d2ast.KeyPath{Path: path[:n]}) {
+		if n == 0 || n > len(path) || k.Key.Edge != nil || !slices.EqualFunc(k.Key.Path, path[:n], sameOwnerPart) {
 			continue
 		}
 		if n < len(path) {
 			if k.Value.Map != nil {
-				if shape := declaredShape(k.Value.Map, path[n:]); shape != nil {
-					return shape
+				if value := localScalar(k.Value.Map, path[n:]); value != nil {
+					return value
 				}
 			}
 			continue
@@ -546,8 +613,8 @@ func declaredShape(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
 		if !k.Key.Last().Unbox().IsUnquoted() {
 			continue
 		}
-		if shape := shapeScalar(k); shape != nil {
-			return shape
+		if value := shapeScalar(k); value != nil {
+			return value
 		}
 	}
 	return nil
@@ -655,6 +722,9 @@ func isPositionInMap(line, column int, m *d2ast.Map) bool {
 func getShapeCompletions(context string) []CompletionItem {
 	items := make([]CompletionItem, 0, len(d2target.Shapes))
 	for _, shape := range d2target.Shapes {
+		if _, deprecated := d2target.DeprecatedLayoutShape(shape); deprecated || shape == d2target.ShapeSequenceDiagram {
+			continue
+		}
 		switch shape {
 		case d2target.ShapePort:
 			if context != "child.shape:" {
@@ -672,10 +742,6 @@ func getShapeCompletions(context string) []CompletionItem {
 			if context != "sequence-lane.shape:" && context != "sequence-frame.shape:" && context != "sequence-actor-group.shape:" {
 				continue
 			}
-		case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
-			if strings.HasPrefix(context, "sequence-") {
-				continue
-			}
 		}
 		item := CompletionItem{
 			Label:      shape,
@@ -683,13 +749,62 @@ func getShapeCompletions(context string) []CompletionItem {
 			Detail:     "shape",
 			InsertText: shape,
 		}
-		switch shape {
-		case d2target.ShapeSequenceDiagram:
-			item.Detail = "Deprecated legacy sequence diagram. Use sequence-diagram for new diagrams."
-		case d2target.ShapePort:
+		if shape == d2target.ShapePort {
 			item.Detail = "Named connection point on the parent border. Set shape.side and shape.marker."
 		}
 		items = append(items, item)
+	}
+	return items
+}
+
+func getLayoutCompletions() []CompletionItem {
+	items := make([]CompletionItem, 0, len(d2target.Layouts))
+	for _, layout := range d2target.Layouts {
+		var detail string
+		switch layout {
+		case d2target.LayoutAuto:
+			detail = "Choose a layout automatically (default)"
+		case d2target.LayoutHierarchical:
+			detail = "Arrange children in ranks along the direction of flow"
+		case d2target.LayoutOrthogonal:
+			detail = "Use standard TALA placement with right-angle routes"
+		case d2target.LayoutGrid:
+			detail = "Arrange children in rows and columns"
+		case d2target.LayoutSequence:
+			detail = "Show actors and messages in sequence"
+		}
+		items = append(items, CompletionItem{Label: layout, Kind: KeywordCompletion, Detail: detail, InsertText: layout})
+	}
+	return items
+}
+
+func getLayoutOptionCompletions(owner, field string) []CompletionItem {
+	var items []CompletionItem
+	for _, layout := range d2target.Layouts {
+		if owner != "" && owner != layout {
+			continue
+		}
+		for _, option := range d2target.LayoutOptions(layout) {
+			if field == "" {
+				// An unknown mode can offer the same option from multiple layouts.
+				if owner == "" && slices.ContainsFunc(items, func(item CompletionItem) bool { return item.Label == option.Name }) {
+					continue
+				}
+				items = append(items, CompletionItem{Label: option.Name, Kind: KeywordCompletion, Detail: option.Detail, InsertText: option.Name + ": "})
+			} else if field == option.Name+":" {
+				if option.Values != nil && option.Values.Type == "block" {
+					return []CompletionItem{{Label: "(grid map)", Kind: KeywordCompletion, Detail: option.Detail, InsertText: "|\n  a a\n  b _\n|"}}
+				}
+				if option.Values != nil && option.Values.Type == "integer" {
+					label := "(nonnegative pixels)"
+					if option.Name == "rows" || option.Name == "columns" {
+						label = "(positive integer)"
+					}
+					return []CompletionItem{{Label: label, Kind: KeywordCompletion, Detail: option.Detail}}
+				}
+				return getShapeOptionValues(option.Values)
+			}
+		}
 	}
 	return items
 }

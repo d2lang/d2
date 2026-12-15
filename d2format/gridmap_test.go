@@ -47,6 +47,39 @@ func TestGridMapFormat(t *testing.T) {
   'x'     z       test
 |
 `},
+		{"layout option", `stack: {
+  LAYOUT: grid {
+    map: |
+      api api
+      a cache
+    |
+  }
+}
+`, `stack: {
+  layout: grid {
+    map: |
+      api  api
+      a    cache
+    |
+  }
+}
+`},
+		{"dotted layout", "rack.layout: grid\nrack.LAYOUT.map: | a    b |\n", "rack.layout: grid\nrack.layout.map: | a  b |\n"},
+		{"quoted option", "layout: grid\nlayout.\"map\": | a    b |\n", "layout: grid\nlayout.\"map\": | a  b |\n"},
+		{"class layout", "classes.rack.layout: grid {map: | a    b |}\n", "classes.rack.layout: grid {map: | a  b |}\n"},
+		{"map names", `layout: grid {map: | a    b |}
+map: | a    b |
+"layout".map: | a    b |
+'layout': {map: | a    b |}
+classes.layout.map: | a    b |
+`, `layout: grid {map: | a  b |}
+map: |md a    b |
+"layout".map: |md a    b |
+'layout': {map: |md a    b |}
+classes.layout.map: |md a    b |
+`},
+		{"layout variables", "vars.layout.map: | a    b |\n", "vars.layout.map: | a    b |\n"},
+		{"explicit layout tag", "layout: grid {map: |md a    b |}\n", "layout: grid {map: |md a    b |}\n"},
 		{"inline", "grid-map: | a     b c |\n", "grid-map: | a  b  c |\n"},
 		{"malformed map", "grid-map: |\n  a    b\n  c\n|\n", "grid-map: |\n  a    b\n  c\n|\n"},
 		{"other blocks", "x: | a    b |\n\"grid-map\": | c    d |\n", "x: |md a    b |\n\"grid-map\": |md c    d |\n"},
@@ -93,6 +126,8 @@ func TestGridMapVariableRoundTrip(t *testing.T) {
 	for _, source := range []string{
 		"vars: {layout: |\n  a   b\n|\n}\ng: {grid-map: ${layout}}",
 		"vars: {tmpl: {grid-map: |\n  a   b\n|\n}}\ng: {...${tmpl}}",
+		"vars.cells: | a   b |\ng.layout: grid {map: ${cells}}",
+		"vars.cells: | a   b |\ng.layout: grid\ng.layout.map: ${cells}",
 		"vars.layout: | a   b |\ng.grid-map: ${layout}",
 	} {
 		ast, err := d2parser.Parse("map.d2", strings.NewReader(source), nil)

@@ -111,6 +111,10 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		})
 	}
 
+	if graphInfo.DiagramType == GridDiagram {
+		d2grid.ShareTracks(g)
+	}
+
 	// Before we can layout these nodes, we need to handle all nested diagrams first.
 	extracted := make(map[string]*d2graph.Graph)
 	var extractedOrder []string

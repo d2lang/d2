@@ -19,6 +19,7 @@ import (
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/xsort"
@@ -188,10 +189,11 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	if g.Root.Direction.Value != "" {
 		talaGraph.Directions[nil] = parseDirection(g.Root.Direction.Value)
 	}
-	if strings.EqualFold(g.Root.Shape.Value, d2target.ShapeHierarchy) {
+	if g.Root.IsHierarchical() {
 		talaGraph.IsRootHierarchy = true
 		talaGraph.RootHierarchyKeyword = true
 	}
+	talaGraph.IsRootOrthogonal = g.Root.IsOrthogonal()
 	talaGraph.RootKeepsDirection = talaGraph.RootHierarchyKeyword || g.Root.Direction.Value != ""
 
 	for _, visit := range visits {
@@ -223,12 +225,11 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			}
 		}
 
+		n.ForceHierarchy = obj.IsHierarchical()
+		n.HierarchyKeyword = n.ForceHierarchy
+		n.ForceOrthogonal = obj.IsOrthogonal()
 		if d2target.IsShape(obj.Shape.Value) {
 			dslShape := strings.ToLower(obj.Shape.Value)
-			if dslShape == d2target.ShapeHierarchy {
-				n.ForceHierarchy = true
-				n.HierarchyKeyword = true
-			}
 			if shapeType, ok := d2target.DSL_SHAPE_TO_SHAPE_TYPE[dslShape]; ok {
 				n.SetShape(shapeType)
 			}
@@ -661,6 +662,7 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		talaEdgeByID[edge.ID] = edge
 	}
 	talaEdges := make([]*layoutgraph.Edge, 0, len(edges))
+	var fixed []*layoutgraph.Edge
 	for _, e := range edges {
 		if e == nil {
 			return fmt.Errorf("cannot route a nil D2 edge")
@@ -669,6 +671,17 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		talaEdge, found := talaEdgeByID[talaEdgeID]
 		if !bound || !found {
 			return fmt.Errorf("could not find edge %#v in graph", e.AbsID())
+		}
+		// Keep the grid's straight bar attachments in the graph as fixed
+		// routes, so the remaining edges can route around them.
+		if path := d2grid.BarRoute(ctx, e); path != nil {
+			talaEdge.Points = path
+			if talaEdge.ReversedForLayout {
+				slices.Reverse(talaEdge.Points)
+			}
+			talaEdge.IsCurve = false
+			fixed = append(fixed, talaEdge)
+			continue
 		}
 		talaEdges = append(talaEdges, talaEdge)
 	}
@@ -690,7 +703,7 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		}
 	}
 
-	patch, err := buildRoutePatch(workCtx, g, bindings, talaEdges)
+	patch, err := buildRoutePatch(workCtx, g, bindings, append(talaEdges, fixed...))
 	if err != nil {
 		return preferContextError(ctx, "edge routing", err)
 	}

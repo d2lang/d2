@@ -127,8 +127,8 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 	if overlay.edgePropertyRules != nil {
 		m.mergeEdgeRules(overlay.edgePropertyRules, site)
 	}
-	if len(overlay.clearedFields) > 0 && (isShapeOptionMap(m) || IsVar(m)) {
-		shapeMap := isShapeOptionMap(m)
+	if len(overlay.clearedFields) > 0 && (isTypedOptionMap(m) || IsVar(m)) {
+		shapeMap := isTypedOptionMap(m)
 		reordered := false
 		for key, order := range overlay.clearedFields {
 			placed := clearedField{site.place(order.fieldOrder), order.fromGlob}
@@ -201,7 +201,7 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 			if site != nil {
 				bf.nestDeclarationOrder(&site.fieldOrder)
 			}
-			if !isShapeOptionField(bf) && !IsVar(bf) && bf.Map() != nil {
+			if !isTypedOptionField(bf) && !IsVar(bf) && bf.Map() != nil {
 				bf.Map().clearedFields = nil
 			}
 			m.appendField(bf)
@@ -284,7 +284,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 		bf.declaration = of.declaration.within(&site.fieldOrder)
 	}
 	oldPrimary := bf.primary
-	shapeField := isShapeOptionField(bf)
+	shapeField := isTypedOptionField(bf)
 	if shapeField && len(of.shapeChanges) != 0 {
 		for _, ch := range of.shapeChanges {
 			bf.recordShapeChange(ch.prev, ch.next, site.place(ch.order))
@@ -322,7 +322,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 							bf.resetShapeOptionsBefore(site.fieldOrder)
 						}
 					}
-				} else if same, known := sameShapeScalar(oldPrimary.Value, of.primary.Value); known {
+				} else if same, known := bf.sameOptionScalar(oldPrimary.Value, of.primary.Value); known {
 					if !same || ofReset {
 						bf.shapeStart = ofStart
 						if site == nil {
@@ -354,7 +354,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 					bf.recordShapeChange(oldPrimary, bf.primary, cutoff)
 				}
 			} else if oldPrimary != nil {
-				if same, known := sameShapeScalar(of.primary.Value, oldPrimary.Value); known {
+				if same, known := bf.sameOptionScalar(of.primary.Value, oldPrimary.Value); known {
 					if !same {
 						skipComposite = true
 						bf.resetShapeOptionsBefore(bf.shapeStartOrder())
@@ -404,7 +404,7 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 				} else {
 					bf.setComposite(of.Composite.Copy(bf).(Composite))
 				}
-				if !isShapeOptionField(bf) && !IsVar(bf) && bf.Map() != nil {
+				if !isTypedOptionField(bf) && !IsVar(bf) && bf.Map() != nil {
 					bf.Map().clearedFields = nil
 				}
 				bf.compositeOrder = site.place(of.compositeOrder)
@@ -514,9 +514,9 @@ func OverlaySequenceActor(dst *Map, field *Field) {
 	primary := old.primary
 	oldRefCount := len(old.References)
 	keepPrimary := field.primary != nil && primary != nil && field.primary.order.before(primary.order)
-	if isShapeOptionField(old) {
+	if isTypedOptionField(old) {
 		if primary != nil && field.primary != nil {
-			if same, known := sameShapeScalar(primary.Value, field.primary.Value); known && !same {
+			if same, known := old.sameOptionScalar(primary.Value, field.primary.Value); known && !same {
 				if keepPrimary {
 					cutoff := old.shapeStartOrder()
 					if cutoff.before(field.primary.order) {
@@ -588,7 +588,7 @@ func OverlaySequenceActor(dst *Map, field *Field) {
 		scalarOnly.Composite = nil
 		field = &scalarOnly
 	}
-	if isShapeOptionField(old) && field.mapReset.sequence != 0 {
+	if isTypedOptionField(old) && field.mapReset.sequence != 0 {
 		noReset := *field
 		noReset.mapReset = fieldOrder{}
 		field = &noReset

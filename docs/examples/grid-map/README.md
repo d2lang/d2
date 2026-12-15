@@ -26,6 +26,29 @@ Web: Merchant dashboard
 
 ![The longer Web label widens the first column and the two bars crossing it](dashboard.svg)
 
+## Shared services
+
+Repeat a service's ID across a row to share it across columns. Connect to that ID as usual. Each simple arrow from a neighboring cell meets the service directly above or below that cell. The same rule works sideways for a service spanning rows.
+
+```d2
+grid-map: |
+  web      app        kiosk    sdk
+  api      api        api      api
+  orders   inventory  billing  tax
+  stream   stream     stream   stream
+  metrics  audit      alerts   reports
+|
+
+web -> api -> orders -> stream -> metrics
+app -> api -> inventory -> stream -> audit
+kiosk -> api -> billing -> stream -> alerts
+sdk -> api -> tax -> stream -> reports
+```
+
+[Shared service source](shared-service.d2) includes labels, spacing and colors.
+
+![Four columns of arrows connect through one API gateway and one event stream](shared-service.svg)
+
 ## Placement rules
 
 - Each nonblank line must have the same number of cells. Spaces and tabs separate cells. Run `d2 fmt` to align the columns.

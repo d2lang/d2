@@ -1,8 +1,11 @@
 package asciishapes
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
-func DrawPackage(ctx *Context, x, y, w, h float64, label, labelPosition string) {
+func DrawPackage(ctx *Context, x, y, w, h float64, label, labelPosition string, sequenceContainer bool) {
 	xi, yi, wi, hi := ctx.Calibrate(x, y, w, h)
 	x1, y1 := xi, yi
 	x2, y2 := xi+wi-1, yi+hi-1
@@ -30,5 +33,11 @@ func DrawPackage(ctx *Context, x, y, w, h float64, label, labelPosition string) 
 		}
 	}
 
+	// The ASCII tab is only one row high. Keep a timeline's title on
+	// the first full row in the body so it cannot overwrite the fold.
+	if sequenceContainer && hi >= 4 && strings.HasPrefix(labelPosition, "INSIDE_TOP_") {
+		y1 = y3
+		hi--
+	}
 	DrawShapeLabel(ctx, x1, y1, x2, y2, wi, hi, label, labelPosition)
 }

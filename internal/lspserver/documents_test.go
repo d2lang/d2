@@ -33,6 +33,19 @@ func TestDocumentDiagnostics(t *testing.T) {
 		assert.Equal(t, lineRange(0, 7, 23), got[0].Range)
 		assert.Equal(t, 1, got[1].Severity)
 	})
+	t.Run("DeprecatedLayoutShapes", func(t *testing.T) {
+		c := newTestClient(t)
+		c.open(uri, "a.shape: hierarchy\nb.shape: sequence-diagram")
+		got := c.waitDiagnostics(uri)
+		assert.Equal(t, 2, len(got))
+		for i, replacement := range []string{"layout: hierarchical", "layout: sequence"} {
+			assert.Equal(t, 2, got[i].Severity)
+			assert.Equal(t, "deprecated-layout-shape", got[i].Code)
+			assert.True(t, strings.Contains(got[i].Message, replacement))
+		}
+		c.change(uri, 2, "a.layout: hierarchical\nb: {shape: package; layout: sequence {numbered: paired; mirrored: true}; x -> y}")
+		assert.JSON(t, []diagnostic{}, c.waitDiagnostics(uri))
+	})
 	t.Run("DeprecatedShapeAndConstraintWarnings", func(t *testing.T) {
 		c := newTestClient(t)
 		c.open(uri, "t: {shape: sql_table; id: int {constraint: primary_key}}\nbad.style.opacity: 7")
