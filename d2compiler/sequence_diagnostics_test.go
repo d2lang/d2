@@ -17,6 +17,8 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		name, source, want string
 		line               int
 	}{
+		{"unfinished color", "vars.d2-config.theme-overrides: {N1}", "needs a color", 2},
+		{"nested color", "vars.d2-config.dark-theme-overrides: {API.link: root}", "needs a color", 2},
 		{"reopened frame", "g: {shape: edge-group; a -> b}\na -> c\ng.(a -> b)[0].label: changed\ng: {\n b -> a\n}", "edge-group g must be consecutive", 5},
 		{"reopened branch", "g: {shape: edge-group {branched: true}; x: {a -> b}; y: {b -> a}}\ng.x: {a -> c}", "branch g.x must be consecutive", 3},
 		{"overlapping messages", "a; b; c; d\nb -> c: first {vertical-gap: 0}\nd -> a: crossing", "overlap on a shared row", 4},
