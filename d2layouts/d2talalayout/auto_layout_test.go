@@ -156,6 +156,29 @@ func TestAutomaticPlacementTradeoffs(t *testing.T) {
 	}
 }
 
+func TestAutomaticPlacementAfterCaptionRepair(t *testing.T) {
+	// Both placements now clear the caption. The alternative is slightly
+	// larger but uses half as many bends and less wire.
+	base := alternativeMeasure{width: 1400, height: 1400, bends: 16, wire: 4356}
+	trial := alternativeMeasure{width: 1066, height: 1927, bends: 8, wire: 4251}
+	if !autoImproves(trial, base) {
+		t.Fatal("lost the simpler placement after the label was cleared")
+	}
+	for name, change := range map[string]func(*alternativeMeasure){
+		"fewer bends saved": func(m *alternativeMeasure) { m.bends++ },
+		"same wire":         func(m *alternativeMeasure) { m.wire = base.wire },
+		"excess area":       func(m *alternativeMeasure) { m.width = 1250 },
+		"obscured text":     func(m *alternativeMeasure) { m.TextOcclusions++ },
+		"new crossing":      func(m *alternativeMeasure) { m.InteriorCrossings++ },
+	} {
+		bad := trial
+		change(&bad)
+		if autoImproves(bad, base) {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
 func TestAutomaticPlacementCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	g, input, best := selectedSeed(t, ctx, automaticCaptions)
