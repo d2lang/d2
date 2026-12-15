@@ -1,7 +1,10 @@
 package d2lib
 
 import (
+	"bytes"
+	"encoding/xml"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 	"testing"
@@ -19,6 +22,9 @@ func FuzzSequenceInput(f *testing.F) {
 		"A -> B: \xf0\x9f",
 		"vars.d2-config.theme-overrides: {N1}",
 		"User -> API.job: Submit {height: 60; vertical-gap: -20}\nAPI.job -> User: OK",
+		"App -> API: Send {height: 14; vertical-gap: 2; target-arrowhead: ID}\nApp -> API.job: Read {height: 22; vertical-gap: 3; target-arrowhead: ID}\nApp -> API: OK {height: 171}",
+		"App -- API: Waiting {vertical-gap: 24}\nstep: {shape: sequence-diagram-checkpoint}",
+		"A.note: 選択 👨‍👩‍👧‍👦 {shape: page}\nB.note: {shape: page}\nA -> B: Done",
 		"API.work: Retry\nAPI.work.started: Ready {shape: diamond}",
 		"alt: {shape: edge-group {branched: true}; yes: {A -> B}; no: {A -> C}}",
 	} {
@@ -44,7 +50,19 @@ func FuzzSequenceInput(f *testing.F) {
 			}
 		}
 		// Drawing can produce its own diagnostics for incomplete input.
-		_, _ = d2svg.Render(d, nil)
+		svg, err := d2svg.Render(d, nil)
+		if err != nil {
+			return
+		}
+		decoder := xml.NewDecoder(bytes.NewReader(svg))
+		for {
+			if _, err := decoder.Token(); err != nil {
+				if err != io.EOF {
+					t.Fatalf("invalid SVG: %v", err)
+				}
+				break
+			}
+		}
 	})
 }
 
