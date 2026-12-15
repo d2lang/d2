@@ -80,7 +80,7 @@ func parse(block *d2ast.BlockString, collect func(column int, raw string)) (*Map
 			if collect != nil {
 				collect(column, raw)
 			}
-			if raw == "." {
+			if raw == "_" {
 				continue
 			}
 			i, ok := bySpelling[raw]
@@ -177,16 +177,16 @@ func cellName(raw string, at d2ast.Range) (d2ast.String, error) {
 		return name, nil
 	}
 
-	if raw == "_" || d2ast.IsReservedKeyword(raw) {
+	if d2ast.IsReservedKeyword(raw) {
 		return nil, fmt.Errorf("reserved name %q must be quoted", raw)
 	}
 	for _, r := range raw {
 		if !(unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) || r == '_' || r == '-') {
-			return nil, fmt.Errorf("expected a simple cell name or a dot, got %q", raw)
+			return nil, fmt.Errorf("expected a simple cell name or _ for an empty cell, got %q", raw)
 		}
 	}
 	if strings.Contains(raw, "--") || raw == "-" {
-		return nil, fmt.Errorf("expected a simple cell name or a dot, got %q", raw)
+		return nil, fmt.Errorf("expected a simple cell name or _ for an empty cell, got %q", raw)
 	}
 	if len(raw) > 518 {
 		return nil, fmt.Errorf("key length %d exceeds maximum allowed length of 518", len(raw))

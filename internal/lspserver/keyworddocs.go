@@ -23,7 +23,7 @@ var keywordDocs = map[string]keywordDoc{
 	"left":                 {"attribute", "Fixed distance from the left in pixels. Supported by the TALA layout engine."},
 	"direction":            {"attribute", "Flow of the layout: `up`, `down`, `right` or `left`."},
 	"constraint":           {"attribute", "Constraint on an `sql-table` column, such as `primary-key`, `foreign-key` or `unique`."},
-	"grid-map":             {"attribute", "Explicit grid layout. Repeat a name to span a rectangle. A dot leaves a cell empty."},
+	"grid-map":             {"attribute", "Explicit grid layout. Repeat a name to span a rectangle. Use _ for an empty cell."},
 	"grid-rows":            {"attribute", "Number of rows. Makes the container a grid."},
 	"grid-columns":         {"attribute", "Number of columns. Makes the container a grid."},
 	"grid-gap":             {"attribute", "Gap between grid cells in pixels."},

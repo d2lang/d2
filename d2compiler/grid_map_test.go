@@ -15,8 +15,8 @@ classes: {service: {style.fill: blue}}
 app.API: Gateway
 app.grid-map: |
   api  API  "audit log"
-  api  API  .
-  db   db   .
+  api  API  _
+  db   db   _
 |
 app.api.class: service
 app.db -> outside
@@ -59,10 +59,11 @@ func TestGridMapErrors(t *testing.T) {
 		{"classes: {rack: {grid-map: | a b |}}", "cannot appear in a class"},
 		{"grid-map: a b", "expects a block"},
 		{"grid-map: |md a b |", "untagged block"},
-		{"grid-map: | . . |", "at least one named cell"},
+		{"grid-map: | _ _ |", "at least one named cell"},
+		{"grid-map: | a . b |", "_ for an empty cell"},
 		{"grid-map: |\n a b\n c\n|", "row 2"},
 		{"grid-map: |\n a b\n a a\n|", "single rectangle"},
-		{"grid-map: | a . a |", "single rectangle"},
+		{"grid-map: | a _ a |", "single rectangle"},
 		{"grid-map: | a b |\ngrid-columns: 2", "cannot be combined"},
 		{"grid-rows: 1\ngrid-map: | a b |", "cannot be combined"},
 		{"grid-map: | a b |\na -> c", "no position for c"},

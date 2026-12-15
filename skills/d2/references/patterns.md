@@ -110,13 +110,13 @@ The index selects a connection in declaration order, starting at zero. D2 choose
 
 Use `grid-columns` / `grid-rows` for **unordered peer catalogs** or to break a wide >3:1 strip. The first key (`grid-columns` vs. `grid-rows`) sets whether cells fill row-by-row or column-by-column. Do not use grids for ordered edge-heavy pipelines.
 
-For explicit placement, use `grid-map` alone. Each line is a row, repeated names span a rectangle, and `.` leaves a hole. D2 infers the dimensions and sizes tracks from their contents. Names declare ordinary children, so labels, styles and edges can refer to them directly. Run `d2 fmt` to align the columns.
+For explicit placement, use `grid-map` alone. Each line is a row, repeated names span a rectangle, and `_` leaves a hole. D2 infers the dimensions and sizes tracks from their contents. Names declare ordinary children, so labels, styles and edges can refer to them directly. Run `d2 fmt` to align the columns.
 
 ```d2
 grid-map: |
   Web  Mobile  Logs
   API  API     Logs
-  DB   .       Logs
+  DB   _       Logs
 |
 Web: Merchant dashboard
 grid-gap: 12

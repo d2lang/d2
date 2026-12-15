@@ -23,7 +23,7 @@ func gridAreaNames(m *Map) []string {
 func TestGridMapDeclaresChildren(t *testing.T) {
 	const src = `*.style.fill: blue
 grid-map: |
-  api    API    .
+  api    API    _
   cache  db    "grid-map"
 |
 api: Gateway

@@ -13,7 +13,7 @@ func TestParse(t *testing.T) {
 	t.Parallel()
 	const src = `grid-map: |
   Web    "API v2" "api v2"    Logs
-  .      Billing  'on''call'  logs
+  _      Billing  'on''call'  logs
   SQL    SQL      Cache       logs
 |
 `
@@ -53,12 +53,12 @@ func TestParse(t *testing.T) {
 
 func TestCellNames(t *testing.T) {
 	t.Parallel()
-	block := &d2ast.BlockString{Value: "\n\t" + `"a.b" "X\"Y" 'style' '.' "_" "."` + "\r\n"}
-	// A quoted dot names an object and still observes the rectangularity rule.
+	block := &d2ast.BlockString{Value: "\n\t" + `"a.b" "X\"Y" 'style' '_' "." "_"` + "\r\n"}
+	// A quoted underscore names an object and still observes the rectangularity rule.
 	if _, err := gridmap.Parse(block); err == nil || !strings.Contains(err.Error(), "rectangle") {
-		t.Fatalf("separated quoted dots: %v", err)
+		t.Fatalf("separated quoted underscores: %v", err)
 	}
-	block.Value = `"a.b" "X\"Y" 'style' '.' "_" .`
+	block.Value = `"a.b" "X\"Y" 'style' '.' "_" _`
 	got, err := gridmap.Parse(block)
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +70,23 @@ func TestCellNames(t *testing.T) {
 	for i, name := range names {
 		if got.Areas[i].Name.ScalarString() != name || got.Areas[i].Name.IsUnquoted() {
 			t.Errorf("area %d: got %q, expected quoted %q", i, got.Areas[i].Name.ScalarString(), name)
+		}
+	}
+}
+
+func TestOnlyBareUnderscoreIsEmpty(t *testing.T) {
+	t.Parallel()
+	m, err := gridmap.Parse(&d2ast.BlockString{Value: `_ "_" _a foo_bar _`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Columns != 5 || len(m.Areas) != 3 {
+		t.Fatalf("expected five cells and three names, got %+v", m)
+	}
+	for i, name := range []string{"_", "_a", "foo_bar"} {
+		a := m.Areas[i]
+		if a.Column != i+1 || a.Name.ScalarString() != name {
+			t.Errorf("expected %q in column %d, got %+v", name, i+1, a)
 		}
 	}
 }
@@ -97,19 +114,19 @@ func TestInvalid(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ input, message string }{
 		{"", "named cell"},
-		{". .\n. .", "named cell"},
+		{"_ _\n_ _", "named cell"},
 		{"a b\nc", "row 2 has a different length (expected 2, got 1)"},
 		{"a b\nc d e", "row 2 has a different length (expected 2, got 3)"},
 		{"a a\na b", "rectangle"},
 		{"a b a", "rectangle"},
-		{"a .\n. a", "rectangle"},
-		{". A\na a", "rectangle"},
+		{"a _\n_ a", "rectangle"},
+		{"_ A\na a", "rectangle"},
 		{"a.b", "simple cell name"},
 		{"a -> b", "column 2"},
 		{"*", "simple cell name"},
 		{"a--b", "simple cell name"},
 		{"a: b", "simple cell name"},
-		{"a b\n_ c", "row 2, column 1"},
+		{"a b\n. c", "row 2, column 1"},
 		{"Style", "must be quoted"},
 		{"\"STYLE\" style", "must be quoted"},
 		{"grid-map", "must be quoted"},
@@ -135,15 +152,15 @@ func TestInvalid(t *testing.T) {
 func TestLimits(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ value, msg string }{
-		{strings.Repeat(". ", gridmap.MaxDimension) + "last", "columns"},
-		{strings.Repeat(".\n", gridmap.MaxDimension) + "last", "rows"},
-		{strings.Repeat(strings.Repeat(". ", 1000)+"\n", 1001), "cells"},
+		{strings.Repeat("_ ", gridmap.MaxDimension) + "last", "columns"},
+		{strings.Repeat("_\n", gridmap.MaxDimension) + "last", "rows"},
+		{strings.Repeat(strings.Repeat("_ ", 1000)+"\n", 1001), "cells"},
 	} {
 		if _, err := gridmap.Parse(&d2ast.BlockString{Value: tc.value}); err == nil || !strings.Contains(err.Error(), tc.msg) {
 			t.Errorf("expected %q limit: %v", tc.msg, err)
 		}
 	}
-	block := &d2ast.BlockString{Value: strings.Repeat(". ", gridmap.MaxDimension-1) + "last"}
+	block := &d2ast.BlockString{Value: strings.Repeat("_ ", gridmap.MaxDimension-1) + "last"}
 	m, err := gridmap.Parse(block)
 	if err != nil || m.Columns != gridmap.MaxDimension || len(m.Areas) != 1 {
 		t.Fatalf("last permitted column: %v %v", m, err)

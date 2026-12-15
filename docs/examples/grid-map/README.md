@@ -29,7 +29,7 @@ Web: Merchant dashboard
 ## Placement rules
 
 - Each nonblank line must have the same number of cells. Spaces and tabs separate cells. Run `d2 fmt` to align the columns.
-- Repeat a name across columns, rows or both to fill a single rectangle. Use `.` for each empty cell.
+- Repeat a name across columns, rows or both to fill a single rectangle. Use `_` for each empty cell. Quote `"_"` to name an object with a literal underscore.
 - Use simple IDs or quote names such as `"us.east"`, `"New York"` and `"shape"`. Put labels, styles, nested diagrams and connections outside the block.
 - Place every direct grid child in the map. A child can itself contain a grid.
 - Use `grid-gap`, `horizontal-gap` and `vertical-gap` to control spacing. For automatic placement use `grid-rows` or `grid-columns` in place of `grid-map`.

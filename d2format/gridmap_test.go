@@ -31,19 +31,19 @@ func TestGridMapFormat(t *testing.T) {
 `},
 		{"quoted keys and display widths", `panel.grid-map: |
   東 "a.b" 'X''s'
-  aa . "Y Z"
+  aa _ "Y Z"
 |
 `, `panel.grid-map: |
   東  "a.b"  'X''s'
-  aa  .      "Y Z"
+  aa  _      "Y Z"
 |
 `},
 		{"preserve quote spelling", `grid-map: |
-  "a\"b" "a\"b" .
+  "a\"b" "a\"b" _
   'x' z test
 |
 `, `grid-map: |
-  "a\"b"  "a\"b"  .
+  "a\"b"  "a\"b"  _
   'x'     z       test
 |
 `},
@@ -78,7 +78,7 @@ func TestGridMapPaddingLimit(t *testing.T) {
 	t.Parallel()
 	// Expanding a sparse first column with a long identifier adds a quadratic
 	// amount of whitespace if each subsequent line is aligned without a budget.
-	source := "grid-map: |\n  " + strings.Repeat("a", 500) + " b\n" + strings.Repeat("  . b\n", 1000) + "|\n"
+	source := "grid-map: |\n  " + strings.Repeat("a", 500) + " b\n" + strings.Repeat("  _ b\n", 1000) + "|\n"
 	ast, err := d2parser.Parse("map.d2", strings.NewReader(source), nil)
 	if err != nil {
 		t.Fatal(err)

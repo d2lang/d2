@@ -46,7 +46,7 @@ func TestGridMapNestedPlacement(t *testing.T) {
 	d, _ := compileGridMotionTest(t, `
 panel.grid-map: |
   inner  inner  rail
-  inner  inner  .
+  inner  inner  _
 |
 panel.inner.grid-map: | src dst |
 panel.inner.src -> panel.inner.dst

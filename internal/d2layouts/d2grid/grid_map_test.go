@@ -27,10 +27,10 @@ func mapGraph(t *testing.T, source string) *d2graph.Graph {
 
 func TestGridMapTracks(t *testing.T) {
 	g := mapGraph(t, `grid-map: |
-  header header . nav
-  a      b      . nav
-  .      .      . .
-  footer footer . .
+  header header _ nav
+  a      b      _ nav
+  _      _      _ _
+  footer footer _ _
 |
 grid-gap: 11
 horizontal-gap: 10
@@ -64,8 +64,8 @@ func TestGridMapEqualSpansIgnoreDeclarationOrder(t *testing.T) {
 	for _, order := range []string{"a; b", "b; a"} {
 		g := mapGraph(t, order+`
 grid-map: |
-  a a .
-  . b b
+  a a _
+  _ b b
 |
 grid-gap: 0
 `)
