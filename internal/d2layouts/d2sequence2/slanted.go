@@ -122,13 +122,15 @@ func (it *item) reserveTags(c *d2target.Connection) bool {
 // free side while the other stays in place. Try both moves together,
 // keeping them only when both clear the entire run.
 func (d *diagram) flipTagPair(i int, c *d2target.Connection, field *flightField, nextRow rowRange) (ok, adjusted bool) {
-	if nextRow.end == 0 {
-		return false, false
-	}
 	it, next := d.timeline[i], d.timeline[i+1]
-	if !straightFlight(next.edge, nextRow) || !movableEndpoints(next.edge) {
+	if !straightFlight(next.edge, nextRow) || !hasEndpointLabels(next.edge) || next.edge.SequenceEndpointSide == "split" {
 		return false, false
 	}
+	// Revisit a previous dock only to prevent an actual label collision.
+	if !field.labelsOnly && !movableEndpoints(next.edge) {
+		return false, false
+	}
+	start, nextSide := it.edge.SequenceEndpointSide, next.edge.SequenceEndpointSide
 	var other d2target.Connection
 	d.exportMessage(&other, next.edge)
 	other.SequenceEndpointSide = endpointSide(&other, true)
@@ -142,13 +144,15 @@ func (d *diagram) flipTagPair(i int, c *d2target.Connection, field *flightField,
 		ok = field.tagsClear(&other, false)
 		field.own = row
 		if ok {
-			next.beforeSlide = &captionDock{offset: next.edge.SequenceLabelOffsetY}
+			if next.beforeSlide == nil {
+				next.beforeSlide = &captionDock{offset: next.edge.SequenceLabelOffsetY, side: nextSide}
+			}
 			return true, next.reserveTags(&other)
 		}
-		it.edge.SequenceEndpointSide = ""
+		it.edge.SequenceEndpointSide = start
 		d.refreshFlight(field, i, row)
 	}
-	next.edge.SequenceEndpointSide = ""
+	next.edge.SequenceEndpointSide = nextSide
 	d.refreshFlight(field, i+1, nextRow)
 	return false, false
 }
@@ -157,7 +161,7 @@ func (d *diagram) flipTagPair(i int, c *d2target.Connection, field *flightField,
 // separately can leave its caption or an endpoint tag on a third wire.
 // Check only runs joined by explicit gaps, once the main layout settles.
 func (d *diagram) clearSlantedCaptions(widen bool) bool {
-	d.crowdedWrap = nil
+	d.crowdedWrap, d.labelConflict = nil, nil
 	var field flightField
 	var rows []rowRange
 	adjusted := false
@@ -185,11 +189,7 @@ func (d *diagram) clearSlantedCaptions(widen bool) bool {
 		}
 		for i, row := range rows {
 			field.own = row
-			var next rowRange
-			if i+1 < len(rows) {
-				next = rows[i+1]
-			}
-			adjusted = d.slideFlight(first+i, &field, next) || adjusted
+			adjusted = d.slideFlight(first+i, &field, rows[i+1:]) || adjusted
 		}
 		// Check only after both sides have had a chance to move.
 		for i, row := range rows {
@@ -200,19 +200,7 @@ func (d *diagram) clearSlantedCaptions(widen bool) bool {
 		// chance to open. An inline mask may interrupt another wire,
 		// but it must not obscure another caption.
 		if !adjusted || !widen {
-			field.labelsOnly = true
-			for i, row := range rows {
-				field.own = row
-				if !straightFlight(d.timeline[first+i].edge, row) {
-					continue
-				}
-				for _, m := range field.marks[row.start+1 : row.end] {
-					if !m.stroke && field.conflict(m.bounds, false) >= 0 {
-						adjusted = d.slideFlight(first+i, &field, rowRange{}) || adjusted
-						break
-					}
-				}
-			}
+			adjusted = d.separateFlightLabels(first, rows, &field, widen) || adjusted
 		}
 	}
 	if adjusted {
@@ -221,13 +209,60 @@ func (d *diagram) clearSlantedCaptions(widen bool) bool {
 	return adjusted
 }
 
+// Once strokes can be masked, only labels, icons and bars constrain
+// the choice of a dock. A tag may now have room to trade sides with
+// its neighbor, even if both were moved in an earlier pass.
+func (d *diagram) separateFlightLabels(first int, rows []rowRange, field *flightField, widen bool) bool {
+	field.labelsOnly = true
+	adjusted := false
+	for i, row := range rows {
+		it := d.timeline[first+i]
+		field.own = row
+		if !straightFlight(it.edge, row) || field.labelConflict(0) < 0 {
+			continue
+		}
+		adjusted = d.slideFlight(first+i, field, rows[i+1:]) || adjusted
+		if widen {
+			if it.edge.Attributes.LabelPosition == nil {
+				adjusted = d.fitFlight(first, i, rows, field, true) || adjusted
+			}
+			if hasEndpointLabels(it.edge) {
+				adjusted = d.makeEndpointRoom(first, i, rows, field) || adjusted
+			}
+		}
+		// Later rows can still move. Check against settled predecessors
+		// and ignore minor contact at the edges of the rounded masks.
+		if d.labelConflict == nil {
+			if j := field.labelConflict(2); j >= 0 && j < row.start {
+				d.labelConflict = it.key
+			}
+		}
+	}
+	return adjusted
+}
+
+func (f *flightField) labelConflict(inset float64) int {
+	for _, m := range f.marks[f.own.start+1 : f.own.end] {
+		if m.stroke {
+			continue
+		}
+		b := bounds{m.minX + inset, m.minY + inset, m.maxX - inset, m.maxY - inset}
+		if b.minX < b.maxX && b.minY < b.maxY {
+			if j := f.conflict(b, false); j >= 0 {
+				return j
+			}
+		}
+	}
+	return -1
+}
+
 // A visible straight message contributes one wire, then its label mask
 // (if any), icon, endpoint labels and arrowheads, in that order.
 func straightFlight(e *d2graph.Edge, row rowRange) bool {
 	return e != nil && len(e.Route) == 2 && row.end > row.start+1 && !e.IsSequenceSeparator() && !e.IsLostSequenceMessage()
 }
 
-func (d *diagram) slideFlight(i int, field *flightField, next rowRange) bool {
+func (d *diagram) slideFlight(i int, field *flightField, rest []rowRange) bool {
 	it := d.timeline[i]
 	e, row := it.edge, field.own
 	if !straightFlight(e, row) {
@@ -250,8 +285,8 @@ func (d *diagram) slideFlight(i int, field *flightField, next rowRange) bool {
 	if tags && start.side != "split" && !field.tagsClear(&c, false) {
 		c.SequenceEndpointSide = endpointSide(&c, true)
 		moved = field.tagsClear(&c, false)
-		if !moved && start.side == "" {
-			moved, adjusted = d.flipTagPair(i, &c, field, next)
+		if !moved && (start.side == "" || field.labelsOnly) && len(rest) != 0 {
+			moved, adjusted = d.flipTagPair(i, &c, field, rest[0])
 		}
 		// With fixed times both sides can be blocked. A tag whose
 		// background just touches another stroke is preferable to
@@ -382,11 +417,7 @@ func (d *diagram) fitFlight(first, i int, rows []rowRange, field *flightField, w
 				if !box.overlaps(t.bounds) {
 					continue
 				}
-				lane := d.rank[d.owner[next.edge.Src]]
-				if k == 1 || c.SrcLabel == nil {
-					lane = d.rank[d.owner[next.edge.Dst]]
-				}
-				return d.separateAnchors(anchor, flightAnchor{t.bounds, lane, lane, 0})
+				return d.separateAnchors(anchor, d.tagAnchor(next.edge, t.bounds, k == 1 || c.SrcLabel == nil))
 			}
 		}
 		return false
@@ -396,6 +427,11 @@ func (d *diagram) fitFlight(first, i int, rows []rowRange, field *flightField, w
 	// masks and the clearance on each side of their text.
 	lo, hi := anchor.lo, anchor.hi
 	room := float64(max(e.LabelDimensions.Width, next.edge.LabelDimensions.Width)) + 4*label.PADDING
+	if field.labelsOnly {
+		// A mask centered on its own wire needs room for the near
+		// half of the sliding label beyond the occupied column.
+		room += float64(e.LabelDimensions.Width) / 2
+	}
 	target := messageLabelRun(e, e.Route[0].X > e.Route[1].X, 0, 0) + 2*room
 	if target <= d.lanes[hi].Center().X-d.lanes[lo].Center().X {
 		return false
@@ -473,4 +509,41 @@ func (d *diagram) openFlightGap(lo, hi int, extra float64) bool {
 	width := d.lanes[hi].Center().X - d.lanes[lo].Center().X
 	d.laneGaps = append(d.laneGaps, laneConstraint{lo, hi, width + math.Ceil(extra)})
 	return true
+}
+
+// When a second tag blocks this one and a neighboring caption
+// prevents a flip, clear the caption from the alternate dock.
+func (d *diagram) makeEndpointRoom(first, i int, rows []rowRange, field *flightField) bool {
+	e := d.timeline[first+i].edge
+	var c d2target.Connection
+	d.exportMessage(&c, e)
+	if field.tagsClear(&c, false) || c.SequenceEndpointSide == "split" {
+		return false
+	}
+	var tags [2]captionObstacle
+	for range 2 {
+		for k, t := range endpointObstacles(tags[:0], &c, 0) {
+			j := d.otherFlightLabel(first, rows, field, t.bounds)
+			if j < 0 {
+				continue
+			}
+			m := field.marks[j]
+			other := d.timeline[m.row].edge
+			tag := d.tagAnchor(e, t.bounds, k == 1 || c.SrcLabel == nil)
+			if d.separateAnchors(d.flightAnchor(other, m.bounds), tag) {
+				return true
+			}
+		}
+		c.SequenceEndpointSide = endpointSide(&c, true)
+	}
+	return false
+}
+
+func (d *diagram) tagAnchor(e *d2graph.Edge, box bounds, dst bool) flightAnchor {
+	end := e.Src
+	if dst {
+		end = e.Dst
+	}
+	lane := d.rank[d.owner[end]]
+	return flightAnchor{box, lane, lane, 0}
 }

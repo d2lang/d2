@@ -145,9 +145,34 @@ App -> Store: A short note {height: 17; vertical-gap: 25; target-arrowhead: ID}
 App -> Store: Send new request {height: 10; vertical-gap: 8; style.stroke-dash: 3; target-arrowhead: ID}
 App -> Store: Send new request {height: 41; vertical-gap: 24; target-arrowhead: ID}
 Store -> App: Send new request {height: 35}`, []int{30, 41, 25, 8, 24}},
+		{"badge beside a pinned caption", 441, `shape.numbered: tinted
+App; Relay; Store
+App.in -> Store: x {height: 9; vertical-gap: 7}
+App -> Relay: {height: 8; vertical-gap: 7}
+App -> Store: Send new request {height: 22; style.stroke-width: 3; label.near: outside-top-left}`, []int{7, 7}},
+		{"opposing endpoint docks", 0, `shape.numbered: inline
+App; Relay; Store
+App -> Store: Send new request {height: 41; vertical-gap: 18}
+App -> Store: x {height: 41; vertical-gap: 24}
+App -> Store: Reply {height: 19; vertical-gap: 20}
+App -> Store.out: {height: 0; vertical-gap: 19; target-arrowhead: ID}
+App -> Store: {height: 2; vertical-gap: 35; target-arrowhead: ID}
+App -> Store: A short note {height: 17}`, []int{18, 24, 20, 19, 35}},
+		{"caption blocking the other dock", 0, `shape.numbered: tinted
+App; Relay; Store
+App -> Store: Confirmed {height: 34; vertical-gap: 22; target-arrowhead: ID}
+App -> Store: Reply {height: 29; vertical-gap: 27; style.stroke-width: 4; target-arrowhead: ID}
+App -> Relay: x {height: 9; vertical-gap: 15; style.stroke-width: 7}
+App -> Store: {height: 1; vertical-gap: 26; style.stroke-dash: 3; target-arrowhead: ID}
+App.in -> Store: Send new request {height: 5}`, []int{22, 27, 15, 26}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, _ := lostMessageLayout(t, tc.src, tc.width)
+			g, warnings := lostMessageLayout(t, tc.src, tc.width)
+			for _, w := range warnings {
+				if w.Code == "sequence-label-overlap" {
+					t.Fatalf("discarded placement produced a warning: %v", w)
+				}
+			}
 			edges := messages(g)
 			if len(edges) != len(tc.gaps)+1 {
 				t.Fatalf("got %d messages", len(edges))
@@ -266,5 +291,24 @@ App.in -> Store: Reply {height: 31; style.stroke-width: 2}`)
 	c := d2exporter.ToConnection(messages(g)[1], nil)
 	if p := c.GetLabelTopLeft(); p.Y < actor.TopLeft.Y+actor.Height {
 		t.Fatalf("caption at %v intrudes into header ending at %v", p, actor.TopLeft.Y+actor.Height)
+	}
+}
+
+func TestTimedLabelWarning(t *testing.T) {
+	const script = `shape.numbered: tinted
+App; Relay; Store
+Store -> App: {height: 18; vertical-gap: 8; style.stroke-dash: 3}
+App -> Store: Send request {height: 10; vertical-gap: 7; label.near: outside-bottom-center}
+App -> Store: Confirm order {height: 23; label.near: center-center}
+Store -> App: Ready {height: 13}`
+	for _, width := range []int64{0, 310, 950} {
+		g, warnings := lostMessageLayout(t, script, width)
+		if len(messages(g)) != 4 || len(warnings) != 1 || warnings[0].Code != "sequence-label-overlap" || warnings[0].Range.Start.Line != 5 || !strings.Contains(warnings[0].Message, "vertical-gap") {
+			t.Fatalf("width %d: expected one warning on the second pinned message, got %+v", width, warnings)
+		}
+		spaced := strings.Replace(script, "vertical-gap: 7;", "vertical-gap: 46;", 1)
+		if _, warnings = lostMessageLayout(t, spaced, width); len(warnings) > 0 {
+			t.Fatalf("width %d: unexpected warning after adding room: %v", width, warnings)
+		}
 	}
 }

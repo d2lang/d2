@@ -34,13 +34,14 @@ type FitOptions struct {
 // includes activation offsets, displaced notes, frames, and self-message loops
 // without a second, approximate implementation of those geometry rules.
 func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, constantNears []*d2graph.Graph) (err error) {
+	var normal widthTrial
+	selected := &normal
 	defer func() {
 		if err == nil {
-			warnLostMessageWidths(ctx, g)
+			selected.diagram.warnConstraints(ctx)
 		}
 	}()
 	reset := beforeLayout(g)
-	var normal widthTrial
 	if err := normal.fit(ctx, g, opts, constantNears, reset); err != nil {
 		return err
 	}
@@ -63,6 +64,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 	}
 	if err == nil && (normal.width > opts.Width && inside.width < normal.width ||
 		inside.width <= opts.Width && addedLines(g) < wraps) && inside.diagram.loopsClear() {
+		selected = &inside
 		return nil
 	}
 	return normal.restore()

@@ -126,6 +126,7 @@ type diagram struct {
 	duringFlight                                      []flightPair
 	hasOvertakes                                      bool
 	crowdedWrap                                       *item
+	labelConflict                                     *d2ast.Key
 	reflowLimit                                       int
 	emptySpans                                        map[*d2graph.Object]float64
 	frameTop, frameBottom                             map[*d2graph.Object]float64
@@ -136,11 +137,7 @@ type diagram struct {
 // Layout places a single sequence diagram after graph text dimensions have been
 // measured. The caller is responsible for extracting nested sequence diagrams.
 func Layout(ctx context.Context, g *d2graph.Graph) error {
-	if err := layoutStep(ctx, g, defaultLaneStep, nil); err != nil {
-		return err
-	}
-	warnLostMessageWidths(ctx, g)
-	return nil
+	return layoutStep(ctx, g, defaultLaneStep, nil)
 }
 
 func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widthTrial) error {
@@ -232,6 +229,9 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 	d.finishActors()
 	d.placeActorGroups(false)
 	d.fitRoot()
+	if trial == nil {
+		d.warnConstraints(ctx)
+	}
 	return ctx.Err()
 }
 

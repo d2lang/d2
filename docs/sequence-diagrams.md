@@ -901,9 +901,10 @@ can stack in reading order.
 With several messages close together, D2 can slide an automatic caption
 along its wire, move an arrowhead label to the other side, or widen the
 space between actors. These adjustments preserve the specified times.
-Two labels pinned to the same spot can still overlap. In that case,
-change one label position, increase `height`, or leave more time between
-messages with `vertical-gap`.
+Two labels pinned to the same spot or tightly packed arrowhead labels
+can still overlap. If their boxes collide, D2 warns once for the diagram
+and keeps the specified times. Change one `label.near` position,
+increase `height`, or leave more time between messages with `vertical-gap`.
 
 Use `outside-bottom-center` for text below. Left and right alternatives move
 the label toward that side of the page, including on replies that point left.
