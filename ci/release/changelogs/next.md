@@ -25,6 +25,7 @@
 
 #### Bugfixes ⛑️
 
+- TALA keeps facing ports aligned when a branch can connect directly to an outer wire without crossing the other connections.
 - The CLI rejects output paths ending in `.d2` regardless of case. Running `d2 --watch first.d2 second.d2` now leaves the second source file untouched. [#774](https://github.com/d2lang/d2/issues/774)
 - Shared imports and repeated class applications no longer use up the default variable-substitution budget. This restores diagrams that failed to compile after upgrading from v0.9.0. [#3198](https://github.com/d2lang/d2/issues/3198)
 - A shape with `shape: hierarchy` takes the styles a rectangle takes, including `style.3d` and `style.double-border`, and is drawn like a rectangle, with the same rounded corners. [#3290](https://github.com/d2lang/d2/pull/3290)

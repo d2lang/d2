@@ -128,7 +128,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # with 642e801 brings macOS/amd64 from 49,080,416 to 49,270,096 bytes.
 # Out-of-order sequence delivery, caption placement and text routing take
 # macOS/amd64 from 49,282,592 to 49,303,216 bytes in paired builds.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49305000}
+# Keeping port pipelines aligned across branches brings macOS/amd64
+# from 49,304,720 to 49,309,072 bytes in paired builds.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49311000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
