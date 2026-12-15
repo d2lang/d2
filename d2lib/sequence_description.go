@@ -35,6 +35,9 @@ func sequenceDescription(g *d2graph.Graph) string {
 		}
 	}
 	var out strings.Builder
+	// Share the write path across the many short phrases. Inlining a
+	// separate copy at each call site adds over 3 KB to the CLI.
+	write := out.WriteString
 	var prior *d2graph.Object
 	for _, it := range d2graph.SequenceTimeline(g.Edges, nil, nil, frames) {
 		e := it.Edge
@@ -74,17 +77,17 @@ func sequenceDescription(g *d2graph.Graph) string {
 		// Keep every action under its condition until the next alternative
 		// or the first shared step after the decision.
 		if branch != nil && branch == prior {
-			out.WriteString(", then ")
+			write(", then ")
 		} else if out.Len() != 0 {
-			out.WriteString(". ")
+			write(". ")
 			if prior != nil {
 				switch {
 				case branch == nil && len(prior.Parent.ChildrenArray) == 2:
-					out.WriteString("After either outcome, ")
+					write("After either outcome, ")
 				case branch == nil:
-					out.WriteString("After the decision, ")
+					write("After the decision, ")
 				case branch.Parent != prior.Parent:
-					out.WriteString("The paths rejoin. ")
+					write("The paths rejoin. ")
 				}
 			}
 		}
@@ -93,7 +96,7 @@ func sequenceDescription(g *d2graph.Graph) string {
 			// An unnamed frame has only its internal ID.
 			if (prior == nil || prior.Parent != branch.Parent) && branch.Parent.SequenceDecisionTitle {
 				if title := spokenLabel(branch.Parent.Label.Value); title != "" {
-					out.WriteString(title)
+					write(title)
 					if last, _ := utf8.DecodeLastRuneInString(title); !strings.ContainsRune(".?!:…。？！", last) {
 						out.WriteByte('.')
 					}
@@ -104,17 +107,17 @@ func sequenceDescription(g *d2graph.Graph) string {
 			if label == "" {
 				return ""
 			}
-			out.WriteString(label + ", ")
+			write(label + ", ")
 		}
 		switch {
 		case e.IsSequenceSeparator():
 			switch {
 			case sender == receiver:
-				out.WriteString(a + " waits")
+				write(a + " waits")
 			case branch != nil || prior != nil:
-				out.WriteString("wait")
+				write("wait")
 			default:
-				out.WriteString("Wait")
+				write("Wait")
 			}
 			msg = strings.TrimSuffix(msg, ".")
 			first, rest, _ := strings.Cut(msg, " ")
@@ -122,20 +125,20 @@ func sequenceDescription(g *d2graph.Graph) string {
 				msg = rest
 			}
 			if msg != "" {
-				out.WriteString(" " + msg)
+				write(" " + msg)
 			}
 		case e.IsLostSequenceMessage():
-			out.WriteString(a + " sends “" + msg + "” but it never reaches " + b)
+			write(a + " sends “" + msg + "” but it never reaches " + b)
 		case to.SequenceBoundary:
 			verb := " creates "
 			if to.SequenceLifetimeEvent() == "delete" {
 				verb = " deletes "
 			}
-			out.WriteString(a + verb + b + " with “" + msg + "”")
+			write(a + verb + b + " with “" + msg + "”")
 		case sender == receiver:
-			out.WriteString(a + " sends “" + msg + "” to itself")
+			write(a + " sends “" + msg + "” to itself")
 		default:
-			out.WriteString(a + " sends “" + msg + "” to " + b)
+			write(a + " sends “" + msg + "” to " + b)
 		}
 		prior = branch
 		if utf8.RuneCountInString(out.String()) >= 600 {

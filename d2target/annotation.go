@@ -694,7 +694,7 @@ func ringStroke(box *geo.Box, kind string, seed float64, tight bool) []geo.Point
 			// Even at its narrowest, the horizontal radius is about
 			// 1.25 times the half-width. Raise the exponent as the
 			// height grows so the corner inset stays a few pixels.
-			n = max(6.0, math.Log1p(box.Height/24)/math.Log(1.25))
+			n = max(6.0, math.Log(1+box.Height/24)/math.Log(1.25))
 		}
 	}
 	start := -2.25 + 0.3*math.Sin(seed)
