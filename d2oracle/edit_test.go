@@ -2898,6 +2898,9 @@ func TestEditLayout(t *testing.T) {
 		name, source, key, value, want string
 	}{
 		{"set", "layout: grid {columns: 2; flow: row}", "layout.columns", "3", "layout: grid {columns: 3; flow: row}"},
+		{"cycle hub", "layout: cycle {center: A}\nA -> B", "layout.center", "B", "layout: cycle {center: B}\nA -> B"},
+		{"cycle reset", "classes.ring.layout: cycle {start: left}\na.class: ring", "a.layout.start", "", "classes.ring.layout: cycle {start: left}\na.class: ring\na.layout.start: null"},
+		{"change cycle", "a: {shape: cycle {center: H}; H -> A}", "a.shape", "rectangle", "a: {shape: rectangle; H -> A}"},
 		{"sequence option", "layout: sequence {numbered: inline; mirrored: true}\nnumbered -> mirrored", "layout.numbered", "tinted", "layout: sequence {numbered: tinted; mirrored: true}\nnumbered -> mirrored"},
 		{"sequence gap", "s: {shape: package; layout: sequence {gap: 8; numbered: paired}}", "s.layout.gap", "16", "s: {shape: package; layout: sequence {gap: 16; numbered: paired}}"},
 		{"clear sequence option", "s: {shape: package; layout: sequence {mirrored: true}}\ns.layout.mirrored: false", "s.layout.mirrored", "", "s: {shape: package; layout: sequence}"},

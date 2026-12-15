@@ -1095,7 +1095,7 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 	if !ok {
 		return false, nil
 	}
-	if !remove && property+1 == len(path) && parts[property] == "shape" && (obj.Sequence != nil || obj.Port != nil) &&
+	if !remove && property+1 == len(path) && parts[property] == "shape" && (obj.Sequence != nil || obj.Port != nil || obj.Shape.Value == d2target.ShapeCycle) &&
 		mk.Value.Unbox() != nil && d2target.CanonicalShape(mk.Value.ScalarBox().ScalarString()) != d2target.CanonicalShape(obj.Shape.Value) {
 		return replaceAttributeWithOptions(board, boardPath, baseAST, mk)
 	}
@@ -1120,6 +1120,10 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 		}
 		reset = &d2ast.Null{}
 		switch key {
+		case "layout.center":
+			active = obj.Cycle != nil && obj.Cycle.Center != ""
+		case "layout.start":
+			active = obj.Cycle != nil && obj.Cycle.Start != "" && obj.Cycle.Start != option.Values.Default
 		case "layout.map":
 			active = obj.GridMap != nil
 		case "layout.rows":
@@ -1160,7 +1164,7 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 			}
 			reset = &d2ast.Null{}
 		case obj.Cycle != nil:
-			active = option.Name == "center" && obj.Cycle.Center != "" || option.Name == "start" && obj.Cycle.Start != ""
+			active = option.Name == "center" && obj.Cycle.Center != "" || option.Name == "start" && obj.Cycle.Start != "" && obj.Cycle.Start != option.Values.Default
 			reset = &d2ast.Null{}
 		case option.Name == "numbered" && obj.IsSequenceDiagramV2():
 			active = obj.Sequence != nil && obj.Sequence.NumberStyle != option.Values.Default
@@ -1291,6 +1295,33 @@ func appendMapKey(m *d2ast.Map, mk *d2ast.Key) {
 		// See TestCreate/make_scope_multiline_spacing_2
 		m.Range.End.Line++
 	}
+}
+
+// A center is a local ID reference. Follow a rename in the same scope
+// or clear it when the hub disappears. A local null also masks a center
+// supplied by a shared class, without editing other instances.
+func editCycleCenter(board *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, obj *d2graph.Object, replacement d2ast.String) error {
+	owner := obj.Parent
+	if owner == nil || owner.Cycle == nil || owner.Cycle.Center == "" || !strings.EqualFold(owner.Cycle.Center, obj.IDVal) {
+		return nil
+	}
+	name := "layout.center"
+	if owner.Shape.Value == d2target.ShapeCycle {
+		name = "shape.center"
+	}
+	if owner.Parent != nil {
+		name = owner.AbsID() + "." + name
+	}
+	key, err := d2parser.ParseMapKey(name)
+	if err != nil {
+		return err
+	}
+	key.Value = d2ast.MakeValueBox(&d2ast.Null{})
+	if replacement != nil {
+		key.Value = d2ast.MakeValueBox(d2ast.RawString(replacement.ScalarString(), false))
+	}
+	_, err = editShapeProperty(board, boardPath, baseAST, key, false)
+	return err
 }
 
 func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph, err error) {
@@ -1453,6 +1484,10 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 	}
 
 	if err := editHostShape(boardG, baseAST, obj, nil); err != nil {
+		return nil, err
+	}
+
+	if err := editCycleCenter(boardG, boardPath, baseAST, obj, nil); err != nil {
 		return nil, err
 	}
 
@@ -3065,6 +3100,14 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 				}
 			}
 		}
+	}
+
+	var newCenter d2ast.String
+	if !isCrossScope && len(mk2.Key.Path) > 0 {
+		newCenter = mk2.Key.Path[len(mk2.Key.Path)-1].Unbox()
+	}
+	if err := editCycleCenter(boardG, boardPath, baseAST, obj, newCenter); err != nil {
+		return nil, err
 	}
 
 	// Cross-scope move:
