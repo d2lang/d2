@@ -376,8 +376,51 @@ Hub -> *
 Hub.tx -> C`, nil)
 	pin := portOnSide(t, d, "Hub", "tx", "right")
 	p := continuityWire(t, d, "Hub", "B").Route[0]
-	if math.Abs(p.Y-cycleCenter(pin).Y) < float64(pin.Height)/2+1 {
-		t.Fatal("ordinary spoke shares an explicitly named socket")
+	if cycleCenter(pin).Y-p.Y < float64(pin.Height)/2+1 {
+		t.Fatal("ordinary spoke blocks the port's downward turn")
+	}
+	straight := continuityWire(t, d, "Hub", "C")
+	port := continuityWire(t, d, "Hub.tx", "C")
+	_, height := straight.DstArrow.Dimensions(straight.StrokeWidth)
+	if port.Route[len(port.Route)-1].X-straight.Route[len(straight.Route)-1].X < height {
+		t.Fatal("the port and the spoke must approach C in separate lanes")
+	}
+}
+
+func TestCycleSharedDestinations(t *testing.T) {
+	for _, tc := range []struct {
+		name, src, dst string
+		want           int
+	}{
+		{"nested callers", `ring: {shape: cycle {center: H}; A; B; C; D; H -> *; A -> B -> C -> D -> A}
+ring -> store
+ring.H -> store
+ring.H -> store: again`, "store", 3},
+		{"parallel loops", `shape: cycle
+A -> B -> C -> D -> A
+A -> A: retry
+A -> A`, "A", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _ := compileContinuity(t, tc.src, nil)
+			var points []*geo.Point
+			for _, c := range d.Connections {
+				if c.Dst != tc.dst {
+					continue
+				}
+				tip := c.Route[len(c.Route)-1]
+				_, width := c.DstArrow.Dimensions(c.StrokeWidth)
+				for _, other := range points {
+					if math.Hypot(tip.X-other.X, tip.Y-other.Y) < width {
+						t.Errorf("%s: overlapping arrowheads at %v and %v", c.ID, tip, other)
+					}
+				}
+				points = append(points, tip)
+			}
+			if len(points) != tc.want {
+				t.Fatalf("expected %d destinations, got %d", tc.want, len(points))
+			}
+		})
 	}
 }
 

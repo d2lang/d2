@@ -307,6 +307,15 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 				end.X = max(e.Dst.TopLeft.X+pad, min(e.Dst.TopLeft.X+e.Dst.Width-pad, end.X+off))
 			}
 		}
+		if p.curves != nil {
+			a, b := e.Arrowheads()
+			if e.SrcTableColumnIndex == nil {
+				p.clearCycleContact(e.Src, e.Dst, start, from, a, e.StrokeWidth(), routed)
+			}
+			if e.DstTableColumnIndex == nil {
+				p.clearCycleContact(e.Dst, e.Src, end, to, b, e.StrokeWidth(), routed)
+			}
+		}
 		// Exported markers use integer coordinates. Absorb their rounding
 		// at a free endpoint rather than drawing a subpixel dogleg.
 		if from == opposite(to) && e.SrcTableColumnIndex == nil && e.DstTableColumnIndex == nil {

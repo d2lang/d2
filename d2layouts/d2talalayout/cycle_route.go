@@ -99,7 +99,7 @@ func (r *cycleRing) route(ctx context.Context) error {
 			src, dst := e.Arrowheads()
 			_, sh := src.Dimensions(e.StrokeWidth())
 			_, dh := dst.Dimensions(e.StrokeWidth())
-			p, ok = p.avoid(a.node, b.node, max(sh, e.StrokeWidth())/2, max(dh, e.StrokeWidth())/2)
+			p, ok = r.avoid(p, a.node, b.node, max(sh, e.StrokeWidth())/2, max(dh, e.StrokeWidth())/2)
 		}
 		if !ok || !p.route(e, boundary(a), boundary(b)) {
 			continue
@@ -155,7 +155,12 @@ func (g *cycleBundle) loop(body *cycleOutline, angle float64, index int) (cycleP
 		return cyclePath{}, false
 	}
 	radius := g.loopRadius(index)
-	inset := min(edge, 4+float64(index)*2)
+	inset := min(edge, 4.)
+	if g.size > 1 {
+		// Similar circular segments give nested loops distinct contact
+		// points. A fixed inset would crowd their tips as the radii grow.
+		inset = min(edge, radius/3)
+	}
 	center := cycleShift(body.center, dir, edge+radius-inset)
 	return cycleArc(center, radius, angle+math.Pi, 2*math.Pi), true
 }
@@ -208,7 +213,7 @@ func (r *cycleRing) connection(a, b *cycleMember, offset, sign float64, index, c
 
 // A named socket and an ordinary attachment on the same side must not
 // look like the same endpoint. A pinned caption reserves its own slot too.
-func (p cyclePath) blocked(o *d2graph.Object, pad float64) bool {
+func (p cyclePath) obstruction(o *d2graph.Object, pad float64) *d2graph.Object {
 	blocked := func(box *geo.Box) bool {
 		// Project the box onto the path normal at the nearest point.
 		c := box.Center()
@@ -223,37 +228,55 @@ func (p cyclePath) blocked(o *d2graph.Object, pad float64) bool {
 	}
 	for _, pin := range o.ChildrenArray {
 		if pin.Port != nil && blocked(pin.Box) {
-			return true
+			return pin
 		}
 	}
 	if o.Attributes.LabelPosition != nil && o.LabelPosition != nil && o.HasLabel() && label.FromString(*o.LabelPosition).IsOutside() {
 		if pt := o.GetLabelTopLeft(); pt != nil && blocked(geo.NewBox(pt, float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height))) {
-			return true
+			return o
 		}
 	}
-	return false
+	return nil
+}
+
+// Favor the half of a face opposite the turn the port's wires will
+// take. Otherwise moving a spoke off its port can introduce a crossing.
+func (r *cycleRing) freeSide(pin *d2graph.Object, axis geo.Point) float64 {
+	var turn float64
+	for _, peer := range r.pinPeers[pin] {
+		if peer.Box == nil || peer.TopLeft == nil {
+			continue
+		}
+		a, b := pin.Center(), peer.Center()
+		turn += axis.X*(b.Y-a.Y) - axis.Y*(b.X-a.X)
+	}
+	if turn > 0 {
+		return -1
+	}
+	return 1
 }
 
 // Shift only a blocked end within its own box. Reconstruct a single arc
 // with the same sweep, or a single straight spoke. Leave tight cases to
 // the obstacle router, which can use another face.
-func (p cyclePath) avoid(a, b *d2graph.Object, from, to float64) (cyclePath, bool) {
-	left, right := p.blocked(a, from), p.blocked(b, to)
-	if !left && !right {
+func (r *cycleRing) avoid(p cyclePath, a, b *d2graph.Object, from, to float64) (cyclePath, bool) {
+	left, right := p.obstruction(a, from), p.obstruction(b, to)
+	if left == nil && right == nil {
 		return p, true
 	}
 	start, u := p.at(0)
 	end, v := p.at(p.length)
+	src, dst := r.freeSide(left, u), r.freeSide(right, v)
 	offset := func(pt, axis geo.Point, d float64) geo.Point {
 		return geo.Point{X: pt.X - axis.Y*d, Y: pt.Y + axis.X*d}
 	}
 	for _, d := range [...]float64{8, -8, 14, -14, 18, -18, 24, -24, 32, -32, 48, -48} {
 		s, t := start, end
-		if left {
-			s = offset(start, u, d)
+		if left != nil {
+			s = offset(start, u, src*d)
 		}
-		if right {
-			t = offset(end, v, d)
+		if right != nil {
+			t = offset(end, v, dst*d)
 		}
 		if !a.Box.Contains(&s) || !b.Box.Contains(&t) {
 			continue
@@ -262,7 +285,7 @@ func (p cyclePath) avoid(a, b *d2graph.Object, from, to float64) (cyclePath, boo
 		if p.radius != 0 {
 			q = q.bend(-q.length / 2 * math.Tan(p.sweep/4))
 		}
-		if !q.blocked(a, from) && !q.blocked(b, to) {
+		if q.obstruction(a, from) == nil && q.obstruction(b, to) == nil {
 			return q, true
 		}
 	}

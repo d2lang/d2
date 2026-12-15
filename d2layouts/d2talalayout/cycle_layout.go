@@ -28,6 +28,7 @@ type cycleRing struct {
 	links         []*d2graph.Edge
 	lanes         map[[2]*cycleMember]*cycleBundle
 	calls         []cycleCall
+	pinPeers      map[*d2graph.Object][]*d2graph.Object
 	center        geo.Point
 	radius        float64
 	step          float64
@@ -40,6 +41,8 @@ type cycleMember struct {
 	extent      float64
 	linkedNext  bool
 	spokeWidth  float64
+	rimWidth    float64
+	spokeTip    float64
 	shoulder    float64
 	minTip      float64
 	loopSpace   float64
@@ -92,6 +95,12 @@ func newCycleLayout(ctx context.Context, g *d2graph.Graph) (*cycleLayout, error)
 	contact := func(end, peer *d2graph.Object) {
 		side := ""
 		if end.Port != nil {
+			if r := l.rings[end.Parent.Parent]; r != nil {
+				if r.pinPeers == nil {
+					r.pinPeers = make(map[*d2graph.Object][]*d2graph.Object)
+				}
+				r.pinPeers[end] = append(r.pinPeers[end], peer)
+			}
 			side = end.Port.Side
 			end = end.Parent
 		}
@@ -234,10 +243,11 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 		length := cycleEdgeSpace(e)
 		if a == r.hub || b == r.hub {
 			spoke = max(spoke, length)
-			m, head := key[1], src
+			m, head, tip := key[1], src, dstH
 			if b == r.hub {
-				head = dst
+				head, tip = dst, srcH
 			}
+			m.spokeTip = max(m.spokeTip, tip, e.StrokeWidth())
 			w, h := head.Dimensions(e.StrokeWidth())
 			// Distance back from the tip at which the marker reaches
 			// full width. Use the front edge for box-shaped markers.
@@ -255,6 +265,8 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 			}
 			m.spokeWidth = max(m.spokeWidth, h, e.StrokeWidth())
 		} else {
+			a.rimWidth = max(a.rimWidth, srcH, e.StrokeWidth())
+			b.rimWidth = max(b.rimWidth, dstH, e.StrokeWidth())
 			gap = max(gap, length)
 			arcSpace = max(arcSpace, math.Hypot(float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))/2+8)
 			if (a.index+1)%n == b.index {
@@ -267,7 +279,11 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 	// Reserve separate attachment lanes at both ends, including under
 	// reversal. For a two-node ring a second arc uses the other half.
 	for pair, group := range r.lanes {
-		if group.size < 2 || pair[0] == pair[1] || n == 2 && pair[0] != r.hub && group.size == 2 {
+		if group.size < 2 || n == 2 && pair[0] != pair[1] && pair[0] != r.hub && group.size == 2 {
+			continue
+		}
+		if pair[0] == pair[1] {
+			pair[0].grow(2*group.loopRadius(group.size-1) + 16)
 			continue
 		}
 		span := float64(group.size-1) * group.gap
@@ -281,6 +297,13 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 	}
 	largest := 0.
 	for _, m := range r.rim {
+		// Spokes and arcs meet at roughly a right angle. Leave a clear
+		// sector for each marker even on a small or tapered silhouette.
+		if m.rimWidth > 0 && m.spokeTip > 0 {
+			width := max(m.rimWidth, m.spokeTip)
+			m.minTip = width/2 + 3
+			m.grow(2 * m.minTip)
+		}
 		m.measure()
 		largest = max(largest, m.extent)
 	}

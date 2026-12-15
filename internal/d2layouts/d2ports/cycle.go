@@ -1,9 +1,13 @@
 package d2ports
 
 import (
+	"cmp"
+	"math"
+
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -77,4 +81,86 @@ func (p *plan) track(e *d2graph.Edge) []*geo.Point {
 		return line
 	}
 	return e.Route
+}
+
+// A spoke or an outer layout can already own the middle of a face.
+// Move the free end of a remaining wire to the nearest interval that
+// clears the painted terminals. Port and column attachments stay fixed.
+func (p *plan) clearCycleContact(o, peer *d2graph.Object, pt *geo.Point, side string, head d2target.Arrowhead, stroke float64, routed []*d2graph.Edge) {
+	if o.Port != nil || peer.IsDescendantOf(o) {
+		return
+	}
+	var slots [][2]float64
+	w, h := head.Dimensions(stroke)
+	pad := max(h, stroke)/2 + 1.5
+	horizontal := !lateral(side)
+	coord, near, lo, size := &pt.X, peer.Center().X, o.TopLeft.X, o.Width
+	if !horizontal {
+		coord, near, lo, size = &pt.Y, peer.Center().Y, o.TopLeft.Y, o.Height
+	}
+	occupy := func(a, b geo.Point) {
+		if math.Max(a.X-pt.X, pt.X-b.X) > w+pad && !horizontal ||
+			math.Max(a.Y-pt.Y, pt.Y-b.Y) > w+pad && horizontal {
+			return
+		}
+		if horizontal {
+			slots = append(slots, [2]float64{a.X - pad, b.X + pad})
+		} else {
+			slots = append(slots, [2]float64{a.Y - pad, b.Y + pad})
+		}
+	}
+	for _, e := range routed {
+		if e.Src != o && e.Dst != o {
+			continue
+		}
+		src, dst := e.Arrowheads()
+		for i, obj := range [2]*d2graph.Object{e.Src, e.Dst} {
+			if obj != o {
+				continue
+			}
+			end, next, arrow := 0, 1, src
+			if i == 1 {
+				end, next, arrow = len(e.Route)-1, len(e.Route)-2, dst
+			}
+			x := e.Route[end]
+			a, b, ok := arrow.ProjectedBounds(e.Route[next], x, e.StrokeWidth())
+			if !ok {
+				r := e.StrokeWidth() / 2
+				a, b = geo.Point{X: x.X - r, Y: x.Y - r}, geo.Point{X: x.X + r, Y: x.Y + r}
+			}
+			occupy(a, b)
+		}
+	}
+	if len(slots) == 0 {
+		return
+	}
+	if host := p.owners[o]; host != nil {
+		for _, pin := range host.sides[side] {
+			b := pin.node.Box
+			occupy(*b.TopLeft, geo.Point{X: b.TopLeft.X + b.Width, Y: b.TopLeft.Y + b.Height})
+		}
+	}
+	xsort.StableFunc(slots, func(a, b [2]float64) int { return cmp.Compare(a[0], b[0]) })
+	inset := min(6., size/4)
+	hi := lo + size - inset
+	lo += inset
+	best, distance := *coord, math.Inf(1)
+	consider := func(end float64) {
+		if lo > end {
+			return
+		}
+		v := max(lo, min(*coord, end))
+		d := math.Abs(v - *coord)
+		// Prefer the side facing the peer on a subpixel tie. This
+		// avoids crossing an existing wire because of rounding.
+		if d < distance-1 || math.Abs(d-distance) <= 1 && math.Abs(near-v) < math.Abs(near-best) {
+			best, distance = v, d
+		}
+	}
+	for _, s := range slots {
+		consider(min(s[0], hi))
+		lo = max(lo, s[1])
+	}
+	consider(hi)
+	*coord = best
 }
