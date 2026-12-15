@@ -47,6 +47,31 @@ func TestSequencePrintedMessageOwners(t *testing.T) {
 		{"inline", " {numbered: inline}\nA -> B: Pay\nA -> B: Pay {tooltip: Again}", []string{"2. Pay", "Again"}},
 		{"no numbers", " {numbered: false}\nA: Shop\nB: Bank\nA -> B: Pay\nA.job -> B: Pay {tooltip: Again}", []string{"Pay · Shop → Bank (2 of 2)", "Again"}},
 		{"actor and waits", "\nA: Shop {tooltip: Seller}\nA -- A: Pause {tooltip: Short}\nA -- B: Pause {tooltip: Long}\nA -> B: Pay {tooltip: Sent}", []string{"1", "Seller", "Pause · Shop", "Short", "Pause · Shop – B", "Long", "1", "Pay", "Sent"}},
+		{"replicas", ` {numbered: false}
+east: East {shape: actor-group; db: DB; api: API}
+west: West {shape: actor-group; db: DB}
+east.db -> west.db: Sync
+west.db -> east.db: Sync {tooltip: Return}
+west.db <- east.db.job: Sync {tooltip: Repeat}
+east.api -> east.db: Check {tooltip: Status}`, []string{
+			"Sync · DB (West) → DB (East)", "Return",
+			"Sync · DB (East) → DB (West) (2 of 2)", "Repeat",
+			"Check · API → DB (East)", "Status",
+		}},
+		{"shared and local waits", `
+a: East {shape: actor-group; x: Shop {shape: actor-group; db: DB}}
+b: West {shape: actor-group; x: Shop {shape: actor-group; db: DB}}
+a.x.db -> b.x.db: Copy
+a.x.db -- b.x.db: Wait {tooltip: Replicate}
+b.x.db -- b.x.db: Wait {tooltip: Start}`, []string{
+			"Wait · DB (East / Shop) – DB (West / Shop)", "Replicate",
+			"Wait · DB (West / Shop)", "Start",
+		}},
+		{"matching labels", ` {numbered: false}
+a: DB
+b: DB
+a -> b: Sync {tooltip: Transfer}
+b -> b: Sync {tooltip: Local}`, []string{"Sync · DB → DB", "Transfer", "Sync · DB", "Local"}},
 		{"numbered repeats", "\nA -> B: Pay\nA -> B: Pay {tooltip: Again}", []string{"2", "Pay", "Again"}},
 		{"branches", `
 A -> B: Pay
