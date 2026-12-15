@@ -212,6 +212,9 @@ func placeFlightCaption(it *item, c *d2target.Connection, field *flightField) bo
 			if clear() {
 				return true
 			}
+			if free == 0 {
+				break
+			}
 		}
 	}
 	// An inner message may have wires on both sides. An inline mask
@@ -232,23 +235,31 @@ func placeFlightCaption(it *item, c *d2target.Connection, field *flightField) bo
 			// a turn. Center the mask on this wire at the chosen column.
 			c.SequenceLabelOffsetY = 0
 			y := c.Route[0].Y + c.LabelPercentage*(c.Route[1].Y-c.Route[0].Y)
-			center := y - c.GetLabelTopLeft().Y - float64(c.LabelHeight)/2
-			pad := min(float64(label.PADDING), float64(c.LabelHeight)/4)
-			c.SequenceLabelOffsetY = center
-			if clear() {
+			p := c.GetLabelTopLeft()
+			center := y - p.Y - float64(c.LabelHeight)/2
+			// The inline position depends on the column. Reuse it for
+			// every vertical probe, rounding after adding the offset
+			// just as the renderer does.
+			clearAt := func(dy float64) bool {
+				c.SequenceLabelOffsetY = center + dy
+				if c.MotionLabel != nil || c.HasStaticIcon() || c.SrcLabel != nil || c.DstLabel != nil {
+					return clear()
+				}
+				x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y+c.SequenceLabelOffsetY))
+				return !field.blocked(bounds{x, y, x + w, y + h}, true)
+			}
+			if clearAt(0) {
 				return true
 			}
+			pad := min(float64(label.PADDING), float64(c.LabelHeight)/4)
 			step := pad
 			if mixed {
 				pad = min(2*float64(label.PADDING), float64(c.LabelHeight)/3)
 				step = 1
 			}
 			for dy := step; dy <= pad && dy > 0; dy += step {
-				for _, sign := range []float64{1, -1} {
-					c.SequenceLabelOffsetY = center + sign*dy
-					if clear() {
-						return true
-					}
+				if clearAt(dy) || clearAt(-dy) {
+					return true
 				}
 			}
 		}

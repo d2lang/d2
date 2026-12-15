@@ -1,7 +1,9 @@
 package sequencediagram_test
 
 import (
+	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2exporter"
@@ -130,5 +132,37 @@ Store -> App: x {height: 296}`, []int{-64, -44, -126}},
 				}
 			}
 		})
+	}
+}
+
+func TestTimedActivationsKeepMasksClear(t *testing.T) {
+	// Enough rows to use the indexes for both the activation bars and
+	// the moving captions. Consecutive activations overlap by eight pixels.
+	var src strings.Builder
+	src.WriteString("shape.numbered: paired\n")
+	for i := 0; i < 64; i++ {
+		fmt.Fprintf(&src, "App -> API.job%d: Read step %d {height: 8; vertical-gap: 16}\n", i, i)
+	}
+	g := compile(t, src.String())
+	finiteBounds(t, g)
+	var masks []*geo.Box
+	edges := messages(g)
+	if len(edges) != 64 {
+		t.Fatalf("got %d edges", len(edges))
+	}
+	for i, e := range edges {
+		if i > 0 && e.Route[0].Y-edges[0].Route[0].Y != float64(24*i) {
+			t.Fatalf("message %d moved from its scheduled time", i)
+		}
+		c := d2exporter.ToConnection(e, nil)
+		p := c.GetLabelTopLeft()
+		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+		box := geo.NewBox(geo.NewPoint(x, y), w, h)
+		for j, other := range masks {
+			if box.Overlaps(*other) {
+				t.Fatalf("caption %d overlaps caption %d", i, j)
+			}
+		}
+		masks = append(masks, box)
 	}
 }

@@ -17,10 +17,10 @@ type captionDock struct {
 // and pipelines compares each message with the same set, excluding the
 // marks on its own wire. Query the actual height of each trial caption.
 type flightField struct {
-	marks []captionObstacle
-	index verticalIndex
-	own   rowRange
-	spans []*d2graph.Object
+	marks  []captionObstacle
+	index  verticalIndex
+	own    rowRange
+	layout *diagram
 }
 
 func (f *flightField) window(box bounds) (int, int) {
@@ -50,7 +50,10 @@ func (f *flightField) blocked(box bounds, touching bool) bool {
 	if f.conflict(box, touching) >= 0 {
 		return true
 	}
-	for _, s := range f.spans {
+	if f.layout == nil {
+		return false
+	}
+	for _, s := range f.layout.spansIn(box.minY, box.maxY) {
 		if box.overlaps(objectBounds(s)) {
 			return true
 		}
@@ -141,7 +144,7 @@ func (d *diagram) clearSlantedCaptions(widen bool) bool {
 		if !slanted || end == first+1 {
 			continue
 		}
-		field = flightField{marks: field.marks[:0], spans: d.spans}
+		field = flightField{marks: field.marks[:0], layout: d}
 		rows = rows[:0]
 		for i := first; i < end; i++ {
 			start := len(field.marks)
@@ -285,7 +288,9 @@ func (d *diagram) fitFlight(first, i int, rows []rowRange, field *flightField, w
 		if !straightFlight(next.edge, r) {
 			return false
 		}
-		if next.edge.Attributes.LabelPosition != nil && (next.edge.Label.Value != "" || next.edge.SequenceNumber != 0) {
+		// A centered neighbor also follows a known anchor until it
+		// finds a free column. A caption already sliding is independent.
+		if (next.edge.Attributes.LabelPosition != nil || next.edge.LabelPercentage == nil) && (next.edge.Label.Value != "" || next.edge.SequenceNumber != 0) {
 			b := field.marks[r.start+1].bounds
 			if box.overlaps(b) {
 				return d.separateAnchors(anchor, d.flightAnchor(next.edge, b))

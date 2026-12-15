@@ -57,7 +57,7 @@ func BenchmarkSequenceEdit(b *testing.B) {
 	}{
 		{"messages", 32}, {"messages", 100}, {"messages", 1000},
 		{"frames", 100}, {"frames", 1000}, {"activations", 100}, {"activations", 1000},
-		{"wrap", 32}, {"wrap", 100},
+		{"timed-activations", 100}, {"timed-activations", 1000}, {"wrap", 32}, {"wrap", 100},
 	} {
 		b.Run(fmt.Sprintf("%s/%d", tc.name, tc.n), func(b *testing.B) {
 			var src strings.Builder
@@ -72,6 +72,8 @@ func BenchmarkSequenceEdit(b *testing.B) {
 					fmt.Fprintf(&src, "step%d: {shape: edge-group; App -> API: %s}\n", i, label)
 				case "activations":
 					fmt.Fprintf(&src, "A%d -> A%d.job%d: %s\n", i%7, (i+1)%7, i, label)
+				case "timed-activations":
+					fmt.Fprintf(&src, "App -> API.job%d: %s {height: 8; vertical-gap: 16}\n", i, label)
 				case "wrap":
 					fmt.Fprintf(&src, "A%d -> A%d: %s with a long line of text to wrap when measured\n", i%7, (i+1)%7, label)
 				default:

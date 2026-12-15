@@ -120,6 +120,7 @@ type diagram struct {
 	rank                                              map[*d2graph.Object]int
 	depth                                             map[*d2graph.Object]int
 	spanStart, spanEnd                                map[*d2graph.Object]int
+	spanIndex                                         verticalIndex
 	timeline                                          []*item
 	frameRows                                         map[*d2graph.Object]rowRange
 	duringFlight                                      []flightPair
@@ -188,6 +189,14 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 			return err
 		}
 		d.placeSpans()
+		// Notes can shift the lanes, but vertical extents are stable
+		// until the next routing pass. Include any badges and callouts.
+		if len(d.spans) >= 32 {
+			d.spanIndex = indexIntervals(len(d.spans), func(i int) (float64, float64) {
+				b := objectBounds(d.spans[i])
+				return b.minY, b.maxY
+			})
+		}
 		d.placeNotes(left, right)
 		d.placeSharedNotes()
 		d.placeBoundaries()
@@ -1051,8 +1060,11 @@ func (d *diagram) placeActors(noteOffsets map[*d2graph.Object]float64) (left, ri
 				}
 				wideParent = wideParent || inset[i] > 0
 			}
-			for other := range d.spanShift {
-				if d.owner[other] != actor || other.TopLeft.Y >= it.y+it.below || other.TopLeft.Y+other.Height <= it.y-it.above {
+			if len(d.spanShift) == 0 {
+				continue
+			}
+			for _, other := range d.spansIn(it.y-it.above, it.y+it.below) {
+				if _, shifted := d.spanShift[other]; !shifted || d.owner[other] != actor || other.TopLeft.Y >= it.y+it.below || other.TopLeft.Y+other.Height <= it.y-it.above {
 					continue
 				}
 				edge := other.Width/2 + dir*d.spanOffsetX(other)
@@ -1760,6 +1772,14 @@ func (d *diagram) splitSpans(spans []*d2graph.Object, extents map[*d2graph.Objec
 	}
 }
 
+func (d *diagram) spansIn(top, bottom float64) []*d2graph.Object {
+	if d.spanIndex == nil {
+		return d.spans
+	}
+	first, end := d.spanIndex.window(top, bottom)
+	return d.spans[first:end]
+}
+
 // Notes stay on their lifeline unless their body would cover an activation.
 func (d *diagram) placeNotes(roomLeft, roomRight []float64) {
 	if len(d.events) == 0 && len(d.spanShift) == 0 {
@@ -1790,7 +1810,7 @@ func (d *diagram) placeNotes(roomLeft, roomRight []float64) {
 		left, right := math.Inf(1), math.Inf(-1)
 		var leftmost, rightmost *d2graph.Object
 		overlap := false
-		for _, span := range d.spans {
+		for _, span := range d.spansIn(body.minY, body.maxY) {
 			if d.owner[span] != actor {
 				continue
 			}

@@ -868,7 +868,7 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 		lane        int
 	}
 	var bars []bar
-	for _, s := range d.spans {
+	for _, s := range d.spansIn(top, bottom) {
 		lane := d.rank[d.owner[s]]
 		// A sibling or enclosing bar on an endpoint's own lane can also
 		// project onto the open part of the wire. Clip it to that run.
@@ -1064,7 +1064,7 @@ func (d *diagram) slideInline(i int, obstacles []captionObstacle) bool {
 			continue
 		}
 		trial := bounds{mid + shift - half, box.minY, mid + shift + half, box.maxY}
-		if trial.blockedBy(obstacles) || slices.ContainsFunc(d.spans, func(s *d2graph.Object) bool { return trial.overlaps(objectBounds(s)) }) {
+		if trial.blockedBy(obstacles) || slices.ContainsFunc(d.spansIn(trial.minY, trial.maxY), func(s *d2graph.Object) bool { return trial.overlaps(objectBounds(s)) }) {
 			continue
 		}
 		it.inlineShift = shift
