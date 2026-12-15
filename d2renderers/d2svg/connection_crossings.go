@@ -37,6 +37,21 @@ type crossingViewport struct {
 // or immediately if a masked shaft or its board will animate.
 const staticCrossingMaskElements = 48
 
+func needsLabelMask(diagram *d2target.Diagram) bool {
+	for i := range diagram.Shapes {
+		if hasBorderLabel(&diagram.Shapes[i]) {
+			return true
+		}
+	}
+	for i := range diagram.Connections {
+		c := &diagram.Connections[i]
+		if c.HasLabel() || c.HasStaticIcon() {
+			return true
+		}
+	}
+	return false
+}
+
 func (v crossingViewport) planCrossings(boardID string, crossings [][]d2target.ConnectionGap, diagram *d2target.Diagram, frame bool, labelGaps map[int][]d2target.SequenceLabelGap) map[int]crossingEffect {
 	elements := 0
 	animated := frame
@@ -53,8 +68,7 @@ func (v crossingViewport) planCrossings(boardID string, crossings [][]d2target.C
 	useClips := defaultStyles && (animated || elements > staticCrossingMaskElements)
 	// Each crossing effect covers exactly the board. Keep a separate label
 	// mask only if a caption, icon or border label could cut the shaft.
-	emptyMask := defaultStyles && !slices.ContainsFunc(diagram.Shapes, hasBorderLabel) &&
-		!slices.ContainsFunc(diagram.Connections, func(c d2target.Connection) bool { return c.HasLabel() || c.HasStaticIcon() })
+	emptyMask := defaultStyles && !needsLabelMask(diagram)
 
 	effects := make(map[int]crossingEffect)
 	for i, gaps := range crossings {

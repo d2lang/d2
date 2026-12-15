@@ -762,7 +762,7 @@ func makeLabelMaskWithTransform(labelTL *geo.Point, width, height int, opacity f
 		svg.IntAttr("width", width+4), svg.IntAttr("height", height), svg.Attr("fill", fill))
 }
 
-func hasBorderLabel(s d2target.Shape) bool {
+func hasBorderLabel(s *d2target.Shape) bool {
 	return s.Label != "" && label.FromString(s.LabelPosition).IsBorder()
 }
 
@@ -897,14 +897,14 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	var srcMarker, dstMarker d2scene.Matrix
 	if color.IsGradient(connection.Stroke) {
 		var err error
-		gradient, err = newConnectionGradient(writer, connection, defined)
+		gradient, err = newConnectionGradient(writer, &connection, defined)
 		if err != nil {
 			return "", err
 		}
 		connection.Stroke = gradient.paint(d2scene.Identity())
 		iconFill = svg.LocalIRI(svg.LiteralID(gradient.base.ID))
 		if !sketch {
-			srcMarker, dstMarker = markerEndpoints(connection, srcAdj, dstAdj)
+			srcMarker, dstMarker = markerEndpoints(&connection, srcAdj, dstAdj)
 		}
 	}
 	marker := func(arrow d2target.Arrowhead, target bool, placement d2scene.Matrix) []svg.Attribute {
@@ -935,7 +935,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 
 	if pos := connection.GetIconPosition(); pos != nil {
 		size := float64(connection.IconSize())
-		drawConnectionIcon(writer, connection, geo.Point{X: pos.X + size/2, Y: pos.Y + size/2}, iconFill, inlineTheme)
+		drawConnectionIcon(writer, &connection, geo.Point{X: pos.X + size/2, Y: pos.Y + size/2}, iconFill, inlineTheme)
 	}
 
 	if connection.Language == "" {
@@ -1024,7 +1024,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			pathAttrs = append(pathAttrs, svg.Attr("stroke-opacity", "0"))
 		}
 		stroke := func(d, extraStyle string, attrs ...svg.Attribute) {
-			pathEl := connectionPath(connection, d, inlineTheme)
+			pathEl := connectionPath(&connection, d, inlineTheme)
 			pathEl.Style += extraStyle
 			pathEl.AddAttributes(append(attrs, pathAttrs...)...)
 			writer.element(pathEl)
@@ -1063,7 +1063,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		if effects.labelID != "" {
 			fmt.Fprint(writer, svg.OpenElement("g", svg.Attr("mask", svg.LocalIRI(svg.LiteralID(effects.labelID)))))
 		}
-		drawMovingConnectionIcons(writer, markerScope, connection, idToShape, iconFill, inlineTheme)
+		drawMovingConnectionIcons(writer, markerScope, &connection, idToShape, iconFill, inlineTheme)
 		if effects.labelID != "" {
 			fmt.Fprint(writer, svg.CloseElement("g"))
 		}
@@ -1650,7 +1650,7 @@ func motionTranslation(p *geo.Point) svg.Attribute {
 // The shared mask is in world coordinates. A moving group needs the same
 // holes mapped into its own coordinates before the group translation applies.
 func borderMaskID(shape *d2target.Shape, hash string) string {
-	if p := shape.MotionOffset; p != nil && (p.X != 0 || p.Y != 0) && hasBorderLabel(*shape) {
+	if p := shape.MotionOffset; p != nil && (p.X != 0 || p.Y != 0) && hasBorderLabel(shape) {
 		return hash + "-moving-border-" + svg.SVGID(shape.ID)
 	}
 	return hash
@@ -1751,7 +1751,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		multipleTL = tl.AddVector(multipleOffset)
 	}
 
-	borderLabelMask := hasBorderLabel(targetShape)
+	borderLabelMask := hasBorderLabel(&targetShape)
 	maskHash := borderMaskID(&targetShape, resourceHash)
 	if targetShape.HasSequenceFrameTitle() {
 		maskHash = resourceHash + "-frame-" + svg.SVGID(targetShape.ID)
@@ -1786,7 +1786,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		} else {
 			drawTable(writer, resourceHash, targetShape, borders[0], inlineTheme, markdown.defined)
 		}
-		err := addAppendixItems(appendixWriter, diagramHash, targetShape, s, markdown)
+		err := addAppendixItems(appendixWriter, diagramHash, &targetShape, s, markdown)
 		if err != nil {
 			return "", err
 		}
@@ -2101,7 +2101,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			svg.EscapeText(targetShape.Tooltip),
 		)
 	}
-	err = addAppendixItems(appendixWriter, diagramHash, targetShape, s, markdown)
+	err = addAppendixItems(appendixWriter, diagramHash, &targetShape, s, markdown)
 	if err != nil {
 		return "", err
 	}
@@ -2135,7 +2135,7 @@ func applyIconBorderRadius(clipPathID svg.ID, shape *d2target.Shape) string {
 	return out + `fill="none" /> </clipPath>`
 }
 
-func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target.Shape, s shape.Shape, markdown *markdownRenderer) error {
+func addAppendixItems(writer io.Writer, diagramHash string, targetShape *d2target.Shape, s shape.Shape, markdown *markdownRenderer) error {
 	var p1, p2 *geo.Point
 	if targetShape.Tooltip != "" || targetShape.Link != "" {
 		if c := targetShape.MotionClip; c != nil {
@@ -2231,7 +2231,7 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape d2target
 	return nil
 }
 
-func calculateTooltipPosition(targetShape d2target.Shape, tooltipPosition string, tooltipWidth, tooltipHeight int) (x, y float64, tailDirection string, tailX, tailY float64) {
+func calculateTooltipPosition(targetShape *d2target.Shape, tooltipPosition string, tooltipWidth, tooltipHeight int) (x, y float64, tailDirection string, tailX, tailY float64) {
 	shapeX := float64(targetShape.Pos.X)
 	shapeY := float64(targetShape.Pos.Y)
 	shapeWidth := float64(targetShape.Width)
@@ -2317,7 +2317,7 @@ func renderTooltipTail(tailDirection string, tailX, tailY float64, inlineTheme *
 	return tail.Render()
 }
 
-func renderPositionedTooltip(targetShape d2target.Shape, tooltipPosition string, markdown *markdownRenderer) (string, error) {
+func renderPositionedTooltip(targetShape *d2target.Shape, tooltipPosition string, markdown *markdownRenderer) (string, error) {
 	if targetShape.Tooltip == "" || tooltipPosition == "" {
 		return "", nil
 	}
@@ -2807,7 +2807,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 				paint.labelID = ""
 				if len(shaft.path) != 0 {
 					writer.buf.WriteString(svg.OpenElement("g", svg.Attr("mask", svg.LocalIRI(svg.LiteralID(isolatedDiagramHash)))))
-					drawSharedShaft(writer, *c.Connection, shaft.path, inlineTheme)
+					drawSharedShaft(writer, c.Connection, shaft.path, inlineTheme)
 				}
 			}
 			labelMask, err := drawConnection(writer, isolatedDiagramHash, paint, c.Connection, defined, idToShape, sketch, inlineTheme, markdown)
