@@ -19,6 +19,7 @@ import (
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/xsort"
@@ -661,6 +662,7 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		talaEdgeByID[edge.ID] = edge
 	}
 	talaEdges := make([]*layoutgraph.Edge, 0, len(edges))
+	var fixed []*layoutgraph.Edge
 	for _, e := range edges {
 		if e == nil {
 			return fmt.Errorf("cannot route a nil D2 edge")
@@ -669,6 +671,17 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		talaEdge, found := talaEdgeByID[talaEdgeID]
 		if !bound || !found {
 			return fmt.Errorf("could not find edge %#v in graph", e.AbsID())
+		}
+		// Keep the grid's straight bar attachments in the graph as fixed
+		// routes, so the remaining edges can route around them.
+		if path := d2grid.BarRoute(ctx, e); path != nil {
+			talaEdge.Points = path
+			if talaEdge.ReversedForLayout {
+				slices.Reverse(talaEdge.Points)
+			}
+			talaEdge.IsCurve = false
+			fixed = append(fixed, talaEdge)
+			continue
 		}
 		talaEdges = append(talaEdges, talaEdge)
 	}
@@ -690,7 +703,7 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		}
 	}
 
-	patch, err := buildRoutePatch(workCtx, g, bindings, talaEdges)
+	patch, err := buildRoutePatch(workCtx, g, bindings, append(talaEdges, fixed...))
 	if err != nil {
 		return preferContextError(ctx, "edge routing", err)
 	}
