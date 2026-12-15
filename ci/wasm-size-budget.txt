@@ -147,5 +147,8 @@
 # over 2128f8a is 18,456 bytes of code and 2,272 bytes of data.
 # With the same version string the two TinyGo d2.3 builds measure
 # 13,612,606 / 4,595,981 and 13,633,373 / 4,602,588 bytes.
-raw 13638000
-brotli 4606000
+# Integrating grid caption clearance and alignment from a5b251d adds
+# 8,112 bytes of code and 82 bytes of data. TinyGo d2.3 measures
+# 13,641,577 / 4,606,659 bytes with both changes.
+raw 13646000
+brotli 4610000
