@@ -27,20 +27,20 @@ func TestOverwrittenStyle(t *testing.T) {
 		{"substitution", "vars.color: red\na.style.fill: ${color}\na.style.fill: gold", 0},
 		{"ordinary child", "a: {\"style\": {\"fill\": red; \"fill\": gold}}", 0},
 		{"parallel edges", "a -> b: {style.stroke: red}\na -> b: {style.stroke: gold}", 0},
-		{"parallel dotted edges", "(a -> b).style.stroke: red\n(a -> b).style.stroke: blue", 0},
-		{"parallel scoped dotted edges", "box.(a -> b).style.stroke: red\nbox.(a -> b).style.stroke: blue", 0},
-		{"parallel chained edges", "(a -> b -> c).style.stroke: red\n(a -> b -> c).style.stroke: blue", 0},
+		{"parallel grouped edges", "(a -> b): {style.stroke: red}\n(a -> b): {style.stroke: blue}", 0},
+		{"parallel scoped edges", "box.(a -> b): {style.stroke: red}\nbox.(a -> b): {style.stroke: blue}", 0},
+		{"parallel chained edges", "a -> b -> c: {style.stroke: red}\na -> b -> c: {style.stroke: blue}", 0},
 		{"indexed chained edges", "a -> b -> c\n(a -> b -> c)[0].style.stroke: red\n(a -> b -> c)[0].style.stroke: blue", 1},
 		{"indexed scoped edges", "box.(a -> b)\nbox.(a -> b)[0].style.stroke: red\nbox.(a -> b)[0].style.stroke: blue", 1},
 		{"different edge indices", "a -> b\na -> b\n(a -> b)[0].style.stroke: red\n(a -> b)[1].style.stroke: blue", 0},
 		{"edge map overwrite", "(a -> b): {style.stroke: red; style.stroke: blue}", 1},
-		{"edge style map overwrite", "(a -> b).style: {stroke: red; stroke: blue}", 1},
-		{"edge map then unindexed edge", "(a -> b): {style.stroke: red}\n(a -> b).style.stroke: blue", 0},
-		{"edge map overwrite then unindexed edge", "(a -> b): {style.stroke: red; style.stroke: blue}\n(a -> b).style.stroke: green", 1},
-		{"unindexed edge then indexed overwrite", "(a -> b).style.stroke: red\n(a -> b)[0].style.stroke: blue", 0},
-		{"intervening unindexed edge", "a.style.fill: red\n(a -> b).style.stroke: blue\na.style.fill: gold", 0},
-		{"intervening unindexed edge between indexed edges", "a -> b\n(a -> b)[0].style.stroke: red\n(a -> b).style.stroke: blue\n(a -> b)[0].style.stroke: gold", 0},
-		{"parallel edge arrowhead styles", "(a -> b).target-arrowhead.style.filled: true\n(a -> b).target-arrowhead.style.filled: false", 0},
+		{"edge style map overwrite", "(a -> b): {style: {stroke: red; stroke: blue}}", 1},
+		{"edge map then unindexed edge", "(a -> b): {style.stroke: red}\na -> b: {style.stroke: blue}", 0},
+		{"edge map overwrite then unindexed edge", "(a -> b): {style.stroke: red; style.stroke: blue}\na -> b: {style.stroke: green}", 1},
+		{"unindexed edge then indexed overwrite", "a -> b: {style.stroke: red}\n(a -> b)[0].style.stroke: blue", 0},
+		{"intervening unindexed edge", "a.style.fill: red\na -> b: {style.stroke: blue}\na.style.fill: gold", 0},
+		{"intervening unindexed edge between indexed edges", "a -> b\n(a -> b)[0].style.stroke: red\na -> b: {style.stroke: blue}\n(a -> b)[0].style.stroke: gold", 0},
+		{"parallel edge arrowhead styles", "a -> b: {target-arrowhead.style.filled: true}\na -> b: {target-arrowhead.style.filled: false}", 0},
 		{"indexed edge arrowhead overwrite", "a -> b\n(a -> b)[0].target-arrowhead.style.filled: true\n(a -> b)[0].target-arrowhead.style.filled: false", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,7 +69,7 @@ func TestOverwrittenStyle(t *testing.T) {
 }
 
 func TestOverwrittenStyleParallelEdgesDistinct(t *testing.T) {
-	const src = "(a -> b).style.stroke: red\n(a -> b).style.stroke: blue"
+	const src = "a -> b: {style.stroke: red}\na -> b: {style.stroke: blue}"
 	var warnings []d2ast.Error
 	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
 	g, _, err := d2compiler.Compile("in.d2", strings.NewReader(src), &d2compiler.CompileOptions{
@@ -91,7 +91,7 @@ func TestOverwrittenStyleParallelEdgesDistinct(t *testing.T) {
 }
 
 func TestOverwrittenStyleEdgeMapLocation(t *testing.T) {
-	const src = "(a -> b): {style.stroke: red; style.stroke: blue}\n(a -> b).style.stroke: green"
+	const src = "(a -> b): {style.stroke: red; style.stroke: blue}\na -> b: {style.stroke: green}"
 	var warnings []d2ast.Error
 	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
 	_, _, err := d2compiler.Compile("in.d2", strings.NewReader(src), &d2compiler.CompileOptions{

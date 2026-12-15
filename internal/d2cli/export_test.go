@@ -217,6 +217,41 @@ func TestRefuseToOverwriteSource(t *testing.T) {
 	}
 }
 
+func TestRefuseD2Output(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		exists bool
+	}{
+		{"render", []string{"other.d2"}, true},
+		{"watch", []string{"--watch", "--browser=0", "other.d2"}, true},
+		{"explicit format", []string{"--stdout-format=svg", "other.D2"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			output := filepath.Join(dir, tc.args[len(tc.args)-1])
+			const source = "x -> y\n"
+			if tc.exists {
+				if err := os.WriteFile(output, []byte(source), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := imageCLI(t, dir, "a -> b", tc.args...)
+			if err == nil || !strings.Contains(err.Error(), ".d2 as an output") {
+				t.Errorf("expected a .d2 output error, got %v", err)
+			}
+			got, err := os.ReadFile(output)
+			if tc.exists {
+				if err != nil || string(got) != source {
+					t.Fatal("second source file was not preserved")
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("expected no output file, got %v", err)
+			}
+		})
+	}
+}
+
 func TestTextExportHonorsSourceLayout(t *testing.T) {
 	const source = "vars.d2-config.layout-engine: tala\na: {top: 60; left: 30}\na -> b"
 	got, err := imageCLI(t, t.TempDir(), source, "--stdout-format=txt", "-")

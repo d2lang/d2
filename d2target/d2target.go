@@ -1219,10 +1219,10 @@ func (c *Connection) ResolveGradientAngles() {
 }
 
 // LabelFillBounds returns the painted background of the connection label.
-// Plain captions have a padded rounded rectangle. Markdown paints its viewport.
+// Plain captions and sequence formulas use a padded background. Markdown paints its viewport.
 func (c *Connection) LabelFillBounds(x, y float64) (left, top, width, height float64) {
 	width, height = float64(c.LabelWidth), float64(c.LabelHeight)
-	if c.Language == "" {
+	if c.Language == "" || c.Language == "latex" && c.SequenceRole == "message" {
 		return x - 5, y - 2, width + 10, height + 4
 	}
 	return x, y, width, height

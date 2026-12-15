@@ -361,6 +361,48 @@ func TestCancelledContext(t *testing.T) {
 	}
 }
 
+// Cancel on a later poll so the edit becomes stale during layout. Using a
+// timer here would depend on the runner being slower than the compiler.
+type cancelDuringLayout struct {
+	context.Context
+	cancel context.CancelFunc
+	checks int
+}
+
+func (c *cancelDuringLayout) Err() error {
+	c.checks++
+	if c.checks == 3 {
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestCancelDuringTimeline(t *testing.T) {
+	src := "shape: sequence-diagram\n" + strings.Repeat("A -> B: upload {height: 80; vertical-gap: -40}\n", 256) + "A -> B: end {height: 80}"
+	g, _, err := d2compiler.Compile("edit.d2", strings.NewReader(src), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := sequencediagram.Layout(&cancelDuringLayout{Context: ctx, cancel: cancel}, g); err != context.Canceled {
+		t.Fatalf("expected to stop a stale edit, got %v", err)
+	}
+	if len(g.Edges[0].Route) != 0 {
+		t.Fatal("routed messages after cancellation")
+	}
+	if err := sequencediagram.Layout(t.Context(), g); err != nil {
+		t.Fatalf("fresh layout after cancellation: %v", err)
+	}
+}
+
 func TestWideParticipantGroupsDoNotOverlap(t *testing.T) {
 	g := compile(t, `producers: A very wide participant group name {shape: actor-group; inner: {shape: actor-group; a}}
  consumers: Another wide participant group name {shape: actor-group; inner: {shape: actor-group; b}}

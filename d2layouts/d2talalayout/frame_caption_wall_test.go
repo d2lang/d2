@@ -10,7 +10,7 @@ import (
 )
 
 func TestStraightCaptionClearsSpareFramePadding(t *testing.T) {
-	for _, name := range []string{"right", "left", "package", "reversed", "fixed", "crowded", "attached", "bend", "other caption", "already clear", "round"} {
+	for _, name := range []string{"right", "left", "package", "reversed", "first run", "last run", "middle run", "fixed", "crowded", "attached", "bend", "other caption", "already clear", "round"} {
 		t.Run(name, func(t *testing.T) {
 			g := layoutgraph.NewGraph()
 			add := func(parent *layoutgraph.Node, x, y, w, h float64) *layoutgraph.Node {
@@ -40,6 +40,18 @@ func TestStraightCaptionClearsSpareFramePadding(t *testing.T) {
 			e.Points = geo.Route{geo.NewPoint(x1, 110), geo.NewPoint(x2, 110)}
 			e.Label = &layoutgraph.Label{Text: "crossing", Width: 60, Height: 16, Position: label.OutsideTopCenter}
 			switch name {
+			case "first run", "last run":
+				b.TopLeft = geo.NewPoint(245, 175)
+				e.Points = geo.Route{{X: 140, Y: 110}, {X: 275, Y: 110}, {X: 275, Y: 175}}
+				e.Label.Position = label.UnlockedTop
+				e.LabelPercentage = 0.4
+				if name == "last run" {
+					e.From, e.To = b, a
+					e.Points[0], e.Points[2] = e.Points[2], e.Points[0]
+					e.LabelPercentage = 0.6
+				}
+			case "middle run":
+				e.Points = geo.Route{{X: 110, Y: 90}, {X: 110, Y: 40}, {X: 330, Y: 40}, {X: 330, Y: 90}}
 			case "package":
 				f.SetShape(shape.PACKAGE_TYPE)
 			case "fixed":
@@ -68,7 +80,7 @@ func TestStraightCaptionClearsSpareFramePadding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			changed := name == "right" || name == "left" || name == "package" || name == "reversed"
+			changed := name == "right" || name == "left" || name == "package" || name == "reversed" || name == "first run" || name == "last run"
 			if f.Width != 200 || (result.graph != g) != changed {
 				t.Fatalf("original width %v, resized %t", f.Width, result.graph != g)
 			}

@@ -56,3 +56,15 @@ func TestNoteUsesSpareLaneSpace(t *testing.T) {
 		}
 	}
 }
+
+func TestFixedIntervalBetweenPages(t *testing.T) {
+	g := compile(t, `Client -> API.work: Hold
+API.work.a: Reserved {shape: page; vertical-gap: 18}
+API.b: Expires soon {shape: page}
+API.work -> Client: Confirm`)
+	first, second := obj(t, g, "API.work.a"), obj(t, g, "API.b")
+	if first.Box.Overlaps(*second.Box) || second.Center().Y-first.Center().Y != 18 {
+		t.Fatal("nearby notes must remain readable without moving their rows")
+	}
+	finiteBounds(t, g)
+}

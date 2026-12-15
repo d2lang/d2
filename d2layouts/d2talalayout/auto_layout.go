@@ -323,7 +323,11 @@ func autoImproves(m, b alternativeMeasure) bool {
 			return false
 		}
 	}
-	return clearer || m.InteriorCrossings < b.InteriorCrossings || m.bends+4 <= b.bends && m.wire <= b.wire && area < before
+	// After a caption repair both drawings can be clear. If the trial
+	// halves the bends and shortens the routes, keep it within the area
+	// budget above. Smaller bend savings still need a smaller footprint.
+	return clearer || m.InteriorCrossings < b.InteriorCrossings || simpler ||
+		m.bends+4 <= b.bends && m.wire <= b.wire && area < before
 }
 
 // If a single newly obstructed caption spoils an otherwise clearer drawing,

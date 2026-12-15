@@ -3,11 +3,11 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:0:0-1:0:29",
+      "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:0:0-2:0:52",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:0:0-0:28:28",
+            "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:0:0-0:13:13",
             "key": {
               "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:0:0-0:3:3",
               "path": [
@@ -74,12 +74,90 @@
                 "dst_arrow": ">"
               }
             ],
-            "edge_key": {
-              "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:14:14-0:28:28",
+            "primary": {},
+            "value": {}
+          }
+        },
+        {
+          "map_key": {
+            "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:0:14-1:37:51",
+            "key": {
+              "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:0:14-1:3:17",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:14:14-0:19:19",
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:0:14-1:1:15",
+                    "value": [
+                      {
+                        "string": "a",
+                        "raw_string": "a"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:2:16-1:3:17",
+                    "value": [
+                      {
+                        "string": "b",
+                        "raw_string": "b"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "edges": [
+              {
+                "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:5:19-1:12:26",
+                "src": {
+                  "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:5:19-1:6:20",
+                  "path": [
+                    {
+                      "unquoted_string": {
+                        "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:5:19-1:6:20",
+                        "value": [
+                          {
+                            "string": "x",
+                            "raw_string": "x"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "src_arrow": "<",
+                "dst": {
+                  "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:11:25-1:12:26",
+                  "path": [
+                    {
+                      "unquoted_string": {
+                        "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:11:25-1:12:26",
+                        "value": [
+                          {
+                            "string": "y",
+                            "raw_string": "y"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "dst_arrow": ">"
+              }
+            ],
+            "edge_index": {
+              "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:13:27-1:16:30",
+              "int": 0,
+              "glob": false
+            },
+            "edge_key": {
+              "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:17:31-1:31:45",
+              "path": [
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:17:31-1:22:36",
                     "value": [
                       {
                         "string": "style",
@@ -90,7 +168,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:20:20-0:28:28",
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:23:37-1:31:45",
                     "value": [
                       {
                         "string": "animated",
@@ -102,7 +180,12 @@
               ]
             },
             "primary": {},
-            "value": {}
+            "value": {
+              "boolean": {
+                "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:33:47-1:37:51",
+                "value": true
+              }
+            }
           }
         }
       ]
@@ -140,6 +223,9 @@
         "references": [
           {
             "map_key_edge_index": 0
+          },
+          {
+            "map_key_edge_index": 0
           }
         ],
         "attributes": {
@@ -150,7 +236,11 @@
             "width": 0,
             "height": 0
           },
-          "style": {},
+          "style": {
+            "animated": {
+              "value": "true"
+            }
+          },
           "iconStyle": {},
           "near_key": null,
           "shape": {
@@ -187,6 +277,37 @@
                 {
                   "unquoted_string": {
                     "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:2:2-0:3:3",
+                    "value": [
+                      {
+                        "string": "b",
+                        "raw_string": "b"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "key_path_index": 0,
+            "map_key_edge_index": -1
+          },
+          {
+            "key": {
+              "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:0:14-1:3:17",
+              "path": [
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:0:14-1:1:15",
+                    "value": [
+                      {
+                        "string": "a",
+                        "raw_string": "a"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:2:16-1:3:17",
                     "value": [
                       {
                         "string": "b",
@@ -256,6 +377,37 @@
             },
             "key_path_index": 1,
             "map_key_edge_index": -1
+          },
+          {
+            "key": {
+              "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:0:14-1:3:17",
+              "path": [
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:0:14-1:1:15",
+                    "value": [
+                      {
+                        "string": "a",
+                        "raw_string": "a"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:2:16-1:3:17",
+                    "value": [
+                      {
+                        "string": "b",
+                        "raw_string": "b"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "key_path_index": 1,
+            "map_key_edge_index": -1
           }
         ],
         "attributes": {
@@ -302,6 +454,26 @@
             },
             "key_path_index": 0,
             "map_key_edge_index": 0
+          },
+          {
+            "key": {
+              "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:5:19-1:6:20",
+              "path": [
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:5:19-1:6:20",
+                    "value": [
+                      {
+                        "string": "x",
+                        "raw_string": "x"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "key_path_index": 0,
+            "map_key_edge_index": 0
           }
         ],
         "attributes": {
@@ -336,6 +508,26 @@
                 {
                   "unquoted_string": {
                     "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,0:11:11-0:12:12",
+                    "value": [
+                      {
+                        "string": "y",
+                        "raw_string": "y"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "key_path_index": 0,
+            "map_key_edge_index": 0
+          },
+          {
+            "key": {
+              "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:11:25-1:12:26",
+              "path": [
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestRename/arrows_complex.d2,1:11:25-1:12:26",
                     "value": [
                       {
                         "string": "y",

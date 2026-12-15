@@ -79,16 +79,13 @@ func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, 
 		at.Y += max(0, size-height) / 2
 		return at
 	}
-	topLeft, segment := pos.GetPointOnRoute(c.Route, c.StrokeWidth, fraction, width, height)
-	// An inline caption between two immediate turns may be shifted
-	// horizontally to accommodate an icon. Keep the pair at the same
-	// time on the wire and clear a flat reply leaving its lower tip.
-	if topLeft != nil && pos == label.UnlockedMiddle && c.IsSlantedMessage() && c.HasLabel() {
-		a, b := c.Route[0], c.Route[1]
-		topLeft.Y = min((a.Y+b.Y-height)/2, max(a.Y, b.Y)-height-label.PADDING)
-	}
+	var topLeft *geo.Point
+	var segment int
+	// A slanted message has exactly one segment. Its outside caption
+	// uses the normal distance to the nearest corner. Computing a
+	// generic route label first would only discard that position.
 	// A full-size image can be taller than the caption, even on a flat wire.
-	if topLeft != nil && !pos.IsOnEdge() && c.isInterLaneMessage() && (fixedIcon || c.Route[0].Y != c.Route[1].Y) {
+	if !pos.IsOnEdge() && c.isInterLaneMessage() && (fixedIcon || c.Route[0].Y != c.Route[1].Y) {
 		switch pos {
 		case label.OutsideTopLeft, label.OutsideBottomLeft:
 			fraction = label.LEFT_LABEL_POSITION
@@ -96,6 +93,10 @@ func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, 
 			fraction = label.CENTER_LABEL_POSITION
 		case label.OutsideTopRight, label.OutsideBottomRight:
 			fraction = label.RIGHT_LABEL_POSITION
+		case label.UnlockedTop, label.UnlockedBottom:
+			// Keep the caller's fraction.
+		default:
+			return nil
 		}
 		x := c.Route[0].X + fraction*(c.Route[1].X-c.Route[0].X)
 		bottom := pos == label.OutsideBottomLeft || pos == label.OutsideBottomCenter || pos == label.OutsideBottomRight || pos == label.UnlockedBottom
@@ -113,6 +114,15 @@ func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, 
 			} else {
 				topLeft.Y = min(topLeft.Y, y)
 			}
+		}
+	} else {
+		topLeft, segment = pos.GetPointOnRoute(c.Route, c.StrokeWidth, fraction, width, height)
+		// An inline caption between two immediate turns may be shifted
+		// horizontally to accommodate an icon. Keep the pair at the same
+		// time on the wire and clear a flat reply leaving its lower tip.
+		if topLeft != nil && pos == label.UnlockedMiddle && c.IsSlantedMessage() && c.HasLabel() {
+			a, b := c.Route[0], c.Route[1]
+			topLeft.Y = min((a.Y+b.Y-height)/2, max(a.Y, b.Y)-height-label.PADDING)
 		}
 	}
 	if icon == noMovingIcon || topLeft == nil || pos.IsOnEdge() || segment < 0 {

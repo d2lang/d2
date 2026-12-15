@@ -20,6 +20,7 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/d2key"
 	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/htmlentity"
 )
@@ -1731,6 +1732,12 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 		}
 		switch {
 		case n.MapKey != nil:
+			// Callers can construct ASTs directly. Reject ambiguous edits before
+			// registering a glob or creating any scopes or endpoints.
+			if node, message := d2key.MissingEdgeIndex(n.MapKey); node != nil {
+				c.errorf(node, "%s", message)
+				continue
+			}
 			if c.globWarnings != nil && n.MapKey.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && n.MapKey.HasGlob() {
 				c.globWarnings.register(n.MapKey, dst)
 			}
@@ -3243,7 +3250,7 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 		refctx.Edge = refctx.Key.Edges[i]
 
 		var ea []*Edge
-		selectExisting := eid.Index != nil || eid.Glob || clearing
+		selectExisting := eid.Index != nil || eid.Glob
 		if selectExisting {
 			ea = refctx.ScopeMap.getEdgesForCompile(eid, refctx, c)
 			if len(ea) == 0 {

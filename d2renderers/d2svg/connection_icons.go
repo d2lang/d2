@@ -15,7 +15,7 @@ import (
 )
 
 // drawConnectionIcon paints upright artwork around a center in local coordinates.
-func drawConnectionIcon(w *objectWriter, c d2target.Connection, center geo.Point, fill string, theme *d2themes.Theme) {
+func drawConnectionIcon(w *objectWriter, c *d2target.Connection, center geo.Point, fill string, theme *d2themes.Theme) {
 	size := c.IconSize()
 	radius := float64(size) / 2
 	if c.Icon == nil {
@@ -45,7 +45,7 @@ func drawConnectionIcon(w *objectWriter, c d2target.Connection, center geo.Point
 	fmt.Fprint(w, svg.EmptyElement("image", attrs...))
 }
 
-func drawMovingConnectionIcons(w *objectWriter, scope string, c d2target.Connection, shapes map[string]d2target.Shape, fill string, theme *d2themes.Theme) {
+func drawMovingConnectionIcons(w *objectWriter, scope string, c *d2target.Connection, shapes map[string]d2target.Shape, fill string, theme *d2themes.Theme) {
 	if c.IconPositions != nil && len(c.IconPositions) == 0 {
 		return
 	}

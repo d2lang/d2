@@ -16,6 +16,8 @@ func sequenceDescription(g *d2graph.Graph) string {
 	if len(g.Edges) == 0 || len(g.Edges) > 12 {
 		return ""
 	}
+	// A displayed name can occur on several lifelines in different groups.
+	names := make(map[string]int)
 	var frames []*d2graph.Object
 	for _, o := range g.Objects {
 		if o.SequenceTimelineOwner() != g.Root || o.Style.Opacity != nil || o.Language != "" {
@@ -24,13 +26,18 @@ func sequenceDescription(g *d2graph.Graph) string {
 		switch {
 		case o.IsSequenceDiagramGroup(), o.IsSequenceDiagramBranch():
 			frames = append(frames, o)
-		case o.IsSequenceDiagramActor(), o.IsSequenceDiagramSpan(), o.IsSequenceDiagramActorGroup(),
+		case o.IsSequenceDiagramActor():
+			names[spokenLabel(o.Label.Value)]++
+		case o.IsSequenceDiagramSpan(), o.IsSequenceDiagramActorGroup(),
 			o.IsSequenceDiagramCheckpoint(), o.IsSequenceDiagramActorRepeat():
 		default:
 			return ""
 		}
 	}
 	var out strings.Builder
+	// Share the write path across the many short phrases. Inlining a
+	// separate copy at each call site adds over 3 KB to the CLI.
+	write := out.WriteString
 	var prior *d2graph.Object
 	for _, it := range d2graph.SequenceTimeline(g.Edges, nil, nil, frames) {
 		e := it.Edge
@@ -54,7 +61,7 @@ func sequenceDescription(g *d2graph.Graph) string {
 				return ""
 			}
 		}
-		a, b, msg := spokenLabel(sender.Label.Value), spokenLabel(receiver.Label.Value), spokenLabel(e.Label.Value)
+		a, b, msg := spokenActor(sender, names), spokenActor(receiver, names), spokenLabel(e.Label.Value)
 		if a == "" || b == "" || msg == "" {
 			return ""
 		}
@@ -70,17 +77,17 @@ func sequenceDescription(g *d2graph.Graph) string {
 		// Keep every action under its condition until the next alternative
 		// or the first shared step after the decision.
 		if branch != nil && branch == prior {
-			out.WriteString(", then ")
+			write(", then ")
 		} else if out.Len() != 0 {
-			out.WriteString(". ")
+			write(". ")
 			if prior != nil {
 				switch {
 				case branch == nil && len(prior.Parent.ChildrenArray) == 2:
-					out.WriteString("After either outcome, ")
+					write("After either outcome, ")
 				case branch == nil:
-					out.WriteString("After the decision, ")
+					write("After the decision, ")
 				case branch.Parent != prior.Parent:
-					out.WriteString("The paths rejoin. ")
+					write("The paths rejoin. ")
 				}
 			}
 		}
@@ -89,7 +96,7 @@ func sequenceDescription(g *d2graph.Graph) string {
 			// An unnamed frame has only its internal ID.
 			if (prior == nil || prior.Parent != branch.Parent) && branch.Parent.SequenceDecisionTitle {
 				if title := spokenLabel(branch.Parent.Label.Value); title != "" {
-					out.WriteString(title)
+					write(title)
 					if last, _ := utf8.DecodeLastRuneInString(title); !strings.ContainsRune(".?!:…。？！", last) {
 						out.WriteByte('.')
 					}
@@ -100,41 +107,71 @@ func sequenceDescription(g *d2graph.Graph) string {
 			if label == "" {
 				return ""
 			}
-			if strings.EqualFold(label, "otherwise") {
-				out.WriteString("Otherwise, ")
-			} else {
-				out.WriteString("If " + label + ", ")
-			}
+			write(label + ", ")
 		}
 		switch {
 		case e.IsSequenceSeparator():
 			switch {
 			case sender == receiver:
-				out.WriteString(a + " waits")
+				write(a + " waits")
 			case branch != nil || prior != nil:
-				out.WriteString("wait")
+				write("wait")
 			default:
-				out.WriteString("Wait")
+				write("Wait")
 			}
 			msg = strings.TrimSuffix(msg, ".")
-			if first, rest, _ := strings.Cut(msg, " "); strings.EqualFold(first, "wait") {
+			first, rest, _ := strings.Cut(msg, " ")
+			if strings.EqualFold(first, "wait") || strings.EqualFold(first, "waiting") {
 				msg = rest
 			}
 			if msg != "" {
-				out.WriteString(" " + msg)
+				write(" " + msg)
 			}
 		case e.IsLostSequenceMessage():
-			out.WriteString(a + " sends “" + msg + "” but it never reaches " + b)
+			write(a + " sends “" + msg + "” but it never reaches " + b)
 		case to.SequenceBoundary:
 			verb := " creates "
 			if to.SequenceLifetimeEvent() == "delete" {
 				verb = " deletes "
 			}
-			out.WriteString(a + verb + b + " with “" + msg + "”")
+			write(a + verb + b + " with “" + msg + "”")
 		case sender == receiver:
-			out.WriteString(a + " sends “" + msg + "” to itself")
+			write(a + " sends “" + msg + "” to itself")
 		default:
-			out.WriteString(a + " sends “" + msg + "” to " + b)
+			write(a + " sends “" + msg + "” to " + b)
+		}
+		// Endpoint labels can be the only difference between two outcomes.
+		// Follow message direction. A wait has participants but no sender.
+		ends := [2]*d2graph.Attributes{e.SrcArrowhead, e.DstArrowhead}
+		if e.SrcArrow {
+			ends[0], ends[1] = ends[1], ends[0]
+		}
+		endNames := [2]string{"sender", "receiver"}
+		if e.IsSequenceSeparator() {
+			endNames = [2]string{a, b}
+		}
+		hasEndpoint := false
+		for i, attr := range ends {
+			if attr == nil {
+				continue
+			}
+			label := spokenLabel(attr.Label.Value)
+			if label == "" {
+				continue
+			}
+			if hasEndpoint {
+				write(", ")
+			} else {
+				write(" (")
+				hasEndpoint = true
+			}
+			write(endNames[i])
+			write(" label “")
+			write(label)
+			write("”")
+		}
+		if hasEndpoint {
+			write(")")
 		}
 		prior = branch
 		if utf8.RuneCountInString(out.String()) >= 600 {
@@ -145,7 +182,28 @@ func sequenceDescription(g *d2graph.Graph) string {
 	return out.String()
 }
 
+func spokenActor(actor *d2graph.Object, names map[string]int) string {
+	name := spokenLabel(actor.Label.Value)
+	if name == "" || names[name] < 2 {
+		return name
+	}
+	var path string
+	for group := actor.Parent; group.IsSequenceDiagramActorGroup(); group = group.Parent {
+		if label := spokenLabel(group.Label.Value); label != "" {
+			if path != "" {
+				label += " / " + path
+			}
+			path = label
+		}
+	}
+	if path == "" {
+		return name
+	}
+	return name + " (" + path + ")"
+}
+
 func spokenGuard(label string) string {
+	label = spokenLabel(label)
 	// Strip one enclosing pair from [User == owners[0]]. In a guard
 	// like [User] == owners[0], both pairs belong to the expression.
 	if len(label) >= 2 && label[0] == '[' && label[len(label)-1] == ']' {
@@ -157,24 +215,43 @@ func spokenGuard(label string) string {
 			case ']':
 				depth--
 				if depth == 0 && i < len(label)-1 {
-					return label
+					return "If " + label
 				}
 			}
 		}
 		label = strings.TrimSpace(label[1 : len(label)-1])
 	}
-	first, n := utf8.DecodeRuneInString(label)
-	if !unicode.IsUpper(first) || n == len(label) {
-		return label
+	if label == "" {
+		return ""
 	}
-	// Lowercase ordinary sentence-case words after “If”. Keep the spelling
-	// of expressions, acronyms and mixed-case identifiers.
-	for _, r := range label[n:] {
-		if r != ' ' && !unicode.IsLower(r) {
-			return label
+	// A guard can already be a conditional phrase. Match whole words
+	// so identifiers such as IfReady keep their spelling.
+	word, rest, _ := strings.Cut(label, " ")
+	switch {
+	case strings.EqualFold(label, "otherwise"), strings.EqualFold(label, "else"):
+		return "Otherwise"
+	case rest != "" && strings.EqualFold(word, "if"):
+		return "If " + rest
+	case rest != "" && strings.EqualFold(word, "when"):
+		return "When " + rest
+	case strings.EqualFold(word, "else"):
+		if next, condition, ok := strings.Cut(rest, " "); ok && strings.EqualFold(next, "if") {
+			return "Else if " + condition
 		}
 	}
-	return string(unicode.ToLower(first)) + label[n:]
+
+	// Lowercase ordinary sentence-case words after “If”. Keep the spelling
+	// of expressions, acronyms and mixed-case identifiers.
+	first, n := utf8.DecodeRuneInString(label)
+	if unicode.IsUpper(first) && n < len(label) {
+		for _, r := range label[n:] {
+			if r != ' ' && !unicode.IsLower(r) {
+				return "If " + label
+			}
+		}
+		label = string(unicode.ToLower(first)) + label[n:]
+	}
+	return "If " + label
 }
 
 func spokenLabel(s string) string {

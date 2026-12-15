@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
@@ -34,12 +35,21 @@ func (d *diagram) registerBoundary(o *d2graph.Object) {
 
 // Each boundary shares its message row. Reserve its painted height even
 // when the arrow has no caption, or another call shares the row.
-func (it *item) reserveBoundary(o *d2graph.Object) {
+func (it *item) reserveBoundary(o *d2graph.Object, fromRight bool) {
 	var above, below float64
 	switch o.SequenceLifetimeEvent() {
 	case "create":
-		b := objectBounds(o.Parent)
-		above, below = o.Parent.Center().Y-b.minY, b.maxY-o.Parent.Center().Y
+		actor := o.Parent
+		// Keep the incoming arrowhead clear of automatic corner
+		// badges. Authored caption and icon positions take priority.
+		if badgeWidth(actor) > 0 && actor.Attributes.LabelPosition == nil && actor.Attributes.IconPosition == nil {
+			switch actor.Shape.Value {
+			case "", d2target.ShapeRectangle, d2target.ShapeSquare:
+				actor.SequenceAppendixLeft = fromRight
+			}
+		}
+		b := objectBounds(actor)
+		above, below = actor.Center().Y-b.minY, b.maxY-actor.Center().Y
 	case "delete":
 		above, below = deleteSize/2, deleteSize/2
 	default:
@@ -73,15 +83,23 @@ func (d *diagram) placeBoundaries() {
 	}
 }
 
-// A label or icon on the arrival side is part of the new header. Use the
-// same margin for the lane distance and for clipping the creation arrow.
+// A label, icon or pinned tooltip on the arrival side is part of the new
+// header. Use the same margin to space the lanes and clip the arrow.
 func boundaryMargin(o *d2graph.Object, fromLeft bool) float64 {
 	if o.SequenceLifetimeEvent() != "create" {
 		return 0
 	}
-	margin := objectMargin(o.Parent)
-	if o.Parent.LabelPosition != nil {
-		label.FromString(*o.Parent.LabelPosition).ReserveBorderHalf(&margin, float64(o.Parent.LabelDimensions.Width), float64(o.Parent.LabelDimensions.Height))
+	a := o.Parent
+	margin := objectMargin(a)
+	if a.SequenceCallout != nil {
+		b := emptyBounds().withCallout(a)
+		if b.minY <= a.Center().Y && a.Center().Y <= b.maxY {
+			margin.Left = max(margin.Left, a.TopLeft.X-b.minX)
+			margin.Right = max(margin.Right, b.maxX-a.TopLeft.X-a.Width)
+		}
+	}
+	if a.LabelPosition != nil {
+		label.FromString(*a.LabelPosition).ReserveBorderHalf(&margin, float64(a.LabelDimensions.Width), float64(a.LabelDimensions.Height))
 	}
 	if fromLeft {
 		return margin.Left
@@ -89,17 +107,21 @@ func boundaryMargin(o *d2graph.Object, fromLeft bool) float64 {
 	return margin.Right
 }
 
-// If the name overhangs the top of a created header, the message must
-// fit before that overhang. A slanted wire also has to pass below the
-// nearest corner of the name on its way to the side of the shape.
+// If a name or tooltip overhangs the top of a created header, keep the
+// message before that overhang. A slanted wire must also pass below it.
 func creationClearance(o *d2graph.Object, fromLeft bool, drop float64) (inset, run float64) {
 	a := o.Parent
-	if o.SequenceLifetimeEvent() != "create" || a.LabelPosition == nil || !a.HasLabel() {
+	if o.SequenceLifetimeEvent() != "create" {
 		return 0, 0
 	}
-	box := captionBounds(a, label.FromString(*a.LabelPosition))
+	box := emptyBounds().withCallout(a)
 	if box.maxY > a.TopLeft.Y {
-		return 0, 0
+		box = emptyBounds()
+	}
+	if a.LabelPosition != nil && a.HasLabel() {
+		if name := captionBounds(a, label.FromString(*a.LabelPosition)); name.maxY <= a.TopLeft.Y {
+			box.include(name)
+		}
 	}
 	extra := a.TopLeft.X - box.minX
 	if !fromLeft {

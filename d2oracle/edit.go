@@ -2837,7 +2837,7 @@ func trimReservedSuffix(path []*d2ast.StringBox) []*d2ast.StringBox {
 	return path
 }
 
-// Does not handle edge keys, on account of edge keys can only be reserved, e.g. (a->b).style.color: red
+// Move does not handle reserved edge properties such as (a -> b)[0].style.stroke.
 func Move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDescendants bool) (_ *d2graph.Graph, err error) {
 	defer xdefer.Errorf(&err, "failed to move: %#v to %#v", key, newKey)
 	return move(g, boardPath, key, newKey, includeDescendants)

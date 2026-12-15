@@ -147,7 +147,8 @@ func (el *ThemableElement) Render() string {
 // RenderWithClasses also reports the classes generated for this element and
 // its fill-pattern overlay. It does not inspect trusted inner SVG.
 func (el *ThemableElement) RenderWithClasses(visit func(string)) string {
-	attributes := make([]svg.Attribute, 0, 24+len(el.extraAttributes))
+	var attrs [12]svg.Attribute
+	attributes := attrs[:0]
 	// href has to be at the top for the img bundler to detect <image> tags correctly
 	if len(el.Href) > 0 {
 		attributes = append(attributes, svg.Attr("href", el.Href))
@@ -224,7 +225,7 @@ func (el *ThemableElement) RenderWithClasses(visit func(string)) string {
 
 	// Add class {property}-{theme color} if the color is from a theme, set the property otherwise
 	if color.IsThemeColor(el.Stroke) {
-		class += fmt.Sprintf(" stroke-%s", el.Stroke)
+		class += " stroke-" + el.Stroke
 		if el.inlineTheme != nil {
 			attributes = append(attributes, svg.Attr("stroke", d2themes.ResolveThemeColor(*el.inlineTheme, el.Stroke)))
 		}
@@ -235,7 +236,7 @@ func (el *ThemableElement) RenderWithClasses(visit func(string)) string {
 		attributes = append(attributes, svg.Attr("stroke", el.Stroke))
 	}
 	if color.IsThemeColor(el.Fill) {
-		class += fmt.Sprintf(" fill-%s", el.Fill)
+		class += " fill-" + el.Fill
 		if el.inlineTheme != nil {
 			attributes = append(attributes, svg.Attr("fill", d2themes.ResolveThemeColor(*el.inlineTheme, el.Fill)))
 		}
@@ -246,7 +247,7 @@ func (el *ThemableElement) RenderWithClasses(visit func(string)) string {
 		attributes = append(attributes, svg.Attr("fill", el.Fill))
 	}
 	if color.IsThemeColor(el.BackgroundColor) {
-		class += fmt.Sprintf(" background-color-%s", el.BackgroundColor)
+		class += " background-color-" + el.BackgroundColor
 		if el.inlineTheme != nil {
 			attributes = append(attributes, svg.Attr("background-color", d2themes.ResolveThemeColor(*el.inlineTheme, el.BackgroundColor)))
 		}
@@ -254,7 +255,7 @@ func (el *ThemableElement) RenderWithClasses(visit func(string)) string {
 		attributes = append(attributes, svg.Attr("background-color", el.BackgroundColor))
 	}
 	if color.IsThemeColor(el.Color) {
-		class += fmt.Sprintf(" color-%s", el.Color)
+		class += " color-" + el.Color
 		if el.inlineTheme != nil {
 			attributes = append(attributes, svg.Attr("color", d2themes.ResolveThemeColor(*el.inlineTheme, el.Color)))
 		}

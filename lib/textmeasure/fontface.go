@@ -131,6 +131,9 @@ func (f *metricPreservingFace) Metrics() font.Metrics {
 }
 
 func (f *metricPreservingFace) Kern(r0, r1 rune) fixed.Int26_6 {
+	if len(f.kern) == 0 {
+		return 0
+	}
 	i0, err := f.font.GlyphIndex(&f.buffer, r0)
 	if err != nil {
 		return 0

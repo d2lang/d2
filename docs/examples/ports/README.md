@@ -24,6 +24,16 @@ The source sets the side of each port and leaves the box positions and diagram d
 
 ![Four sonar stages with eighteen straight connections carrying data and return signals](sonar.png)
 
+To record a copy of the samples, add this line to `sonar.d2`.
+
+```d2
+(receiver.raw -> beam.raw)[0] -> Recorder: copy
+```
+
+The branch starts on the wire between the receiver and beamformer. TALA places the recorder above the wire and keeps all 18 connections between the four stages straight.
+
+![A recorder connected to the samples wire above the sonar pipeline](sonar-recorder.png)
+
 ## Patch a synth voice
 
 [synthesizer.d2](synthesizer.d2) uses eight modules and 35 named sockets. Orange cables carry audio, green cables carry control voltage, and pink cables carry gate signals. The module positions are fixed. D2 routes the cables between the selected sockets.

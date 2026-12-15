@@ -34,24 +34,31 @@ func visibleLabel(t *d2target.Text) string {
 	return strings.TrimSpace(text)
 }
 
-func (m *MessageIndex) participant(id string) string {
-	for key := id; key != ""; {
-		if name := m.actors[key]; name != "" {
-			return name
-		}
-		// A span, including a delete event, belongs to its actor.
-		i := strings.LastIndexByte(key, '.')
-		if i < 0 {
-			break
-		}
-		key = key[:i]
+func parentID(id string) string {
+	if i := strings.LastIndexByte(id, '.'); i >= 0 {
+		return id[:i]
 	}
-	return id
+	return ""
+}
+
+// A message can attach to a span or a lifetime boundary. Compare its
+// owning actor by ID so equal labels never turn a transfer into a self-call.
+func (m *MessageIndex) participant(id string) (actor, label string) {
+	for key := id; key != ""; key = parentID(key) {
+		if name, ok := m.actors[key]; ok {
+			if name == "" {
+				name = key
+			}
+			return key, name
+		}
+	}
+	return id, id
 }
 
 func (m *MessageIndex) participants(c *d2target.Connection) string {
-	src, dst := m.participant(c.Src), m.participant(c.Dst)
-	if src == dst {
+	from, src := m.participant(c.Src)
+	to, dst := m.participant(c.Dst)
+	if from == to {
 		return src
 	}
 	switch {
@@ -66,14 +73,47 @@ func (m *MessageIndex) participants(c *d2target.Connection) string {
 	}
 }
 
-func (m *MessageIndex) index(d *d2target.Diagram) {
-	m.actors = make(map[string]string)
+// Match the visible group paths used by sequence descriptions. Unique
+// names stay short, even when their actor belongs to a nested group.
+func participantNames(d *d2target.Diagram) map[string]string {
+	actors := make(map[string]string)
+	groups := make(map[string]string)
+	counts := make(map[string]int)
 	for i := range d.Shapes {
 		s := &d.Shapes[i]
-		if s.SequenceRole == "actor" {
-			m.actors[s.ID] = visibleLabel(&s.Text)
+		switch s.SequenceRole {
+		case "actor":
+			name := visibleLabel(&s.Text)
+			actors[s.ID] = name
+			counts[name]++
+		case "group":
+			if !s.IsHiddenSequenceShape() {
+				groups[s.ID] = visibleLabel(&s.Text)
+			}
 		}
 	}
+	for id, name := range actors {
+		if name == "" || counts[name] < 2 {
+			continue
+		}
+		var path string
+		for key := parentID(id); key != ""; key = parentID(key) {
+			if label := groups[key]; label != "" {
+				if path != "" {
+					label += " / " + path
+				}
+				path = label
+			}
+		}
+		if path != "" {
+			actors[id] = name + " (" + path + ")"
+		}
+	}
+	return actors
+}
+
+func (m *MessageIndex) index(d *d2target.Diagram) {
+	m.actors = participantNames(d)
 	// Include repetitions with no metadata. Moving the only tooltip from
 	// one occurrence of the same request to another must change the print.
 	type key struct{ caption, participants string }

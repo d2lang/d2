@@ -66,7 +66,9 @@ func New(shapes []d2target.Shape) Plan {
 		}
 		s := &shapes[i]
 		number := func(text, link string, tooltip bool) int {
-			if text == "" {
+			// A positioned sequence tooltip is already visible on the
+			// diagram. Neither renderer draws a reference badge for it.
+			if text == "" || tooltip && s.SequenceRole != "" && s.TooltipPosition != "" {
 				return 0
 			}
 			if actor != "" {

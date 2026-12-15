@@ -793,6 +793,15 @@ func (p *parser) parseMapKey() (mk *d2ast.Key) {
 				p.errorf(mk.Range.Start, markerEnd, "filter requires a key or connection")
 			}
 			mk = nil
+			return
+		}
+		// An invalid index already has its own diagnostic. Keep the partial
+		// key intact so editors can still inspect the property and value.
+		if len(p.err.Errors) == errorsBefore {
+			if n, message := d2key.MissingEdgeIndex(mk); n != nil {
+				r := n.GetRange()
+				p.errorf(r.Start, r.End, "%s", message)
+			}
 		}
 	}()
 

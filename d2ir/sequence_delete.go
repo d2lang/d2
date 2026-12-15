@@ -142,6 +142,13 @@ func (d *sequenceDeletion) walk(ctx context.Context, budget *variableExpansionBu
 // continuation page from an explicit null. Live values take precedence over
 // this history if the author later sets the property again.
 func (m *Map) ClearedSequenceInteractions(ctx context.Context) (link, tooltip bool, err error) {
+	link, tooltip, _, err = m.ClearedSequenceNoteFields(ctx)
+	return
+}
+
+// ClearedSequenceNoteFields includes the icon alongside link and tooltip
+// overrides so that a promoted continuation can explicitly omit any of them.
+func (m *Map) ClearedSequenceNoteFields(ctx context.Context) (link, tooltip, icon bool, err error) {
 	err = m.sequenceDeletes.walk(ctx, ensureVariableExpansionBudget(m), func(d *sequenceDeletion, _ fieldOrder) {
 		if len(d.path) == 1 {
 			switch d2ast.Keyword(d.path[0]) {
@@ -149,6 +156,8 @@ func (m *Map) ClearedSequenceInteractions(ctx context.Context) (link, tooltip bo
 				link = true
 			case "tooltip":
 				tooltip = true
+			case "icon":
+				icon = true
 			}
 		}
 	})

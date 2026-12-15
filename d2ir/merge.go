@@ -495,11 +495,18 @@ func latestFieldOrder(f *Field) fieldOrder {
 	return order
 }
 
+// SequenceField looks up a field while normalizing a compiler-owned
+// sequence scope. The same actors may appear in thousands of frames.
+// Like OverlaySequenceActor, it requires exclusive access to the map.
+func (m *Map) SequenceField(name d2ast.String) *Field {
+	return m.getFieldIndexedMode([]d2ast.String{name}, true)
+}
+
 // OverlaySequenceActor moves an actor out of a v2 message frame. Its attributes
 // may already have declarations in the diagram or another frame. Unlike a
 // normal overlay, traversal order says nothing about which declaration wins.
 func OverlaySequenceActor(dst *Map, field *Field) {
-	old := dst.GetField(field.Name)
+	old := dst.SequenceField(field.Name)
 	if old == nil {
 		dst.appendField(field.Copy(dst).(*Field))
 		return

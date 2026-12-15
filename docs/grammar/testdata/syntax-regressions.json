@@ -49,6 +49,8 @@
   {"name": "dangling-key-dot", "source": "a.", "reject": true},
   {"name": "dangling-substitution-dot", "source": "x: ${service.}", "reject": true},
   {"name": "missing-edge-property-path", "source": "(a -> b)[0].", "reject": true},
+  {"name": "unindexed-edge-property", "source": "(a -> b).style.stroke: red", "reject": true},
+  {"name": "unindexed-edge-deletion", "source": "a -> b: null", "reject": true, "lexicalConstraint": "Scalar"},
   {"name": "dangling-edge-property-dot", "source": "(a -> b)[0].style.", "reject": true},
   {"name": "dangling-import-dot", "source": "x: @theme.", "reject": true},
   {"name": "missing-scope-dot", "source": "\"svc\"(a -> b)[0]", "reject": true},

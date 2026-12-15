@@ -276,3 +276,118 @@ func TestActivationCaptionsClearSiblingBars(t *testing.T) {
 		}
 	}
 }
+
+func TestActivationWithOnlyOneNestedEvent(t *testing.T) {
+	for _, event := range []string{"Received {shape: diamond}", "{shape: actor}"} {
+		g := compile(t, "Checkout.work: Verify order\nCheckout.work.ready: "+event+"\nCheckout -> Bank: Authorize")
+		caption := checkActivationCaption(t, g, "Checkout.work", label.OutsideRightBottom)
+		if caption.Overlaps(*obj(t, g, "Checkout.work.ready").Box) {
+			t.Fatalf("caption covers its only child %s", event)
+		}
+	}
+}
+
+func TestSingleRowActivationClearsSimultaneousFlight(t *testing.T) {
+	g := compile(t, `shape.numbered: false
+Client; API; Worker
+API.read -> Client: Found {vertical-gap: 0}
+API -> Worker: Refresh {height: 64}
+API.read: Authorize payment`)
+	es := messages(g)
+	if es[0].Route[0].Y != es[1].Route[0].Y || es[1].Route[1].Y-es[1].Route[0].Y != 64 {
+		t.Fatal("moved the shared dispatch or the delivery")
+	}
+	checkActivationCaption(t, g, "API.read", label.OutsideRightMiddle)
+}
+
+func TestShortGapsKeepVisibleCaptions(t *testing.T) {
+	for name, code := range map[string]string{
+		"retry": `Client; API; Store
+Store -- Client: Timed out {vertical-gap: 24}
+Client -> Store: Try again {vertical-gap: 24}
+Store -> API: Next`,
+		"send beside loop": `Client; API; Store
+Store -- Client: Waiting for reply {vertical-gap: 0}
+Store -> Store.work: Check {vertical-gap: 0}
+Client.work -> Store: Confirm`,
+		"second item on shared row": `B -> E: Hello {vertical-gap: 24}
+E.y -- B.job: Notify {vertical-gap: 24}
+C -- C.x: Changed {vertical-gap: 0}
+B <-> B.y: A`,
+		"two waits": `Shop -- Bank: Pending {vertical-gap: 24}
+Bank -- Shop: Still waiting\nfor approval`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := compile(t, code)
+			finiteBounds(t, g)
+			var captions []*geo.Box
+			var prev *d2graph.Edge
+			for _, e := range messages(g) {
+				if prev != nil {
+					gap := 24.
+					if prev.VerticalGap.Value == "0" {
+						gap = 0
+					}
+					if got := e.Route[0].Y - prev.Route[len(prev.Route)-1].Y; got != gap {
+						t.Errorf("%s: gap %g, want %g", e.Label.Value, got, gap)
+					}
+				}
+				prev = e
+				c := d2exporter.ToConnection(e, nil)
+				p := c.GetLabelTopLeft()
+				x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+				box := geo.NewBox(geo.NewPoint(x, y), w, h)
+				for _, b := range captions {
+					if box.Overlaps(*b) {
+						t.Errorf("%s covers an earlier label", e.Label.Value)
+					}
+				}
+				captions = append(captions, box)
+			}
+		})
+	}
+}
+
+func TestTightCheckpointAfterWait(t *testing.T) {
+	g := compile(t, `Client; API; Worker
+Client -- Worker: Waiting for a response {vertical-gap: 24}
+step: {shape: sequence-diagram-checkpoint}`)
+	e := messages(g)[0]
+	c := d2exporter.ToConnection(e, nil)
+	p := c.GetLabelTopLeft()
+	header := obj(t, g, "API.step")
+	if header.Center().Y-e.Route[0].Y != 24 || p.Y+float64(c.LabelHeight) >= header.TopLeft.Y {
+		t.Fatal("wait caption must clear the repeated header at its requested time")
+	}
+	finiteBounds(t, g)
+}
+
+func TestImmediateReplyOverForwardedRequest(t *testing.T) {
+	g := compile(t, `Client -> Relay -> API.work: Request {height: 14; vertical-gap: 0}
+API.work -> Client: Reply {height: 14; label.near: outside-top-center}`)
+	es := messages(g)
+	reply := d2exporter.ToConnection(es[2], nil)
+	top := reply.GetLabelTopLeft().Y
+	for i, e := range es[:2] {
+		c := d2exporter.ToConnection(e, nil)
+		if c.GetLabelTopLeft().Y+float64(c.LabelHeight) >= top {
+			t.Fatal("reply covers a leg of the request")
+		}
+		if e.Route[1].Y-e.Route[0].Y != 14 || e.Route[1].Y != es[i+1].Route[0].Y {
+			t.Fatal("forwarding must preserve delivery and dispatch times")
+		}
+	}
+	finiteBounds(t, g)
+}
+
+func TestMovedWaitClearsMirror(t *testing.T) {
+	g := compile(t, `shape.mirrored: true
+A; B; C; D; E
+D.y -> C: A {vertical-gap: 24}
+A.job -- E: line 1\nline 2`)
+	c := d2exporter.ToConnection(messages(g)[1], nil)
+	if c.GetLabelTopLeft().Y+float64(c.LabelHeight) >= obj(t, g, "C.mirror").TopLeft.Y {
+		t.Fatal("the footer must include the actual position of a displaced wait")
+	}
+	finiteBounds(t, g)
+}

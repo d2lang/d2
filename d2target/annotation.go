@@ -306,6 +306,13 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 				aim = box
 			default:
 				m.Strokes = shapeMarkStrokes(s, a, box)
+				if a.Shape == AnnotationCircle && diagram.ringTouchesMessage(s, m, box) {
+					// A title on the border belongs inside the tighter ring too.
+					if title, ok := shapeLabelBox(s); ok {
+						box = unionBox(box, title)
+					}
+					m.Strokes[0] = ringStroke(box, s.Type, markSeed(s.ID), true)
+				}
 			}
 			// Try the four sides first, then above and below flush with an
 			// edge, then the corners. The first with nothing in the way wins.
@@ -615,13 +622,56 @@ func shapeMarkStrokes(s *Shape, a *Annotation, box *geo.Box) [][]geo.Point {
 	case AnnotationCross:
 		return crossStrokes(box, seed)
 	}
-	round := s.Type == ShapeCircle || s.Type == ShapeOval
-	return [][]geo.Point{ringStroke(box, round, seed)}
+	return [][]geo.Point{ringStroke(box, s.Type, seed, false)}
+}
+
+// An annotation must not move a message. Check the space immediately
+// above and below an event, shared note or frame after layout.
+func (d *Diagram) ringTouchesMessage(s *Shape, mark AnnotationMark, target *geo.Box) bool {
+	if s.SequenceRole != "event" && s.SequenceRole != "note" && s.SequenceRole != "group" {
+		return false
+	}
+	loop := mark.Strokes[0]
+	x1, y1, x2, y2 := mark.Bounds()
+	top := target.TopLeft.Y
+	bottom := top + target.Height
+	above := geo.NewBox(geo.NewPoint(x1, y1-2), x2-x1, top-y1+2)
+	below := geo.NewBox(geo.NewPoint(x1, bottom), x2-x1, y2-bottom+2)
+	for i := range d.Connections {
+		c := &d.Connections[i]
+		if c.SequenceRole != "message" || c.Opacity <= 0 {
+			continue
+		}
+		// Check actual ink. A diagonal can cross the corner of the
+		// bounding box while passing well clear of the ring.
+		for j := 1; j < len(c.Route); j++ {
+			a, b := c.Route[j-1], c.Route[j]
+			if !segmentCrossesBox(*a, *b, above) && !segmentCrossesBox(*a, *b, below) {
+				continue
+			}
+			// A tall frame can swallow a whole neighboring message.
+			if insideOutline(loop, *a) {
+				return true
+			}
+			clearance := (mark.Width + c.StrokeWidth) / 2
+			for k := 1; k < len(loop); k++ {
+				if segmentsCross(*a, *b, loop[k-1], loop[k]) || loop[k].DistanceToLine(a, b) <= clearance {
+					return true
+				}
+			}
+		}
+		if label := connectionLabelBox(c); label != nil && (label.Overlaps(*above) || label.Overlaps(*below)) {
+			if inkInside(mark.Strokes, growBox(label, mark.Width/2)) > 0 || insideOutline(loop, *label.Center()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ringStroke loops once around the box the way a hand circles a word: a
 // little more than one turn, drifting outward so the ends never quite meet.
-func ringStroke(box *geo.Box, round bool, seed float64) []geo.Point {
+func ringStroke(box *geo.Box, kind string, seed float64, tight bool) []geo.Point {
 	const (
 		samples = 220
 		turns   = 1.07
@@ -632,20 +682,35 @@ func ringStroke(box *geo.Box, round bool, seed float64) []geo.Point {
 	// its corners. 2^(1/n) is the scale at which it passes through them.
 	n := 2.5
 	k := math.Pow(2, 1/n)
+	round := kind == ShapeCircle || kind == ShapeOval || tight && kind == ShapeDiamond
 	if round {
 		n, k = 2, 1
 	}
 	a, b := box.Width/2*k+pad, box.Height/2*k+pad
+	if tight {
+		// Keep the loop within the normal 12 px row gap.
+		b = box.Height/2 + 5
+		if !round {
+			// Even at its narrowest, the horizontal radius is about
+			// 1.25 times the half-width. Raise the exponent as the
+			// height grows so the corner inset stays a few pixels.
+			n = max(6.0, math.Log(1+box.Height/24)/math.Log(1.25))
+		}
+	}
 	start := -2.25 + 0.3*math.Sin(seed)
 	pts := make([]geo.Point, 0, samples+1)
 	for i := 0; i <= samples; i++ {
 		u := float64(i) / samples
 		t := start + u*turns*2*math.Pi
 		wobble := 1 + 0.016*math.Sin(1.7*t+seed) + 0.01*math.Sin(3.1*t+2*seed) + (u-0.5)*0.07
+		vertical := wobble
+		if tight {
+			vertical = 1 + (wobble-1)*min(1, 16/b)
+		}
 		ct, st := math.Cos(t), math.Sin(t)
 		x := math.Copysign(math.Pow(math.Abs(ct), 2/n), ct)
 		y := math.Copysign(math.Pow(math.Abs(st), 2/n), st)
-		pts = append(pts, geo.Point{X: cx + a*wobble*x, Y: cy + b*wobble*y})
+		pts = append(pts, geo.Point{X: cx + a*wobble*x, Y: cy + b*vertical*y})
 	}
 	return simplify(pts)
 }

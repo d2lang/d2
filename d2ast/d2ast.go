@@ -799,13 +799,12 @@ type Key struct {
 	//   x -> y
 	// Edges and EdgeIndex:
 	//   (x -> y)[*]
-	// Edges and EdgeKey:
-	//   (x -> y).label
+	// Edges, EdgeIndex and EdgeKey:
+	//   (x -> y)[0].label
 	// Key and Edges:
 	//   container.(x -> y)
-	// Key, Edges and EdgeKey:
-	//   container.(x -> y -> z).label
-	// Key, Edges, EdgeIndex EdgeKey:
+	// Key, Edges, EdgeIndex and EdgeKey:
+	//   container.(x -> y -> z)[*].label
 	//   container.(x -> y -> z)[4].label
 	Key       *KeyPath   `json:"key,omitempty"`
 	Edges     []*Edge    `json:"edges,omitempty"`
@@ -1538,6 +1537,10 @@ type ScalarBox struct {
 	BlockString        *BlockString        `json:"block_string,omitempty"`
 }
 
+// Share the two unboxing switches across the parser, compiler and tools.
+// Inlining them adds about 44 KiB to the macOS/amd64 CLI.
+//
+//go:noinline
 func (sb ScalarBox) Unbox() Scalar {
 	switch {
 	case sb.Null != nil:
@@ -1573,6 +1576,7 @@ type StringBox struct {
 	BlockString        *BlockString        `json:"block_string,omitempty"`
 }
 
+//go:noinline
 func (sb *StringBox) Unbox() String {
 	switch {
 	case sb.UnquotedString != nil:

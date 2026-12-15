@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"os"
 	"strings"
 	"testing"
 
@@ -66,6 +67,80 @@ func TestTALAPortPipeline(t *testing.T) {
 				t.Error("added an arrow to an undirected connection")
 			}
 		})
+	}
+}
+
+// An observer of a wire is not another stage. Keep the bank of ports on
+// each face aligned, including return signals and unequal bank sizes.
+func TestTALAPortPipelineTaps(t *testing.T) {
+	sonar, err := os.ReadFile("../docs/examples/ports/sonar.d2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, source, taps string
+		vertical           bool
+	}{
+		{"return", portPipeline, "(filter.sync -> sensor.sync)[0] -> Audit: copy", false},
+		{"spare", strings.NewReplacer("{sync.class: in", "{spare.class: in; sync.class: in", "{sync.class: out", "{spare.class: out; sync.class: out").Replace(portPipeline),
+			"(filter.sync -> sensor.sync)[0] -> Audit: copy", false},
+		{"last", "direction: right\n" + portPipeline, "Audit <- (sensor.samples -> filter.samples)[0]: copy", false},
+		{"vertical", strings.NewReplacer("side: left", "side: top", "side: right", "side: bottom").Replace(portPipeline),
+			"probe -> (filter.sync -> sensor.sync)[0]: clock\n(filter.result -> archive.data)[0] -> log", true},
+		{"unequal", string(sonar), "(receiver.raw -> beam.raw)[0] -> Recorder: copy", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base, _ := compileContinuity(t, tc.source, nil)
+			d, g := compileContinuity(t, tc.source+"\n"+tc.taps, nil)
+			if err := d2target.ValidateRenderTarget(d); err != nil {
+				t.Fatal(err)
+			}
+			if len(d.Connections) != len(base.Connections)+strings.Count(tc.taps, "[0]") {
+				t.Fatal("lost a connection")
+			}
+			for _, e := range d.Connections {
+				branch := e.SrcIsConnection || e.DstIsConnection
+				checkJunctionAxis(t, e, branch == tc.vertical)
+				if e.SrcIsConnection {
+					verifyBranchContact(t, d, e.Src, e.Route[0], 0, .001)
+				}
+				if e.DstIsConnection {
+					verifyBranchContact(t, d, e.Dst, e.Route[len(e.Route)-1], 0, 10)
+				}
+			}
+			origin := base.Shapes[0].ID
+			delta := continuityRect(t, d, origin).Min.Sub(continuityRect(t, base, origin).Min)
+			for _, s := range base.Shapes {
+				if continuityRect(t, d, s.ID).Sub(delta) != continuityRect(t, base, s.ID) {
+					t.Fatalf("tap moved %s relative to %s", s.ID, origin)
+				}
+			}
+			for _, o := range g.Root.ChildrenArray {
+				if o.Top != nil || o.Left != nil {
+					t.Errorf("wrote a temporary pin to %s", o.ID)
+				}
+			}
+		})
+	}
+}
+
+// The same projection would stack both observers on top of each other.
+// Fall back to junction layout and give each its own contact.
+func TestTALAPortPipelineCrowdedTaps(t *testing.T) {
+	d, _ := compileContinuity(t, portPipeline+`
+(filter.sync -> sensor.sync)[0] -> Audit
+(filter.sync -> sensor.sync)[0] -> Metrics
+`, nil)
+	if continuityRect(t, d, "Audit").Overlaps(continuityRect(t, d, "Metrics")) {
+		t.Fatal("overlapping observers")
+	}
+	host := continuityWire(t, d, "filter.sync", "sensor.sync")
+	a := continuityWire(t, d, host.ID, "Audit").Route[0]
+	b := continuityWire(t, d, host.ID, "Metrics").Route[0]
+	verifyBranchContact(t, d, host.ID, a, 0, .6)
+	verifyBranchContact(t, d, host.ID, b, 0, .6)
+	if math.Hypot(a.X-b.X, a.Y-b.Y) < 8 {
+		t.Fatal("overlapping branch contacts")
 	}
 }
 

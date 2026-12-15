@@ -45,3 +45,28 @@ func TestConnectionEndpointLookup(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"rack", "(a -> b)[1]"}, d2graph.Key(k.Edges[0].Src))
 }
+
+func TestConstructionIndexTracksOnlyEquivalentEdges(t *testing.T) {
+	g := d2graph.NewGraph()
+	a, b := d2ast.MakeKeyPath([]string{"a"}).IDA(), d2ast.MakeKeyPath([]string{"b"}).IDA()
+	connect := func(src, dst []d2ast.String, srcArrow, dstArrow bool, index int) {
+		t.Helper()
+		e, err := g.Root.Connect(src, dst, srcArrow, dstArrow, "")
+		require.NoError(t, err)
+		require.Equal(t, index, e.Index)
+	}
+	connect(a, b, false, true, 0)
+	g.WithEdgeIndex(func() {
+		connect(b, a, true, false, 1)
+		connect(b, a, false, true, 0)
+		connect(a, b, false, false, 0)
+		connect(a, a, false, true, 0)
+		connect(a, a, true, false, 1)
+		connect(a, b, false, true, 2)
+	})
+	// Public callers can replace or edit the slice after compilation.
+	g.Edges = g.Edges[:1]
+	g.Edges[0].DstArrow = false
+	connect(a, b, false, true, 0)
+	connect(b, a, false, false, 1)
+}

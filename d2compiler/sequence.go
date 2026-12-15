@@ -181,7 +181,7 @@ func (c *compiler) preprocessSequenceDiagram(diagram *d2ir.Map) error {
 			childIsGroup := childShape == d2target.ShapeSequenceDiagramEdgeGroup || branch
 			if isGroup && !childIsGroup && childShape != d2target.ShapeSequenceDiagramCheckpoint {
 				parent = base
-				if existing := diagram.GetField(f.Name); existing != nil {
+				if existing := diagram.SequenceField(f.Name); existing != nil {
 					switch c.sequenceShape(existing.Map()) {
 					case d2target.ShapeSequenceDiagramEdgeGroup:
 						c.errorf(f.LastRef().AST(), "sequence diagram actor %q conflicts with an edge-group of the same name", f.Name.ScalarString())
@@ -497,8 +497,13 @@ func (c *compiler) compileSequenceDiagrams(g, base *d2graph.Graph) {
 			obj.ID = obj.SequencePath[len(obj.SequencePath)-1]
 			obj.Parent.Children[strings.ToLower(obj.AbsID())] = obj
 		}
-		if obj.IsSequenceDiagramBranch() && obj.Shape.Value != "" && c.isImplicitShape(&obj.Attributes) {
-			obj.Shape = d2graph.Scalar{}
+		// A recursive shape default can style actor headers. Keep implicit
+		// endpoints below them as spans, but leave off-timeline objects alone.
+		if obj.Shape.Value != "" && c.isImplicitShape(&obj.Attributes) {
+			if obj.IsSequenceDiagramBranch() || (obj.SequenceTimelineOwner() != nil &&
+				obj.Parent.SequenceDiagramActor() != nil && obj.SequenceEndpointOnly()) {
+				obj.Shape = d2graph.Scalar{}
+			}
 		}
 		switch obj.Shape.Value {
 		case d2target.ShapeSequenceDiagramV2:

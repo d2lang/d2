@@ -201,6 +201,26 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 			return nil, invalidField(fmt.Sprintf("connection %q", connection.ID), "labelPosition", connection.LabelPosition, "does not resolve on the route")
 		}
 		topLeft = geo.NewPoint(math.Round(topLeft.X), math.Round(topLeft.Y))
+		if (connection.Language == "" || connection.Language == "latex" && connection.SequenceRole == "message") && connection.Fill != "" && connection.Opacity != 0 {
+			fill, err := b.paint(connection.Fill, fmt.Sprintf("connection %q label fill", connection.ID))
+			if err != nil {
+				return nil, err
+			}
+			x, y, width, height := connection.LabelFillBounds(topLeft.X, topLeft.Y)
+			rx := d2target.DEFAULT_LABEL_FILL_RADIUS
+			if connection.BorderRadius == 0 {
+				rx = 0
+			}
+			background := d2scene.NewNode(d2scene.Rect{
+				Box:     d2scene.Box{X: x, Y: y, Width: width, Height: height},
+				RadiusX: rx, RadiusY: rx, Fill: fill,
+			})
+			if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
+				background.Opacity = connection.FillOpacity
+			}
+			background.ID = connection.ID + ":label-fill"
+			nodes = append(nodes, background)
+		}
 		if ordinal := connection.RichNumber(); ordinal != "" && !codestyle.IsMessageLabel(&connection) {
 			plain := connection.Text
 			plain.Language = ""
@@ -258,26 +278,6 @@ func (b *builder) buildConnectionLabels(connection d2target.Connection) ([]*d2sc
 			}
 			nodes = append(nodes, runs...)
 		} else {
-			if connection.Fill != "" && connection.Opacity != 0 {
-				fill, err := b.paint(connection.Fill, fmt.Sprintf("connection %q label fill", connection.ID))
-				if err != nil {
-					return nil, err
-				}
-				x, y, width, height := connection.LabelFillBounds(topLeft.X, topLeft.Y)
-				rx := d2target.DEFAULT_LABEL_FILL_RADIUS
-				if connection.BorderRadius == 0 {
-					rx = 0
-				}
-				background := d2scene.NewNode(d2scene.Rect{
-					Box:     d2scene.Box{X: x, Y: y, Width: width, Height: height},
-					RadiusX: rx, RadiusY: rx, Fill: fill,
-				})
-				if connection.FillOpacity > 0 && connection.FillOpacity < 1 {
-					background.Opacity = connection.FillOpacity
-				}
-				background.ID = connection.ID + ":label-fill"
-				nodes = append(nodes, background)
-			}
 			if connection.Label != "" {
 				// The background covers the entire caption. Center only the
 				// authored text and its decorations in the remaining column.

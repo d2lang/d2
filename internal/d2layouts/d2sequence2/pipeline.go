@@ -1,6 +1,7 @@
 package sequencediagram
 
 import (
+	"context"
 	"math"
 	"sort"
 
@@ -10,12 +11,16 @@ import (
 
 // Check neighboring parts of an upload or a sequence of immediate
 // replies. Only move the lanes, never the times of the endpoints.
-func (d *diagram) clearFlights(pass int) (bool, error) {
-	adjusted, err := d.clearDuringFlight(pass)
+func (d *diagram) clearFlights(ctx context.Context, pass int) (bool, error) {
+	moved, err := d.positionOvertakes(ctx)
 	if err != nil {
 		return false, err
 	}
-	for _, it := range d.timeline {
+	adjusted, err := d.clearDuringFlight(ctx, pass)
+	if err != nil {
+		return false, err
+	}
+	for index, it := range d.timeline {
 		e := it.edge
 		prev := it.previous
 		turn := it.turnFrom != nil
@@ -31,7 +36,7 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 		if separated(&upper, &lower, turn) {
 			continue
 		}
-		if pass == maxReflows {
+		if pass == d.reflowLimit {
 			if turn {
 				return false, timelineError(it.key, "immediate replies overlap. Increase the message height or leave more time between replies")
 			}
@@ -69,13 +74,31 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 		width := d.lanes[j].Center().X - d.lanes[i].Center().X
 		extra, fits := pipelineClearance(upper, lower, turn)
 		if turn && !fits && packTurn(prev, it, upper, lower) {
+			// A pinned reply can run back across several legs of the
+			// same forwarding chain. Keep their automatic captions the
+			// same distance above the outgoing wire.
+			if index > 0 && prev == d.timeline[index-1] && prev.key != nil && prev.edge.SequenceLabelOffsetY < 0 && prev.edge.Attributes.LabelPosition == nil {
+				for j := index - 2; j >= 0 && d.timeline[j].key == prev.key; j-- {
+					part := d.timeline[j]
+					if part.edge == nil || part.turnFrom != nil || part.edge.Attributes.LabelPosition != nil {
+						break
+					}
+					part.edge.SequenceLabelOffsetY = min(part.edge.SequenceLabelOffsetY, prev.edge.SequenceLabelOffsetY)
+					part.above = max(part.above, prev.above)
+				}
+			}
 			adjusted = true
 			continue
 		}
 		d.laneGaps = append(d.laneGaps, laneConstraint{i, j, width + float64(extra)})
 		adjusted = true
 	}
-	return adjusted, nil
+	if adjusted || moved {
+		// A packed reply can lift an earlier send above the first
+		// message in a run. Keep the actor headers clear as well.
+		d.reserveRunTop()
+	}
+	return adjusted || moved, nil
 }
 
 // Test wider lanes on copies so the search cannot move any actual
@@ -153,8 +176,8 @@ func packTurn(prev, it *item, upper, lower d2target.Connection) bool {
 	return true
 }
 
-// Ordered straight segments are closest at one end. Leave room for
-// both tips and test each caption only against the segment under it.
+// Same-direction messages must separate at dispatch and leave room for
+// both arrowheads at receipt, in either delivery order.
 func clearFlightTips(upper, lower *d2target.Connection) bool {
 	a, b := upper.Route[0], upper.Route[1]
 	c, d := lower.Route[0], lower.Route[1]
@@ -167,7 +190,7 @@ func clearFlightTips(upper, lower *d2target.Connection) bool {
 	gap := (upper.StrokeWidth + lower.StrokeWidth) / 2
 	tipHeight := func(wire *d2target.Connection) float64 {
 		tip := wire.DstArrow
-		if wire.Route[0].Y > wire.Route[1].Y {
+		if wire.Route[0].Y > wire.Route[1].Y || wire.Route[0].Y == wire.Route[1].Y && wire.SrcArrow != d2target.NoArrowhead {
 			tip = wire.SrcArrow
 		}
 		_, h := tip.Dimensions(wire.StrokeWidth)
@@ -176,7 +199,7 @@ func clearFlightTips(upper, lower *d2target.Connection) bool {
 	// The vertical section of a stroke grows with the slope. Both
 	// heads need clearance, including a heavier first message.
 	scale := math.Hypot(1, max(math.Abs((b.Y-a.Y)/(b.X-a.X)), math.Abs((d.Y-c.Y)/(d.X-c.X))))
-	return c.Y-a.Y > gap*scale && d.Y-b.Y > ((tipHeight(upper)+tipHeight(lower))/2+gap)*scale
+	return c.Y-a.Y > gap*scale && math.Abs(d.Y-b.Y) > ((tipHeight(upper)+tipHeight(lower))/2+gap)*scale
 }
 
 func separated(upper, lower *d2target.Connection, turn bool) bool {
