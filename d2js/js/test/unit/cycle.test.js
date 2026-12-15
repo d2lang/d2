@@ -26,6 +26,9 @@ test("TALA cycles preserve options and painted arcs across cached edits", async 
       const svg = await d2.render(JSON.parse(JSON.stringify(diagram)), renderOptions);
       expect(svg).toContain("connection-junction");
       expect(svg).not.toMatch(/NaN|Infinity/);
+      const text = await d2.render(diagram, { ascii: true });
+      expect(text.match(/[▲▶▼◀]/g)).toHaveLength(9);
+      expect(text).toContain("●");
     }
     const invalid = await d2.validate("layout: cycle {center: H}\nA -> B");
     expect(invalid.valid).toBe(false);

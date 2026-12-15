@@ -616,13 +616,12 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// Paint arrowless guides before messages, then place sequence captions on
 	// top so spaces and punctuation remain legible where a lifeline crosses.
 	var wireGrid asciiroute.Grid
-	for _, arrows := range []bool{false, true} {
+	for pass := range wireGrid.Passes(diagram) {
 		for i, conn := range diagram.Connections {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			hasArrow := conn.DstArrow != d2target.NoArrowhead || conn.SrcArrow != d2target.NoArrowhead
-			if hasArrow != arrows || conn.SequenceRole != "" && conn.Opacity == 0 {
+			if wireGrid.Pass(&conn) != pass || conn.SequenceRole != "" && conn.Opacity == 0 {
 				continue
 			}
 			if conn.SequenceRole == "lifeline" || conn.SequenceRole == "divider" || isDottedSeparator(&conn) {
@@ -679,6 +678,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 				mark = "○"
 			}
 			x, y := a.calibrateXY(pt.X+float64(xOffset), pt.Y+float64(yOffset))
+			if p, ok := wireGrid.Junction(c, dst); ok {
+				x, y = float64(p.X), float64(p.Y)
+			}
 			a.canvas.Set(int(x), int(y), mark)
 		}
 	}

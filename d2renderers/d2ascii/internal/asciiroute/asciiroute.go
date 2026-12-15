@@ -69,6 +69,9 @@ func (g *Grid) DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 	if grid != nil {
 		// Inserting an elbow changes both the last segment and label indices.
 		routes, conn.Route = grid, grid
+		if _, ok := g.hosts[conn.ID]; ok {
+			g.hosts[conn.ID] = grid
+		}
 	} else {
 		routes = processRoute(ctx, rd, routes, frmShapeBoundary, toShapeBoundary)
 	}

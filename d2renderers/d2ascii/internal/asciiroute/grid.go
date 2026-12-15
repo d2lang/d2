@@ -10,6 +10,8 @@ import (
 // Grid caches shape bounds for slanted and curved wires on one text canvas.
 type Grid struct {
 	boxes []Boundary
+	hosts map[string][]*geo.Point
+	joins map[joinKey]Point
 }
 
 func gridCell(rd RouteDrawer, p geo.Point) Point {
@@ -39,21 +41,23 @@ func occupiedTip(rd RouteDrawer, a, b Point, from, to Boundary) bool {
 // through a node. Reserve a cell for each tip before placing the bends.
 func (g *Grid) gridRoute(rd RouteDrawer, c *d2target.Connection, from, to Boundary) []*geo.Point {
 	r := c.Route
-	if c.SequenceRole != "" || from.port || to.port || c.SrcIsConnection || c.DstIsConnection || len(r) < 2 {
+	if c.SequenceRole != "" || from.port || to.port || len(r) < 2 {
 		return nil
 	}
 	if c.Src == c.Dst {
 		to = from
 	}
-	if from.TL == from.BR || to.TL == to.BR {
+	a, b := gridCell(rd, *r[0]), gridCell(rd, *r[len(r)-1])
+	if c.IsCurve && (len(r)-1)%3 != 0 {
 		return nil
 	}
-	a, b := gridCell(rd, *r[0]), gridCell(rd, *r[len(r)-1])
-	if c.IsCurve {
-		if (len(r)-1)%3 != 0 {
-			return nil
-		}
-	} else {
+	if c.SrcIsConnection {
+		from = g.hostRun(c.Src, a)
+	}
+	if c.DstIsConnection {
+		to = g.hostRun(c.Dst, b)
+	}
+	if !c.SrcIsConnection && !c.DstIsConnection && !c.IsCurve {
 		if len(r) != 2 {
 			return nil
 		}
@@ -62,6 +66,9 @@ func (g *Grid) gridRoute(rd RouteDrawer, c *d2target.Connection, from, to Bounda
 		if straight && !occupiedTip(rd, a, b, from, to) {
 			return nil
 		}
+	}
+	if from.TL == from.BR || to.TL == to.BR {
+		return nil
 	}
 	if g.boxes == nil {
 		for _, s := range rd.GetDiagram().Shapes {
@@ -87,10 +94,17 @@ func (g *Grid) gridRoute(rd RouteDrawer, c *d2target.Connection, from, to Bounda
 		}
 		return 0
 	}
+	freeJoin := func(tip Point, box Boundary) bool {
+		v := box.nearest(tip)
+		return v != box.TL && v != box.BR && !isArrow(rd, canvas.Get(v.X, v.Y))
+	}
 	score := math.MaxInt
 	var best []*geo.Point
 	gridCandidates(from, to, a, m, b, func(points ...Point) {
 		src, dst := points[0], points[len(points)-1]
+		if c.SrcIsConnection && !freeJoin(src, from) || c.DstIsConnection && !freeJoin(dst, to) {
+			return
+		}
 		cost := gridDistance(src, a) + gridDistance(dst, b) + penalty(src, from) + penalty(dst, to) + len(points)
 		if cost >= score {
 			return
@@ -129,6 +143,14 @@ func (g *Grid) gridRoute(rd RouteDrawer, c *d2target.Connection, from, to Bounda
 			}
 		}
 	})
+	if len(best) > 0 {
+		if c.CenteredJunction(false) {
+			g.record(c, false, from, best[0])
+		}
+		if c.CenteredJunction(true) {
+			g.record(c, true, to, best[len(best)-1])
+		}
+	}
 	return best
 }
 
@@ -202,4 +224,97 @@ func gridCandidates(from, to Boundary, a, m, b Point, consider func(...Point)) {
 			}
 		}
 	}
+}
+
+// Passes orders arrowless guides first, then ordinary arrows. Only
+// diagrams with branches on curves need a final pass to attach those
+// branches after the host has been fitted to the grid.
+func (g *Grid) Passes(d *d2target.Diagram) int {
+	for i := range d.Connections {
+		c := &d.Connections[i]
+		if !c.SrcIsConnection && !c.DstIsConnection {
+			continue
+		}
+		if g.hosts == nil {
+			g.hosts = make(map[string][]*geo.Point)
+		}
+		if c.SrcIsConnection {
+			g.hosts[c.Src] = nil
+		}
+		if c.DstIsConnection {
+			g.hosts[c.Dst] = nil
+		}
+	}
+	if len(g.hosts) == 0 {
+		return 2
+	}
+	for i := range d.Connections {
+		host := &d.Connections[i]
+		r := host.Route
+		if !host.IsCurve && (len(r) != 2 || r[0].X == r[1].X || r[0].Y == r[1].Y) {
+			delete(g.hosts, host.ID)
+		}
+	}
+	if len(g.hosts) == 0 {
+		return 2
+	}
+	return 3
+}
+
+func (g *Grid) Pass(c *d2target.Connection) int {
+	if c.SrcIsConnection || c.DstIsConnection {
+		_, src := g.hosts[c.Src]
+		_, dst := g.hosts[c.Dst]
+		if src || dst {
+			return 2
+		}
+	}
+	if c.SrcArrow != d2target.NoArrowhead || c.DstArrow != d2target.NoArrowhead {
+		return 1
+	}
+	return 0
+}
+
+type joinKey struct {
+	id  string
+	dst bool
+}
+
+func (g *Grid) record(c *d2target.Connection, dst bool, box Boundary, p *geo.Point) {
+	if g.joins == nil {
+		g.joins = make(map[joinKey]Point)
+	}
+	g.joins[joinKey{c.ID, dst}] = box.nearest(Point{int(p.X), int(p.Y)})
+}
+
+func (g *Grid) Junction(c *d2target.Connection, dst bool) (Point, bool) {
+	p, ok := g.joins[joinKey{c.ID, dst}]
+	return p, ok
+}
+
+func (box Boundary) nearest(p Point) Point {
+	return Point{min(box.BR.X, max(box.TL.X, p.X)), min(box.BR.Y, max(box.TL.Y, p.Y))}
+}
+
+// For a join use the closest straight run on the fitted host in place
+// of a shape boundary. The same routing rules then yield a perpendicular
+// approach and a dot exactly on the host, clear of its tips and bends.
+func (g *Grid) hostRun(id string, at Point) Boundary {
+	var best Boundary
+	cost := math.MaxInt
+	host := g.hosts[id]
+	for i := 1; i < len(host); i++ {
+		a, b := host[i-1], host[i]
+		box := Boundary{
+			TL: Point{int(min(a.X, b.X)), int(min(a.Y, b.Y))},
+			BR: Point{int(max(a.X, b.X)), int(max(a.Y, b.Y))},
+		}
+		if max(box.BR.X-box.TL.X, box.BR.Y-box.TL.Y) < 2 {
+			continue
+		}
+		if d := gridDistance(at, box.nearest(at)); d < cost {
+			best, cost = box, d
+		}
+	}
+	return best
 }

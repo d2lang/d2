@@ -884,3 +884,64 @@ SFO <-> FRA <-> GRU <-> IAD <-> SYD <-> ORD <-> SIN <-> SFO
 		})
 	}
 }
+
+// A text cell on the fitted wire can be several rows away from its
+// position on the original Bézier. Test the connection, not just the dot.
+func TestCycleTextBranches(t *testing.T) {
+	for _, start := range []string{"left", "right", "top", "bottom"} {
+		for _, tc := range []struct {
+			branch string
+			tips   int
+			dot    bool
+		}{
+			{"(mesh.A -> mesh.B)[0] -> Audit", 9, true},
+			{"Audit -- (mesh.A -> mesh.B)[0]", 8, true},
+			{"Audit -> (mesh.A -> mesh.B)[0]", 9, false},
+		} {
+			t.Run(start+"/"+tc.branch, func(t *testing.T) {
+				src := fmt.Sprintf("mesh: {shape: package; layout: cycle {center: H; start: %s}; A -> B -> C -> D -> A; H -> *}\n%s", start, tc.branch)
+				d, _ := compileContinuity(t, src, nil)
+				output, err := d2ascii.Render(t.Context(), d, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := string(output)
+				got := 0
+				var grid [][]rune
+				for _, row := range strings.Split(text, "\n") {
+					grid = append(grid, []rune(row))
+					for _, r := range row {
+						if strings.ContainsRune("▲▶▼◀", r) {
+							got++
+						}
+					}
+				}
+				if got != tc.tips {
+					t.Errorf("got %d tips, want %d\n%s", got, tc.tips, text)
+				}
+				if !tc.dot {
+					return
+				}
+				if strings.Count(text, "●") != 1 {
+					t.Fatalf("want a single junction\n%s", text)
+				}
+				for y, row := range grid {
+					x := slices.Index(row, '●')
+					if x < 0 {
+						continue
+					}
+					joined := 0
+					for _, step := range [][2]int{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
+						u, v := x+step[0], y+step[1]
+						if v >= 0 && v < len(grid) && u >= 0 && u < len(grid[v]) && grid[v][u] != ' ' {
+							joined++
+						}
+					}
+					if joined < 3 {
+						t.Errorf("only %d segments reach the junction\n%s", joined, text)
+					}
+				}
+			})
+		}
+	}
+}
