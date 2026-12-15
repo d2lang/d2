@@ -160,7 +160,7 @@ func compilePrimedImport(t *testing.T, library, source string, selective bool) (
 	c.compileMap(root, ast, ast)
 	c.compileSubstitutions(root, nil)
 	c.overlayClasses(root)
-	root.removeSuspendedFields()
+	c.removeSuspendedFields(root)
 	encoded, err := json.Marshal(root)
 	if err != nil {
 		t.Fatal(err)

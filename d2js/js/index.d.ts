@@ -76,7 +76,7 @@ export interface RenderOptions {
   darkThemeOverrides?: ThemeOverrides | null;
   /** Center the SVG in the containing viewbox [default: false] */
   center?: boolean;
-  /** Pixels around the diagram. Defaults to 24 for standalone sequence-diagram and 100 otherwise. */
+  /** Pixels around the diagram. Defaults to 24 for a standalone or individually targeted sequence-diagram and 100 otherwise. */
   pad?: number;
   /** Overrides vars.d2-config.scale. A positive multiplier sets the SVG dimensions. Use -1 to fit the screen (default). */
   scale?: number;
@@ -105,7 +105,7 @@ export interface RenderOptions {
 }
 
 export interface CompileOptions extends RenderOptions {
-  /** Target width in unscaled pixels, including padding, for a standalone sequence-diagram. Wraps plain messages and auto-sized notes when set. */
+  /** Target width in unscaled pixels, including padding, for a standalone or individually targeted sequence-diagram. Wraps plain messages, auto-sized notes and printed footnotes when set. */
   sequenceWidth?: number;
   /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
@@ -213,6 +213,8 @@ export interface Diagram {
   description?: string;
   /** Ordered text for a short, titled sequence when no description was supplied. */
   sequenceDescription?: string;
+  /** Unscaled column width retained when a sequence can have printed footnotes. */
+  sequenceWidth?: number;
   fontFamily?: any /* d2fonts.FontFamily */;
   monoFontFamily?: string /* d2fonts.FontFamily */;
   shapes: Shape[];
@@ -267,6 +269,10 @@ export interface ShapeBase {
     | "event"
     | "delete"
     | "repeat";
+  /** Participant ID whose tooltip and link footnotes this repeated header reuses. */
+  sequenceRepeatOf?: string;
+  /** Dock the activation's tooltip and link icons to the left. */
+  sequenceAppendixLeft?: boolean;
   /** Display-only line breaks for a plain sequence note. The label retains the original text. */
   wrappedLabel?: string;
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
@@ -425,6 +431,9 @@ export interface Connection extends Text {
   sequenceNumberStyle?: SequenceNumberStyle;
   /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
+  /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
+  sequenceEndpointSide?: "top" | "bottom" | "split";
+  sequenceLabelOffsetY?: number;
   sequenceRole?: "message" | "lifeline" | "divider";
   /** The message ends in transit. The intended recipient is still addressable. */
   sequenceLost?: boolean;
@@ -580,6 +589,8 @@ export interface GraphObject {
   id_val: string;
   /** Implicit create or delete endpoint on a v2 sequence timeline. */
   sequenceBoundary?: boolean;
+  /** Dock the activation's tooltip and link icons to the left. */
+  sequenceAppendixLeft?: boolean;
   references?: ObjectReference[];
   box?: {
     TopLeft?: { x: number; y: number } | null;
@@ -606,6 +617,9 @@ export interface Edge {
   sequenceNumberStyle?: SequenceNumberStyle;
   /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
+  /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
+  sequenceEndpointSide?: "top" | "bottom" | "split";
+  sequenceLabelOffsetY?: number;
   iconShape?: Scalar;
   index: number /* int */;
   srcTableColumnIndex?: number /* int */;

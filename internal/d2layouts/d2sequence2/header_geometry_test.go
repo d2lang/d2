@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -156,6 +157,105 @@ Worker -> App: OK`)
 		rise := math.Abs((tip.Y - start.Y) * (corner - tip.X) / (tip.X - start.X))
 		if tip.Y != header.Center().Y || tip.Y-rise < name.TopLeft.Y+name.Height+label.PADDING {
 			t.Fatalf("creation arrow %v..%v versus name %v: gap %g", start, tip, name.TopLeft, tip.Y-rise-name.TopLeft.Y-name.Height)
+		}
+	}
+}
+
+func TestActivationIconClearance(t *testing.T) {
+	for _, tc := range []struct {
+		style string
+		icon  label.Position
+	}{
+		{"", label.InsideTopCenter},
+		{"; label.near: top-right", label.InsideBottomCenter},
+		{"; label.near: border-top-center", label.InsideBottomCenter},
+		{"; label.near: center-center", label.InsideTopCenter},
+		{"; label.near: bottom-left", label.InsideTopCenter},
+		{"; icon.near: bottom-center", label.InsideBottomCenter},
+		{"; width: 10", label.OutsideTopCenter},
+	} {
+		for _, extra := range []string{"", "\nAPI.job -> Mail: Send\nAPI.job -> App: Done"} {
+			g := compile(t, "App; API: Notification service; Mail\nAPI.job: Outbox {icon: ./envelope.svg; link: https://example.org"+tc.style+"}\nApp -> API.job: Queue"+extra)
+			d, err := d2exporter.Export(t.Context(), g, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, s := range d.Shapes {
+				if s.ID != "API.job" {
+					continue
+				}
+				found = true
+				icon := s.IconBounds(s.Geometry())
+				pos := label.FromString(s.LabelPosition)
+				text := geo.NewBox(s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry())), float64(s.LabelWidth), float64(s.LabelHeight))
+				if s.IconPosition != tc.icon.String() || icon.Width <= 0 || icon.Height <= 0 || text.Overlaps(*icon) {
+					t.Fatalf("activation %s icon %v at %s conflicts with caption %v", tc.style, icon, s.IconPosition, text)
+				}
+				api := obj(t, g, "API")
+				if api.TopLeft.Y+api.Height >= icon.TopLeft.Y {
+					t.Fatalf("icon overlaps participant header: %s", tc.style)
+				}
+				if tc.icon.IsOutside() && s.Width != 10 {
+					t.Fatalf("changed explicit width to %d", s.Width)
+				}
+				_, badge, ok := s.SequenceAppendixCenters()
+				if !ok || float64(badge.Y-d2target.AppendixIconRadius) <= api.TopLeft.Y+api.Height {
+					t.Fatalf("link badge overlaps participant header: %s", tc.style)
+				}
+			}
+			if !found {
+				t.Fatal("missing activation")
+			}
+		}
+	}
+}
+
+func TestBranchTitleIcons(t *testing.T) {
+	for _, title := range []string{"Approved", "Long condition that spans the whole frame", `|md **Paid** |`, `""`} {
+		for _, badges := range []string{"", "link: https://example.org; tooltip: Receipt;"} {
+			g := compile(t, `App; API
+choice: Status {shape: edge-group {branched: true}
+  ok: `+title+` {icon: ./envelope.svg; `+badges+` App -> API: Read}
+  other: Try again {API -> App: Later}
+}`)
+			d, err := d2exporter.Export(t.Context(), g, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frame := obj(t, g, "choice")
+			found := false
+			for _, s := range d.Shapes {
+				if s.ID != "choice.ok" {
+					continue
+				}
+				found = true
+				icon := s.IconBounds(s.Geometry())
+				p := label.FromString(s.LabelPosition)
+				at := s.LabelTopLeft(p, s.LabelBox(p, s.Geometry()))
+				if !s.HasSequenceTitleIcon() || icon.Width <= 0 || icon.TopLeft.X < frame.TopLeft.X ||
+					(s.Label != "" && icon.TopLeft.X+icon.Width >= at.X) {
+					t.Fatalf("%s: guard at %v overlaps icon %v or frame %v", title, at, icon, frame.Box)
+				}
+				right := icon.TopLeft.X + icon.Width
+				if s.Label != "" {
+					right = at.X + float64(s.LabelWidth)
+				}
+				if tip, link, ok := s.SequenceAppendixCenters(); ok {
+					if float64(link.X-d2target.AppendixIconRadius) < right {
+						t.Fatalf("%s: badge covers guard", title)
+					}
+					right = float64(tip.X + d2target.AppendixIconRadius)
+				} else if badges != "" {
+					t.Fatal("missing guard badges")
+				}
+				if right > frame.TopLeft.X+frame.Width {
+					t.Fatalf("%s: guard protrudes from its frame", title)
+				}
+			}
+			if !found {
+				t.Fatal("missing branch guard")
+			}
 		}
 	}
 }

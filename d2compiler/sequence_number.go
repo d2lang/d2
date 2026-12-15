@@ -21,17 +21,23 @@ func assignBranchNumbers(items []d2graph.SequenceItem, frames []*d2graph.Object)
 		suffix string
 		parent *path
 	}
+	type choice struct {
+		incoming int
+		next     int
+	}
 	var root path
+	choices := make(map[*d2graph.Object]*choice)
 	paths := make(map[*d2graph.Object]*path)
 	var branches []*d2graph.Object
 	for _, item := range items {
-		edge := item.Edge
-		if edge == nil || edge.SequenceNumber == 0 {
-			continue
+		// A branch gets its letter at its first timeline row, even if that
+		// is a wait, note, or empty branch. Styles carry no order here.
+		frame := item.Frame
+		if item.Object.IsSequenceDiagramBranch() {
+			frame = item.Object
 		}
-
 		branches = branches[:0]
-		for f := item.Frame; f != nil && !f.IsSequenceDiagram(); f = f.Parent {
+		for f := frame; f != nil && !f.IsSequenceDiagram(); f = f.Parent {
 			if f.IsSequenceDiagramBranch() && f.Parent.Sequence.Numbered {
 				branches = append(branches, f)
 			}
@@ -39,17 +45,25 @@ func assignBranchNumbers(items []d2graph.SequenceItem, frames []*d2graph.Object)
 		current := &root
 		for _, branch := range slices.Backward(branches) {
 			if paths[branch] == nil {
-				// Capture the incoming step once for all siblings, including empty
-				// alternatives. Each nested choice adds one letter to the path.
+				// All alternatives start at the same incoming step. A prior
+				// alternative may already have advanced the enclosing path.
+				group := choices[branch.Parent]
+				if group == nil {
+					group = &choice{incoming: current.step}
+					choices[branch.Parent] = group
+				}
 				prefix := current.suffix
 				if prefix != "" {
 					prefix += "."
 				}
-				for i, sibling := range branch.Parent.SequenceChildren() {
-					paths[sibling] = &path{current.step, prefix + branchLetters(i), current}
-				}
+				paths[branch] = &path{group.incoming, prefix + branchLetters(group.next), current}
+				group.next++
 			}
 			current = paths[branch]
+		}
+		edge := item.Edge
+		if edge == nil || edge.SequenceNumber == 0 {
+			continue
 		}
 		current.step++
 		if current.suffix != "" || current.step != edge.SequenceNumber {

@@ -7,17 +7,15 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
-	"github.com/rivo/uniseg"
-
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts/d2near"
+	"github.com/d2lang/d2/internal/sequencewrap"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -41,11 +39,82 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 			warnLostMessageWidths(ctx, g)
 		}
 	}()
-	sequenceEdges, objects := g.Edges, g.Objects
 	reset := beforeLayout(g)
+	var normal widthTrial
+	if err := normal.fit(ctx, g, opts, constantNears, reset); err != nil {
+		return err
+	}
+	if !normal.hasLoop {
+		return nil
+	}
+	wraps := addedLines(g)
+	if normal.width <= opts.Width && wraps == 0 {
+		return nil
+	}
+
+	// Try the same fitting algorithm with the final lane's loops facing
+	// inward. Compare finished canvases, including any extra lane spacing
+	// caused by the new bends. A tie keeps the usual reading direction.
+	reset()
+	inside := widthTrial{inward: true}
+	err = inside.fit(ctx, g, opts, constantNears, reset)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err == nil && (normal.width > opts.Width && inside.width < normal.width ||
+		inside.width <= opts.Width && addedLines(g) < wraps) && inside.diagram.loopsClear() {
+		return nil
+	}
+	return normal.restore()
+}
+
+type widthTrial struct {
+	restore         func() error
+	shared          []laneConstraint
+	diagram         *diagram
+	width           int64
+	hasLoop, inward bool
+	relaxGuards     bool
+}
+
+func addedLines(g *d2graph.Graph) int {
+	count := 0
+	for _, e := range g.Edges {
+		if e.WrappedLabel != "" {
+			count += strings.Count(e.WrappedLabel, "\n") - strings.Count(e.Label.Value, "\n")
+		}
+	}
+	for _, o := range g.Objects {
+		if o.WrappedLabel != "" {
+			count += strings.Count(o.WrappedLabel, "\n") - strings.Count(o.Label.Value, "\n")
+		}
+	}
+	return count
+}
+
+func (fit *widthTrial) fit(ctx context.Context, g *d2graph.Graph, opts FitOptions, constantNears []*d2graph.Graph, reset func()) error {
+	if err := fit.fitOnce(ctx, g, opts, constantNears, reset); err != nil {
+		return err
+	}
+	if fit.width <= opts.Width || !fit.diagram.expandedGuards {
+		return nil
+	}
+	// Even wrapping other labels could not make room for a guard. Allow
+	// its backdrop to mask an activation only if this saves actual width.
+	reset()
+	compact := widthTrial{inward: fit.inward, relaxGuards: true}
+	if err := compact.fitOnce(ctx, g, opts, constantNears, reset); err == nil && compact.width < fit.width {
+		*fit = compact
+		return nil
+	}
+	return fit.restore()
+}
+
+func (fit *widthTrial) fitOnce(ctx context.Context, g *d2graph.Graph, opts FitOptions, constantNears []*d2graph.Graph, reset func()) (err error) {
+	sequenceEdges, objects := g.Edges, g.Objects
 	step := int(defaultLaneStep)
 	layout := func() (int64, error) {
-		if err := layoutStep(ctx, g, float64(step)); err != nil {
+		if err := layoutStep(ctx, g, float64(step), fit); err != nil {
 			return 0, err
 		}
 		if err := d2near.Layout(ctx, g, constantNears); err != nil {
@@ -55,12 +124,34 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 		if err != nil {
 			return 0, err
 		}
-		return d2svg.CanvasWidth(d, opts.Pad)
+		fit.width, err = d2svg.CanvasWidth(d, opts.Pad)
+		return fit.width, err
 	}
 	natural, err := layout()
+	// Replaying the winning parameters takes one pass and does not
+	// require copying a complete graph with its synthetic objects.
+	unwrapped := func() error {
+		reset()
+		_, err := layout()
+		return err
+	}
+	fit.restore = unwrapped
 	if err != nil || natural <= opts.Width {
 		return err
 	}
+	// Only a measured conflict in a narrower trial can fall back to
+	// the already valid layout. In particular, a wrapped caption may
+	// become taller than the interval between two pipelined deliveries.
+	conflict := func(err error) bool {
+		d, ok := err.(d2ast.Error)
+		return ok && d.Code == clearanceError
+	}
+	defer func() {
+		if conflict(err) {
+			fit.restore = unwrapped
+			err = unwrapped()
+		}
+	}()
 	// Relax only the preferred center distance before introducing any
 	// line breaks. The lane solver still enforces the normal clearance
 	// for actors, spans, and messages, even at a preferred step of zero.
@@ -70,12 +161,21 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 			step = n
 			return layout()
 		}
-		natural, err = tryStep(0)
-		if err != nil {
-			return err
+		compact, err := tryStep(0)
+		if err != nil || compact > natural {
+			step = defaultLaneStep
+			if err != nil {
+				return err
+			}
+			reset()
+			if _, err = layout(); err != nil {
+				return err
+			}
+		} else {
+			natural = compact
 		}
 		if natural <= opts.Width {
-			best, err := widestFit(defaultLaneStep, opts.Width, tryStep)
+			best, err := widestFit(0, defaultLaneStep, opts.Width, tryStep)
 			if err != nil {
 				return err
 			}
@@ -94,7 +194,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 		m := sequenceLines{edge: e, note: note, text: *text, opts: &opts, lines: strings.Split(text.Text, "\n")}
 		splittable := false
 		for _, line := range m.lines {
-			ends := breakpoints(line)
+			ends := sequencewrap.Breakpoints(line)
 			splittable = splittable || len(ends) > 1
 			m.words = append(m.words, ends)
 		}
@@ -126,7 +226,10 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 			return err
 		}
 	}
+	var lastLimit int
+	var lastFinish bool
 	trial := func(limit int, finish bool) (int64, error) {
+		lastLimit, lastFinish = limit, finish
 		reset()
 		for i := range labels {
 			if err := ctx.Err(); err != nil {
@@ -137,20 +240,48 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 		return layout()
 	}
 
+	fit.restore = func() error {
+		_, err := trial(lastLimit, lastFinish)
+		return err
+	}
+
 	// The narrowest treatment keeps indivisible identifiers intact. Even
 	// when the target is impossible, take advantage of the space those words
 	// require instead of forcing all shorter messages to one word per line.
+	minimum := 0
 	floor, err := trial(0, false)
+	if conflict(err) {
+		// One word per line can be too tall for a pipeline. Search
+		// toward the original text, keeping the narrowest valid canvas.
+		floor, minimum, err = natural, upper, nil
+		for low, high := 0, upper; low+1 < high; {
+			mid := low + (high-low)/2
+			w, trialErr := trial(mid, false)
+			if conflict(trialErr) {
+				low = mid
+				continue
+			}
+			if trialErr != nil {
+				return trialErr
+			}
+			if w < floor {
+				floor, minimum = w, mid
+			}
+			if w <= opts.Width {
+				break
+			}
+			high = mid
+		}
+	}
 	if err != nil {
 		return err
 	}
 	target := max(opts.Width, floor)
 	if natural <= target {
-		reset()
-		_, err = layout()
-		return err
+		fit.restore = unwrapped
+		return unwrapped()
 	}
-	lo, err := widestFit(upper, target, func(limit int) (int64, error) {
+	lo, err := widestFit(minimum, upper, target, func(limit int) (int64, error) {
 		return trial(limit, false)
 	})
 	if err != nil {
@@ -182,7 +313,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 		})
 	}
 	width, err := trial(lo, true)
-	if err == nil && width > target {
+	if conflict(err) || err == nil && width > target {
 		// Changing a row's height can change which side an automatic
 		// activation caption occupies. Keep the last known fit.
 		_, err = trial(lo, false)
@@ -193,8 +324,7 @@ func LayoutToWidth(ctx context.Context, g *d2graph.Graph, opts FitOptions, const
 // The minimum already fits, and the natural layout at upper does not.
 // Keep the largest measured fit even if changing an activation caption's
 // side makes widths locally nonmonotonic.
-func widestFit(upper int, target int64, trial func(int) (int64, error)) (int, error) {
-	lo := 0
+func widestFit(lo, upper int, target int64, trial func(int) (int64, error)) (int, error) {
 	for lo+1 < upper {
 		mid := lo + (upper-lo)/2
 		width, err := trial(mid)
@@ -258,53 +388,6 @@ type sequenceLines struct {
 	runWidths map[[3]int]int
 }
 
-// Use Unicode line boundaries for CJK, but keep URLs, paths, hyphenated
-// identifiers, non-breaking spaces, and grapheme clusters intact.
-func breakpoints(line string) []int {
-	var ends []int
-	const identifierPunctuation = "/\\-_@"
-	checkTokens := strings.ContainsAny(line, identifierPunctuation)
-	var tokenEnd, opaqueEnd int
-	// Scan graphemes and line boundaries independently. The combined
-	// iterator also links in the Unicode word and sentence tables.
-	graphemeState, lineState, lineEnd := -1, -1, 0
-	for end := 0; end < len(line); {
-		start := end
-		cluster, _, _, state := uniseg.FirstGraphemeClusterInString(line[start:], graphemeState)
-		graphemeState = state
-		end += len(cluster)
-		for lineEnd < end {
-			segment, _, _, state := uniseg.FirstLineSegmentInString(line[lineEnd:], lineState)
-			lineState = state
-			lineEnd += len(segment)
-		}
-		// Unicode permits breaks between CJK characters even inside a URL.
-		// Check each token once, keeping adjacent prose free to wrap.
-		if checkTokens && start >= tokenEnd {
-			tokenEnd = len(line)
-			if sep := strings.IndexAny(line[start:], " \t\u3000、。！？「」"); sep >= 0 {
-				tokenEnd = start + sep
-			}
-			if strings.ContainsAny(line[start:tokenEnd], identifierPunctuation) {
-				opaqueEnd = tokenEnd
-			}
-		}
-		if end < opaqueEnd || end == len(line) || end != lineEnd {
-			continue
-		}
-		last, _ := utf8.DecodeLastRuneInString(line[:end])
-		next, _ := utf8.DecodeRuneInString(line[end:])
-		if last == ' ' || last == '\t' || cjk(last) || cjk(next) {
-			ends = append(ends, end)
-		}
-	}
-	return append(ends, len(line))
-}
-
-func cjk(r rune) bool {
-	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
-}
-
 func notePadding(o *d2graph.Object) (float64, float64) {
 	x, y := shape.NewPage(o.Box).GetDefaultPadding()
 	extraX, extraY := o.LabelDecorationPadding(shape.PAGE_TYPE)
@@ -333,17 +416,22 @@ func (m *sequenceLines) wrap(limit int, finish bool) {
 		limit -= m.edge.SequenceNumberWidth
 	}
 	var result []string
-	for i := range m.lines {
-		// Balance short captions. Keep longer paragraphs on the bounded
-		// greedy path so a large input cannot cause quadratic measurement.
-		const maxBalancedWords = 32
-		if len(m.words[i]) == 1 {
-			result = append(result, m.lines[i])
-		} else if len(m.words[i]) <= maxBalancedWords {
-			result = append(result, m.balance(i, limit)...)
-		} else {
-			result = append(result, m.splitLine(i, limit)...)
-		}
+	for i, line := range m.lines {
+		result = append(result, sequencewrap.Split(line, m.words[i], limit, func(start, end int) int {
+			if len(m.words[i]) > sequencewrap.MaxBalancedWords {
+				return m.runWidth(i, start, end)
+			}
+			if m.runWidths == nil {
+				m.runWidths = make(map[[3]int]int)
+			}
+			key := [3]int{i, start, end}
+			w, ok := m.runWidths[key]
+			if !ok {
+				w = m.runWidth(i, start, end)
+				m.runWidths[key] = w
+			}
+			return w
+		})...)
 	}
 	s := strings.Join(result, "\n")
 	if s == m.text.Text {
@@ -365,76 +453,7 @@ func (m *sequenceLines) wrap(limit int, finish bool) {
 	}
 }
 
-// Prefer the fewest lines, then the least variation in line width. At a
-// fixed line count the sum of squared widths penalizes short final lines.
-func (m *sequenceLines) balance(i, limit int) []string {
-	line, ends := m.lines[i], m.words[i]
-	type cost struct {
-		rows, next int
-		squares    float64
-	}
-	if m.runWidths == nil {
-		m.runWidths = make(map[[3]int]int)
-	}
-	best := make([]cost, len(ends)+1)
-	for j := len(ends) - 1; j >= 0; j-- {
-		start := 0
-		if j > 0 {
-			start = ends[j-1]
-		}
-		for k := j; k < len(ends); k++ {
-			key := [3]int{i, j, k}
-			w, ok := m.runWidths[key]
-			if !ok {
-				w = m.runWidth(i, start, ends[k])
-				m.runWidths[key] = w
-			}
-			if w > limit && k > j {
-				break
-			}
-			tail := best[k+1]
-			next := cost{tail.rows + 1, k + 1, tail.squares + float64(w)*float64(w)}
-			if k == j || next.rows < best[j].rows || next.rows == best[j].rows && next.squares < best[j].squares {
-				best[j] = next
-			}
-		}
-	}
-	var result []string
-	for j, start := 0, 0; j < len(ends); {
-		j = best[j].next
-		end := ends[j-1]
-		result = append(result, strings.TrimRight(line[start:end], " \t"))
-		start = end
-	}
-	return result
-}
-
 func (m *sequenceLines) runWidth(i, start, end int) int {
 	s := strings.TrimRight(m.lines[i][start:end], " \t")
 	return m.measure(s, i == 0 && start == 0).Width
-}
-
-func (m *sequenceLines) splitLine(i, limit int) []string {
-	line, ends := m.lines[i], m.words[i]
-	var result []string
-	start := 0
-	for len(ends) > 0 {
-		// Exponential search limits the amount of text remeasured when
-		// paragraphs are long but the available width is very small.
-		fits := func(n int) bool { return m.runWidth(i, start, ends[n-1]) <= limit }
-		n := 1
-		for n*2 <= len(ends) && fits(n*2) {
-			n *= 2
-		}
-		n += sort.Search(min(n, len(ends)-n), func(j int) bool { return !fits(n + j + 1) })
-		end := ends[n-1]
-		s := line[start:end]
-		if end < len(line) {
-			s = strings.TrimRight(s, " \t")
-		}
-		result = append(result, s)
-		start = end
-		ends = ends[n:]
-	}
-	return result
 }
