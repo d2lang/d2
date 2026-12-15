@@ -23,6 +23,7 @@ func timelineError(key *d2ast.Key, message string) error {
 type pendingArrival struct {
 	part      *item
 	remaining float64
+	crowded   bool
 }
 
 // With a short explicit gap, the next caption can still reach above
@@ -38,13 +39,16 @@ func advanceArrivals(arrivals []pendingArrival, prev, next *item, maxCaption flo
 	gap := signedGap(prev.afterGap, 0)
 	active := arrivals[:0]
 	for _, a := range arrivals {
+		// A send after delivery can already occupy the reply side.
+		a.crowded = a.crowded || a.remaining <= 0
 		a.remaining -= prev.drop + gap
 		if a.remaining >= -maxCaption-(a.part.below-a.part.drop) {
 			active = append(active, a)
 		}
 	}
 	if e := prev.edge; e != nil && e.SrcArrow != e.DstArrow && gap <= maxCaption+prev.below-prev.drop && !e.IsLostSequenceMessage() {
-		active = append(active, pendingArrival{prev, -gap})
+		// Earlier arrivals can already occupy the space above this send.
+		active = append(active, pendingArrival{prev, -gap, len(arrivals) != 0})
 	}
 	return active
 }
@@ -71,8 +75,18 @@ func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 		if pending.part.drop == 0 && it.edge.Attributes.LabelPosition != nil {
 			continue
 		}
-		if pending.remaining > 0 || start != turn || pending.remaining < closest {
+		if pending.remaining > 0 || pending.remaining < closest {
 			continue
+		}
+		// A reply on a different activation of the same lifeline can
+		// cross the endpoint label. Share only the clearance, and only
+		// when both outer caption positions are free. A tight chain of
+		// turns still requires the exact activation.
+		if start != turn {
+			if d.owner[start] != d.owner[turn] || !hasEndpointLabels(pending.part.edge) ||
+				pending.crowded || signedGap(it.afterGap, math.Inf(1)) < 2*replyClearance(it.edge) {
+				continue
+			}
 		}
 		if pending.remaining < 0 && -pending.remaining >= replyClearance(it.edge)+pending.part.below-pending.part.drop {
 			continue
