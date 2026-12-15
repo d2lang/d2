@@ -54,7 +54,9 @@ Keep `focal` to 1-2 elements per board. Set `style.fill: transparent` at root wh
 
 ## 2. Globs, Filters & Nested Edge Overrides
 
-Globs apply both backward and forward in a file and are case-insensitive. Use `&leaf: true` / `&leaf: false` to separate shapes from containers, and `(* -> *)[*]` / `(** -> **)[*]` to style connections:
+Globs apply both backward and forward in a file and are case-insensitive. In D2 v0.12, direct settings take precedence over classes, which take precedence over globs. If you hide `a -> b` with an explicit `style.opacity: 0`, reveal it in a later step with `(a -> b)[0].style.opacity: 1`.
+
+Use `&leaf: true` / `&leaf: false` to separate shapes from containers. A shape whose only children are ports still counts as a leaf.
 
 ```d2
 direction: right
@@ -77,10 +79,30 @@ core: "Core platform" {
   style.stroke-dash: 4
 }
 
-# Style all connections recursively, then accent one nested edge
+# Style connections between shapes, then accent one nested edge
 (** -> **)[*].style.stroke-width: 1
 (core.gateway -> core.orders)[0].style.stroke: "#bf4520"
 ```
+
+### Named ports and connection branches (v0.12+)
+
+Use ports for a service interface. Here Audit records each delivery to Fulfillment by branching off the connection between the two services.
+
+```d2
+direction: right
+orders: Orders {
+  submit: "POST /orders" {shape: port}
+  created: Created {shape: port {marker: tab}}
+  submit -> Validate -> created
+}
+Web -> orders.submit
+orders.created -> Fulfillment
+(orders.created -> Fulfillment)[0] -> Audit
+```
+
+Inputs face upstream and outputs face downstream. Set `shape.side` to `left`, `right`, `top` or `bottom` to pin a port. Ports on one side keep declaration order. An empty label hides the port unless you set a marker explicitly. A port cannot contain children, use `near` or appear inside a sequence diagram.
+
+The index selects a connection in declaration order, starting at zero. D2 chooses where to attach the branch. You can connect two distinct lines with `(a -> b)[0] -> (c -> d)[0]`. The recursive connection glob `(** -> **)[*]` skips branches. To style all branches from the selected line to Audit, use `((orders.created -> Fulfillment)[0] -> Audit)[*].style.stroke: navy`.
 
 ---
 
@@ -130,7 +152,7 @@ services.billing -> ledger: "event" {style.stroke-dash: 4}
 
 ## 4. Sequence Diagram v2
 
-Declare **all** actors at the top first — including any actor referenced inside an `edge-group` — to lock left-to-right order and avoid misordered lifelines. Use `shape: edge-group` for conditional/retry blocks, `shape: sequence-diagram-checkpoint` to repeat headers in long flows, and message `annotation` for side notes:
+Actors appear in order of first use. Declare them first to choose their order. Use `shape: actor-group` to group participants and `shape: edge-group` to frame messages. Frames share actors. Keep each alternative's messages together.
 
 ```d2
 shape: sequence-diagram
@@ -143,15 +165,25 @@ client -> api.handle: "POST /orders"
 api.handle -> db: "insert" {
   annotation: "p99 < 12ms"
 }
-db -> api.handle: "ok"
-
-retry: "on transient timeout" {
-  shape: edge-group
-  api.handle -> db: "insert (idempotent)"
+result: "Insert result" {
+  shape: edge-group {branched: true; numbered: true}
+  saved: Saved {
+    db -> api.handle: "ok" {style.stroke-dash: 3}
+    api.handle -> client: "201 Created" {style.stroke-dash: 3}
+  }
+  duplicate: Duplicate {
+    db -> api.handle: "duplicate key" {style.stroke-dash: 3}
+    api.handle -> client: "409 Conflict" {style.stroke-dash: 3}
+  }
 }
-
-api.handle -> client: "201 Created"
 ```
+
+In v0.12, `shape.numbered` defaults to `paired` (filled requests and outlined dashed replies). Choose `filled`, `tinted`, `inline` or `false` on the diagram. On a branched frame, `numbered: true` starts both paths at the same number, here `3a` and `3b`. To edit the first reply in Saved, use `result.saved.(db -> api.handle)[0]`.
+
+- Use `api.handle` for an activation, `api.note: "Queued" {shape: page}` for a note and `api -- api: "2 seconds"` for a local wait. For a long exchange, repeat headers midway with `checkpoint.shape: sequence-diagram-checkpoint` or at the bottom with `shape.mirrored: true`.
+- Send to `worker.create` and `worker.delete` to start and end a lifeline. For a worker used in only one alternative, keep both events in that branch. To keep an ordinary activation named `create` or `delete`, quote the key (e.g. `worker."create"`) or declare the span explicitly.
+- Set `vertical-gap: 0` to share a row where wires can fit. On a one-way message between actors, `height: 120` slants the arrow down 120 pixels. Adding `vertical-gap: -40` starts the next item 40 pixels before delivery.
+- To show a lost reply, use `api -> client: "201" {target-arrowhead.shape: cross; width: 90}`. Without `width`, the cross lands on the recipient.
 
 ---
 
