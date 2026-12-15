@@ -646,3 +646,175 @@ func TestCycleOtherEngines(t *testing.T) {
 		}
 	}
 }
+
+// Check both ends of every link. A mesh can give a vertex a rim arc,
+// several chords and a spoke, all with independent marker directions.
+func TestCycleCrowdedContacts(t *testing.T) {
+	for _, tc := range []struct {
+		n      int
+		style  string
+		spokes bool
+	}{
+		{6, "", false},
+		{7, "*.shape: circle\n*.width: 70", true},
+		{8, "", true},
+		{12, "", true},
+	} {
+		t.Run(fmt.Sprint(tc.n), func(t *testing.T) {
+			src := "layout: cycle {center: Bus}\nBus: PubSub\n"
+			for i := 0; i < tc.n; i++ {
+				src += fmt.Sprintf("%c\n", 'A'+i)
+			}
+			want := tc.n * (tc.n - 1) / 2
+			if tc.spokes {
+				src += "Bus <-> *\n"
+				want += tc.n
+			}
+			for i := 0; i < tc.n; i++ {
+				for j := i + 1; j < tc.n; j++ {
+					src += fmt.Sprintf("%c <-> %c\n", 'A'+i, 'A'+j)
+				}
+			}
+			d, _ := compileContinuity(t, src+tc.style, nil)
+			if len(d.Connections) != want {
+				t.Fatal("missing link in complete mesh")
+			}
+			shapes := map[string]d2target.Shape{}
+			for _, s := range d.Shapes {
+				shapes[s.ID] = s
+			}
+			markers := make(map[string][]geo.Segment)
+			for _, c := range d.Connections {
+				from, to := c.ArrowheadAdjustments(shapes)
+				cmds := slices.Collect(c.PathCommands(from, to))
+				for i, id := range [2]string{c.Src, c.Dst} {
+					tip, control := cmds[0].End, *c.Route[1]
+					if i == 1 {
+						tip, control = cmds[len(cmds)-1].End, *c.Route[len(c.Route)-2]
+					}
+					checkTriangle(t, shapes[id], tip, control, c.StrokeWidth)
+					w, h := d2target.TriangleArrowhead.Dimensions(c.StrokeWidth)
+					dx, dy := control.X-tip.X, control.Y-tip.Y
+					length := math.Hypot(dx, dy)
+					dx, dy = dx/length, dy/length
+					tip.X -= 1.5 * c.StrokeWidth * dx
+					tip.Y -= 1.5 * c.StrokeWidth * dy
+					triangle := [3]geo.Point{tip,
+						{X: tip.X + dx*w - dy*h/2, Y: tip.Y + dy*w + dx*h/2},
+						{X: tip.X + dx*w + dy*h/2, Y: tip.Y + dy*w - dx*h/2}}
+					var sides [3]geo.Segment
+					for j := range triangle {
+						sides[j] = geo.Segment{Start: &triangle[j], End: &triangle[(j+1)%3]}
+						for _, other := range markers[id] {
+							if sides[j].Intersects(other) {
+								t.Fatalf("overlapping arrowheads at %s on %s", id, c.ID)
+							}
+						}
+					}
+					markers[id] = append(markers[id], sides[:]...)
+				}
+				// A diagonal that bends away from a crowded contact
+				// must still clear every intermediate peer and the hub.
+				line := c.EndpointMotionPath(shapes[c.Src].StrokeWidth, shapes[c.Dst].StrokeWidth).Points
+				for id, s := range shapes {
+					if id == c.Src || id == c.Dst {
+						continue
+					}
+					box := geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
+					for k := 1; k < len(line); k++ {
+						if box.Intersects(geo.Segment{Start: &line[k-1], End: &line[k]}, 0) {
+							t.Fatalf("%s intersects %s", c.ID, id)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestCycleParallelCaller(t *testing.T) {
+	d, _ := compileContinuity(t, `dc: {
+  layout: cycle {center: bus}
+  A -> B -> C -> D -> E -> F -> A
+  bus -> *
+}
+Client -> dc.A: read
+Client -> dc.A: write
+dc.A -> Client: ack`, nil)
+	a := shapeByID(t, d, "dc.A")
+	wire := continuityWire(t, d, "dc.A", "Client")
+	line := wire.EndpointMotionPath(a.StrokeWidth, shapeByID(t, d, "Client").StrokeWidth).Points
+	for _, q := range line {
+		if q.Y >= float64(a.Pos.Y) {
+			t.Fatalf("the first rounded bend turns back into A at %v", q)
+		}
+	}
+	for _, c := range d.Connections {
+		if c.Src != "Client" {
+			continue
+		}
+		q := c.GetLabelTopLeft()
+		box := geo.NewBox(q, float64(c.LabelWidth), float64(c.LabelHeight))
+		for i := 1; i < len(line); i++ {
+			if box.Intersects(geo.Segment{Start: &line[i-1], End: &line[i]}, 0) {
+				t.Fatalf("the return path runs through %q", c.Label)
+			}
+		}
+	}
+}
+
+// Neither a label at an arc's midpoint nor the full width of its
+// backdrop may cover a spoke that crosses there.
+func TestCycleCrossingCaption(t *testing.T) {
+	d, _ := compileContinuity(t, `layout: cycle {center: Hub}
+a -> b -> c -> d -> a
+Hub -> *
+a -> c -> a
+b -> d: peer`, nil)
+	caption := continuityWire(t, d, "b", "d")
+	tl := caption.GetLabelTopLeft()
+	x, y, w, h := caption.LabelFillBounds(math.Round(tl.X), math.Round(tl.Y))
+	box := geo.NewBox(geo.NewPoint(x, y), w, h)
+	for _, c := range d.Connections {
+		if c.ID == caption.ID {
+			continue
+		}
+		line := c.EndpointMotionPath(shapeByID(t, d, c.Src).StrokeWidth, shapeByID(t, d, c.Dst).StrokeWidth).Points
+		for i := 1; i < len(line); i++ {
+			if box.Intersects(geo.Segment{Start: &line[i-1], End: &line[i]}, c.StrokeWidth/2) {
+				t.Fatalf("peer caption intersects %s", c.ID)
+			}
+		}
+	}
+}
+
+func TestCycleInboundFan(t *testing.T) {
+	d, _ := compileContinuity(t, `dc: {
+  layout: cycle {center: bus}
+  A -> B -> C -> D -> E -> F -> A
+  bus <-> *
+}
+gateway -> dc.bus: publish
+dc.bus -> stats: metrics
+store -> dc.bus: import
+dc.bus -> agg: aggregate`, nil)
+	var ends []geo.Point
+	for _, c := range d.Connections {
+		if c.Dst == "dc.bus" {
+			ends = append(ends, *c.Route[len(c.Route)-1])
+		} else if c.Src == "dc.bus" && c.SrcArrow != d2target.NoArrowhead {
+			ends = append(ends, *c.Route[0])
+		}
+	}
+	if len(ends) != 8 {
+		t.Fatal("missing hub connections")
+	}
+	_, w := d2target.TriangleArrowhead.Dimensions(d.Connections[0].StrokeWidth)
+	for i, a := range ends {
+		for _, b := range ends[:i] {
+			if math.Hypot(a.X-b.X, a.Y-b.Y) < w {
+				t.Fatalf("callers and spokes collide at %v and %v", a, b)
+			}
+		}
+	}
+}

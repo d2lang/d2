@@ -62,6 +62,23 @@ func orientCycleContact(g *d2graph.Graph, projected, wire *d2graph.Edge) {
 	}
 }
 
+// A caption on a previously routed arc occupies real space. A wire
+// between the contents of two peers must go around its backdrop.
+func cycleLabels(routed []*d2graph.Edge) []*geo.Box {
+	var labels []*geo.Box
+	for _, e := range routed {
+		if e.Label.Value == "" || e.LabelPosition == nil {
+			continue
+		}
+		var c d2target.Connection
+		d2exporter.ExportConnectionForLayout(&c, e, e.Src.Graph.Theme)
+		pt := c.GetLabelTopLeft()
+		x, y, w, h := c.LabelFillBounds(math.Round(pt.X), math.Round(pt.Y))
+		labels = append(labels, geo.NewBox(geo.NewPoint(x, y), w, h))
+	}
+	return labels
+}
+
 // Price crossings and place captions against the painted arc. The
 // polygon of Bézier handles can be well outside that arc. Flatten once
 // per curve, regardless of the number of wires crossing this scope.

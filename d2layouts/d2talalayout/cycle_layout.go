@@ -47,11 +47,16 @@ type cycleMember struct {
 	minTip      float64
 	loopSpace   float64
 	loopAngle   float64
+	chords      []int
+	bearings    []float64
+	chordTip    float64
+	setback     float64
 }
 
 type cycleCall struct {
 	child, peer *d2graph.Object
 	side        string
+	width       float64
 }
 
 // newCycleLayout indexes a ring of upright children and an optional hub for
@@ -92,7 +97,7 @@ func newCycleLayout(ctx context.Context, g *d2graph.Graph) (*cycleLayout, error)
 	// time in the depth of the endpoints, then record the contact at
 	// every crossed cycle on the way back.
 	contacts := 0
-	contact := func(end, peer *d2graph.Object) {
+	contact := func(end, peer *d2graph.Object, width float64) {
 		side := ""
 		if end.Port != nil {
 			if r := l.rings[end.Parent.Parent]; r != nil {
@@ -101,6 +106,7 @@ func newCycleLayout(ctx context.Context, g *d2graph.Graph) (*cycleLayout, error)
 				}
 				r.pinPeers[end] = append(r.pinPeers[end], peer)
 			}
+			width = 0
 			side = end.Port.Side
 			end = end.Parent
 		}
@@ -132,7 +138,7 @@ func newCycleLayout(ctx context.Context, g *d2graph.Graph) (*cycleLayout, error)
 				}
 			}
 			if r := l.rings[child.Parent]; r != nil {
-				r.calls = append(r.calls, cycleCall{child, outside, side})
+				r.calls = append(r.calls, cycleCall{child, outside, side, width})
 				contacts++
 			}
 		}
@@ -147,17 +153,20 @@ func newCycleLayout(ctx context.Context, g *d2graph.Graph) (*cycleLayout, error)
 				continue
 			}
 		}
+		src, dst := e.Arrowheads()
+		_, sh := src.Dimensions(e.StrokeWidth())
+		_, dh := dst.Dimensions(e.StrokeWidth())
 		if e.SrcEdge != nil {
-			contact(e.SrcEdge.Src, e.Dst)
-			contact(e.SrcEdge.Dst, e.Dst)
+			contact(e.SrcEdge.Src, e.Dst, 0)
+			contact(e.SrcEdge.Dst, e.Dst, 0)
 		} else {
-			contact(e.Src, e.Dst)
+			contact(e.Src, e.Dst, max(sh, e.StrokeWidth()))
 		}
 		if e.DstEdge != nil {
-			contact(e.DstEdge.Src, e.Src)
-			contact(e.DstEdge.Dst, e.Src)
+			contact(e.DstEdge.Src, e.Src, 0)
+			contact(e.DstEdge.Dst, e.Src, 0)
 		} else {
-			contact(e.Dst, e.Src)
+			contact(e.Dst, e.Src, max(dh, e.StrokeWidth()))
 		}
 		if contacts > limits.MaxEngineRoutePoints {
 			return nil, fmt.Errorf("cycle contact count exceeds limit %d", limits.MaxEngineRoutePoints)
@@ -221,6 +230,7 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 	r.step = 2 * math.Pi / float64(max(n, 1))
 	r.lanes = make(map[[2]*cycleMember]*cycleBundle)
 	gap, spoke, arcSpace := 56., 72., 0.
+	shortest, nearHub := n, n
 	for _, e := range r.links {
 		a, b := r.byNode[e.Src], r.byNode[e.Dst]
 		key := r.pair(e)
@@ -249,30 +259,29 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 			}
 			m.spokeTip = max(m.spokeTip, tip, e.StrokeWidth())
 			w, h := head.Dimensions(e.StrokeWidth())
-			// Distance back from the tip at which the marker reaches
-			// full width. Use the front edge for box-shaped markers.
-			shoulder := 0.
-			switch head {
-			case d2target.TriangleArrowhead, d2target.ArrowArrowhead:
-				shoulder = w
-			case d2target.UnfilledTriangleArrowhead, d2target.LineArrowhead:
-				shoulder = max(0, w-e.StrokeWidth())
-			case d2target.FilledDiamondArrowhead, d2target.DiamondArrowhead, d2target.CircleArrowhead, d2target.FilledCircleArrowhead:
-				shoulder = max(0, (w-e.StrokeWidth())/2)
-			}
+			shoulder := cycleShoulder(head, w, e.StrokeWidth())
 			if m.spokeWidth == 0 || shoulder < m.shoulder {
 				m.shoulder = shoulder
 			}
 			m.spokeWidth = max(m.spokeWidth, h, e.StrokeWidth())
 		} else {
-			a.rimWidth = max(a.rimWidth, srcH, e.StrokeWidth())
-			b.rimWidth = max(b.rimWidth, dstH, e.StrokeWidth())
+			a.reserveMarker(src, e.StrokeWidth())
+			b.reserveMarker(dst, e.StrokeWidth())
 			gap = max(gap, length)
 			arcSpace = max(arcSpace, math.Hypot(float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))/2+8)
 			if (a.index+1)%n == b.index {
 				a.linkedNext = true
 			} else if (b.index+1)%n == a.index {
 				b.linkedNext = true
+			} else if group.size == 1 {
+				j := (b.index - a.index + n) % n
+				a.chords = append(a.chords, j)
+				b.chords = append(b.chords, n-j)
+				span := min(j, n-j)
+				shortest = min(shortest, span)
+				if span*2 != n {
+					nearHub = min(nearHub, n-2*span)
+				}
 			}
 		}
 	}
@@ -304,54 +313,14 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 			m.minTip = width/2 + 3
 			m.grow(2 * m.minTip)
 		}
+		if len(m.chords) > 0 {
+			r.reserveChords(m)
+		}
 		m.measure()
 		largest = max(largest, m.extent)
 	}
 	if r.hub != nil {
-		// Adjacent incoming arrows must fit around the hub, even when
-		// the hub's own label is short. Sparse stars only reserve space
-		// for the endpoints that actually exist.
-		var first, prev *cycleMember
-		for _, m := range r.rim {
-			if m.spokeWidth == 0 {
-				continue
-			}
-			if first == nil {
-				first = m
-			} else {
-				r.reserveSpokes(prev, m)
-			}
-			prev = m
-		}
-		if first != prev {
-			r.reserveSpokes(prev, first)
-		}
-		if loops := r.lanes[[2]*cycleMember{r.hub, r.hub}]; loops != nil {
-			// Fit a hub loop between consecutive spokes. An unconstrained
-			// hub can grow to keep the loop inside the widest free sector.
-			widest, previous := 0, -1
-			if first != nil {
-				previous = first.index
-			}
-			for i := 1; i <= n && first != nil; i++ {
-				j := first.index + i
-				if r.rim[j%n].spokeWidth == 0 {
-					continue
-				}
-				if j-previous > widest {
-					widest = j - previous
-					r.hub.loopAngle = float64(j+previous) * r.step / 2
-				}
-				previous = j
-			}
-			if widest > 0 && widest*2 < n {
-				pitch := math.Sin(float64(widest) * r.step / 2)
-				radius := loops.loopRadius(loops.size - 1)
-				r.hub.grow(2 * ((radius+6)/pitch - radius + 8))
-			}
-		}
-		r.hub.measure()
-		r.hub.extent = max(r.hub.extent, r.hub.minTip) + r.hub.loopSpace
+		r.measureHub()
 	}
 	if n > 1 {
 		chord := 2 * math.Sin(r.step/2)
@@ -362,6 +331,19 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 	}
 	if r.hub != nil && n > 0 {
 		r.radius = max(r.radius, largest+r.hub.extent+spoke)
+	}
+	if shortest != n {
+		// The nearest intervening vertex is one step away from a
+		// chord's endpoint. Its normal distance to the chord is the
+		// product below times R. Bound expansion on a large sparse
+		// ring, where a local detour is preferable.
+		separation := 2 * math.Sin(r.step/2) * math.Sin(float64(shortest-1)*r.step/2)
+		clearance := (largest + 10) / separation
+		if r.hub != nil && nearHub != n {
+			// Keep straight chords outside the hub where possible.
+			clearance = max(clearance, (r.hub.extent+19)/math.Sin(float64(nearHub)*r.step/4))
+		}
+		r.radius = max(r.radius, min(3*r.radius, clearance))
 	}
 	r.radius = math.Ceil(r.radius)
 	body := r.bounds(arcSpace)
@@ -408,6 +390,68 @@ func (r *cycleRing) bounds(arcSpace float64) *geo.Box {
 	return geo.NewBox(geo.NewPoint(0, 0), r.center.X+math.Ceil(right), r.center.Y+math.Ceil(bottom))
 }
 
+func (r *cycleRing) measureHub() {
+	n := len(r.rim)
+	// Adjacent incoming arrows must fit around the hub, even when
+	// the hub's own label is short. Sparse stars only reserve space
+	// for the endpoints that actually exist.
+	widestSpoke := 0.
+	var first, prev *cycleMember
+	for _, m := range r.rim {
+		if m.spokeWidth == 0 {
+			continue
+		}
+		if first == nil {
+			first = m
+		} else {
+			r.reserveSpokes(prev, m)
+		}
+		widestSpoke = max(widestSpoke, m.spokeWidth)
+		prev = m
+	}
+	if first != prev {
+		r.reserveSpokes(prev, first)
+		// A caller can share the gap between two spokes. Reserve
+		// space for all incoming and outgoing terminals before
+		// measuring the hub, while its orientation is still unknown.
+		span := 0.
+		for _, c := range r.calls {
+			if c.child == r.hub.node && c.width > 0 {
+				span += c.width + 3
+			}
+		}
+		if span > 0 {
+			r.hub.grow((span + widestSpoke + 3) / math.Sin(r.step/2))
+		}
+	}
+	if loops := r.lanes[[2]*cycleMember{r.hub, r.hub}]; loops != nil {
+		// Fit a hub loop between consecutive spokes. An unconstrained
+		// hub can grow to keep the loop inside the widest free sector.
+		widest, previous := 0, -1
+		if first != nil {
+			previous = first.index
+		}
+		for i := 1; i <= n && first != nil; i++ {
+			j := first.index + i
+			if r.rim[j%n].spokeWidth == 0 {
+				continue
+			}
+			if j-previous > widest {
+				widest = j - previous
+				r.hub.loopAngle = float64(j+previous) * r.step / 2
+			}
+			previous = j
+		}
+		if widest > 0 && widest*2 < n {
+			pitch := math.Sin(float64(widest) * r.step / 2)
+			radius := loops.loopRadius(loops.size - 1)
+			r.hub.grow(2 * ((radius+6)/pitch - radius + 8))
+		}
+	}
+	r.hub.measure()
+	r.hub.extent = max(r.hub.extent, r.hub.minTip) + r.hub.loopSpace
+}
+
 func (r *cycleRing) reserveSpokes(a, b *cycleMember) {
 	delta := (b.index - a.index + len(r.rim)) % len(r.rim)
 	width := (a.spokeWidth+b.spokeWidth)/2 + 5
@@ -442,6 +486,12 @@ func cycleFitsLabel(o *d2graph.Object, hub bool) bool {
 	// over the annulus occupied by the incoming arrows.
 	if hub {
 		padding = 0
+		if o.Shape.Value == d2target.ShapeCircle || o.Shape.Value == d2target.ShapeOval {
+			// A wide, short caption can fit the ellipse even if it
+			// extends beyond the inscribed rectangle.
+			return math.Hypot((float64(o.LabelDimensions.Width)+o.StrokeWidth())/o.Width,
+				(float64(o.LabelDimensions.Height)+o.StrokeWidth())/o.Height) <= 1
+		}
 	}
 	return box.Width >= float64(o.LabelDimensions.Width)+padding && box.Height >= float64(o.LabelDimensions.Height)+padding
 }

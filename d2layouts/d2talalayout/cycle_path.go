@@ -9,8 +9,17 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-// A path is parameterized by distance. A zero radius denotes a line.
+// A chord may need a different tangent where several links meet.
+type cycleTip struct {
+	axis geo.Point
+	min  float64
+}
+
+// The reference line or arc is parameterized by distance. A crowded
+// chord can use independent departure tangents within its free space.
 type cyclePath struct {
+	tips                         *[2]cycleTip
+	room                         float64
 	origin                       geo.Point
 	axis                         geo.Point
 	radius, start, sweep, length float64
@@ -102,50 +111,89 @@ func (p cyclePath) trim(b *cycleOutline, end bool, head d2target.Arrowhead, stro
 	return high, true
 }
 
+func (p cyclePath) terminal(i int, b *cycleOutline, head d2target.Arrowhead, sw, border float64) (float64, geo.Point, geo.Point, bool) {
+	if p.tips != nil && p.tips[i].axis != (geo.Point{}) {
+		tip := p.tips[i]
+		ray := cyclePath{origin: b.center, axis: tip.axis, length: p.length}
+		outline := *b
+		outline.minTip = max(outline.minTip, tip.min)
+		d, ok := ray.trim(&outline, false, head, sw, border)
+		pt, dir := ray.at(d)
+		if i == 1 {
+			dir.X, dir.Y = -dir.X, -dir.Y
+			d = p.length - d
+		}
+		return d, pt, dir, ok
+	}
+	d, ok := p.trim(b, i == 1, head, sw, border)
+	if i == 1 {
+		d = p.length - d
+	}
+	pt, axis := p.at(d)
+	return d, pt, axis, ok
+}
+
 func (p cyclePath) route(e *d2graph.Edge, src, dst *cycleOutline) bool {
 	sw := e.StrokeWidth()
 	srcStroke, dstStroke := e.EndpointStrokeWidths()
 	a, b := e.Arrowheads()
-	first, ok := p.trim(src, false, a, sw, srcStroke)
+	first, start, from, ok := p.terminal(0, src, a, sw, srcStroke)
 	if !ok {
 		return false
 	}
-	tail, ok := p.trim(dst, true, b, sw, dstStroke)
+	last, finish, to, ok := p.terminal(1, dst, b, sw, dstStroke)
 	if !ok {
 		return false
 	}
-	last := p.length - tail
 	if last-first < 2 {
 		return false
 	}
 
 	c := d2target.Connection{StrokeWidth: sw, SrcArrow: a, DstArrow: b}
 	insets := c.EndpointInsets(srcStroke, dstStroke)
-	start, from := p.at(first)
-	finish, to := p.at(last)
 	// The renderer trims the two endpoints along their tangents. Extend
 	// just those points, so its final cubic endpoints and handles all
 	// describe the same circle (also used for animation and branch taps).
 	startRoute := cycleShift(start, from, -insets[0])
 	endRoute := cycleShift(finish, to, insets[1])
-	e.IsCurve = p.radius > 0
+	e.IsCurve = p.radius > 0 || p.tips != nil
 	if !e.IsCurve {
 		e.Route = []*geo.Point{&startRoute, &endRoute}
 		return true
 	}
-	theta := (last - first) / p.radius
-	// At most 30 degrees per cubic bounds the radial error to < 4e-7 R.
-	n := int(math.Ceil(theta / (math.Pi / 6)))
-	if e.Label.Value != "" {
-		// Keep a join at the midpoint and at least two on either side
-		// so cycleCaptionFractions can try alternatives near crossings.
-		n = max(6, n+n%2)
+	n, handle := 1, (last-first)/3
+	if p.radius == 0 {
+		// A single cubic lies in the convex hull of its control points.
+		// If a handle leaves the clear strip, return to the chord at
+		// its midpoint. The midpoint also anchors inline captions.
+		if e.Label.Value != "" {
+			n, handle = 8, handle/8
+		} else if p.distance(cycleShift(start, from, handle)) > p.room || p.distance(cycleShift(finish, to, -handle)) > p.room {
+			n, handle = 2, handle/2
+		}
+	} else {
+		theta := (last - first) / p.radius
+		// At most 30 degrees per cubic bounds the radial error to < 4e-7 R.
+		n = int(math.Ceil(theta / (math.Pi / 6)))
+		if e.Label.Value != "" {
+			// Keep a join at the midpoint and at least two on either side
+			// so cycleCaptionFractions can try alternatives near crossings.
+			n = max(6, n+n%2)
+			if p.tips != nil {
+				n = max(8, n)
+			}
+		} else if p.tips != nil {
+			n = max(2, n+n%2)
+		}
+		handle = 4 * p.radius / 3 * math.Tan(theta/(4*float64(n)))
 	}
-	handle := 4 * p.radius / 3 * math.Tan(theta/(4*float64(n)))
 	e.Route = make([]*geo.Point, 3*n+1)
 	e.Route[0] = &startRoute
 	for i := 1; i <= n; i++ {
-		next, tangent := p.at(first + (last-first)*float64(i)/float64(n))
+		next, tangent := finish, to
+		if i < n {
+			next, tangent = p.at(first + (last-first)*float64(i)/float64(n))
+		}
 		a, b := cycleShift(start, from, handle), cycleShift(next, tangent, -handle)
 		e.Route[3*i-2], e.Route[3*i-1], e.Route[3*i] = &a, &b, &next
 		start, from = next, tangent
@@ -160,22 +208,19 @@ func (p cyclePath) route(e *d2graph.Edge, src, dst *cycleOutline) bool {
 // Preserve all interior bends, port anchors and indexed junctions.
 func clipProjectedArrows(ctx context.Context, g *d2graph.Graph) error {
 	outlines := make(map[*d2graph.Object]*cycleOutline)
-	inCycle := func(o *d2graph.Object) bool {
-		for ; o != nil; o = o.Parent {
-			if o.IsCycle() {
-				return true
-			}
-		}
-		return false
-	}
 	for _, e := range g.Edges {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if len(e.Route) < 2 || e.IsCurve || e.Src.Parent == e.Dst.Parent && e.Src.Parent.IsCycle() && e.Src.Port == nil && e.Dst.Port == nil {
+		if len(e.Route) < 2 || e.IsCurve {
 			continue
 		}
-		if !inCycle(e.Src) && !inCycle(e.Dst) {
+		// Straight chords and spokes were already trimmed. A blocked
+		// chord can instead have an orthogonal detour via the wire router.
+		if len(e.Route) == 2 && e.Src.Parent == e.Dst.Parent && e.Src.Parent.IsCycle() && e.Src.Port == nil && e.Dst.Port == nil {
+			continue
+		}
+		if !e.Src.InCycle() && !e.Dst.InCycle() {
 			continue
 		}
 		sw := e.StrokeWidth()

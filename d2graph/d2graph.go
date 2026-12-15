@@ -292,6 +292,16 @@ func (obj *Object) IsCycle() bool {
 	return obj != nil && obj.Layout != nil && obj.Layout.Value == d2target.LayoutCycle
 }
 
+// InCycle reports whether a circular scope places this object or any ancestor.
+func (obj *Object) InCycle() bool {
+	for ; obj != nil; obj = obj.Parent {
+		if obj.IsCycle() {
+			return true
+		}
+	}
+	return false
+}
+
 // HasCycles reports whether the board asks for circular placement.
 func (g *Graph) HasCycles() bool {
 	if g == nil {

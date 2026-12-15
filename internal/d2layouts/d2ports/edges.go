@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/internal/xsort"
@@ -151,6 +152,10 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 			routed = append(routed, e)
 		}
 	}
+	var fixedLabels []*geo.Box
+	if cycles && len(p.wires) > 0 {
+		fixedLabels = cycleLabels(routed)
+	}
 	// A square straddles its owner. Price the whole marker, including
 	// the half inside the box when routing between its children.
 	var sockets []*geo.Box
@@ -243,11 +248,22 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 			val(a.Style.StrokeWidth) == val(b.Style.StrokeWidth)
 	}
 	pairSeen := map[[2]*d2graph.Object]int{}
-	for _, e := range p.wires {
+	for i, e := range p.wires {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var obstacles []*geo.Box
+		// Give the next parallel wire room to clear this wire's text.
+		// Choose all final label positions together after routing.
+		if cycles && i > 0 {
+			prev := p.wires[i-1]
+			if prev.Label.Value != "" {
+				if b := p.placeWireLabel(prev, fixedLabels, nil); b != nil {
+					box := paintedCaption(prev, b.TopLeft)
+					fixedLabels = append(fixedLabels, &box)
+				}
+			}
+		}
+		obstacles := slices.Clone(fixedLabels)
 		for _, o := range g.Objects {
 			if o.Port != nil {
 				// A tab straddles its owner's border. The exposed half can
@@ -369,6 +385,10 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 		traceEndpoint(e.Dst, e.Route[n-1], e.Route[n-2])
 		e.IsCurve = false
 		routed = append(routed, e)
+	}
+	if cycles {
+		// Recheck the painted backdrops after all wires have been routed.
+		p.refine = true
 	}
 	return p.placeWireLabels(ctx, g)
 }

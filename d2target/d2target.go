@@ -1476,7 +1476,7 @@ type Connection struct {
 	WrappedLabel         string       `json:"wrappedLabel,omitempty"`
 	MotionClip           *MotionClip  `json:"motionClip,omitempty"`
 	MotionLabel          *MotionLabel `json:"motionLabel,omitempty"`
-	// MotionCorners keeps terminal corners inside short approach segments on a moving wire.
+	// MotionCorners keeps terminal corners inside short approach segments.
 	MotionCorners bool `json:"motionCorners,omitempty"`
 	// MotionTip marks the free end of a partially drawn connection.
 	MotionTip TraceEndpoint `json:"motionTip,omitempty"`

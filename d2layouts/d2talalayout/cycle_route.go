@@ -190,25 +190,7 @@ func (r *cycleRing) connection(a, b *cycleMember, offset, sign float64, index, c
 	if a == r.hub || b == r.hub {
 		return p, true
 	}
-	// A chord can cut across the disk, but must not cut across the hub
-	// or an unrelated child. Bend around the hub on the nearer side;
-	// the standard wire router handles remaining obstructed chords.
-	if r.hub != nil {
-		c := r.hub.node.Center()
-		d := (c.X-p.origin.X)*p.axis.Y - (c.Y-p.origin.Y)*p.axis.X
-		if gap := r.hub.extent + 18 - math.Abs(d); gap > 0 {
-			if math.Abs(d) < 1 {
-				d = 1
-			}
-			p = p.bend(math.Copysign(gap+math.Abs(offset), d))
-		}
-	}
-	for _, m := range r.rim {
-		if m != a && m != b && p.distance(*m.node.Center()) < m.extent+8 {
-			return cyclePath{}, false
-		}
-	}
-	return p, true
+	return r.chord(p, a, b, offset, count)
 }
 
 // A named socket and an ordinary attachment on the same side must not
@@ -261,6 +243,16 @@ func (r *cycleRing) freeSide(pin *d2graph.Object, axis geo.Point) float64 {
 // the obstacle router, which can use another face.
 func (r *cycleRing) avoid(p cyclePath, a, b *d2graph.Object, from, to float64) (cyclePath, bool) {
 	left, right := p.obstruction(a, from), p.obstruction(b, to)
+	// The hub's outside caption is part of its outline. Sliding the
+	// spoke across an adjacent sector can put it on top of another arrow.
+	if r.hub != nil {
+		if left == r.hub.node {
+			left = nil
+		}
+		if right == r.hub.node {
+			right = nil
+		}
+	}
 	if left == nil && right == nil {
 		return p, true
 	}
