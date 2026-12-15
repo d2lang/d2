@@ -363,6 +363,15 @@ layers.*.layers.*: {x}`,
 			},
 		},
 		{
+			name: "double-glob/direct-and-nested-objects",
+			text: `layers: {QuestionBoard: {Question1; box.Question2}; other: {Question3}}
+layers.**.Question*.style.fill: red`,
+			want: map[string]string{
+				"layers.QuestionBoard": "Question1{style{fill:red}} box{Question2{style{fill:red}}}",
+				"layers.other":         "Question3{style{fill:red}}",
+			},
+		},
+		{
 			name: "triple-glob/literal-child",
 			text: `***.api.style.fill: red
 prod.api

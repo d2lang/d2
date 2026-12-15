@@ -119,7 +119,7 @@ func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 	checkGaps := func(obj *d2graph.Object) {
 		for _, gap := range objectGaps(obj) {
 			if !gap.used && c.unusedObjectSetting(gap.value) {
-				c.warnAt("grid-gap-without-grid", gap.value.MapKey.Range, fmt.Sprintf("%s has no effect here. Set grid-columns or grid-rows on this container, or remove %s.", gap.name, gap.name))
+				c.warnAt("grid-gap-without-grid", gap.value.MapKey.Range, fmt.Sprintf("%s has no effect here. Set grid-columns, grid-rows or grid-map on this container, or remove %s.", gap.name, gap.name))
 			}
 		}
 	}

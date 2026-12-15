@@ -18,6 +18,7 @@ func TestGlobWarnings(t *testing.T) {
 		unmatched, partial, wantErr         bool
 	}{
 		{name: "unmatched is opt in", source: miss},
+		{name: "recursive glob matches root", source: "Question1\n**.Question*.style.fill: gold", unmatched: true},
 		{name: "missing shape", source: miss, unmatched: true, code: "unmatched-glob", anchor: "api*", message: `"api*" did not match any shapes`},
 		{name: "contradiction is default", source: contradictory, code: "contradictory-glob-filters", anchor: "!&shape", message: "main.d2:3:3"},
 		{name: "one warning for both", source: contradictory, unmatched: true, code: "contradictory-glob-filters", anchor: "!&shape"},

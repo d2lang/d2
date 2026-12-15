@@ -6,6 +6,26 @@ import (
 	"github.com/d2lang/d2/d2ast"
 )
 
+// Before an object name, ** consumes zero or more containers. Return the
+// last consumed path index and the name to match. Properties such as
+// **.style.fill still apply to each object and never to the scope itself.
+func (m *Map) doubleGlobSuffix(kp *d2ast.KeyPath, i int) (int, d2ast.String) {
+	for i+1 < len(kp.Path) {
+		name := kp.Path[i+1].Unbox()
+		if u, ok := name.(*d2ast.UnquotedString); ok {
+			if d2ast.IsDoubleGlob(u.Pattern) {
+				i++ // Adjacent ** prefixes cover the same paths.
+				continue
+			}
+			if d2ast.IsTripleGlob(u.Pattern) || u.ScalarString() == "_" || d2ast.Keyword(m.fieldName(name, true)) != "" {
+				break
+			}
+		}
+		return i + 1, name
+	}
+	return i, nil
+}
+
 func (m *Map) multiGlob(pattern []string, visit func(*Field) bool) ([]*Field, bool) {
 	var fa []*Field
 	if d2ast.IsDoubleGlob(pattern) {

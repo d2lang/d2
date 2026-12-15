@@ -22,6 +22,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/gridmap"
 	"github.com/d2lang/d2/internal/htmlentity"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -357,6 +358,10 @@ func (c *compiler) validateGridDimensions(g *d2graph.Graph) {
 		if c.stopped() {
 			return
 		}
+		if obj.GridMap != nil {
+			c.validateGridMap(obj)
+			continue
+		}
 		if obj.GridRows == nil || obj.GridColumns == nil {
 			continue
 		}
@@ -601,6 +606,7 @@ type pendingSequenceEdge struct {
 }
 
 type compiler struct {
+	gridMaps            map[*d2ast.BlockString]*gridmap.Map
 	connections         map[string]connectionFamily
 	sequenceEdges       []pendingSequenceEdge
 	sequenceNoteSources map[*d2graph.Object]sequenceNoteSource
@@ -994,6 +1000,9 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 					if d2ast.Keyword(cf.Name) == "" {
 						c.errorf(cf.LastRef().AST(), "%s is an invalid class field, must be reserved keyword", cf.Name.ScalarString())
 					}
+					if d2ast.Keyword(cf.Name) == "grid-map" {
+						c.errorf(cf.LastRef().AST(), "grid-map declares children and cannot appear in a class. Set it on the container instead.")
+					}
 					if d2ast.Keyword(cf.Name) == "class" {
 						c.errorf(cf.LastRef().AST(), `"class" cannot appear within "classes"`)
 					}
@@ -1335,6 +1344,18 @@ func (c *compiler) compileConstraint(scalar d2ast.Scalar) string {
 
 func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object, imageIconStyle *d2graph.Style) {
 	keyword := d2ast.Keyword(f.Name)
+	if keyword == "grid-map" {
+		if attrs != &obj.Attributes {
+			c.errorf(fieldErrorNode(f), "grid-map can only be used on a diagram or container")
+			return
+		}
+		c.compileGridMap(obj, f)
+		return
+	}
+	if attrs.GridMap != nil && (keyword == "grid-rows" || keyword == "grid-columns") {
+		c.errorf(fieldErrorNode(f), mixedGridPlacement)
+		return
+	}
 	if keyword == "shape" && f.Composite != nil {
 		registeredShape := f.Primary() != nil && len(d2target.ShapeOptions(f.Primary().String())) != 0
 		if c.isImplicitField(f) && f.Map() != nil && isKnownShapeOptionMap(f.Map()) &&

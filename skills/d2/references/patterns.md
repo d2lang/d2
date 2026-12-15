@@ -56,6 +56,8 @@ Keep `focal` to 1-2 elements per board. Set `style.fill: transparent` at root wh
 
 A wildcard path selects existing objects. With `prod.api` and `qa.db`, `*.api.style.fill: salmon` colors only `prod.api`. To create an API child under both parents, use `*: {api.style.fill: salmon}`. Filters like `&shape: cylinder` also match properties supplied by classes. An explicit property on the object takes precedence.
 
+Use `**.Question*.class: question` to match names starting with `Question` at the current level and anywhere below it. Use `*.**.Question*` for nested objects only.
+
 Globs apply both backward and forward in a file and are case-insensitive. In D2 v0.12, direct settings take precedence over classes, which take precedence over globs. If you hide `a -> b` with an explicit `style.opacity: 0`, reveal it in a later step with `(a -> b)[0].style.opacity: 1`.
 
 Use `&leaf: true` / `&leaf: false` to separate shapes from containers. A shape whose only children are ports still counts as a leaf.
@@ -111,6 +113,18 @@ The index selects a connection in declaration order, starting at zero. D2 choose
 ## 3. Grids & Legends
 
 Use `grid-columns` / `grid-rows` for **unordered peer catalogs** or to break a wide >3:1 strip. The first key (`grid-columns` vs. `grid-rows`) sets whether cells fill row-by-row or column-by-column. Do not use grids for ordered edge-heavy pipelines.
+
+For explicit placement, use `grid-map` alone. Each line is a row, repeated names span a rectangle, and `_` leaves a hole. D2 infers the dimensions and sizes tracks from their contents. Names declare ordinary children, so labels, styles and edges can refer to them directly. Run `d2 fmt` to align the columns.
+
+```d2
+grid-map: |
+  Web  Mobile  Logs
+  API  API     Logs
+  DB   _       Logs
+|
+Web: Merchant dashboard
+grid-gap: 12
+```
 
 Declare legends with `vars.d2-legend`. Because `a -> b` adds three entries (two shapes + one edge), set `style.opacity: 0` on dummy endpoints when you only want a connection style in the legend:
 

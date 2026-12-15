@@ -847,13 +847,18 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 					attrs.Left.MapKey.SetScalar(mk.Value.ScalarBox())
 					return nil
 				}
+			case "grid-map":
+				if attrs.GridMap != nil && inlined(attrs.GridRows) {
+					attrs.GridRows.MapKey.SetScalar(mk.Value.ScalarBox())
+					return nil
+				}
 			case "grid-rows":
-				if inlined(attrs.GridRows) {
+				if attrs.GridMap == nil && inlined(attrs.GridRows) {
 					attrs.GridRows.MapKey.SetScalar(mk.Value.ScalarBox())
 					return nil
 				}
 			case "grid-columns":
-				if inlined(attrs.GridColumns) {
+				if attrs.GridMap == nil && inlined(attrs.GridColumns) {
 					attrs.GridColumns.MapKey.SetScalar(mk.Value.ScalarBox())
 					return nil
 				}
@@ -1050,7 +1055,9 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 				}
 			}
 		}
-	} else if attrs.Label.MapKey != nil {
+	} else if isWriteableASTKey(baseAST, attrs.Label.MapKey) {
+		// Implicit grid-map cells have no writable key in the source. A
+		// label edit for them must fall through to a new declaration.
 		attrs.Label.MapKey.SetScalar(mk.Value.ScalarBox())
 		return nil
 	}

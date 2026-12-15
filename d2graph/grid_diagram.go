@@ -1,17 +1,21 @@
 package d2graph
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/d2lang/d2/internal/gridmap"
+)
 
 const (
 	// MaxGridDimension bounds each axis of an explicitly dimensioned grid. In
 	// addition to layout work, this limits the coordinate span contributed by
 	// empty cells before output-specific resource limits run.
-	MaxGridDimension = 10_000
+	MaxGridDimension = gridmap.MaxDimension
 	// MaxGridCells bounds the capacity of an explicitly dimensioned grid. Grid
 	// layout retains empty cells so that diagrams can add objects in later boards,
 	// which makes rows*columns the relevant amount of user-controlled work even
 	// when the current board contains few objects.
-	MaxGridCells = 1_000_000
+	MaxGridCells = gridmap.MaxCells
 )
 
 // GridCapacity returns rows*columns when both axes and their product are
@@ -27,6 +31,15 @@ func GridCapacity(rows, columns int) (int, error) {
 		return 0, fmt.Errorf("grid dimensions %d by %d exceed the limit of %d cells", rows, columns, MaxGridCells)
 	}
 	return rows * columns, nil
+}
+
+// GridArea is a rectangular region of a grid-map. Row and Column are
+// zero-based. Rows and Columns include the starting cell.
+type GridArea struct {
+	Row     int `json:"row"`
+	Column  int `json:"column"`
+	Rows    int `json:"rows"`
+	Columns int `json:"columns"`
 }
 
 func (obj *Object) IsGridDiagram() bool {

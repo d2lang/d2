@@ -371,8 +371,11 @@ type Attributes struct {
 	Direction  Scalar   `json:"direction"`
 	Constraint []string `json:"constraint"`
 
-	GridRows    *Scalar `json:"gridRows,omitempty"`
-	GridColumns *Scalar `json:"gridColumns,omitempty"`
+	// GridMap holds explicit cell positions by case-folded child IDVal. Its
+	// dimensions are also stored in GridRows and GridColumns.
+	GridMap     map[string]GridArea `json:"gridMap,omitempty"`
+	GridRows    *Scalar             `json:"gridRows,omitempty"`
+	GridColumns *Scalar             `json:"gridColumns,omitempty"`
 	// GridRowsFirst records declaration order in the merged map when both axes exist.
 	GridRowsFirst *bool   `json:"gridRowsFirst,omitempty"`
 	GridGap       *Scalar `json:"gridGap,omitempty"`
