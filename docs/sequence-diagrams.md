@@ -510,6 +510,11 @@ An event ID names one position in time. For example, declaring
 its own ID, such as `API.done`, to draw both. To deliberately edit the first
 caption, use `API.status.label: Processed`.
 
+You can put `API.status.style.fill: gold` at the top of the file without
+moving the event. The same applies to notes and repeated headers. A
+declaration such as `API.status.shape: diamond` sets the event's position
+even if you add its caption later.
+
 Actors with `shape: class` or `shape: sql-table` retain their ordinary member or
 column syntax. Give a child an explicit shape to create a timeline item instead.
 
@@ -1031,12 +1036,17 @@ accessible name is **Card check** and the separate description reads
 
 A local wait names the participant. For example, `Client -- Client: 2 seconds`
 reads “Client waits 2 seconds.” A wait across participants keeps the neutral
-wording in the card check above.
+wording in the card check above. D2 reads `Waiting for cache` as
+“waits for cache” for a local wait.
+
+If two actors share a label, the description includes their group names
+when available, for example “Database (US East)” and “Database (US West)”.
 
 An explicit decision title such as `Card valid?` is read once before
 the first alternative. An unnamed decision skips the internal frame ID.
 For a branch with multiple actions, the description keeps them under the
-same condition. It preserves expressions such as `User == owners[0]` and
+same condition. It reads `If approved` once and `Else` as “Otherwise”.
+It preserves expressions such as `User == owners[0]` and
 introduces the first shared action after two branches with “After either
 outcome”.
 
