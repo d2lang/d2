@@ -23,7 +23,7 @@ func (s Shape) SequenceDeletePath() []geo.PathCommand {
 	}
 }
 
-// SequenceLabelGap clears a lifeline or activation beneath a caption in diagram coordinates.
+// SequenceLabelGap clears a stroke or activation beneath a caption in diagram coordinates.
 type SequenceLabelGap struct {
 	geo.Box
 	Opacity float64
@@ -39,13 +39,17 @@ func (c *Connection) LabelMasksStroke(paintVisible func(string) bool) bool {
 // SequenceLifelineLabelGaps returns stroke masks keyed by connection index. Keeping
 // the original route intact preserves the phase of its dashes and its animation.
 func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(string) bool) map[int][]SequenceLabelGap {
-	lifelines, _ := d.SequenceLabelGaps(sketch, paintVisible)
+	lifelines, _ := d.sequenceLabelGaps(sketch, paintVisible, false)
 	return lifelines
 }
 
-// SequenceLabelGaps indexes lifelines and activation bars together. Only
-// outside captions on events, repeated headers and notes can cut a bar.
+// SequenceLabelGaps returns gaps in connection strokes and activation bars.
+// Only outside captions on events, repeated headers and notes can cut a bar.
 func (d *Diagram) SequenceLabelGaps(sketch bool, paintVisible func(string) bool) (map[int][]SequenceLabelGap, map[string][]SequenceLabelGap) {
+	return d.sequenceLabelGaps(sketch, paintVisible, true)
+}
+
+func (d *Diagram) sequenceLabelGaps(sketch bool, paintVisible func(string) bool, messages bool) (map[int][]SequenceLabelGap, map[string][]SequenceLabelGap) {
 	if paintVisible == nil {
 		paintVisible = color.PaintVisibleThroughout
 	}
@@ -87,8 +91,12 @@ func (d *Diagram) SequenceLabelGaps(sketch bool, paintVisible func(string) bool)
 		}
 		index(pos.X+w, activation, segment{index: i, top: pos.Y - margin, bottom: pos.Y + h + margin, radius: w + margin})
 	}
+	hasTags := false
 	for i := range d.Connections {
 		c := &d.Connections[i]
+		if messages && c.SequenceRole == "message" && (c.SrcLabel != nil || c.DstLabel != nil) {
+			hasTags = true
+		}
 		if c.SequenceRole != "lifeline" || c.Opacity <= 0 || len(c.Route) != 2 || c.StrokeWidth <= 0 || !paintVisible(c.Stroke) {
 			continue
 		}
@@ -102,7 +110,7 @@ func (d *Diagram) SequenceLabelGaps(sketch bool, paintVisible func(string) bool)
 		}
 		index(a.X, lifeline, segment{index: i, top: math.Min(a.Y, b.Y), bottom: math.Max(a.Y, b.Y), radius: radius})
 	}
-	if len(xs) == 0 {
+	if len(xs) == 0 && !hasTags {
 		return nil, nil
 	}
 	sort.Float64s(xs)
@@ -122,7 +130,8 @@ func (d *Diagram) SequenceLabelGaps(sketch bool, paintVisible func(string) bool)
 	}
 	gaps := make(map[int][]SequenceLabelGap)
 	var activations map[string][]SequenceLabelGap
-	add := func(tl *geo.Point, text *Text, opacity float64, clip *MotionClip, outside label.Position) {
+	var endpoints []endpointGap
+	add := func(tl *geo.Point, text *Text, opacity float64, clip *MotionClip, outside label.Position, endpoint int) {
 		if tl == nil || text.LabelWidth <= 0 || text.LabelHeight <= 0 {
 			return
 		}
@@ -145,6 +154,17 @@ func (d *Diagram) SequenceLabelGaps(sketch bool, paintVisible func(string) bool)
 			}
 		}
 		gap := SequenceLabelGap{Box: *geo.NewBox(geo.NewPoint(left, top), right-left, bottom-top), Opacity: opacity}
+		if endpoint >= 0 && messages {
+			// A clip may cut through the label itself. Test the visible
+			// ink, but keep the same padded mask as the lifeline.
+			x, y := max(tl.X, left), max(tl.Y, top)
+			w := min(tl.X+float64(text.LabelWidth), right) - x
+			h := min(tl.Y+float64(text.LabelHeight), bottom) - y
+			if w > 0 && h > 0 {
+				ink := geo.Box{TopLeft: geo.NewPoint(x, y), Width: w, Height: h}
+				endpoints = append(endpoints, endpointGap{mask: gap, ink: ink, owner: endpoint})
+			}
+		}
 		for _, x := range xs[sort.SearchFloat64s(xs, left-maxRadius):] {
 			if x-maxRadius >= right {
 				break
@@ -194,7 +214,7 @@ func (d *Diagram) SequenceLabelGaps(sketch bool, paintVisible func(string) bool)
 		if position.IsOutside() && (s.SequenceRole == "event" || s.SequenceRole == "repeat" || s.SequenceRole == "note") {
 			outside = position
 		}
-		add(tl, &s.Text, s.Opacity, s.MotionClip, outside)
+		add(tl, &s.Text, s.Opacity, s.MotionClip, outside, -1)
 	}
 	for i := range d.Connections {
 		c := &d.Connections[i]
@@ -207,7 +227,7 @@ func (d *Diagram) SequenceLabelGaps(sketch bool, paintVisible func(string) bool)
 		}
 		if opacity > 0 && c.LabelMasksStroke(paintVisible) {
 			if tl := c.GetLabelTopLeft(); tl != nil {
-				add(geo.NewPoint(math.Round(tl.X), math.Round(tl.Y)), &c.Text, opacity, c.MotionClip, label.Unset)
+				add(geo.NewPoint(math.Round(tl.X), math.Round(tl.Y)), &c.Text, opacity, c.MotionClip, label.Unset, -1)
 			}
 		}
 		for end, t := range []*Text{c.SrcLabel, c.DstLabel} {
@@ -226,9 +246,64 @@ func (d *Diagram) SequenceLabelGaps(sketch bool, paintVisible func(string) bool)
 				((t.LabelFill != "" && paintVisible(t.LabelFill)) ||
 					(t.HasEndpointLabelStroke() && paintVisible(t.LabelStroke)))
 			if textVisible || pillVisible {
-				add(c.GetArrowheadLabelPosition(end == 1), t, labelOpacity, c.MotionClip, label.Unset)
+				add(c.GetArrowheadLabelPosition(end == 1), t, labelOpacity, c.MotionClip, label.Unset, i)
 			}
 		}
 	}
+	if len(endpoints) > 0 {
+		d.clearEndpointStrokes(endpoints, gaps, paintVisible)
+	}
 	return gaps, activations
+}
+
+// A later stroke can run through a label on an earlier arrowhead, even
+// when the background of the label is opaque. Index just the visible
+// labels, so diagrams with ordinary messages need no second scan.
+type endpointGap struct {
+	mask      SequenceLabelGap
+	ink       geo.Box
+	owner     int
+	maxBottom float64
+}
+
+func (d *Diagram) clearEndpointStrokes(tags []endpointGap, gaps map[int][]SequenceLabelGap, paintVisible func(string) bool) {
+	sort.SliceStable(tags, func(i, j int) bool { return tags[i].ink.TopLeft.Y < tags[j].ink.TopLeft.Y })
+	bottom := math.Inf(-1)
+	for i := range tags {
+		tag := &tags[i]
+		bottom = max(bottom, tag.ink.TopLeft.Y+tag.ink.Height)
+		tag.maxBottom = bottom
+	}
+	for i := range d.Connections {
+		c := &d.Connections[i]
+		if c.SequenceRole != "message" || c.Opacity <= 0 || c.StrokeWidth <= 0 || len(c.Route) < 2 || !paintVisible(c.Stroke) {
+			continue
+		}
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for _, p := range c.Route {
+			if p != nil {
+				lo = min(lo, p.Y)
+				hi = max(hi, p.Y)
+			}
+		}
+		first := sort.Search(len(tags), func(j int) bool { return tags[j].maxBottom > lo })
+		for j := first; j < len(tags) && tags[j].ink.TopLeft.Y < hi; j++ {
+			t := &tags[j]
+			if t.owner == i || t.ink.TopLeft.Y+t.ink.Height <= lo {
+				continue
+			}
+			// A self-call can cross the same fading label twice. Apply
+			// its opacity only once to the path.
+			for k := 1; k < len(c.Route); k++ {
+				a, b := c.Route[k-1], c.Route[k]
+				if a == nil || b == nil || t.ink.TopLeft.X >= max(a.X, b.X) || t.ink.TopLeft.X+t.ink.Width <= min(a.X, b.X) {
+					continue
+				}
+				if t.ink.Contains(a) || t.ink.Intersects(geo.Segment{Start: a, End: b}, 0) {
+					gaps[i] = append(gaps[i], t.mask)
+					break
+				}
+			}
+		}
+	}
 }
