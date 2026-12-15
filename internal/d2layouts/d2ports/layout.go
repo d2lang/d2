@@ -89,6 +89,10 @@ type BranchGeometry struct {
 }
 
 func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph, branches BranchLayout) error {
+	return layoutWithBranches(ctx, g, engine, layout, branches, nil)
+}
+
+func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph, branches BranchLayout, taps pipelineTaps) error {
 	p := &plan{
 		at:     make(map[*d2graph.Object]*scope),
 		proxy:  make(map[*d2graph.Object]*d2graph.Object),
@@ -100,13 +104,16 @@ func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 	p.sanitizeNearKeys(g)
 	tala := strings.EqualFold(engine, "tala")
 	p.connect(g, tala && p.fixedPortBoard(g))
-	p.refine = tala && p.canRefine(g)
+	p.refine = taps != nil || tala && p.canRefine(g)
 	for i := len(p.scopes) - 1; i >= 0; i-- {
 		s := p.scopes[i]
 		var stages []*host
 		var face string
 		if p.refine && i == 0 {
-			stages, face = p.pipeline(g, s.graph)
+			stages, face = p.pipeline(g, s.graph, taps)
+			if taps != nil && len(stages) == 0 {
+				return ErrBranchDetour
+			}
 		}
 		var grids []*d2graph.Object
 		var overhangs [][4]float64
@@ -128,7 +135,7 @@ func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 			}
 		}
 		if len(stages) > 0 {
-			p.placePipeline(s.graph, stages, face)
+			p.placePipeline(s.graph, stages, face, taps)
 		}
 		for idx, grid := range grids {
 			ov := overhangs[idx]
