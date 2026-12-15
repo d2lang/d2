@@ -23,8 +23,10 @@ Scalar      = valueString .
 // Inside an EdgeGroup, ")" ends an unquoted endpoint when followed, after any
 // horizontal space, by LF, end of input, or one of ";#{}[]:.".
 EdgeChain   = Endpoint spaces FirstArrow EdgeTargets .
+// An unindexed group declares new connections. A property suffix or an
+// unquoted null, suspend or unsuspend assignment requires an edge index.
 EdgeGroup   = "(" spaces Endpoint spaces Arrow EdgeTargets spaces ")"
-              [ spaces "[" spaces EdgeIndex spaces "]" ] [ spaces "." spaces keyPath ] .
+              [ spaces "[" spaces EdgeIndex spaces "]" [ spaces "." spaces keyPath ] ] .
 EdgeTargets = spaces Endpoint { spaces Arrow spaces Endpoint } .
 // A connection endpoint identifies just one connection between shapes.
 // Wildcards in the referenced paths or arrowheads are forbidden.

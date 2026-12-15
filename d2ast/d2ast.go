@@ -799,13 +799,12 @@ type Key struct {
 	//   x -> y
 	// Edges and EdgeIndex:
 	//   (x -> y)[*]
-	// Edges and EdgeKey:
-	//   (x -> y).label
+	// Edges, EdgeIndex and EdgeKey:
+	//   (x -> y)[0].label
 	// Key and Edges:
 	//   container.(x -> y)
-	// Key, Edges and EdgeKey:
-	//   container.(x -> y -> z).label
-	// Key, Edges, EdgeIndex EdgeKey:
+	// Key, Edges, EdgeIndex and EdgeKey:
+	//   container.(x -> y -> z)[*].label
 	//   container.(x -> y -> z)[4].label
 	Key       *KeyPath   `json:"key,omitempty"`
 	Edges     []*Edge    `json:"edges,omitempty"`

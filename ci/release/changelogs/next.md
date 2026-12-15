@@ -5,6 +5,8 @@
 - A property set directly on a shape or connection takes precedence over a class value, and a class value takes precedence over a glob default, even if the glob appears last. If a diagram relied on a glob to override a class, set the property directly or update the class. [#1766](https://github.com/d2lang/d2/issues/1766)
 - In `shape: sequence-diagram`, the implicit targets `Worker.create` and `Worker.delete` now start and end the actor's lifeline. To keep an ordinary activation, quote the last component (`Worker."create"` or `Worker."delete"`) or declare the span explicitly. The legacy `sequence_diagram` spelling keeps its existing behavior.
 
+- Connection edits now require an index. Use `(a -> b)[0]: null` to delete the first connection or `(a -> b)[*]: null` to delete all matches. The same rule applies to `suspend`, `unsuspend` and dotted properties. Replace `(a -> b).style.stroke: red` with `a -> b: {style.stroke: red}` to declare a new red connection or `(a -> b)[0].style.stroke: red` to recolor the first one.
+
 #### Features 🚀
 
 - Declare a named port with `Payments.charge.shape: port` and connect to it with `Checkout -> Payments.charge`. Multiple wires can share the same point or continue inside the box. Set `shape.side` to pick a face and `shape.marker` to choose a square, a tab or a bare endpoint.
