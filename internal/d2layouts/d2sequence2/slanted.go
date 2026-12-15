@@ -17,10 +17,11 @@ type captionDock struct {
 // and pipelines compares each message with the same set, excluding the
 // marks on its own wire. Query the actual height of each trial caption.
 type flightField struct {
-	marks  []captionObstacle
-	index  verticalIndex
-	own    rowRange
-	layout *diagram
+	marks      []captionObstacle
+	index      verticalIndex
+	own        rowRange
+	layout     *diagram
+	labelsOnly bool
 }
 
 func (f *flightField) window(box bounds) (int, int) {
@@ -35,7 +36,7 @@ func (f *flightField) conflict(box bounds, touching bool) int {
 	lo, hi := f.window(box)
 	for j := lo; j < hi; j++ {
 		m := f.marks[j]
-		if j >= f.own.start && j < f.own.end || box.minX >= m.maxX || m.minX >= box.maxX {
+		if f.labelsOnly && m.stroke || j >= f.own.start && j < f.own.end || box.minX >= m.maxX || m.minX >= box.maxX {
 			continue
 		}
 		b := m.at(box)
@@ -194,6 +195,24 @@ func (d *diagram) clearSlantedCaptions(widen bool) bool {
 		for i, row := range rows {
 			field.own = row
 			adjusted = d.fitFlight(first, i, rows, &field, widen) || adjusted
+		}
+		// Resolve label conflicts only after all lanes have had a
+		// chance to open. An inline mask may interrupt another wire,
+		// but it must not obscure another caption.
+		if !adjusted || !widen {
+			field.labelsOnly = true
+			for i, row := range rows {
+				field.own = row
+				if !straightFlight(d.timeline[first+i].edge, row) {
+					continue
+				}
+				for _, m := range field.marks[row.start+1 : row.end] {
+					if !m.stroke && field.conflict(m.bounds, false) >= 0 {
+						adjusted = d.slideFlight(first+i, &field, rowRange{}) || adjusted
+						break
+					}
+				}
+			}
 		}
 	}
 	if adjusted {

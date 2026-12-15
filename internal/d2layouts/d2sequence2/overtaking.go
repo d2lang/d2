@@ -104,9 +104,6 @@ func (d *diagram) positionOvertakes(ctx context.Context) (bool, error) {
 		}
 		adjusted = it.setFlightCaption(&c) || adjusted
 	}
-	if adjusted {
-		d.reserveRunTop()
-	}
 	return adjusted, nil
 }
 
@@ -204,24 +201,32 @@ func placeFlightCaption(it *item, c *d2target.Connection, field *flightField) bo
 	}
 	// Match the exporter's fraction precision before rounding the mask.
 	fraction := func(offset float64) float64 { return float64(float32(0.5 + (offset+icon)/(v-u))) }
-	for _, below := range []bool{false, true} {
-		pos := label.UnlockedTop
-		if below != (u > v) {
-			pos = label.UnlockedBottom
-		}
-		c.LabelPosition = pos.String()
-		for _, offset := range []float64{0, -free, free, -free / 2, free / 2} {
-			c.LabelPercentage = fraction(offset)
-			if clear() {
-				return true
+	startY := c.SequenceLabelOffsetY
+	outside := func() bool {
+		c.SequenceLabelOffsetY = startY
+		for _, below := range []bool{false, true} {
+			pos := label.UnlockedTop
+			if below != (u > v) {
+				pos = label.UnlockedBottom
 			}
-			if free == 0 {
-				break
+			c.LabelPosition = pos.String()
+			for _, offset := range []float64{0, -free, free, -free / 2, free / 2} {
+				c.LabelPercentage = fraction(offset)
+				if clear() {
+					return true
+				}
+				if free == 0 {
+					break
+				}
 			}
 		}
+		return false
+	}
+	if !field.labelsOnly && outside() {
+		return true
 	}
 	// An inner message may have wires on both sides. An inline mask
-	// is safe only when it clears every other line and arrowhead.
+	// should clear other lines and arrowheads where possible.
 	// For a mixed run the neighbors may sit only a few pixels away.
 	// Probe the interior of the available interval as well as its ends.
 	if icon == 0 && (free != 0 || mixed) {
@@ -267,5 +272,7 @@ func placeFlightCaption(it *item, c *d2target.Connection, field *flightField) bo
 			}
 		}
 	}
-	return false
+	// When stroke clearance is impossible, prefer a mask on the
+	// caption's own wire over a label centered on a neighboring one.
+	return field.labelsOnly && outside()
 }

@@ -127,6 +127,24 @@ Store -> App: Send new request {height: 102; vertical-gap: -36; label.near: outs
 App -> Store: Reply {height: 88; vertical-gap: -79}
 App -> Store: x {height: 260; vertical-gap: -115; style.stroke-width: 6; target-arrowhead: ID}
 Store -> App: Send new request {height: 83}`, []int{8, -12, 1, -3, -36, -79, -115}},
+		{"caption between tight horizontal sends", 0, `shape.numbered: tinted
+App; Relay; Store
+App -> Store: {height: 12; vertical-gap: 41; style.stroke-width: 3}
+App -> Relay: {height: 0; vertical-gap: 26}
+App.in -> Store: Send new request {height: 0; vertical-gap: 7}
+App.in -> Store: Send new request {height: 0; vertical-gap: 11}
+App -> Store: Send new request {height: 17; vertical-gap: 6; style.stroke-width: 3}
+App -> Store: A short note {height: 25; vertical-gap: 30; style.stroke-width: 6}
+App -> Store.out: Send new request {height: 19; vertical-gap: 28}
+Store -> App: A short note {height: 16; style.stroke-width: 7; label.near: outside-bottom-center}`, []int{41, 26, 7, 11, 6, 30, 28}},
+		{"endpoint tags in a mixed run", 0, `shape.numbered: inline
+App; Relay; Store
+App -> Relay: Send new request {height: 8; vertical-gap: 30}
+App.in -> Store: x {height: 15; vertical-gap: 41; target-arrowhead: ID}
+App -> Store: A short note {height: 17; vertical-gap: 25; target-arrowhead: ID}
+App -> Store: Send new request {height: 10; vertical-gap: 8; style.stroke-dash: 3; target-arrowhead: ID}
+App -> Store: Send new request {height: 41; vertical-gap: 24; target-arrowhead: ID}
+Store -> App: Send new request {height: 35}`, []int{30, 41, 25, 8, 24}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, _ := lostMessageLayout(t, tc.src, tc.width)
@@ -231,5 +249,22 @@ App -> Store.out: Reply {height: 16}`)
 	_, reply := flightEnds(edges[2])
 	if p.Y < arrival.Y || p.Y+float64(c.DstLabel.LabelHeight) > reply.Y {
 		t.Fatalf("endpoint tag at %v must fit between arrivals %v and %v", p, arrival, reply)
+	}
+}
+
+func TestPackedReplyClearsActor(t *testing.T) {
+	g := compile(t, `shape.numbered: false
+App; Relay; Store
+Store -> App: {height: 12; vertical-gap: 7; style.stroke-dash: 3}
+Store -> App: A short note {height: 30; vertical-gap: 11; target-arrowhead: ID}
+App -> Store: x {height: 21; vertical-gap: 38; label.near: outside-top-left}
+App -> Store: x {height: 31; vertical-gap: 35}
+App -> Relay: A short note {height: 17; vertical-gap: 7; style.stroke-width: 8}
+Store <- App: x {height: 35; vertical-gap: 36}
+App.in -> Store: Reply {height: 31; style.stroke-width: 2}`)
+	actor := obj(t, g, "Relay")
+	c := d2exporter.ToConnection(messages(g)[1], nil)
+	if p := c.GetLabelTopLeft(); p.Y < actor.TopLeft.Y+actor.Height {
+		t.Fatalf("caption at %v intrudes into header ending at %v", p, actor.TopLeft.Y+actor.Height)
 	}
 }

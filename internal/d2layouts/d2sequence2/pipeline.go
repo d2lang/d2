@@ -93,6 +93,11 @@ func (d *diagram) clearFlights(ctx context.Context, pass int) (bool, error) {
 		d.laneGaps = append(d.laneGaps, laneConstraint{i, j, width + float64(extra)})
 		adjusted = true
 	}
+	if adjusted || moved {
+		// A packed reply can lift an earlier send above the first
+		// message in a run. Keep the actor headers clear as well.
+		d.reserveRunTop()
+	}
 	return adjusted || moved, nil
 }
 
