@@ -234,7 +234,7 @@ func tweenMarkdownStrike(from, to *MarkdownLayout, progress float64) *MarkdownLa
 			edges = append(edges, left, right)
 		}
 	}
-	xsort.Func(edges, func(a, b boundary) int {
+	xsort.SharedFunc(edges, func(a, b boundary) int {
 		return cmp.Or(cmp.Compare(a.y, b.y), cmp.Compare(a.paint, b.paint), cmp.Compare(a.x, b.x))
 	})
 	base := to

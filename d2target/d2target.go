@@ -13,6 +13,7 @@ import (
 	"github.com/d2lang/util-go/go2"
 
 	"github.com/d2lang/d2/d2renderers/d2fonts"
+	"github.com/d2lang/d2/internal/boardpath"
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
@@ -181,8 +182,13 @@ type Diagram struct {
 	Name   string  `json:"name"`
 	Config *Config `json:"config,omitempty"`
 	// See docs on the same field in d2graph to understand what it means.
-	IsFolderOnly   bool                `json:"isFolderOnly"`
-	Description    string              `json:"description,omitempty"`
+	IsFolderOnly bool   `json:"isFolderOnly"`
+	Description  string `json:"description,omitempty"`
+	// SequenceDescription is an SVG fallback, separate from an authored description.
+	SequenceDescription string `json:"sequenceDescription,omitempty"`
+	// SequenceWidth keeps the unscaled column width available to renderers
+	// that add footnotes to a sequence after layout.
+	SequenceWidth  int64               `json:"sequenceWidth,omitempty"`
 	FontFamily     *d2fonts.FontFamily `json:"fontFamily,omitempty"`
 	MonoFontFamily *d2fonts.FontFamily `json:"monoFontFamily,omitempty"`
 
@@ -274,46 +280,9 @@ func (d *Diagram) GetBoard(boardPath []string) *Diagram {
 // ResolveBoard also returns the fully qualified path relative to d. A target
 // may omit board namespaces, while a compiled shape link always includes them.
 func (d *Diagram) ResolveBoard(path []string) (*Diagram, []string) {
-	var resolved []string
-	for len(path) > 0 && !(len(path) == 1 && d.Name == path[0]) {
-		var next *Diagram
-		var kind string
-		consumed := 1
-		switch path[0] {
-		case "layers", "scenarios", "steps":
-			if len(path) < 2 {
-				return nil, nil
-			}
-			next, kind = d.namedChild(path[0], path[1])
-			consumed = 2
-		}
-		if next == nil {
-			next, kind = d.namedChild("", path[0])
-			consumed = 1
-		}
-		if next == nil {
-			return nil, nil
-		}
-		resolved = append(resolved, kind, next.Name)
-		d, path = next, path[consumed:]
-	}
-	return d, resolved
-}
-
-func (d *Diagram) namedChild(kind, name string) (*Diagram, string) {
-	for _, group := range [...]struct {
-		kind   string
-		boards []*Diagram
-	}{{"layers", d.Layers}, {"scenarios", d.Scenarios}, {"steps", d.Steps}} {
-		if kind == "" || kind == group.kind {
-			for _, board := range group.boards {
-				if board.Name == name {
-					return board, group.kind
-				}
-			}
-		}
-	}
-	return nil, ""
+	return boardpath.Resolve(d, path, func(b *Diagram) (string, []*Diagram, []*Diagram, []*Diagram) {
+		return b.Name, b.Layers, b.Scenarios, b.Steps
+	})
 }
 
 func (diagram Diagram) Bytes() ([]byte, error) {
@@ -688,9 +657,15 @@ func (diagram *Diagram) shapeInkBounds(targetShape *Shape) (x1, y1, x2, y2 int) 
 			y1 = go2.Min(y1, tooltipMinY)
 			x2 = go2.Max(x2, tooltipMaxX)
 			y2 = go2.Max(y2, tooltipMaxY)
-		} else {
-			y1 = go2.Min(y1, targetShape.Pos.Y-stroke-16)
-			x2 = go2.Max(x2, targetShape.Pos.X+stroke+targetShape.Width+16)
+		}
+		if tip, link, ok := targetShape.SequenceAppendixCenters(); ok {
+			x1 = min(x1, link.X-AppendixIconRadius)
+			x2 = max(x2, tip.X+AppendixIconRadius)
+			y1 = min(y1, tip.Y-AppendixIconRadius)
+			y2 = max(y2, tip.Y+AppendixIconRadius)
+		} else if targetShape.TooltipPosition == "" {
+			y1 = go2.Min(y1, targetShape.Pos.Y-stroke-AppendixIconRadius)
+			x2 = go2.Max(x2, targetShape.Pos.X+stroke+targetShape.Width+AppendixIconRadius)
 		}
 	}
 	if targetShape.Shadow {
@@ -712,7 +687,7 @@ func (diagram *Diagram) shapeInkBounds(targetShape *Shape) (x1, y1, x2, y2 int) 
 	}
 
 	iconPosition := label.FromString(targetShape.IconPosition)
-	if targetShape.Icon != nil && targetShape.Type != ShapeImage && (iconPosition.IsOutside() || iconPosition.IsBorder()) {
+	if targetShape.Icon != nil && targetShape.Type != ShapeImage && (iconPosition.IsOutside() || iconPosition.IsBorder() || targetShape.HasSequenceTitleIcon()) {
 		box := geo.NewBox(geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), float64(targetShape.Width), float64(targetShape.Height))
 		s := shape.NewShape(DSL_SHAPE_TO_SHAPE_TYPE[targetShape.Type], box)
 		if targetShape.Type == ShapeCloud && targetShape.ContentAspectRatio != nil {
@@ -916,7 +891,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 		}
 	}
 	for _, c := range diagram.Connections {
-		corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
+		corpus.WriteString(SequenceCaption(c.SequenceOrdinal(), c.Label))
 		if c.Annotation != nil {
 			corpus.WriteString(c.Annotation.Label)
 		}
@@ -941,7 +916,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 			corpus.WriteString(s.Label)
 		}
 		for _, c := range diagram.Legend.Connections {
-			corpus.WriteString(NumberedCaption(c.SequenceNumber, c.Label))
+			corpus.WriteString(SequenceCaption(c.SequenceOrdinal(), c.Label))
 		}
 	}
 }
@@ -999,8 +974,12 @@ type Shape struct {
 	PortMarker string `json:"portMarker,omitempty"`
 
 	// SequenceRole preserves the v2 timeline role independently of shape geometry and paint order.
-	SequenceRole string   `json:"sequenceRole,omitempty"`
-	Classes      []string `json:"classes,omitempty"`
+	SequenceRole string `json:"sequenceRole,omitempty"`
+	// SequenceRepeatOf identifies the participant whose footnotes a repeated header shares.
+	SequenceRepeatOf     string   `json:"sequenceRepeatOf,omitempty"`
+	SequenceAppendixLeft bool     `json:"sequenceAppendixLeft,omitempty"`
+	WrappedLabel         string   `json:"wrappedLabel,omitempty"`
+	Classes              []string `json:"classes,omitempty"`
 
 	// MotionOffset preserves the fractional translation of a sampled shape. Pos
 	// remains the integer coordinate used by layout and static render targets.
@@ -1151,6 +1130,9 @@ func (s *Shape) LabelBox(position label.Position, outline shape.Shape) *geo.Box 
 // Syntax-highlighted code blocks stay in the shape's main inner box because
 // they paint a full shape-sized background frame from box.TopLeft.
 func (s *Shape) InsideLabelBox(outline shape.Shape, position label.Position) *geo.Box {
+	if s.SequenceRole == "note" && s.Type == ShapePage {
+		return shape.PageNoteLabelBox(outline, position, float64(s.LabelWidth), float64(s.LabelHeight))
+	}
 	if s.Language != "" && s.Language != "latex" && s.Language != "markdown" {
 		return outline.GetInnerBox()
 	}
@@ -1170,6 +1152,12 @@ func (s *Shape) LabelTopLeft(position label.Position, box *geo.Box) *geo.Point {
 	}
 	if b := s.MotionLabelBox; b != nil {
 		box = s.InsideLabelBox(s.geometry(b.Point, b.Width, b.Height), position)
+	}
+	// Anchor the title and its icon together, then return the start of the text.
+	if s.HasSequenceTitleIcon() {
+		pt := position.GetPointOnBox(box, label.PADDING, float64(s.LabelWidth)+SequenceTitleIconWidth, float64(s.LabelHeight))
+		pt.X += SequenceTitleIconWidth
+		return pt
 	}
 	return position.GetPointOnBox(box, label.PADDING, float64(s.LabelWidth), float64(s.LabelHeight))
 }
@@ -1344,6 +1332,14 @@ func (t *MarkdownStrikeTransition) PlainRules(left, baseline, width, fontSize fl
 	}
 }
 
+// VisualLabel returns a plain note's layout breaks while Label retains the authored text.
+func (s *Shape) VisualLabel() string {
+	if s.WrappedLabel != "" && s.Label != "" && s.Language == "" && s.SequenceRole == "note" {
+		return s.WrappedLabel
+	}
+	return s.Label
+}
+
 type Text struct {
 	Label      string `json:"label"`
 	FontSize   int    `json:"fontSize"`
@@ -1471,13 +1467,18 @@ type ConnectionIconAnimation struct {
 type Connection struct {
 	ID string `json:"id"`
 
-	SequenceNumber      int          `json:"sequenceNumber,omitempty"`
-	SequenceNumberStyle string       `json:"sequenceNumberStyle,omitempty"`
-	SequenceNumberWidth int          `json:"sequenceNumberWidth,omitempty"`
-	SequenceRole        string       `json:"sequenceRole,omitempty"`
-	WrappedLabel        string       `json:"wrappedLabel,omitempty"`
-	MotionClip          *MotionClip  `json:"motionClip,omitempty"`
-	MotionLabel         *MotionLabel `json:"motionLabel,omitempty"`
+	SequenceNumber       int    `json:"sequenceNumber,omitempty"`
+	SequenceNumberText   string `json:"sequenceNumberText,omitempty"`
+	SequenceNumberStyle  string `json:"sequenceNumberStyle,omitempty"`
+	SequenceNumberWidth  int    `json:"sequenceNumberWidth,omitempty"`
+	SequenceRole         string `json:"sequenceRole,omitempty"`
+	SequenceLost         bool   `json:"sequenceLost,omitempty"`
+	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
+	SequenceLabelOffsetY float64      `json:"sequenceLabelOffsetY,omitempty"`
+	WrappedLabel         string       `json:"wrappedLabel,omitempty"`
+	MotionClip           *MotionClip  `json:"motionClip,omitempty"`
+	MotionLabel          *MotionLabel `json:"motionLabel,omitempty"`
 	// MotionCorners keeps terminal corners inside short approach segments on a moving wire.
 	MotionCorners bool `json:"motionCorners,omitempty"`
 	// MotionTip marks the free end of a partially drawn connection.
@@ -1487,9 +1488,13 @@ type Connection struct {
 
 	Classes []string `json:"classes,omitempty"`
 
-	Src      string    `json:"src"`
-	SrcArrow Arrowhead `json:"srcArrow"`
-	SrcLabel *Text     `json:"srcLabel,omitempty"`
+	// When set, the corresponding ID names another connection. The route
+	// already ends on its painted path so no synthetic shape is exported.
+	SrcIsConnection bool      `json:"srcIsConnection,omitempty"`
+	DstIsConnection bool      `json:"dstIsConnection,omitempty"`
+	Src             string    `json:"src"`
+	SrcArrow        Arrowhead `json:"srcArrow"`
+	SrcLabel        *Text     `json:"srcLabel,omitempty"`
 
 	Dst      string    `json:"dst"`
 	DstArrow Arrowhead `json:"dstArrow"`
@@ -1540,10 +1545,14 @@ const SequenceNumberGap = 4
 
 // NumberedCaption formats an ordinal for plain text renderers without changing the authored label.
 func NumberedCaption(number int, label string) string {
-	if number <= 0 {
+	return SequenceCaption(SequenceOrdinal(number, ""), label)
+}
+
+// SequenceCaption combines a display ordinal with its plain text message.
+func SequenceCaption(n, label string) string {
+	if n == "" {
 		return label
 	}
-	n := strconv.Itoa(number)
 	if label == "" {
 		return n
 	}
@@ -1553,7 +1562,7 @@ func NumberedCaption(number int, label string) string {
 // PlainCaption inserts a message number and uses layout line breaks without
 // changing the authored Label exposed in the render target.
 func (c Connection) PlainCaption() string {
-	return NumberedCaption(c.SequenceNumber, c.displayLabel())
+	return SequenceCaption(c.SequenceOrdinal(), c.displayLabel())
 }
 
 func (c *Connection) displayLabel() string {
@@ -1570,7 +1579,7 @@ func (c Connection) RichNumber() string {
 	if c.SequenceNumber <= 0 || c.Language == "" || IsSequenceBadge(c.SequenceNumberStyle) {
 		return ""
 	}
-	return strconv.Itoa(c.SequenceNumber) + "."
+	return c.SequenceOrdinal() + "."
 }
 
 const ConnectionIconTriangle = "triangle"
@@ -1605,7 +1614,7 @@ func (c *Connection) GetIconPosition() *geo.Point {
 	point, _ := label.FromString(c.IconPosition).GetPointOnRoute(
 		c.Route,
 		c.StrokeWidth,
-		-1,
+		c.LabelPercentage,
 		size,
 		size,
 	)
@@ -1671,7 +1680,11 @@ func (icon MovingIconFootprint) connectionLabelTopLeft(c *Connection) *geo.Point
 	if p := c.MotionLabel; p != nil {
 		return geo.NewPoint(float64(p.X), float64(p.Y))
 	}
-	return icon.LabelTopLeft(c, label.FromString(c.LabelPosition), c.LabelPercentage, float64(c.LabelWidth), float64(c.LabelHeight), nil)
+	p := icon.LabelTopLeft(c, label.FromString(c.LabelPosition), c.LabelPercentage, float64(c.LabelWidth), float64(c.LabelHeight), nil)
+	if p != nil {
+		p.Y += c.SequenceLabelOffsetY
+	}
+	return p
 }
 
 func (c Connection) GetZIndex() int {
@@ -1773,6 +1786,25 @@ func ToArrowhead(arrowheadType string, filled *bool) Arrowhead {
 		}
 		return DefaultArrowhead
 	}
+}
+
+// ProjectedBounds projects the arrowhead onto both axes using the direction
+// of its final leg. Layout and native link regions use the same tip geometry.
+func (head Arrowhead) ProjectedBounds(a, b *geo.Point, stroke float64) (lo, hi geo.Point, ok bool) {
+	w, h := head.Dimensions(stroke)
+	if w == 0 && h == 0 {
+		return lo, hi, false
+	}
+	length := math.Hypot(b.X-a.X, b.Y-a.Y)
+	if length == 0 {
+		return lo, hi, false
+	}
+	dx, dy := (b.X-a.X)/length, (b.Y-a.Y)/length
+	x, y := b.X-dx*w, b.Y-dy*w
+	rx, ry := math.Abs(dy)*h/2, math.Abs(dx)*h/2
+	lo = geo.Point{X: min(b.X, x) - rx, Y: min(b.Y, y) - ry}
+	hi = geo.Point{X: max(b.X, x) + rx, Y: max(b.Y, y) + ry}
+	return lo, hi, true
 }
 
 func (arrowhead Arrowhead) Dimensions(strokeWidth float64) (width, height float64) {
@@ -2048,6 +2080,18 @@ func (s *Shape) OuterLabelBox(box *geo.Box) *geo.Box {
 
 // IconBounds returns the rendered icon rectangle for a shape with an icon.
 func (s *Shape) IconBounds(outline shape.Shape) *geo.Box {
+	if s.HasSequenceTitleIcon() {
+		const size = SequenceTitleIconSize
+		if s.Label == "" {
+			pt := label.InsideTopCenter.GetPointOnBox(outline.GetBox(), label.PADDING, size, size)
+			return geo.NewBox(pt, size, size)
+		}
+		pos := label.FromString(s.LabelPosition)
+		pt := s.LabelTopLeft(pos, s.LabelBox(pos, outline))
+		pt.X -= SequenceTitleIconWidth
+		pt.Y += (float64(s.LabelHeight) - size) / 2
+		return geo.NewBox(pt, size, size)
+	}
 	position := label.FromString(s.IconPosition)
 	var box *geo.Box
 	if position.IsOutside() {

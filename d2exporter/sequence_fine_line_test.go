@@ -1,14 +1,91 @@
 package d2exporter_test
 
 import (
+	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/color"
 )
+
+func TestSequenceActorThemes(t *testing.T) {
+	for _, theme := range slices.Concat(d2themescatalog.LightCatalog, d2themescatalog.DarkCatalog) {
+		t.Run(theme.Name, func(t *testing.T) {
+			config := "vars.d2-config.theme: " + strconv.FormatInt(theme.ID, 10) + "\n"
+			d, err := compile(t.Context(), config+`shape: sequence-diagram {mirrored: true}
+a: Service
+b: Service
+c: Service
+a -> b.work: Start
+b.hold: Hold {shape: page}
+c.hold: {shape: page}
+b.work -> a: Done
+`)
+			require.NoError(t, err)
+			// A span or a shared note on the timeline must leave the header alone.
+			headers := map[string]d2target.Shape{}
+			for _, s := range d.Shapes {
+				if s.SequenceRole == "actor" {
+					id := s.ID
+					s.ID, s.Pos = "", d2target.Point{}
+					headers[id] = s
+				}
+			}
+			require.Len(t, headers, 3)
+			require.Equal(t, headers["a"], headers["b"])
+			require.Equal(t, headers["a"], headers["c"])
+			lines := 0
+			for _, c := range d.Connections {
+				if c.SequenceRole == "lifeline" {
+					require.NotEqual(t, theme.Colors.Neutrals.N7, d2themes.ResolveThemeColor(theme, c.Stroke))
+					lines++
+				}
+			}
+			require.Equal(t, 5, lines)
+		})
+	}
+}
+
+func TestSequenceC4MessageStyles(t *testing.T) {
+	d, err := compile(t.Context(), `vars.d2-config.theme: 303
+shape: sequence-diagram
+a.style: {stroke: green; stroke-dash: 4}
+a -> b: Call
+b -> a: Reply {style.stroke-dash: 3}
+a -- b: Wait
+`)
+	require.NoError(t, err)
+	edges := map[string]d2target.Connection{}
+	for _, c := range d.Connections {
+		if c.SequenceRole == "lifeline" {
+			edges[c.Src] = c
+		} else {
+			edges[c.Label] = c
+		}
+	}
+	require.Equal(t, "green", edges["a"].Stroke)
+	require.Equal(t, 4., edges["a"].StrokeDash)
+	require.Equal(t, color.N5, edges["b"].Stroke)
+	require.Equal(t, 1., edges["b"].Opacity)
+	call, reply := edges["Call"], edges["Reply"]
+	require.Zero(t, call.StrokeDash)
+	require.NotNil(t, call.SequenceBadge())
+	require.Zero(t, call.SequenceBadge().StrokeWidth)
+	require.Equal(t, 3., reply.StrokeDash)
+	require.NotNil(t, reply.SequenceBadge())
+	require.Positive(t, reply.SequenceBadge().StrokeWidth)
+	require.Equal(t, 2., edges["Wait"].StrokeDash)
+
+	ordinary, err := compile(t.Context(), "vars.d2-config.theme: 303\na -> b")
+	require.NoError(t, err)
+	require.Equal(t, 5., ordinary.Connections[0].StrokeDash)
+}
 
 func TestSequenceMessageInk(t *testing.T) {
 	d, err := compile(t.Context(), `shape: sequence-diagram

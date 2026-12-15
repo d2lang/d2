@@ -9,6 +9,7 @@ import (
 
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
@@ -54,7 +55,7 @@ func (b *builder) compileLinkRegions() error {
 			b.appendixStringBytes = startAppendixBytes
 		}
 	}()
-	for index, targetShape := range b.diagram.Shapes {
+	for _, targetShape := range b.diagram.Shapes {
 		if err := b.ctx.Err(); err != nil {
 			return err
 		}
@@ -66,16 +67,24 @@ func (b *builder) compileLinkRegions() error {
 		if err != nil {
 			return err
 		}
+		if targetShape.IsHiddenSequenceShape() {
+			continue
+		}
 		if err := b.addLinkRegion(object, region); err != nil {
 			return err
 		}
-		if err := b.addAppendixItem(fmt.Sprintf("shape[%d] %q", index, targetShape.ID), "tooltip", targetShape.Tooltip); err != nil {
-			return err
-		}
-		// appendixIconNumbers numbers a link badge for every shape Link, so list
-		// every one, falling back to the Link when PrettyLink is empty.
-		if err := b.addAppendixItem(fmt.Sprintf("shape[%d] %q", index, targetShape.ID), "prettyLink", targetShape.AppendixLinkText()); err != nil {
-			return err
+	}
+	if b.options.Appendix {
+		plan := appendixplan.New(b.diagram.Shapes)
+		b.appendixMarkers = plan.Markers
+		for _, row := range plan.Rows {
+			field := "prettyLink"
+			if row.Tooltip {
+				field = "tooltip"
+			}
+			if err := b.addAppendixItem(fmt.Sprintf("shape[%d] %q", row.Shape, b.diagram.Shapes[row.Shape].ID), field, row.Text, nil); err != nil {
+				return err
+			}
 		}
 	}
 	for index, connection := range b.diagram.Connections {
@@ -90,13 +99,16 @@ func (b *builder) compileLinkRegions() error {
 		if err != nil {
 			return err
 		}
+		if connection.IsHiddenSequenceConnection() {
+			continue
+		}
 		if err := b.addLinkRegion(object, region); err != nil {
 			return err
 		}
-		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "tooltip", connection.Tooltip); err != nil {
+		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "tooltip", connection.Tooltip, &connection); err != nil {
 			return err
 		}
-		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "prettyLink", connection.PrettyLink); err != nil {
+		if err := b.addAppendixItem(fmt.Sprintf("connection[%d] %q", index, connection.ID), "prettyLink", connection.PrettyLink, &connection); err != nil {
 			return err
 		}
 	}
@@ -141,20 +153,42 @@ func (b *builder) connectionLinkRegion(object string, connection d2target.Connec
 	if err := validateLinkTooltipSecurity(object, connection.Link, connection.Tooltip); err != nil {
 		return d2scene.LinkRegion{}, err
 	}
+	urlValue, target := linkDestination(connection.Link)
+	region := d2scene.LinkRegion{URL: urlValue, Tooltip: connection.Tooltip, Target: target}
+	if connection.SequenceRole == "message" && !connection.HasLabel() {
+		// An unnumbered message or a wait can have a visible icon
+		// without any label. Use the icon itself as the target.
+		if p := connection.GetIconPosition(); p != nil {
+			size := float64(connection.IconSize())
+			region.Box = d2scene.Box{X: p.X, Y: p.Y, Width: size, Height: size}
+			return region, nil
+		}
+		// A single rectangular annotation must not include the empty
+		// area inside a loop or under a slanted message. Use its tip.
+		r := connection.Route
+		a, z, head := r[len(r)-2], r[len(r)-1], connection.DstArrow
+		if head == d2target.NoArrowhead {
+			a, z, head = r[1], r[0], connection.SrcArrow
+		}
+		if lo, hi, ok := head.ProjectedBounds(a, z, connection.StrokeWidth); ok {
+			region.Box = d2scene.Box{X: lo.X, Y: lo.Y, Width: hi.X - lo.X, Height: hi.Y - lo.Y}
+		} else if len(r) == 2 && a.Y == z.Y {
+			// A plain wait is itself a horizontal rule.
+			region.Box = d2scene.Box{X: min(a.X, z.X), Y: a.Y - connection.StrokeWidth/2, Width: math.Abs(a.X - z.X), Height: connection.StrokeWidth}
+		} else {
+			return d2scene.LinkRegion{}, unsupported(object, "link/tooltip metadata without a visible message mark")
+		}
+		return region, nil
+	}
 	topLeft := connection.GetLabelTopLeft()
 	if topLeft == nil {
 		return d2scene.LinkRegion{}, invalidField(object, "labelPosition", connection.LabelPosition, "does not resolve to a finite metadata hit region")
 	}
-	urlValue, target := linkDestination(connection.Link)
-	return d2scene.LinkRegion{
-		// Only the rounded connection-label box is interactive; the route, arrows,
-		// endpoint labels, and icon are not.
-		Box: d2scene.Box{
-			X: math.Round(topLeft.X), Y: math.Round(topLeft.Y),
-			Width: float64(connection.LabelWidth), Height: float64(connection.LabelHeight),
-		},
-		URL: urlValue, Tooltip: connection.Tooltip, Target: target,
-	}, nil
+	region.Box = d2scene.Box{
+		X: math.Round(topLeft.X), Y: math.Round(topLeft.Y),
+		Width: float64(connection.LabelWidth), Height: float64(connection.LabelHeight),
+	}
+	return region, nil
 }
 
 func validateLinkTooltipSecurity(object, link, tooltip string) error {

@@ -7,6 +7,12 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+const (
+	terminalGap        = 28
+	terminalHorizontal = 96
+	terminalVertical   = 76
+)
+
 // Placement engines see only the owning boxes. Realign freely movable
 // neighbors with their actual sockets, preserving order for shared ports.
 // Commit the group together so two neighbors can exchange places.
@@ -14,10 +20,53 @@ func (p *plan) align(g *d2graph.Graph) {
 	if g.Root.IsGridDiagram() {
 		return
 	}
-	degree := map[*d2graph.Object]int{}
+	// A branch contributes a host endpoint to pin.outside to estimate
+	// the side. Moving that endpoint would detach its already routed
+	// host. Only move a node whose sole connection runs to this pin.
+	solePeer := map[*d2graph.Object]*d2graph.Object{}
+	record := func(node, peer *d2graph.Object) {
+		if _, seen := solePeer[node]; seen {
+			peer = nil
+		}
+		solePeer[node] = peer
+	}
 	for _, e := range g.Edges {
-		degree[e.Src]++
-		degree[e.Dst]++
+		record(e.Src, e.Dst)
+		record(e.Dst, e.Src)
+	}
+	if p.refine {
+		p.solePeer = solePeer
+	}
+	nearTarget := map[*d2graph.Object]*d2graph.Object{}
+	for _, child := range g.Root.ChildrenArray {
+		if child.NearKey == nil {
+			continue
+		}
+		if target, ok := g.Root.HasChild(d2graph.Key(child.NearKey)); ok && target != nil && target.Parent == g.Root {
+			nearTarget[child] = target
+		}
+	}
+	collectNearDeps := func(root *d2graph.Object) ([]*d2graph.Object, bool) {
+		if len(nearTarget) == 0 {
+			return nil, true
+		}
+		var deps []*d2graph.Object
+		inSet := map[*d2graph.Object]bool{root: true}
+		for changed := true; changed; {
+			changed = false
+			for _, child := range g.Root.ChildrenArray {
+				if inSet[child] || !inSet[nearTarget[child]] {
+					continue
+				}
+				if _, connected := solePeer[child]; connected || child.Top != nil || child.Left != nil || len(child.ChildrenArray) > 0 {
+					return nil, false
+				}
+				inSet[child] = true
+				deps = append(deps, child)
+				changed = true
+			}
+		}
+		return deps, true
 	}
 	for _, o := range g.Root.ChildrenArray {
 		h := p.owners[o]
@@ -25,55 +74,75 @@ func (p *plan) align(g *d2graph.Graph) {
 			continue
 		}
 		moves := map[*d2graph.Object]*geo.Box{}
+		rigidGroup := map[*d2graph.Object]*d2graph.Object{}
 		for _, side := range sides {
 			prev := math.Inf(-1)
 			for _, pin := range h.sides[side] {
 				var peers []*d2graph.Object
 				var span float64
-				const gap = 28
 				for _, peer := range pin.outside {
-					if peer.Parent != g.Root || degree[peer] != 1 || peer.Port != nil || len(peer.ChildrenArray) > 0 || peer.NearKey != nil || peer.Top != nil || peer.Left != nil {
+					if peer.Parent != g.Root || solePeer[peer] != pin.node || peer.Port != nil || len(peer.ChildrenArray) > 0 || peer.NearKey != nil || peer.Top != nil || peer.Left != nil {
+						continue
+					}
+					if _, ok := collectNearDeps(peer); !ok {
 						continue
 					}
 					peers = append(peers, peer)
 					if lateral(side) {
-						span += peer.Height + gap
+						span += peer.Height + terminalGap
 					} else {
-						span += peer.Width + gap
+						span += peer.Width + terminalGap
 					}
 				}
 				if len(peers) == 0 {
 					continue
 				}
 				pt := boundary(pin.node.Box, side)
-				next := pt.X - (span-gap)/2
+				next := pt.X - (span-terminalGap)/2
 				if lateral(side) {
-					next = pt.Y - (span-gap)/2
+					next = pt.Y - (span-terminalGap)/2
 				}
 				next = max(next, prev)
 				for _, peer := range peers {
 					box := peer.Box.Copy()
 					switch side {
 					case "left":
-						box.TopLeft = geo.NewPoint(pt.X-96-box.Width, next)
+						box.TopLeft = geo.NewPoint(pt.X-terminalHorizontal-box.Width, next)
 					case "right":
-						box.TopLeft = geo.NewPoint(pt.X+96, next)
+						box.TopLeft = geo.NewPoint(pt.X+terminalHorizontal, next)
 					case "top":
-						box.TopLeft = geo.NewPoint(next, pt.Y-76-box.Height)
+						box.TopLeft = geo.NewPoint(next, pt.Y-terminalVertical-box.Height)
 					case "bottom":
-						box.TopLeft = geo.NewPoint(next, pt.Y+76)
+						box.TopLeft = geo.NewPoint(next, pt.Y+terminalVertical)
 					}
 					if lateral(side) {
-						next += box.Height + gap
+						next += box.Height + terminalGap
 					} else {
-						next += box.Width + gap
+						next += box.Width + terminalGap
 					}
 					moves[peer] = box
+					dx := box.TopLeft.X - peer.TopLeft.X
+					dy := box.TopLeft.Y - peer.TopLeft.Y
+					if dx != 0 || dy != 0 {
+						if deps, ok := collectNearDeps(peer); ok && len(deps) > 0 {
+							rigidGroup[peer] = peer
+							for _, dep := range deps {
+								depBox := dep.Box.Copy()
+								depBox.TopLeft.X += dx
+								depBox.TopLeft.Y += dy
+								moves[dep] = depBox
+								rigidGroup[dep] = peer
+							}
+						}
+					}
 				}
 				prev = next
 			}
 		}
-		if clearOfNeighbors(moves, g.Root.ChildrenArray) {
+		if p.refine && len(moves) > 0 && h.balanceTerminals(moves, g.Root.ChildrenArray) {
+			continue
+		}
+		if clearOfNeighbors(moves, rigidGroup, g.Root.ChildrenArray) {
 			for peer, b := range moves {
 				peer.Box = b
 			}
@@ -81,11 +150,14 @@ func (p *plan) align(g *d2graph.Graph) {
 	}
 }
 
-func clearOfNeighbors(moves map[*d2graph.Object]*geo.Box, others []*d2graph.Object) bool {
+func clearOfNeighbors(moves map[*d2graph.Object]*geo.Box, rigidGroup map[*d2graph.Object]*d2graph.Object, others []*d2graph.Object) bool {
 	const margin = 12
 	for peer, b := range moves {
 		for _, other := range others {
 			if peer == other {
+				continue
+			}
+			if g := rigidGroup[peer]; g != nil && g == rigidGroup[other] {
 				continue
 			}
 			c := other.Box

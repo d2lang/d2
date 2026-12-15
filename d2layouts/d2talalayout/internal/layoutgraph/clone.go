@@ -415,6 +415,7 @@ func (state *graphCloneState) copyEdge(source *Edge) (*Edge, error) {
 	cloned.TargetArrowheadLabel = copyLabelRecord(source.TargetArrowheadLabel)
 	cloned.MinWidth = source.MinWidth
 	cloned.MinHeight = source.MinHeight
+	cloned.JunctionSpan = source.JunctionSpan
 	cloned.Label = copyLabelRecord(source.Label)
 	cloned.LabelPercentage = source.LabelPercentage
 	cloned.FromTableColumnIndex = cloneValue(source.FromTableColumnIndex)

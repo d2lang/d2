@@ -404,6 +404,63 @@ a.note: At import {shape: page}`)},
 	require.Negative(t, slices.Compare(sequenceObject(t, g, "a.note").SequenceOrder, labels["After"].SequenceOrder))
 }
 
+func TestSequenceV2DirectImportOrder(t *testing.T) {
+	t.Parallel()
+	const frame = `shape: edge-group
+Client: Default
+Client -> API: Upload
+API -> Client: Timeout`
+	files := fstest.MapFS{
+		"template.d2": {Data: []byte(frame)},
+		"library.d2":  {Data: []byte("attempt: {" + frame + "}")},
+	}
+	for _, imp := range []string{"@template", "@library.attempt"} {
+		t.Run(imp, func(t *testing.T) {
+			src := `shape: sequence-diagram
+Client: Mobile
+Observer
+First: ` + imp + `
+Client -> API: Check status
+Second: ` + imp + `
+Second.(API -> Client)[0].label: Stored`
+			g, _, err := d2compiler.Compile("root.d2", strings.NewReader(src), &d2compiler.CompileOptions{FS: files})
+			require.NoError(t, err)
+			var ordered []string
+			for i, item := range d2graph.SequenceTimeline(g.Edges, nil, nil, nil) {
+				require.Equal(t, i+1, item.Edge.SequenceNumber)
+				ordered = append(ordered, item.Edge.Label.Value)
+			}
+			require.Equal(t, []string{"Upload", "Timeout", "Check status", "Upload", "Stored"}, ordered)
+			// The local declaration still fixes both the label and lane.
+			client := sequenceObject(t, g, "Client")
+			require.Equal(t, "Mobile", client.Label.Value)
+			require.Negative(t, slices.Compare(client.SequenceOrder, sequenceObject(t, g, "Observer").SequenceOrder))
+		})
+	}
+}
+
+func TestSequenceV2NestedDirectImportOrder(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"outer.d2": {Data: []byte(`shape: edge-group
+a -> b: Begin
+inner: @nested
+b -> a: End`)},
+		"nested.d2": {Data: []byte(`shape: edge-group
+a.note: At import {shape: page}
+a -> b: Work`)},
+	}
+	g, _, err := d2compiler.Compile("root.d2", strings.NewReader("shape: sequence-diagram\nouter: @outer"), &d2compiler.CompileOptions{FS: files})
+	require.NoError(t, err)
+	note := sequenceObject(t, g, "a.note")
+	rows := d2graph.SequenceTimeline(g.Edges, []*d2graph.Object{note}, nil, nil)
+	require.Len(t, rows, 4)
+	require.Same(t, note, rows[1].Object)
+	require.Equal(t, "Begin", rows[0].Edge.Label.Value)
+	require.Equal(t, "Work", rows[2].Edge.Label.Value)
+	require.Equal(t, "End", rows[3].Edge.Label.Value)
+}
+
 func TestSequenceV2ImportedAttributeOrder(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{
@@ -648,4 +705,83 @@ func TestSequenceNestedFrameDeletionKeepsActor(t *testing.T) {
 		require.Equal(t, "diamond", sequenceObject(t, g, "a").Shape.Value)
 		require.Len(t, g.Edges, 1)
 	}
+}
+
+func TestSequenceSharedNoteImport(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"hold.d2": {Data: []byte(`shape: edge-group
+shop.expiry: Hold {shape: page}
+bank.expiry: {shape: page}
+ledger.expiry: {class: receipt}`)},
+	}
+	g, _, err := d2compiler.Compile("root.d2", strings.NewReader(`shape: sequence-diagram
+classes.receipt: {shape: page; label: Receipt}
+shop; bank; ledger
+hold: @hold
+shop -> ledger: Save
+shop.expiry.style.stroke: green`), &d2compiler.CompileOptions{FS: files})
+	require.NoError(t, err)
+	data, err := d2graph.SerializeGraph(g)
+	require.NoError(t, err)
+	var restored d2graph.Graph
+	require.NoError(t, d2graph.DeserializeGraph(data, &restored))
+	require.False(t, sequenceObject(t, &restored, "shop.expiry").SequenceNoteContinuation)
+	require.True(t, sequenceObject(t, &restored, "bank.expiry").SequenceNoteContinuation)
+	require.False(t, sequenceObject(t, &restored, "ledger.expiry").SequenceNoteContinuation)
+}
+
+func TestSequenceRemovedMessageSpans(t *testing.T) {
+	t.Parallel()
+	const base = "shape: sequence-diagram\nQueue; Worker\n"
+	const removed = "Queue -> Worker.job: Run\n(Queue -> Worker.job)[0]: null\n"
+	for _, body := range []string{
+		removed,
+		strings.Replace(removed, "null", "suspend", 1),
+		"Queue.send -> Worker.job.retry\n(Queue.send -> Worker.job.retry)[0]: null\n",
+		"Queue -> Worker.create\n(Queue -> Worker.create)[0]: null\n",
+		"Queue -> Worker.delete\n(Queue -> Worker.delete)[0]: suspend\n",
+	} {
+		g := compileSequence(t, base+body+"Queue -> Worker: Refresh")
+		require.Len(t, g.Objects, 2, body)
+		for _, actor := range g.Objects {
+			require.Empty(t, actor.Children, body)
+			require.Empty(t, actor.ChildrenArray, body)
+		}
+		require.Len(t, g.Edges, 1)
+		require.Equal(t, 1, g.Edges[0].SequenceNumber)
+	}
+	for _, keep := range []string{
+		"Worker.job",
+		"Worker.job: Batch",
+		"Worker.job.style.fill: red",
+		"Worker.job.status: Running {shape: diamond}",
+		"Worker.job -> Queue: Done",
+		"Worker.job.retry -> Queue: Done",
+		"work: {shape: edge-group; Queue -> Worker.job: Retry}",
+	} {
+		g := compileSequence(t, base+removed+keep)
+		span := sequenceObject(t, g, "Worker.job")
+		require.True(t, span.IsSequenceDiagramSpan(), keep)
+		require.Contains(t, span.Parent.ChildrenArray, span)
+	}
+
+	g := compileSequence(t, base+`Queue -> Worker.job.retry
+Queue -> Worker.job.finish
+(Queue -> Worker.job.retry)[0]: null`)
+	job := sequenceObject(t, g, "Worker.job")
+	require.Len(t, job.ChildrenArray, 1)
+	require.Same(t, sequenceObject(t, g, "Worker.job.finish"), job.ChildrenArray[0])
+	require.Same(t, g.Edges[0].Dst, job.ChildrenArray[0])
+
+	// An implicit activation left after deletion would fail lifetime validation.
+	compileSequence(t, base+"Queue -> Worker.delete: Stop\n"+removed)
+	g = compileSequence(t, base+`work: {shape: edge-group; Queue -> Worker.job: Run}
+scenarios: {skip: {work.(Queue -> Worker.job)[0]: null}}
+`)
+	require.NotNil(t, sequenceObject(t, g, "Worker.job"))
+	require.Empty(t, sequenceObject(t, g.Scenarios[0], "Worker").ChildrenArray)
+	g = compileSequence(t, "other: {"+removed+"}\nseq: {"+base+removed+"}")
+	require.NotNil(t, sequenceObject(t, g, "other.Worker.job"))
+	require.Empty(t, sequenceObject(t, g, "seq.Worker").ChildrenArray)
 }

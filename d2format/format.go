@@ -392,7 +392,7 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		if grouped {
 			p.sb.WriteByte('(')
 		}
-		// Edge endpoints always name shapes.
+		// Shape paths in endpoints use shape keyword rules, including in nested references.
 		parent := p.keyScope
 		p.keyScope = d2key.ShapeFields
 		if mk.Edges[0].Src != nil {
@@ -558,6 +558,10 @@ func (p *printer) fieldPath(k *d2ast.KeyPath) {
 }
 
 func (p *printer) key(k *d2ast.KeyPath) {
+	if k != nil && k.Edge != nil {
+		p.mapKey(k.Edge)
+		return
+	}
 	p.inKey = true
 	if k != nil {
 		p.path(k.Path, standalone)
@@ -596,6 +600,9 @@ func (p *printer) edgeIndex(ei *d2ast.EdgeIndex) {
 }
 
 func KeyPath(kp *d2ast.KeyPath) (ida []string) {
+	if kp.Edge != nil {
+		return []string{Format(kp.Edge)}
+	}
 	for _, s := range kp.Path {
 		// We format each string of the key to ensure the resulting strings can be parsed
 		// correctly.

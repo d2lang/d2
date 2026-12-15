@@ -17,7 +17,8 @@ func ResolveSequenceLifetimes(edges []*Edge) {
 				if candidates == nil {
 					candidates = make(map[*Object]bool)
 				}
-				candidates[o] = implicitLifetimeEndpoint(o)
+				candidates[o] = o.Parent.IsSequenceDiagramActor() && o.IsSequenceDiagramSpan() &&
+					len(o.ChildrenArray) == 0 && o.SequenceEndpointOnly()
 			}
 			candidates[o] = candidates[o] && lifetimeReceiver(e, o)
 		}
@@ -27,8 +28,10 @@ func ResolveSequenceLifetimes(edges []*Edge) {
 	}
 }
 
-func implicitLifetimeEndpoint(o *Object) bool {
-	if !o.Parent.IsSequenceDiagramActor() || !o.IsSequenceDiagramSpan() || len(o.ChildrenArray) != 0 || len(o.References) == 0 {
+// SequenceEndpointOnly reports whether all declarations are message endpoints.
+// References outlive their edges when a message is removed or suspended.
+func (o *Object) SequenceEndpointOnly() bool {
+	if len(o.References) == 0 {
 		return false
 	}
 	for _, r := range o.References {
@@ -68,4 +71,40 @@ func (o *Object) SequenceLifetimeEvent() string {
 		return strings.ToLower(o.IDVal)
 	}
 	return ""
+}
+
+// IsImplicitSequenceCreation recognizes a participant introduced only by
+// incoming .create messages even after those messages have been deleted.
+// An ordinary, escaped or explicitly declared activation keeps its actor.
+func (o *Object) IsImplicitSequenceCreation() bool {
+	if !strings.EqualFold(o.IDVal, "create") || !o.Parent.IsSequenceDiagramActor() ||
+		!o.Parent.SequenceEndpointOnly() || !o.SequenceEndpointOnly() {
+		return false
+	}
+	created := false
+	for _, ref := range o.Parent.References {
+		if ref.MapKey.EdgeIndex != nil {
+			continue // An indexed edit does not declare an actor.
+		}
+		if ref.MapKeyEdgeIndex < 0 || ref.MapKeyEdgeIndex >= len(ref.MapKey.Edges) {
+			return false
+		}
+		decl := ref.MapKey.Edges[ref.MapKeyEdgeIndex]
+		if (decl.SrcArrow == "") == (decl.DstArrow == "") {
+			return false
+		}
+		target := decl.Dst
+		if decl.SrcArrow != "" {
+			target = decl.Src
+		}
+		if target == nil || target != ref.Key || ref.KeyPathIndex+2 != len(target.Path) {
+			return false
+		}
+		name := target.Path[len(target.Path)-1].Unbox()
+		if !name.IsUnquoted() || name.ScalarString() != "create" {
+			return false
+		}
+		created = true
+	}
+	return created
 }

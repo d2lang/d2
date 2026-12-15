@@ -197,17 +197,32 @@ async function checkBoundary(page) {
       const links = [...document.querySelectorAll("a")].filter(
         (a) => getComputedStyle(a).visibility === "visible"
       );
-      if (links.length !== 1) {
-        throw new Error(`Expected one visible link at ${ms}ms, found ${links.length}`);
+      // The actor and its detached badge share a destination and one tab stop.
+      const actor = links.find((a) => a.tabIndex >= 0);
+      const badge = links.find((a) => a.tabIndex === -1);
+      if (links.length !== 2 || !actor || !badge) {
+        throw new Error(`Expected one visible actor link and badge at ${ms}ms`);
       }
-      const rect = links[0].querySelector("g.shape rect").getBoundingClientRect();
+      const icon = badge.querySelector(".appendix-icon > svg").getBoundingClientRect();
+      const rect = actor.querySelector("g.shape rect").getBoundingClientRect();
       // Sample midway down the left padding, clear of the centered name.
       // A fixed offset from the corner can land on the rounded outline.
       const x = Math.floor(rect.left + rect.width / 8);
       const y = Math.floor(rect.top + rect.height / 2);
-      return { href: document.elementFromPoint(x, y)?.closest("a")?.getAttribute("href"), x, y };
+      const linkAt = (x, y) => document.elementFromPoint(x, y)?.closest("a");
+      return {
+        x, y,
+        href: actor.getAttribute("href"),
+        actorHit: linkAt(x, y) === actor,
+        badgeHit: linkAt(icon.left + icon.width / 2, icon.top + icon.height / 2) === badge,
+        badgeHref: badge.getAttribute("href"),
+        badgeHidden: badge.getAttribute("aria-hidden"),
+      };
     }, ms);
+    assert.ok(hit.actorHit && hit.badgeHit, `actor and badge receive clicks at ${ms}ms`);
     assert.equal(hit.href, "https://example.org/" + stage, `active actor link at ${ms}ms`);
+    assert.equal(hit.badgeHref, hit.href, `active badge destination at ${ms}ms`);
+    assert.equal(hit.badgeHidden, "true", `badge is hidden from assistive technology at ${ms}ms`);
     const { data: pixels, width } = await boardScreenshot(page);
     const offset = (width * hit.y + hit.x) * 4;
     assert.equal(

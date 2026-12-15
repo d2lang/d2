@@ -312,13 +312,13 @@ func appendEdgePathKey(b *strings.Builder, path []d2ast.String) {
 
 func makeEdgeIndexKey(eid *EdgeID) string {
 	var src, dst strings.Builder
-	appendEdgePathKey(&src, eid.SrcPath)
+	appendEndpointKey(&src, eid.SrcPath, eid.SrcEdge)
 	if eid.SrcArrow {
 		src.WriteByte('*')
 	} else {
 		src.WriteByte('-')
 	}
-	appendEdgePathKey(&dst, eid.DstPath)
+	appendEndpointKey(&dst, eid.DstPath, eid.DstEdge)
 	if eid.DstArrow {
 		dst.WriteByte('*')
 	} else {
@@ -824,6 +824,10 @@ func (f *Field) LastRef() Reference {
 }
 
 type EdgeID struct {
+	// Each endpoint is either a shape path or an indexed connection.
+	SrcEdge *EdgeID `json:"src_edge,omitempty"`
+	DstEdge *EdgeID `json:"dst_edge,omitempty"`
+
 	SrcPath  []d2ast.String `json:"src_path"`
 	SrcArrow bool           `json:"src_arrow"`
 
@@ -839,8 +843,10 @@ func NewEdgeIDs(k *d2ast.Key) (eida []*EdgeID) {
 	for _, ke := range k.Edges {
 		eid := &EdgeID{
 			SrcPath:  ke.Src.IDA(),
+			SrcEdge:  edgeReference(ke.Src.Edge),
 			SrcArrow: ke.SrcArrow == "<",
 			DstPath:  ke.Dst.IDA(),
+			DstEdge:  edgeReference(ke.Dst.Edge),
 			DstArrow: ke.DstArrow == ">",
 		}
 		if k.EdgeIndex != nil {
@@ -856,6 +862,12 @@ func (eid *EdgeID) Copy() *EdgeID {
 	tmp := *eid
 	eid = &tmp
 
+	if eid.SrcEdge != nil {
+		eid.SrcEdge = eid.SrcEdge.Copy()
+	}
+	if eid.DstEdge != nil {
+		eid.DstEdge = eid.DstEdge.Copy()
+	}
 	eid.SrcPath = append([]d2ast.String(nil), eid.SrcPath...)
 	eid.DstPath = append([]d2ast.String(nil), eid.DstPath...)
 	if eid.Index != nil {
@@ -872,17 +884,17 @@ func (eid *EdgeID) Match(eid2 *EdgeID) bool {
 		}
 	}
 
-	direct := edgePathEqual(eid.SrcPath, eid2.SrcPath) &&
+	direct := sameEndpoint(eid.SrcPath, eid.SrcEdge, eid2.SrcPath, eid2.SrcEdge) &&
 		eid.SrcArrow == eid2.SrcArrow &&
-		edgePathEqual(eid.DstPath, eid2.DstPath) &&
+		sameEndpoint(eid.DstPath, eid.DstEdge, eid2.DstPath, eid2.DstEdge) &&
 		eid.DstArrow == eid2.DstArrow
 	if direct {
 		return true
 	}
 
-	return edgePathEqual(eid.SrcPath, eid2.DstPath) &&
+	return sameEndpoint(eid.SrcPath, eid.SrcEdge, eid2.DstPath, eid2.DstEdge) &&
 		eid.SrcArrow == eid2.DstArrow &&
-		edgePathEqual(eid.DstPath, eid2.SrcPath) &&
+		sameEndpoint(eid.DstPath, eid.DstEdge, eid2.SrcPath, eid2.SrcEdge) &&
 		eid.DstArrow == eid2.SrcArrow
 }
 
@@ -908,6 +920,9 @@ func canTrimEdgeScope(name d2ast.String) bool {
 // It returns the new eid, containing map adjusted for underscores and common ida.
 func (eid *EdgeID) resolve(m *Map) (_ *EdgeID, _ *Map, common []d2ast.String, _ error) {
 	eid = eid.Copy()
+	if eid.HasEdgeEndpoint() {
+		return eid.resolveBranch(m)
+	}
 	maxUnderscores := go2.Max(countUnderscores(eid.SrcPath), countUnderscores(eid.DstPath))
 	for i := 0; i < maxUnderscores; i++ {
 		if len(eid.SrcPath) == 0 || len(eid.DstPath) == 0 {
@@ -1101,6 +1116,7 @@ func (fr *FieldReference) AST() d2ast.Node {
 }
 
 type EdgeReference struct {
+	endpointScope *endpointScope
 	order         fieldOrder
 	context       *RefContext
 	dueToGlob     bool
@@ -1117,6 +1133,9 @@ func (e *Edge) appendReference(ref *EdgeReference) {
 				return
 			}
 		}
+	}
+	if e.ID.HasEdgeEndpoint() {
+		ref.endpointScope = relativeEndpointScope(ParentMap(e), ref.context.ScopeMap)
 	}
 	e.References = append(e.References, ref)
 }
@@ -1139,6 +1158,7 @@ func (er *EdgeReference) Primary() bool {
 
 type RefContext struct {
 	importedPlaybackRoot bool
+	importedVarsEscape   bool
 	order                fieldOrder  // Original key position, including its lazy glob applications.
 	Edge                 *d2ast.Edge `json:"edge"`
 	Key                  *d2ast.Key  `json:"key"`
@@ -1219,6 +1239,136 @@ func (m *Map) FieldCountRecursive() int {
 	return acc
 }
 
+func classDeclaresPort(m *Map, name string) bool {
+	if m == nil {
+		return false
+	}
+	cm := m.GetClassMap(name)
+	if cm == nil {
+		return false
+	}
+	sf := cm.GetField(d2ast.FlatUnquotedString("shape"))
+	return sf != nil && sf.Primary() != nil && d2target.CanonicalShape(sf.Primary().Value.ScalarString()) == d2target.ShapePort
+}
+
+func fieldDeclaresPort(f *Field) bool {
+	if f == nil || f.Map() == nil {
+		return false
+	}
+	if sf := f.Map().GetField(d2ast.FlatUnquotedString("shape")); sf != nil && sf.Primary() != nil {
+		return d2target.CanonicalShape(sf.Primary().Value.ScalarString()) == d2target.ShapePort
+	}
+	if cf := f.Map().GetField(d2ast.FlatUnquotedString("class")); cf != nil {
+		if cf.Primary() != nil {
+			return classDeclaresPort(f.Map(), cf.Primary().Value.ScalarString())
+		}
+		if arr, ok := cf.Composite.(*Array); ok {
+			for _, v := range arr.Values {
+				if sc, ok := v.(*Scalar); ok && classDeclaresPort(f.Map(), sc.Value.ScalarString()) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// astDirectShape returns the shape assigned directly to mk's immediate child key
+// (e.g. `p.shape: port` or `p: { shape: port }`), ignoring deeper paths such as
+// `child.port.shape: port` which declare a port on a child shape instead.
+func astDirectShape(mk *d2ast.Key) (string, bool) {
+	if mk == nil || mk.Key == nil {
+		return "", false
+	}
+	if len(mk.Key.Path) == 2 && d2ast.Keyword(mk.Key.Path[1].Unbox()) == "shape" {
+		if mk.Primary.Unbox() != nil {
+			return d2target.CanonicalShape(mk.Primary.Unbox().ScalarString()), true
+		}
+		if mk.Value.ScalarBox().Unbox() != nil {
+			return d2target.CanonicalShape(mk.Value.ScalarBox().Unbox().ScalarString()), true
+		}
+	}
+	if len(mk.Key.Path) == 1 && mk.Value.Map != nil {
+		var shape string
+		found := false
+		for _, cn := range mk.Value.Map.Nodes {
+			if cn.MapKey == nil || cn.MapKey.Key == nil || len(cn.MapKey.Key.Path) != 1 {
+				continue
+			}
+			if d2ast.Keyword(cn.MapKey.Key.Path[0].Unbox()) != "shape" {
+				continue
+			}
+			if cn.MapKey.Primary.Unbox() != nil {
+				shape, found = d2target.CanonicalShape(cn.MapKey.Primary.Unbox().ScalarString()), true
+			} else if cn.MapKey.Value.ScalarBox().Unbox() != nil {
+				shape, found = d2target.CanonicalShape(cn.MapKey.Value.ScalarBox().Unbox().ScalarString()), true
+			}
+		}
+		return shape, found
+	}
+	return "", false
+}
+
+func astKeyClassNames(mk *d2ast.Key) []string {
+	var names []string
+	if mk.Value.ScalarBox().Unbox() != nil {
+		names = append(names, mk.Value.ScalarBox().Unbox().ScalarString())
+	} else if mk.Primary.Unbox() != nil {
+		names = append(names, mk.Primary.Unbox().ScalarString())
+	} else if mk.Value.Array != nil {
+		for _, av := range mk.Value.Array.Nodes {
+			if av.Unbox() != nil {
+				if sc, ok := av.Unbox().(d2ast.Scalar); ok {
+					names = append(names, sc.ScalarString())
+				}
+			}
+		}
+	}
+	return names
+}
+
+func astDirectClasses(mk *d2ast.Key) []string {
+	if mk == nil || mk.Key == nil {
+		return nil
+	}
+	if len(mk.Key.Path) == 2 && d2ast.Keyword(mk.Key.Path[1].Unbox()) == "class" {
+		return astKeyClassNames(mk)
+	}
+	if len(mk.Key.Path) == 1 && mk.Value.Map != nil {
+		var names []string
+		for _, cn := range mk.Value.Map.Nodes {
+			if cn.MapKey == nil || cn.MapKey.Key == nil || len(cn.MapKey.Key.Path) != 1 {
+				continue
+			}
+			if d2ast.Keyword(cn.MapKey.Key.Path[0].Unbox()) == "class" {
+				names = append(names, astKeyClassNames(cn.MapKey)...)
+			}
+		}
+		return names
+	}
+	return nil
+}
+
+func astMapHasChildContent(mp *d2ast.Map) bool {
+	if mp == nil {
+		return false
+	}
+	for _, cn := range mp.Nodes {
+		if cn.MapKey == nil {
+			continue
+		}
+		if len(cn.MapKey.Edges) > 0 {
+			return true
+		}
+		if cn.MapKey.Key != nil && len(cn.MapKey.Key.Path) > 0 {
+			if d2ast.Keyword(cn.MapKey.Key.Path[0].Unbox()) == "" && !cn.MapKey.Key.HasGlob() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *compiler) IsContainer(m *Map) bool {
 	if m == nil {
 		return false
@@ -1227,13 +1377,38 @@ func (c *compiler) IsContainer(m *Map) bool {
 	f := m.Parent().(*Field)
 	for _, ref := range f.References {
 		if ref.Primary() && ref.context.Key != nil && ref.context.Key.Value.Map != nil {
-			for _, n := range ref.context.Key.Value.Map.Nodes {
+			nodes := ref.context.Key.Value.Map.Nodes
+			childShape := map[string]string{}
+			childPortClass := map[string]bool{}
+			hasWildcardPortGlob := false
+			for _, n := range nodes {
+				if n.MapKey == nil || n.MapKey.Key == nil || len(n.MapKey.Key.Path) == 0 {
+					continue
+				}
+				if s, ok := astDirectShape(n.MapKey); ok {
+					if !n.MapKey.Key.HasGlob() {
+						name := m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)
+						childShape[strings.ToLower(name.ScalarString())] = s
+					} else if n.MapKey.Key.Path[0].Unbox().ScalarString() == "*" {
+						hasWildcardPortGlob = (s == d2target.ShapePort)
+					}
+				}
+				if !n.MapKey.Key.HasGlob() {
+					for _, cls := range astDirectClasses(n.MapKey) {
+						if classDeclaresPort(m, cls) {
+							name := m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)
+							childPortClass[strings.ToLower(name.ScalarString())] = true
+						}
+					}
+				}
+			}
+			for _, n := range nodes {
 				if n.MapKey == nil {
 					if n.Import != nil {
 						impn, ok := c.peekImport(n.Import)
 						if ok {
 							for _, f := range impn.Fields {
-								if d2ast.Keyword(f.Name) == "" {
+								if d2ast.Keyword(f.Name) == "" && !fieldDeclaresPort(f) {
 									return true
 								}
 							}
@@ -1245,7 +1420,44 @@ func (c *compiler) IsContainer(m *Map) bool {
 					return true
 				}
 				if n.MapKey.Key != nil {
-					if d2ast.Keyword(m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)) == "" {
+					if n.MapKey.Key.FirstGlob() == 0 {
+						if s, ok := astDirectShape(n.MapKey); ok && s == d2target.ShapePort {
+							continue
+						}
+					}
+					name := m.fieldName(n.MapKey.Key.Path[0].Unbox(), true)
+					if d2ast.Keyword(name) == "" {
+						// A dotted path like `db.query.shape: port` or a sub-map with child
+						// shapes/edges means Path[0] itself is an ordinary child, not a port.
+						if len(n.MapKey.Key.Path) >= 2 && d2ast.Keyword(n.MapKey.Key.Path[1].Unbox()) == "" {
+							return true
+						}
+						if len(n.MapKey.Key.Path) == 1 && astMapHasChildContent(n.MapKey.Value.Map) {
+							return true
+						}
+						low := strings.ToLower(name.ScalarString())
+						if s, hasExplicit := childShape[low]; hasExplicit {
+							if s == d2target.ShapePort {
+								continue
+							}
+							return true
+						}
+						if cf := m.GetField(name); cf != nil {
+							if fieldDeclaresPort(cf) {
+								continue
+							}
+							if cf.Map() != nil {
+								if sf := cf.Map().GetField(d2ast.FlatUnquotedString("shape")); sf != nil && sf.Primary() != nil {
+									return true
+								}
+							}
+						}
+						if childPortClass[low] {
+							continue
+						}
+						if hasWildcardPortGlob {
+							continue
+						}
 						return true
 					}
 				}
@@ -1253,7 +1465,7 @@ func (c *compiler) IsContainer(m *Map) bool {
 		}
 	}
 	for _, f := range m.Fields {
-		if d2ast.Keyword(f.Name) == "" {
+		if d2ast.Keyword(f.Name) == "" && !fieldDeclaresPort(f) {
 			return true
 		}
 	}
@@ -1962,6 +2174,29 @@ func (m *Map) getEdgesMode(eid *EdgeID, refctx *RefContext, c *compiler, indexed
 	if refctx.Key.HasGlob() && c != nil {
 		gctx = c.ensureGlobContext(refctx)
 	}
+	if eid.HasEdgeEndpoint() {
+		if !indexed {
+			return m.GetEdges(eid, nil, nil)
+		}
+		matches := m.getEdgesIndexed(eid)
+		if gctx == nil {
+			return matches
+		}
+		applied := matches[:0]
+		for _, e := range matches {
+			if !c.reserveEdgeWork(refctx.Edge) {
+				return nil
+			}
+			key := gctx.edgeKey(e)
+			seen := gctx.edges(key)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			applied = append(applied, e)
+		}
+		return applied
+	}
 	if indexed && eid.Glob && gctx != nil && sameRecursiveEndpoints(refctx.Edge) {
 		return m.selectRecursiveEdges(eid, refctx, gctx, c)
 	}
@@ -2141,7 +2376,19 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 				}
 			}
 		}
-		fa, err := m.ensureFieldMode(commonKP, nil, true, c, indexed)
+		var ctx *RefContext
+		if eid.HasEdgeEndpoint() {
+			// A branch between two connections has no shape endpoint to
+			// introduce its shared scope. Retain its spelling and source
+			// reference even if both hosts are declared later.
+			for i, part := range common {
+				commonKP.Path[i] = d2ast.MakeValueBox(part).StringBox()
+			}
+			if eid.SrcEdge != nil && eid.DstEdge != nil {
+				ctx = refctx
+			}
+		}
+		fa, err := m.ensureFieldMode(commonKP, ctx, true, c, indexed)
 		if err != nil {
 			return err
 		}
@@ -2172,6 +2419,10 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 	}
 	if err := checkEdgeKeyword(refctx.Edge.Dst, eid.DstPath); err != nil {
 		return err
+	}
+
+	if eid.HasEdgeEndpoint() {
+		return m.createBranch(eid, refctx, gctx, c, indexed, ea)
 	}
 
 	srcFA, err := refctx.ScopeMap.ensureFieldMode(refctx.Edge.Src, refctx, true, c, indexed)
@@ -2287,6 +2538,10 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 		return edges, nil
 	}
 
+	return m.insertEdge(eid, refctx, gctx, c, indexed)
+}
+
+func (m *Map) insertEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *compiler, indexed bool) ([]*Edge, error) {
 	eid.Index = nil
 	eid.Glob = true
 	var ea []*Edge
@@ -2295,19 +2550,22 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 	} else {
 		ea = m.GetEdges(eid, nil, nil)
 	}
-	index := len(ea)
+	// Deletion leaves holes in the family's source indexes. An append
+	// must not reuse the address of a surviving edge.
+	index := 0
+	for _, existing := range ea {
+		if i := existing.ID.Index; i != nil {
+			index = max(index, *i+1)
+		}
+	}
 	eid.Index = &index
 	eid.Glob = false
-	e := &Edge{
-		parent: m,
-		ID:     eid,
-		References: []*EdgeReference{{
-			order:         refctx.order,
-			context:       refctx,
-			dueToGlob:     len(c.globRefContextStack) > 0,
-			dueToLazyGlob: c.lazyGlobBeingApplied,
-		}},
-	}
+	e := &Edge{parent: m, ID: eid}
+	e.appendReference(&EdgeReference{
+		context:       refctx,
+		dueToGlob:     len(c.globRefContextStack) > 0,
+		dueToLazyGlob: c.lazyGlobBeingApplied,
+	})
 
 	if gctx != nil {
 		// We only ever want to create one of the edge per glob so we filter without the edge index.
@@ -2376,7 +2634,7 @@ func edgeEndpointAST(path []d2ast.String) *d2ast.KeyPath {
 }
 
 func (eid *EdgeID) AST() *d2ast.Edge {
-	edge := &d2ast.Edge{Src: edgeEndpointAST(eid.SrcPath), Dst: edgeEndpointAST(eid.DstPath)}
+	edge := &d2ast.Edge{Src: endpointAST(eid.SrcPath, eid.SrcEdge), Dst: endpointAST(eid.DstPath, eid.DstEdge)}
 	if eid.SrcArrow {
 		edge.SrcArrow = "<"
 	}
@@ -2439,13 +2697,25 @@ func (m *Map) AST() d2ast.Node {
 	for _, f := range m.Fields {
 		astMap.Nodes = append(astMap.Nodes, d2ast.MakeMapNodeBox(f.AST().(d2ast.MapNode)))
 	}
+	var ordinals flattenedOrdinals
 	for _, e := range m.Edges {
-		astMap.Nodes = append(astMap.Nodes, d2ast.MakeMapNodeBox(e.AST().(d2ast.MapNode)))
+		k := e.AST().(*d2ast.Key)
+		if e.ID.HasEdgeEndpoint() {
+			if ordinals == nil {
+				ordinals = make(flattenedOrdinals)
+			}
+			ordinals.rewrite(m, e.ID.SrcEdge, k.Edges[0].Src)
+			ordinals.rewrite(m, e.ID.DstEdge, k.Edges[0].Dst)
+		}
+		astMap.Nodes = append(astMap.Nodes, d2ast.MakeMapNodeBox(k))
 	}
 	return astMap
 }
 
 func (m *Map) appendFieldReferences(i int, kp *d2ast.KeyPath, refctx *RefContext, c *compiler) {
+	if kp.Edge != nil {
+		return
+	}
 	sb := kp.Path[i]
 	f := m.GetField(sb.Unbox())
 	if f == nil {

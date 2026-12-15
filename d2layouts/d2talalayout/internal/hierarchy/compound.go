@@ -52,11 +52,15 @@ func PlaceCompound(ctx context.Context, g *layoutgraph.Graph, random *rand.Rand)
 	proxy.Directions[nil] = g.Direction(nil)
 	blocks := make([]*compoundBlock, 0, len(g.Containers[nil]))
 	byRoot := make(map[*layoutgraph.Node]*compoundBlock)
+	keepIDs := len(junctionSpans(ctx)) > 0
 	for _, root := range g.Containers[nil] {
 		if err := guard.Step(); err != nil {
 			return false, err
 		}
 		n := layoutgraph.NewNode(root.ID, root.Width, root.Height)
+		if keepIDs {
+			n.D2ID = root.D2ID
+		}
 		n.LoopOffsets = maps.Clone(root.LoopOffsets)
 		n.TopLeft = root.TopLeft.Copy()
 		proxy.AddNewNodeToContainer(nil, n)

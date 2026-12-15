@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/rivo/uniseg"
 
 	"github.com/d2lang/d2/d2renderers/d2ascii/internal/charset"
 )
@@ -16,9 +19,31 @@ type Canvas struct {
 	labelsAbove map[int][]edgeLabel
 }
 
+// Caption is a label and its cell measurement. Existing shapes and
+// routes count runes. Sequence captions use terminal grapheme widths.
+type Caption struct {
+	Text         string
+	DisplayWidth bool
+}
+
+func (c Caption) LineWidth(line string) int {
+	if c.DisplayWidth {
+		return uniseg.StringWidth(line)
+	}
+	return utf8.RuneCountInString(line)
+}
+
+func (c Caption) Size() (width, height int) {
+	for line := range strings.SplitSeq(c.Text, "\n") {
+		width = max(width, c.LineWidth(line))
+		height++
+	}
+	return
+}
+
 type edgeLabel struct {
-	x    int
-	text string
+	x int
+	Caption
 }
 
 func New(width, height int) *Canvas {
@@ -61,19 +86,56 @@ func (c *Canvas) Height() int {
 }
 
 func (c *Canvas) DrawLabel(x, y int, label string) {
+	c.DrawCaption(x, y, Caption{Text: label})
+}
+
+func (c *Canvas) DrawCaption(x, y int, caption Caption) {
 	if !c.IsInBounds(x, y) {
 		return
 	}
-	lines := strings.Split(label, "\n")
-	for lineIdx, line := range lines {
-		// NOTE: range over a string yields byte indexes, not rune indexes.
-		// Use a rune counter so multi-byte characters (e.g. Vietnamese)
-		// occupy exactly one column each.
-		col := 0
-		for _, ch := range line {
-			c.Set(x+col, y+lineIdx, string(ch))
-			col++
+	label := edgeLabel{x: x, Caption: caption}
+	for line := range strings.SplitSeq(caption.Text, "\n") {
+		if y >= len(c.grid) {
+			break
 		}
+		label.drawLine(c.grid[y], line)
+		y++
+	}
+}
+
+// Use the same cell widths on the grid and on extra rows above a wire.
+func (l edgeLabel) drawLine(row []string, line string) {
+	x := l.x
+	if !l.DisplayWidth {
+		// Range yields byte indexes. Count runes so multi-byte characters
+		// such as Vietnamese letters occupy one column each.
+		for _, ch := range line {
+			if x >= 0 && x < len(row) {
+				row[x] = string(ch)
+			}
+			x++
+		}
+		return
+	}
+	// Attach zero-width marks to an adjacent cell without splitting graphemes.
+	pending := line
+	for state := -1; line != "" && x >= 0 && x < len(row); {
+		_, rest, width, next := uniseg.FirstGraphemeClusterInString(line, state)
+		line, state = rest, next
+		if width == 0 {
+			continue
+		}
+		row[x] = pending[:len(pending)-len(rest)]
+		pending = rest
+		x++
+		// A double-width glyph consumes the next cell as well.
+		for i := 1; i < width && x < len(row); i++ {
+			row[x] = ""
+			x++
+		}
+	}
+	if line == "" && pending != "" && x > l.x {
+		row[x-1] += pending
 	}
 }
 
@@ -87,13 +149,32 @@ func (c *Canvas) ContainsAlphaNumeric(x, y int) bool {
 	return false
 }
 
+// TouchesText includes a cell on either side so independently placed
+// captions never run together into one word. An empty cell within the
+// canvas continues a wide glyph, while an unused cell holds a space.
+func (c *Canvas) TouchesText(x, y, width int) bool {
+	if width <= 0 || y < 0 || y >= len(c.grid) {
+		return false
+	}
+	for i := max(0, x-1); i <= min(x+width, len(c.grid[y])-1); i++ {
+		if c.grid[y][i] == "" || c.ContainsAlphaNumeric(i, y) {
+			return true
+		}
+	}
+	return false
+}
+
 // DrawLabelAbove reserves output rows above an edge. Inserting them during
 // serialization preserves the grid coordinates used to draw other routes.
 func (c *Canvas) DrawLabelAbove(x, y int, text string) {
+	c.DrawCaptionAbove(x, y, Caption{Text: text})
+}
+
+func (c *Canvas) DrawCaptionAbove(x, y int, caption Caption) {
 	if c.labelsAbove == nil {
 		c.labelsAbove = make(map[int][]edgeLabel)
 	}
-	c.labelsAbove[y] = append(c.labelsAbove[y], edgeLabel{x: x, text: text})
+	c.labelsAbove[y] = append(c.labelsAbove[y], edgeLabel{x: x, Caption: caption})
 }
 
 func (c *Canvas) rowsWithLabels(chars charset.Set) ([][]string, map[int]bool) {
@@ -114,15 +195,9 @@ func (c *Canvas) rowsWithLabels(chars charset.Set) ([][]string, map[int]bool) {
 				}
 			}
 			for _, label := range labels {
-				for line := range strings.SplitSeq(label.text, "\n") {
+				for line := range strings.SplitSeq(label.Text, "\n") {
 					caption := slices.Clone(guides)
-					x := label.x
-					for _, ch := range line {
-						if x >= 0 && x < len(caption) {
-							caption[x] = string(ch)
-						}
-						x++
-					}
+					label.drawLine(caption, line)
 					labelRows[len(rows)] = true
 					rows = append(rows, caption)
 				}
@@ -154,7 +229,7 @@ func (c *Canvas) ToByteArrayContext(ctx context.Context, chars charset.Set, maxC
 				continue
 			}
 			for _, label := range labels {
-				remainingRows -= 1 + strings.Count(label.text, "\n")
+				remainingRows -= 1 + strings.Count(label.Text, "\n")
 				if remainingRows < 0 {
 					return nil, fmt.Errorf("text canvas exceeds limit of %d cells", maxCells)
 				}

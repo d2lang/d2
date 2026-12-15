@@ -172,10 +172,15 @@ The default is 24 pixels for a standalone
 .Li sequence-diagram
 and 100 pixels otherwise.
 .It Fl -sequence-width Ar pixels
-Wrap plain message text in a standalone
+Wrap plain messages and auto-sized page notes in a standalone
 .Li sequence-diagram
 to fit a positive width, including padding, before scaling.
-By default messages use their natural widths.
+Selecting a single sequence board with
+.Fl -target
+also enables width fitting and the default 24-pixel margin.
+Subtree and multi-board exports retain the shared canvas.
+By default messages and notes use their natural widths.
+Notes with an explicit width, height, icon or label position keep their original line breaks.
 If the diagram cannot fit, D2 warns and uses the wider layout.
 .It Fl -animate-interval Ar 0
 Set the minimum time each board is displayed in an animated SVG, GIF, MP4, or WebM. The flag takes milliseconds.

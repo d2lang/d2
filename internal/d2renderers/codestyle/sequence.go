@@ -109,8 +109,9 @@ func StyleMessage(c *d2target.Connection, layout *textmeasure.MarkdownLayout, mo
 		if c.BorderRadius == 0 {
 			p.Radius = 0
 		}
-		if c.Fill != "" {
-			// The author supplied a background for the label as a whole.
+		if c.Fill != "" && c.FillOpacity != d2target.DEFAULT_LABEL_FILL_OPACITY {
+			// Only an authored background replaces the panel. The automatic
+			// backdrop also protects prose above a fenced block.
 			p.FillRole = textmeasure.MarkdownColorNone
 		} else {
 			p.X += .5

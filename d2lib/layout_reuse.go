@@ -702,6 +702,8 @@ type objectGeometry struct {
 }
 
 type edgeGeometry struct {
+	srcEdgePosition float64
+	dstEdgePosition float64
 	route           []*geo.Point
 	labelPosition   *string
 	labelPercentage *float64
@@ -749,6 +751,8 @@ func captureObjectGeometry(obj *d2graph.Object) objectGeometry {
 
 func captureEdgeGeometry(edge *d2graph.Edge) edgeGeometry {
 	return edgeGeometry{
+		srcEdgePosition: edge.SrcEdgePosition,
+		dstEdgePosition: edge.DstEdgePosition,
 		route:           copyPoints(edge.Route),
 		labelPosition:   copyString(edge.LabelPosition),
 		labelPercentage: copyFloat(edge.LabelPercentage),
@@ -820,6 +824,8 @@ func applyObjectGeometry(obj *d2graph.Object, geometry objectGeometry) {
 }
 
 func applyEdgeGeometry(edge *d2graph.Edge, geometry edgeGeometry) {
+	edge.SrcEdgePosition = geometry.srcEdgePosition
+	edge.DstEdgePosition = geometry.dstEdgePosition
 	edge.Route = copyPoints(geometry.route)
 	edge.LabelPosition = copyString(geometry.labelPosition)
 	edge.LabelPercentage = copyFloat(geometry.labelPercentage)
