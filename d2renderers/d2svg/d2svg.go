@@ -832,6 +832,7 @@ func openMotionViewport(writer io.Writer, c *d2target.MotionClip) {
 }
 
 type connectionEffects struct {
+	bands         *sequenceMaskBands
 	labelID       string
 	crossing      crossingEffect
 	hideShaft     bool
@@ -982,11 +983,14 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	// visible caption keeps its usual contrast even on a translucent wire.
 	if connection.Opacity == 0 {
 		labelMask = ""
+	} else if effects.bands != nil && maskTL != nil {
+		effects.bands.add(maskTL.Y, maskHeight, labelMask)
 	}
 	path := pathData(&connection, srcAdj, dstAdj)
 	crossing := effects.crossing
 	var pathAttrs []svg.Attribute
 	if effects.labelID != "" && !crossing.replacesEmptyMask {
+		effects.labelID = effects.bands.mask(effects.labelID, &connection)
 		pathAttrs = []svg.Attribute{svg.Attr("mask", svg.LocalIRI(svg.LiteralID(effects.labelID)))}
 	}
 	wrapCrossing := crossing.id != "" && (sketch || (crossing.mask && !crossing.replacesEmptyMask))
@@ -2773,7 +2777,9 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	var shafts map[int]sharedShaft
 	var borderOwned map[int]bool
 	var borders map[string]borderplan.ShapeBorderPlan
+	var bands *sequenceMaskBands
 	if !sketch && opts.MasterID == "" && UsesDefaultStylesheet() {
+		bands = viewport.sequenceMasks(diagram)
 		writer.sharedStrokeThemes = themes
 		borders, borderOwned = sharedShapeBorders(diagram, effects, themes)
 		shafts = sharedShaftPaths(diagram.Connections, idToShape, effects, themes, borderOwned)
@@ -2799,7 +2805,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		}
 		if c, is := obj.(indexedConnection); is {
 			shaft, shared := shafts[c.index]
-			paint := connectionEffects{labelID: isolatedDiagramHash, crossing: effects[c.index], hideShaft: shared || borderOwned[c.index]}
+			paint := connectionEffects{bands: bands, labelID: isolatedDiagramHash, crossing: effects[c.index], hideShaft: shared || borderOwned[c.index]}
 			paint.skipLabelMask = !c.LabelMasksStroke(paintVisible)
 			if shared {
 				// Mask the shaft and its markers together, as SVG does when a
@@ -2880,14 +2886,10 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	// A connection can reference this mask even without a label. A shape or a
 	// legend can also reference it without a connection on the board.
 	if !UsesDefaultStylesheet() || len(diagram.Connections) != 0 || len(movingMasks) != 0 || bytes.Contains(buf.Bytes(), []byte(svg.LocalIRI(svg.LiteralID(isolatedDiagramHash)))) {
-		bounds := []svg.Attribute{svg.IntAttr("x", left), svg.IntAttr("y", top), svg.IntAttr("width", w), svg.IntAttr("height", h)}
-		attrs := []svg.Attribute{svg.Attr("id", isolatedDiagramHash), svg.Attr("maskUnits", "userSpaceOnUse")}
-		buf.WriteString(svg.OpenElement("mask", append(attrs, bounds...)...))
-		buf.WriteString(svg.EmptyElement("rect", append(bounds, svg.Attr("fill", "white"))...))
-		for _, label := range labelMasks {
-			buf.WriteString(label)
+		bounds := viewport.writeLabelMask(buf, isolatedDiagramHash, labelMasks)
+		if bands != nil {
+			viewport.writeSequenceMasks(buf, bands)
 		}
-		buf.WriteString(svg.CloseElement("mask"))
 		for i := range movingMasks {
 			s := &movingMasks[i]
 			p := s.MotionOffset
