@@ -61,6 +61,7 @@ type item struct {
 	spanMinimums []spanMinimum
 	repeats      []*d2graph.Object
 	captionGap   float64
+	inlineShift  float64 // Page-relative shift around a neighboring arrowhead.
 	captionShift float64 // Distance along the wire from the midpoint of a horizontal message.
 	fixedGap     bool
 	y            float64
@@ -96,6 +97,10 @@ type sharedNote struct {
 	width       float64 // Minimum measured width, before stretching to the headers.
 }
 
+type rowRange struct {
+	start, end int // Half-open interval in the collected timeline.
+}
+
 type diagram struct {
 	laneStep                                          float64
 	relaxGuards, expandedGuards                       bool
@@ -113,6 +118,7 @@ type diagram struct {
 	depth                                             map[*d2graph.Object]int
 	spanStart, spanEnd                                map[*d2graph.Object]int
 	timeline                                          []*item
+	frameRows                                         map[*d2graph.Object]rowRange
 	duringFlight                                      []flightPair
 	hasOvertakes                                      bool
 	reflowLimit                                       int
@@ -587,6 +593,7 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 	if d.hasOvertakes {
 		d.collectFlightPeers(arrivals[:0], maxCaption)
 	}
+	d.indexFrames()
 	d.reserveSpanExtents()
 	d.reserveRunTop()
 	return nil
@@ -627,20 +634,30 @@ func (d *diagram) extendNote(it *item, o *d2graph.Object) {
 // Account for activation borders and labels before scheduling. Growing a
 // nested activation after routing must not move it into a participant header.
 func (d *diagram) reserveSpanExtents() {
-	first, last := make(map[*d2graph.Object]int), make(map[*d2graph.Object]int)
+	if len(d.spans) == 0 {
+		return
+	}
+	first, last := make(map[*d2graph.Object]int, len(d.spans)), make(map[*d2graph.Object]int, len(d.spans))
 	d.spanStart, d.spanEnd = first, last
-	for _, s := range d.spans {
-		for i, it := range d.timeline {
-			inside := it.object != nil && it.object.IsDescendantOf(s)
-			if it.edge != nil {
-				inside = it.edge.Src.IsDescendantOf(s) || it.edge.Dst.IsDescendantOf(s)
+	// Each endpoint contributes to its enclosing activations. Events and
+	// empty bars contribute their own row even without a message.
+	mark := func(o *d2graph.Object, i int) {
+		for actor := d.owner[o]; o != nil && o != actor; o = o.Parent {
+			if _, span := d.depth[o]; !span {
+				continue
 			}
-			if inside {
-				if _, ok := first[s]; !ok {
-					first[s] = i
-				}
-				last[s] = i
+			if _, seen := first[o]; !seen {
+				first[o] = i
 			}
+			last[o] = i
+		}
+	}
+	for i, it := range d.timeline {
+		if it.edge != nil {
+			mark(it.edge.Src, i)
+			mark(it.edge.Dst, i)
+		} else {
+			mark(it.object, i)
 		}
 	}
 	above, below := make([]float64, len(d.timeline)), make([]float64, len(d.timeline))
@@ -1186,8 +1203,24 @@ func selfExtent(e *d2graph.Edge) float64 {
 	return run
 }
 
-func (d *diagram) inGroup(it *item, g *d2graph.Object) bool {
-	return it.frame != nil && it.frame.IsDescendantOf(g)
+// The compiler requires a frame's items to be consecutive. Index them
+// once after shared pages have been folded into their first row. Empty
+// frames have a row in the parent but no contents of their own.
+func (d *diagram) indexFrames() {
+	if len(d.groups) == 0 {
+		return
+	}
+	d.frameRows = make(map[*d2graph.Object]rowRange, len(d.groups))
+	for i, it := range d.timeline {
+		for g := it.frame; g != nil && g != d.graph.Root; g = g.Parent {
+			rows, ok := d.frameRows[g]
+			if !ok {
+				rows.start = i
+			}
+			rows.end = i + 1
+			d.frameRows[g] = rows
+		}
+	}
 }
 
 // Top and bottom lie inside the frame. Before and after separate outside
@@ -1268,24 +1301,12 @@ func frameInsets(g *d2graph.Object) frameSpace {
 }
 
 func (d *diagram) placeTimeline() error {
-	first, last := make(map[*d2graph.Object]int), make(map[*d2graph.Object]int)
-	for _, g := range d.groups {
-		first[g] = -1
-		for i, it := range d.timeline {
-			if d.inGroup(it, g) {
-				if first[g] < 0 {
-					first[g] = i
-				}
-				last[g] = i
-			}
-		}
-	}
 	// A frame boundary ends a shared row and leaves room for its border.
 	boundary := make([]bool, len(d.timeline)+1)
 	opening, closing := make([][]*d2graph.Object, len(d.timeline)), make([][]*d2graph.Object, len(d.timeline))
 	for _, g := range d.groups {
-		if first[g] >= 0 {
-			start, end := first[g], last[g]
+		if rows, ok := d.frameRows[g]; ok {
+			start, end := rows.start, rows.end-1
 			boundary[start], boundary[end+1] = true, true
 			// Collection visits every parent before its descendants.
 			opening[start] = append(opening[start], g)
@@ -1293,7 +1314,7 @@ func (d *diagram) placeTimeline() error {
 		}
 	}
 	for i, it := range d.timeline {
-		if it.object != nil && containsObject(d.groups, it.object) {
+		if it.object != nil && isFrame(it.object) {
 			boundary[i], boundary[i+1] = true, true
 		}
 	}
@@ -1353,7 +1374,7 @@ func (d *diagram) placeTimeline() error {
 			e.ZIndex = 5
 		} else {
 			o := it.object
-			if containsObject(d.groups, o) {
+			if isFrame(o) {
 				d.frameTop[o] = y
 				d.frameBottom[o] = y + it.below - frameInsets(o).after
 			} else if _, isSpan := d.depth[o]; isSpan {
@@ -1366,7 +1387,7 @@ func (d *diagram) placeTimeline() error {
 				o.ZIndex = 6
 			}
 			end = y
-			if containsObject(d.groups, o) {
+			if isFrame(o) {
 				end += it.below
 			}
 		}
@@ -1397,7 +1418,7 @@ func (d *diagram) placeTimeline() error {
 		if _, placed := d.frameTop[g]; placed {
 			continue
 		}
-		if first[g] >= 0 {
+		if _, ok := d.frameRows[g]; ok {
 			continue
 		}
 		y := headerBottom + d.vgap
@@ -1468,7 +1489,9 @@ func (d *diagram) placeSpans() {
 		bar := &spanExtent{}
 		extents[s] = bar
 		minY, maxY := math.Inf(1), math.Inf(-1)
-		for _, it := range d.timeline {
+		// Other activations can interleave here. Inspect only rows within
+		// this bar's lifetime, retaining the endpoint ancestry check.
+		for _, it := range d.timeline[d.spanStart[s] : d.spanEnd[s]+1] {
 			if it.edge == nil {
 				continue
 			}
@@ -1513,7 +1536,7 @@ func (d *diagram) placeSpans() {
 			}
 		}
 		for _, child := range s.ChildrenArray {
-			if child.Box != nil && !containsObject(d.groups, child) {
+			if child.Box != nil && !isFrame(child) {
 				b := objectBounds(child)
 				minY = math.Min(minY, b.minY)
 				maxY = math.Max(maxY, b.maxY)
@@ -1697,7 +1720,7 @@ func (d *diagram) splitSpans(spans []*d2graph.Object, extents map[*d2graph.Objec
 
 // Notes stay on their lifeline unless their body would cover an activation.
 func (d *diagram) placeNotes(roomLeft, roomRight []float64) {
-	if len(d.spans) == 0 || len(d.events) == 0 && len(d.spanShift) == 0 {
+	if len(d.events) == 0 && len(d.spanShift) == 0 {
 		return
 	}
 	// Add the unused part of each gap to the adjacent lanes' measured
@@ -1715,8 +1738,9 @@ func (d *diagram) placeNotes(roomLeft, roomRight []float64) {
 		}
 	}
 	offsets := make(map[*d2graph.Object]float64)
-	for _, note := range d.events {
-		if !note.IsSequenceDiagramNote() || d.sharedNotes[note] != nil {
+	for index, row := range d.timeline {
+		note := row.object
+		if note == nil || !note.IsSequenceDiagramNote() || d.sharedNotes[note] != nil {
 			continue
 		}
 		body := objectBounds(note)
@@ -1742,6 +1766,37 @@ func (d *diagram) placeNotes(roomLeft, roomRight []float64) {
 				right, rightmost = bar.maxX, span
 			}
 		}
+		// A short explicit interval can put two pages on the same
+		// side or send a wire through the note. Keep the time and
+		// dock the page in the free space beside its lifeline.
+		var avoidLeft, avoidRight bool
+		for _, j := range []int{index - 1, index + 1} {
+			if j < 0 || j >= len(d.timeline) || !d.timeline[max(index, j)].fixedGap {
+				continue
+			}
+			other := d.timeline[j]
+			if other.frame != row.frame || other.y-other.above >= body.maxY || other.y+other.below <= body.minY {
+				continue
+			}
+			if e := other.edge; e != nil {
+				src, dst := d.owner[e.Src], d.owner[e.Dst]
+				if src != actor && dst != actor || src == dst {
+					continue
+				}
+				avoidLeft = avoidLeft || d.rank[src] < d.rank[actor] || d.rank[dst] < d.rank[actor]
+				avoidRight = avoidRight || d.rank[src] > d.rank[actor] || d.rank[dst] > d.rank[actor]
+				if other.y >= body.minY && other.y <= body.maxY {
+					overlap = true
+					left, right = min(left, actor.Center().X), max(right, actor.Center().X)
+				}
+			} else if j < index && d.owner[other.object] == actor && other.object.IsSequenceDiagramNote() {
+				b := objectBounds(other.object)
+				if b.minY < body.maxY && body.minY < b.maxY {
+					overlap = true
+					left, right = min(left, b.minX), max(right, b.maxX)
+				}
+			}
+		}
 		if !overlap {
 			continue
 		}
@@ -1755,6 +1810,9 @@ func (d *diagram) placeNotes(roomLeft, roomRight []float64) {
 		useLeft := left-width >= x-roomLeft[i] && right+width > x+roomRight[i]
 		if _, span := d.depth[note.Parent]; span && leftmost != rightmost {
 			useLeft = note.Parent.Center().X < (leftmost.Center().X+rightmost.Center().X)/2
+		}
+		if avoidLeft != avoidRight {
+			useLeft = avoidRight
 		}
 		dx := right - body.minX
 		if useLeft {
@@ -2141,11 +2199,12 @@ func edgeBounds(e *d2graph.Edge) bounds {
 	}
 	if (e.Label.Value != "" || e.SequenceNumber > 0) && e.LabelPosition != nil {
 		c := d2target.Connection{
-			SequenceRole:    "message",
-			Route:           e.Route,
-			StrokeWidth:     e.StrokeWidth(),
-			LabelPosition:   *e.LabelPosition,
-			LabelPercentage: .5,
+			SequenceRole:         "message",
+			Route:                e.Route,
+			StrokeWidth:          e.StrokeWidth(),
+			LabelPosition:        *e.LabelPosition,
+			LabelPercentage:      .5,
+			SequenceLabelOffsetY: e.SequenceLabelOffsetY,
 		}
 		c.LabelWidth, c.LabelHeight = e.LabelDimensions.Width, e.LabelDimensions.Height
 		if e.LabelPercentage != nil {
@@ -2183,10 +2242,8 @@ func (d *diagram) placeMessageGroups(dividers bool) {
 				first, last = min(first, lane), max(last, lane)
 			}
 		}
-		for _, it := range d.timeline {
-			if !d.inGroup(it, g) {
-				continue
-			}
+		rows := d.frameRows[g]
+		for _, it := range d.timeline[rows.start:rows.end] {
 			if it.edge != nil {
 				touch(it.edge.Src)
 				touch(it.edge.Dst)
@@ -2458,13 +2515,8 @@ func (d *diagram) guardLeft(frame *d2graph.Object, width float64, first, last in
 	return left
 }
 
-func containsObject(list []*d2graph.Object, o *d2graph.Object) bool {
-	for _, v := range list {
-		if o == v {
-			return true
-		}
-	}
-	return false
+func isFrame(o *d2graph.Object) bool {
+	return o.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || o.IsSequenceDiagramBranch()
 }
 
 // A checkpoint is one authored timeline item. Its visual children belong to

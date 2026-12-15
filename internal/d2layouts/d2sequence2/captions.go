@@ -348,23 +348,29 @@ func (d *diagram) clearSpanCaptions() bool {
 		clear := false
 		// Start on the side chosen by the preceding layout pass.
 		preferred, opposite := label.OutsideRightMiddle, label.OutsideLeftMiddle
-		if *s.LabelPosition == label.OutsideLeftMiddle.String() {
+		switch label.FromString(*s.LabelPosition) {
+		case label.OutsideLeftMiddle, label.OutsideLeftTop, label.OutsideLeftBottom:
 			preferred, opposite = opposite, preferred
 		}
 		for _, pos := range []label.Position{
 			preferred, opposite,
 			label.OutsideRightTop, label.OutsideRightBottom,
 			label.OutsideLeftTop, label.OutsideLeftBottom,
+			label.OutsideBottomCenter,
 		} {
 			// Try the ends when other labels or events take both middle
 			// positions. Prefer a local row gap for crossing messages.
 			if pos == label.OutsideRightTop && chosen != label.Unset {
-				// A run with fixed timing has no internal row gap to open.
-				// Try the ends of the bar before moving neighboring rows.
+				// An automatic gap can move the midpoint clear. A shared
+				// arrival, a self-call or a fixed bar can leave no gap.
 				first, last := d.spanStart[s], d.spanEnd[s]
-				if first == last || slices.ContainsFunc(d.timeline[first+1:last+1], func(it *item) bool { return !it.fixedGap }) {
+				if s.HeightAttr == nil && (first == last || d.middleGap(s) > 0) {
 					break
 				}
+			}
+			// A short fixed bar cannot grow around an inline wait.
+			if pos == label.OutsideBottomCenter && s.HeightAttr == nil {
+				break
 			}
 			// Moving a caption also changes the lane widths, which can
 			// move a crossing message onto the newly chosen side. After
@@ -374,6 +380,15 @@ func (d *diagram) clearSpanCaptions() bool {
 			}
 			candidate := captionBounds(s, pos)
 			if slices.ContainsFunc(fixed, candidate.overlaps) || slices.ContainsFunc(reserved[owner], candidate.overlaps) {
+				continue
+			}
+			// The parent is visited first. Leave a nested caption its
+			// current position if the child cannot switch sides.
+			if slices.ContainsFunc(s.ChildrenArray, func(child *d2graph.Object) bool {
+				_, span := d.depth[child]
+				return span && child.HasLabel() && child.LabelPosition != nil &&
+					candidate.overlaps(captionBounds(child, label.FromString(*child.LabelPosition)))
+			}) {
 				continue
 			}
 			if chosen == label.Unset {
@@ -399,6 +414,13 @@ func (d *diagram) clearSpanCaptions() bool {
 		}
 		reserved[owner] = append(reserved[owner], box)
 		if clear {
+			if chosen == label.OutsideBottomCenter {
+				end := d.timeline[d.spanEnd[s]]
+				if box.maxY > end.y+end.below {
+					end.below = math.Ceil(box.maxY - end.y)
+					changed = true
+				}
+			}
 			continue
 		}
 		if chosen == label.OutsideRightMiddle || chosen == label.OutsideLeftMiddle {
@@ -503,14 +525,19 @@ func (d *diagram) clearNestedCaption(s *d2graph.Object, pos label.Position) bool
 	moveEnd := !row.fixedGap
 	// Deeper activations step farther out from the lifeline. Their
 	// bars and labels can reach a side that the first child never uses.
-	for _, child := range d.spans {
-		if child == s || !child.IsDescendantOf(s) {
-			continue
-		}
-		body := objectBounds(child)
-		if box.overlaps(body) {
-			extra = max(extra, body.maxY+label.PADDING-box.minY)
-			moveEnd = moveEnd && d.spanEnd[child] < end
+	for _, children := range [][]*d2graph.Object{d.spans, d.events} {
+		for _, child := range children {
+			if child == s || !child.IsDescendantOf(s) {
+				continue
+			}
+			body := objectBounds(child)
+			if box.overlaps(body) {
+				extra = max(extra, body.maxY+label.PADDING-box.minY)
+				// An event or repeated header can be the only item on
+				// this activation. Moving the row moves the obstacle too.
+				last, span := d.spanEnd[child]
+				moveEnd = moveEnd && span && last < end
+			}
 		}
 	}
 	if extra <= 0 {
@@ -538,6 +565,16 @@ func (d *diagram) extendForCaption(s *d2graph.Object, row *item, extra float64) 
 	row.below = max(row.below, s.TopLeft.Y+height-row.y+margin.Bottom+float64(d.depth[s])*spanPadding)
 }
 
+func (d *diagram) middleGap(s *d2graph.Object) int {
+	mid := s.Center().Y
+	i := sort.Search(len(d.timeline), func(i int) bool { return d.timeline[i].y >= mid })
+	if i == 0 || i == len(d.timeline) || d.timeline[i-1].y+d.spanOffset(d.timeline[i-1], s) < s.TopLeft.Y+spanPadding ||
+		d.timeline[i].y > s.TopLeft.Y+s.Height-spanPadding || d.timeline[i].fixedGap && s.Attributes.LabelPosition == nil {
+		return 0
+	}
+	return i
+}
+
 // Open the automatic gap nearest the midpoint, retaining any shared
 // row. The activation extends across that gap, so its label moves
 // half as far as the messages below it.
@@ -546,11 +583,28 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 	// below the wire, including a self-call's return or a nested
 	// activation's only message. Its midpoint moves half as far.
 	if end, ok := d.spanEnd[s]; ok && d.spanStart[s] == end && s.HeightAttr == nil {
-		var extra float64
+		// Several messages may share this instant. An adjacent diagonal
+		// can pass through the label even though it uses a different bar.
+		first, last := end, end
+		for first > 0 && d.timeline[first-1].y == d.timeline[end].y {
+			first--
+		}
+		for last+1 < len(d.timeline) && d.timeline[last+1].y == d.timeline[end].y {
+			last++
+		}
+		var extra, above float64
 		for _, o := range obstacles {
-			if clip := o.at(box); o.row == end && box.overlaps(clip) {
-				extra = max(extra, clip.maxY+label.PADDING-box.minY)
+			if clip := o.at(box); box.overlaps(clip) {
+				if first <= o.row && o.row <= last {
+					extra = max(extra, clip.maxY+label.PADDING-box.minY)
+				} else if o.row == last+1 && o.row < len(d.timeline) && d.timeline[o.row].fixedGap && !d.timeline[first].fixedGap {
+					above = max(above, box.maxY-clip.minY+label.PADDING)
+				}
 			}
+		}
+		if above > 0 && extra == 0 {
+			d.extendSpanTop(s, math.Ceil(2*above), s.TopLeft.Y)
+			return true
 		}
 		if extra > 0 {
 			d.extendForCaption(s, d.timeline[end], 2*extra)
@@ -558,12 +612,8 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 		}
 		return false
 	}
-	mid := s.Center().Y
-	i := sort.Search(len(d.timeline), func(i int) bool { return d.timeline[i].y >= mid })
-	if i == 0 || s.HeightAttr != nil || d.timeline[i-1].y+d.spanOffset(d.timeline[i-1], s) < s.TopLeft.Y+spanPadding {
-		return false
-	}
-	if i == len(d.timeline) || d.timeline[i].y > s.TopLeft.Y+s.Height-spanPadding {
+	i := d.middleGap(s)
+	if i == 0 || s.HeightAttr != nil {
 		return false
 	}
 	// Staggered activations can end up on opposite sides of the same
@@ -659,10 +709,12 @@ func (d *diagram) clearMiddleTitles() bool {
 		best := math.Inf(1)
 		var row *item
 		first := true
-		for i, it := range d.timeline {
-			if !actorGroup && !d.inGroup(it, g) {
-				continue
-			}
+		rows := d.frameRows[g]
+		if actorGroup {
+			rows = rowRange{0, len(d.timeline)}
+		}
+		for i := rows.start; i < rows.end; i++ {
+			it := d.timeline[i]
 			// Even an independent first row can open space when
 			// the middle title would cover a participant header.
 			if actorGroup && top >= d.headerBottom && it.edge != nil {
@@ -765,6 +817,9 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 			return label.UnlockedBottom
 		}
 		return label.UnlockedTop
+	}
+	if it.inlineShift != 0 {
+		return position(mid+it.inlineShift, label.Unset)
 	}
 	lo, hi := d.rank[d.owner[e.Src]], d.rank[d.owner[e.Dst]]
 	if lo > hi {
@@ -871,8 +926,18 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 func (d *diagram) shortRowObstacles(dst []captionObstacle, i int, next bool) []captionObstacle {
 	it := d.timeline[i]
 	if it.edge == nil {
-		if d.owner[it.object] != nil {
-			dst = append(dst, captionObstacle{bounds: objectBounds(it.object), row: i})
+		if o := it.object; d.owner[o] != nil {
+			b := objectBounds(o)
+			if _, span := d.depth[o]; span && o.Attributes.LabelPosition == nil {
+				// Automatic activation titles are positioned after messages.
+				b = bounds{o.TopLeft.X, o.TopLeft.Y, o.TopLeft.X + o.Width, o.TopLeft.Y + o.Height}
+			}
+			dst = append(dst, captionObstacle{bounds: b, row: i})
+		}
+		for _, a := range it.repeats {
+			b, above, below := headerBounds(a)
+			b.minY, b.maxY = it.y-above, it.y+below
+			dst = append(dst, captionObstacle{bounds: b, row: i})
 		}
 		return dst
 	}
@@ -910,18 +975,100 @@ func (d *diagram) shortLabelClear(i int, endpoints bool, obstacles []captionObst
 	return true
 }
 
+// A wait normally sits on its dotted line. If a fixed neighbor covers
+// it, try the open side of the pair without moving either row.
+func (d *diagram) separateWait(first, second int) bool {
+	var marks [8]captionObstacle
+	for _, j := range []int{first, second} {
+		it := d.timeline[j]
+		e := it.edge
+		if e == nil || !e.IsSequenceSeparator() || e.Attributes.LabelPosition != nil ||
+			e.SequenceLabelOffsetY != 0 || (e.Label.Value == "" && !e.HasIcon()) {
+			continue
+		}
+		if j == first && it.fixedGap || j == second && it.afterGap != nil {
+			continue
+		}
+		if d.shortLabelClear(j, false, d.shortRowObstacles(marks[:0], first+second-j, false)) {
+			continue
+		}
+		h := max(float64(e.LabelDimensions.Height), messageIconSize(e)) / 2
+		offset := math.Ceil(h + label.PADDING + e.StrokeWidth()/2)
+		if j == first {
+			e.SequenceLabelOffsetY = -offset
+			it.above = max(it.above, h+offset)
+		} else {
+			e.SequenceLabelOffsetY = offset
+			it.below = max(it.below, h+offset)
+		}
+		return true
+	}
+	return false
+}
+
+// An adjacent tip can just clip the corner of a multiline caption.
+// Slide along a horizontal wire only within its available run, clearing
+// the same bars as automaticMessagePosition.
+func (d *diagram) slideInline(i int, obstacles []captionObstacle) bool {
+	it := d.timeline[i]
+	e := it.edge
+	if e.HasIcon() || hasEndpointLabels(e) || it.captionShift != 0 {
+		return false
+	}
+	a, b := e.Route[0].X, e.Route[1].X
+	room := (math.Abs(b-a) - messageLabelRun(e, b < a, 0, 0)) / 2
+	if room <= 0 {
+		return false
+	}
+	var c d2target.Connection
+	d.exportMessage(&c, e)
+	var mark [1]captionObstacle
+	parts := messageCaptionObstacles(mark[:0], &c, i)
+	if len(parts) == 0 {
+		return false
+	}
+	box := parts[0].bounds
+	left, right := math.Inf(1), math.Inf(-1)
+	for _, o := range obstacles {
+		if clip := o.at(box); box.overlaps(clip) {
+			left = min(left, clip.minX)
+			right = max(right, clip.maxX)
+		}
+	}
+	mid := (a + b) / 2
+	half := (box.maxX-box.minX)/2 + label.PADDING
+	for _, shift := range []float64{left - half - mid, right + half - mid} {
+		if math.Abs(shift) > room {
+			continue
+		}
+		trial := bounds{mid + shift - half, box.minY, mid + shift + half, box.maxY}
+		if trial.blockedBy(obstacles) || slices.ContainsFunc(d.spans, func(s *d2graph.Object) bool { return trial.overlaps(objectBounds(s)) }) {
+			continue
+		}
+		it.inlineShift = shift
+		d.positionMessageLabel(it)
+		return true
+	}
+	return false
+}
+
 // Consecutive sends can share a stretch of wire without forming a
 // request/reply pair. Try below the arrow, then inline between two
 // close neighbors. Never change an explicit anchor or the message times.
 func (d *diagram) clearShortCaptions() bool {
 	moved := false
+	start := 0
 	for i, it := range d.timeline {
+		if i > 0 && (it.y != d.timeline[i-1].y || it.frame != d.timeline[i-1].frame) {
+			start = i
+		}
 		e := it.edge
-		if i == 0 || !it.fixedGap || it.overtaking {
+		if start == 0 || !d.timeline[start].fixedGap || it.overtaking {
 			continue
 		}
-		prev := d.timeline[i-1]
-		if prev.frame != it.frame || prev.afterGap == nil || it.y <= prev.y+prev.drop ||
+		prev := d.timeline[start-1]
+		if prev.frame != it.frame || prev.afterGap == nil || it.y <= prev.y ||
+			(it.y <= prev.y+prev.drop && len(prev.edge.Route) != 4) ||
 			it.y-it.above > prev.y+prev.below+label.PADDING {
 			continue
 		}
@@ -929,8 +1076,8 @@ func (d *diagram) clearShortCaptions() bool {
 		// A wait or second send can cross the preceding endpoint labels
 		// without forming a turn. Only switch sides for an isolated pair:
 		// the next turn in a chain can already occupy the opposite side.
-		isolated := !prev.fixedGap && it.afterGap == nil
-		if isolated && movableEndpoints(prev.edge) && !d.shortLabelClear(i-1, true, d.shortRowObstacles(marks[:0], i, true)) {
+		isolated := start == i && !prev.fixedGap && it.afterGap == nil
+		if isolated && movableEndpoints(prev.edge) && !d.shortLabelClear(start-1, true, d.shortRowObstacles(marks[:0], i, true)) {
 			prev.edge.SequenceEndpointSide = "top"
 			prev.centerLabel = true
 			prev.above = max(prev.above, prev.below-prev.drop)
@@ -939,9 +1086,20 @@ func (d *diagram) clearShortCaptions() bool {
 		if e == nil || it.captionBelow || it.betweenTurns || it.previous != nil ||
 			e.Attributes.LabelPosition != nil || e.IsSequenceSeparator() ||
 			(e.Label.Value == "" && e.SequenceNumber == 0) {
+			moved = d.separateWait(start-1, i) || moved
 			continue
 		}
-		obstacles := d.shortRowObstacles(marks[:0], i-1, false)
+		// A self-call can share its send with a wait and its return
+		// with this message. Include all marks at the send, even when
+		// an unrelated lifeline supplied the preceding item.
+		obstacles := d.shortRowObstacles(marks[:0], start-1, false)
+		for j := start - 2; j >= 0 && d.timeline[j].frame == it.frame && d.timeline[j+1].fixedGap; j-- {
+			other := d.timeline[j]
+			if other.y != prev.y && other.y+other.below < it.y-it.above {
+				break
+			}
+			obstacles = d.shortRowObstacles(obstacles, j, false)
+		}
 		if d.shortLabelClear(i, false, obstacles) {
 			continue
 		}
@@ -954,9 +1112,26 @@ func (d *diagram) clearShortCaptions() bool {
 			it.captionBelow = false
 			it.betweenTurns = it.drop == 0
 			d.positionMessageLabel(it)
-			if !it.betweenTurns || !d.shortLabelClear(i, false, obstacles) {
+			// Two label masks can miss fitting by a few pixels. Keep
+			// the wire inside the inline label, as for a tight turn.
+			clear := it.betweenTurns && d.shortLabelClear(i, false, obstacles)
+			offset := e.SequenceLabelOffsetY
+			for dy := 1.; it.betweenTurns && !clear && dy <= 2*label.PADDING && dy < float64(e.LabelDimensions.Height)/2; dy++ {
+				for _, sign := range []float64{1, -1} {
+					e.SequenceLabelOffsetY = sign * dy
+					if clear = d.shortLabelClear(i, false, obstacles); clear {
+						break
+					}
+				}
+			}
+			if !clear {
+				e.SequenceLabelOffsetY = offset
+				clear = it.betweenTurns && d.slideInline(i, obstacles)
+			}
+			if !clear {
 				it.betweenTurns = false
 				d.positionMessageLabel(it)
+				moved = d.separateWait(start-1, i) || moved
 				continue
 			}
 		}
