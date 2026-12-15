@@ -131,5 +131,9 @@
 # of data. Paired TinyGo d2.3 builds with the same version string measured
 # 13,588,471 / 4,585,267 and 13,590,850 / 4,586,974. Keep about the same
 # headroom for the embedded revision after compression.
-raw 13593000
-brotli 4589000
+# Grid-map parsing, formatting and layout add 16,629 bytes of code
+# and 1,572 bytes of data. Paired TinyGo d2.3 builds with the same
+# version string on 0b6dafe measured 13,582,025 / 4,581,451 before
+# and 13,600,253 / 4,591,498 after. Leave room for version metadata.
+raw 13605000
+brotli 4597000
