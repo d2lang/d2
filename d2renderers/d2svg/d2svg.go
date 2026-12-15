@@ -2746,7 +2746,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	}
 	paintVisible := svgtheme.PaintVisibleIn(themes...)
 	crossings := d2target.ConnectionCrossings(diagram.Connections, idToShape, sketch, paintVisible)
-	lifelineGaps := diagram.SequenceLifelineLabelGaps(sketch, paintVisible)
+	lifelineGaps, activationGaps := diagram.SequenceLabelGaps(sketch, paintVisible)
 
 	left, top, w, h := dimensions(diagram, pad, tl, br)
 
@@ -2822,7 +2822,17 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 			if hasActivations && s.OverlaySequenceCaption(diagram.Shapes, sketch) {
 				overlay = &captions
 			}
+			gaps := activationGaps[s.ID]
+			if len(gaps) > 0 {
+				id := isolatedDiagramHash + "-activation-" + svg.SVGID(s.ID)
+				bounds, backdrop := viewport.maskBounds()
+				writeStrokeMask(writer.buf, bounds, backdrop, id, nil, gaps)
+				writer.buf.WriteString(svg.OpenElement("g", svg.Attr("mask", svg.LocalIRI(svg.LiteralID(id)))))
+			}
 			labelMask, err := drawShape(writer, appendixItemBuf, overlay, diagramHash, isolatedDiagramHash, s, borders[s.ID], sketch, inlineTheme, markdown)
+			if len(gaps) > 0 {
+				writer.buf.WriteString("</g>")
+			}
 			if err != nil {
 				return nil, err
 			} else if labelMask != "" {

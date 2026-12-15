@@ -85,23 +85,9 @@ func (v crossingViewport) writeCrossings(buf *bytes.Buffer, effects map[int]cros
 		}
 		if effect.mask {
 			if bounds == nil {
-				bounds = []svg.Attribute{svg.IntAttr("x", v.left), svg.IntAttr("y", v.top), svg.IntAttr("width", v.width), svg.IntAttr("height", v.height)}
-				backdrop = svg.EmptyElement("rect", append(bounds, svg.Attr("fill", "white"))...)
+				bounds, backdrop = v.maskBounds()
 			}
-			attrs := []svg.Attribute{svg.Attr("id", effect.id), svg.Attr("maskUnits", "userSpaceOnUse")}
-			buf.WriteString(svg.OpenElement("mask", append(attrs, bounds...)...))
-			buf.WriteString(backdrop)
-			for _, g := range gaps {
-				buf.WriteString(svg.EmptyElement("circle", svg.FloatAttr("cx", g.Center.X), svg.FloatAttr("cy", g.Center.Y), svg.FloatAttr("r", g.Radius), svg.Attr("fill", "black")))
-			}
-			for _, g := range effect.labelGaps {
-				attrs := []svg.Attribute{svg.FloatAttr("x", g.TopLeft.X), svg.FloatAttr("y", g.TopLeft.Y), svg.FloatAttr("width", g.Width), svg.FloatAttr("height", g.Height), svg.Attr("fill", "black")}
-				if g.Opacity != 1 {
-					attrs = append(attrs, svg.FloatAttr("opacity", g.Opacity))
-				}
-				buf.WriteString(svg.EmptyElement("rect", attrs...))
-			}
-			buf.WriteString(svg.CloseElement("mask"))
+			writeStrokeMask(buf, bounds, backdrop, effect.id, gaps, effect.labelGaps)
 			continue
 		}
 		if shell == "" {
@@ -110,6 +96,28 @@ func (v crossingViewport) writeCrossings(buf *bytes.Buffer, effects map[int]cros
 		}
 		writeCrossingClip(buf, effect.id, shell, gaps)
 	}
+}
+
+func (v crossingViewport) maskBounds() ([]svg.Attribute, string) {
+	bounds := []svg.Attribute{svg.IntAttr("x", v.left), svg.IntAttr("y", v.top), svg.IntAttr("width", v.width), svg.IntAttr("height", v.height)}
+	return bounds, svg.EmptyElement("rect", append(bounds, svg.Attr("fill", "white"))...)
+}
+
+func writeStrokeMask(buf *bytes.Buffer, bounds []svg.Attribute, backdrop, id string, gaps []d2target.ConnectionGap, labelGaps []d2target.SequenceLabelGap) {
+	attrs := []svg.Attribute{svg.Attr("id", id), svg.Attr("maskUnits", "userSpaceOnUse")}
+	buf.WriteString(svg.OpenElement("mask", append(attrs, bounds...)...))
+	buf.WriteString(backdrop)
+	for _, g := range gaps {
+		buf.WriteString(svg.EmptyElement("circle", svg.FloatAttr("cx", g.Center.X), svg.FloatAttr("cy", g.Center.Y), svg.FloatAttr("r", g.Radius), svg.Attr("fill", "black")))
+	}
+	for _, g := range labelGaps {
+		attrs := []svg.Attribute{svg.FloatAttr("x", g.TopLeft.X), svg.FloatAttr("y", g.TopLeft.Y), svg.FloatAttr("width", g.Width), svg.FloatAttr("height", g.Height), svg.Attr("fill", "black")}
+		if g.Opacity != 1 {
+			attrs = append(attrs, svg.FloatAttr("opacity", g.Opacity))
+		}
+		buf.WriteString(svg.EmptyElement("rect", attrs...))
+	}
+	buf.WriteString(svg.CloseElement("mask"))
 }
 
 // The rectangle and the circular holes wind in opposite directions. Clipping

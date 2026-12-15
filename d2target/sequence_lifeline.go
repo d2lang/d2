@@ -23,7 +23,7 @@ func (s Shape) SequenceDeletePath() []geo.PathCommand {
 	}
 }
 
-// SequenceLabelGap clears a lifeline beneath a caption in diagram coordinates.
+// SequenceLabelGap clears a lifeline or activation beneath a caption in diagram coordinates.
 type SequenceLabelGap struct {
 	geo.Box
 	Opacity float64
@@ -39,16 +39,54 @@ func (c *Connection) LabelMasksStroke(paintVisible func(string) bool) bool {
 // SequenceLifelineLabelGaps returns stroke masks keyed by connection index. Keeping
 // the original route intact preserves the phase of its dashes and its animation.
 func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(string) bool) map[int][]SequenceLabelGap {
+	lifelines, _ := d.SequenceLabelGaps(sketch, paintVisible)
+	return lifelines
+}
+
+// SequenceLabelGaps indexes lifelines and activation bars together. Only
+// outside captions on events, repeated headers and notes can cut a bar.
+func (d *Diagram) SequenceLabelGaps(sketch bool, paintVisible func(string) bool) (map[int][]SequenceLabelGap, map[string][]SequenceLabelGap) {
 	if paintVisible == nil {
 		paintVisible = color.PaintVisibleThroughout
 	}
+	// A long lifeline can share a column with thousands of short bars.
+	// Index their vertical intervals separately so the lifeline cannot
+	// keep every preceding bar in the search for each message label.
+	const (
+		lifeline = iota
+		activation
+	)
 	type segment struct {
-		edge                           int
+		index                          int // connection or shape index
 		top, bottom, maxBottom, radius float64
 	}
-	columns := make(map[float64][]segment)
+	type column [2][]segment
+	columns := make(map[float64]*column)
 	var xs []float64
 	var maxRadius float64
+	index := func(x float64, kind int, s segment) {
+		col := columns[x]
+		if col == nil {
+			xs = append(xs, x)
+			col = &column{}
+			columns[x] = col
+		}
+		maxRadius = math.Max(maxRadius, s.radius)
+		col[kind] = append(col[kind], s)
+	}
+	for i := range d.Shapes {
+		bar := &d.Shapes[i]
+		if bar.SequenceRole != "span" || bar.Opacity <= 0 {
+			continue
+		}
+		pos := bar.RenderedPosition()
+		w, h := float64(bar.Width)/2, float64(bar.Height)
+		margin := bar.StrokeWidth / 2
+		if sketch {
+			margin += sketchLineDeviation(h, bar.Animated)
+		}
+		index(pos.X+w, activation, segment{index: i, top: pos.Y - margin, bottom: pos.Y + h + margin, radius: w + margin})
+	}
 	for i := range d.Connections {
 		c := &d.Connections[i]
 		if c.SequenceRole != "lifeline" || c.Opacity <= 0 || len(c.Route) != 2 || c.StrokeWidth <= 0 || !paintVisible(c.Stroke) {
@@ -58,38 +96,47 @@ func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(strin
 		if a == nil || b == nil || a.X != b.X {
 			continue
 		}
-		if _, ok := columns[a.X]; !ok {
-			xs = append(xs, a.X)
-		}
 		radius := c.StrokeWidth / 2
 		if sketch {
 			radius += sketchLineDeviation(math.Abs(b.Y-a.Y), c.Animated)
 		}
-		maxRadius = math.Max(maxRadius, radius)
-		columns[a.X] = append(columns[a.X], segment{edge: i, top: math.Min(a.Y, b.Y), bottom: math.Max(a.Y, b.Y), radius: radius})
+		index(a.X, lifeline, segment{index: i, top: math.Min(a.Y, b.Y), bottom: math.Max(a.Y, b.Y), radius: radius})
 	}
 	if len(xs) == 0 {
-		return nil
+		return nil, nil
 	}
 	sort.Float64s(xs)
 	// Notes can split a single actor's lifeline into many disjoint segments.
 	// Search by both column and row, including coincident columns on nested boards.
-	for _, segments := range columns {
-		sort.Slice(segments, func(i, j int) bool { return segments[i].top < segments[j].top })
-		bottom := segments[0].bottom
-		for i := range segments {
-			bottom = math.Max(bottom, segments[i].bottom)
-			segments[i].maxBottom = bottom
+	for _, col := range columns {
+		for _, segments := range col {
+			if len(segments) > 1 {
+				sort.Slice(segments, func(i, j int) bool { return segments[i].top < segments[j].top })
+			}
+			bottom := math.Inf(-1)
+			for i := range segments {
+				bottom = math.Max(bottom, segments[i].bottom)
+				segments[i].maxBottom = bottom
+			}
 		}
 	}
 	gaps := make(map[int][]SequenceLabelGap)
-	add := func(tl *geo.Point, text *Text, opacity float64, clip *MotionClip) {
+	var activations map[string][]SequenceLabelGap
+	add := func(tl *geo.Point, text *Text, opacity float64, clip *MotionClip, outside label.Position) {
 		if tl == nil || text.LabelWidth <= 0 || text.LabelHeight <= 0 {
 			return
 		}
 		const padding = 2
 		left, top := tl.X-padding, tl.Y-padding
 		right, bottom := tl.X+float64(text.LabelWidth)+padding, tl.Y+float64(text.LabelHeight)+padding
+		// Include the short space between an event and its caption so a
+		// sliver of the activation doesn't protrude from the event's outline.
+		switch outside {
+		case label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight:
+			top = tl.Y - label.PADDING
+		case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight:
+			bottom = tl.Y + float64(text.LabelHeight) + label.PADDING
+		}
 		if clip != nil {
 			left, top = math.Max(left, float64(clip.X)), math.Max(top, float64(clip.Y))
 			right, bottom = math.Min(right, float64(clip.X+clip.Width)), math.Min(bottom, float64(clip.Y+clip.Height))
@@ -102,14 +149,28 @@ func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(strin
 			if x-maxRadius >= right {
 				break
 			}
-			segments := columns[x]
-			start := sort.Search(len(segments), func(i int) bool { return segments[i].maxBottom > top })
-			for _, s := range segments[start:] {
-				if s.top >= bottom {
-					break
+			for kind, segments := range columns[x] {
+				if len(segments) == 0 || kind == activation && outside == label.Unset {
+					continue
 				}
-				if s.bottom > top && x+s.radius > left && x-s.radius < right {
-					gaps[s.edge] = append(gaps[s.edge], gap)
+				start := sort.Search(len(segments), func(i int) bool { return segments[i].maxBottom > top })
+				for _, s := range segments[start:] {
+					if s.top >= bottom {
+						break
+					}
+					if s.bottom <= top || x+s.radius <= left || x-s.radius >= right {
+						continue
+					}
+
+					if kind == lifeline {
+						gaps[s.index] = append(gaps[s.index], gap)
+						continue
+					}
+					if activations == nil {
+						activations = make(map[string][]SequenceLabelGap)
+					}
+					id := d.Shapes[s.index].ID
+					activations[id] = append(activations[id], gap)
 				}
 			}
 		}
@@ -124,7 +185,16 @@ func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(strin
 			position = label.InsideMiddleCenter
 		}
 		box := s.LabelBox(position, s.Geometry())
-		add(s.LabelTopLeft(position, box), &s.Text, s.Opacity, s.MotionClip)
+		tl := s.LabelTopLeft(position, box)
+		if p := s.MotionOffset; p != nil && tl != nil {
+			tl.X += p.X
+			tl.Y += p.Y
+		}
+		outside := label.Unset
+		if position.IsOutside() && (s.SequenceRole == "event" || s.SequenceRole == "repeat" || s.SequenceRole == "note") {
+			outside = position
+		}
+		add(tl, &s.Text, s.Opacity, s.MotionClip, outside)
 	}
 	for i := range d.Connections {
 		c := &d.Connections[i]
@@ -137,7 +207,7 @@ func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(strin
 		}
 		if opacity > 0 && c.LabelMasksStroke(paintVisible) {
 			if tl := c.GetLabelTopLeft(); tl != nil {
-				add(geo.NewPoint(math.Round(tl.X), math.Round(tl.Y)), &c.Text, opacity, c.MotionClip)
+				add(geo.NewPoint(math.Round(tl.X), math.Round(tl.Y)), &c.Text, opacity, c.MotionClip, label.Unset)
 			}
 		}
 		for end, t := range []*Text{c.SrcLabel, c.DstLabel} {
@@ -156,9 +226,9 @@ func (d *Diagram) SequenceLifelineLabelGaps(sketch bool, paintVisible func(strin
 				((t.LabelFill != "" && paintVisible(t.LabelFill)) ||
 					(t.HasEndpointLabelStroke() && paintVisible(t.LabelStroke)))
 			if textVisible || pillVisible {
-				add(c.GetArrowheadLabelPosition(end == 1), t, labelOpacity, c.MotionClip)
+				add(c.GetArrowheadLabelPosition(end == 1), t, labelOpacity, c.MotionClip, label.Unset)
 			}
 		}
 	}
-	return gaps
+	return gaps, activations
 }
