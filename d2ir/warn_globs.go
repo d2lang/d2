@@ -117,8 +117,7 @@ func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
 	if k.Key == nil {
 		return nil
 	}
-	// The shape selector ends where its style property begins. Restrict the
-	// wildcard to shape IDs, so patterns creating children are left alone.
+	// The selector includes every shape ID before the style property.
 	path := k.Key.Path
 	cut := len(path)
 	for i := 0; i < len(path); i++ {
@@ -138,7 +137,7 @@ func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
 		}
 		atBoardRoot = false
 	}
-	if cut == 0 || path[cut-1].UnquotedString == nil || len(path[cut-1].UnquotedString.Pattern) == 0 {
+	if !(&d2ast.KeyPath{Path: path[:cut]}).HasGlob() {
 		return nil
 	}
 	if !globStyleValue(&d2ast.KeyPath{Path: path[cut:]}, k.Primary, k.Value, false) {

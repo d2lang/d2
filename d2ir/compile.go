@@ -93,9 +93,10 @@ type compiler struct {
 	globRefContextStack []*RefContext
 	// Used to check whether ampersands are allowed in the current map.
 	mapRefContextStack   []*RefContext
-	filterScopes         map[*Map]*Map
+	filterScopes         map[filterScopeKey]*Map
 	filterWrites         map[*Map]map[*Field]*Scalar
 	collectFilterVars    bool
+	collectFilterClasses bool
 	filterImports        []filterImport
 	filterReads          uint64
 	filterOperands       map[filterOperand]filterResult
@@ -1254,6 +1255,9 @@ func (c *compiler) readVariable(scopes []*Map, node Node, sub *d2ast.Substitutio
 }
 
 func (c *compiler) findVariable(scopes []*Map, node Node, sub *d2ast.Substitution, read bool) (*Field, int, bool) {
+	if c.collectFilterClasses {
+		c.filterReads++
+	}
 	for _, fallback := range []bool{false, true} {
 		for i, scope := range scopes {
 			for j, p := range sub.Path {
@@ -1916,6 +1920,11 @@ func (c *compiler) compileKey(refctx *RefContext) {
 	if c.stopped() {
 		return
 	}
+	// Read declarations before glob writes. Replaying the rules here
+	// would let a filter change its own eligibility.
+	if c.collectFilterClasses && refctx.Key.HasGlob() {
+		return
+	}
 	postTargetStart := len(c.lazyPostTargets)
 	pendingSteps, inheritingBoards := len(c.pendingStepCopies), len(c.inheritingBoards)
 	if refctx.Key.HasGlob() || len(c.globRefContextStack) > 0 {
@@ -2354,6 +2363,10 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 			return false
 		}
 	}
+	var shape *Field
+	if keyword := d2ast.Keyword(keyPath.Path[0].Unbox()); keyword != "" && keyword != "class" && !keyPath.HasGlob() && !c.collectFilterVars {
+		fa, shape = evaluation.classProperties(owner, keyPath, fa)
+	}
 	// A missing or position-only label inherits the owner's primary or ID.
 	if len(keyPath.Path) == 1 && globFilterKey(keyPath.Last().Unbox()) == "label" {
 		if len(fa) == 0 || fa[0].Primary() == nil {
@@ -2361,7 +2374,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		}
 	}
 	if len(fa) == 0 {
-		if evaluation.matchDefaultShapeOption(scope, keyPath, filter) {
+		if evaluation.matchDefaultShapeOption(owner, shape, keyPath, filter) {
 			return true
 		}
 		if endpoint && len(keyPath.Path) > 1 && !(len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "style") {
@@ -2426,7 +2439,13 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		switch strings.ToLower(keyPath.Path[1].ScalarString()) {
 		case "numbered":
 			// Only diagrams alias true to paired. A branch uses a boolean.
-			if c.sequenceShapeValue(scope, false) == d2target.ShapeSequenceDiagramV2 {
+			var name string
+			if shape != nil && shape.Primary() != nil {
+				name = d2target.CanonicalShape(shape.Primary().Value.ScalarString())
+			} else if scope != nil {
+				name = c.sequenceShapeValue(scope, false)
+			}
+			if name == d2target.ShapeSequenceDiagramV2 {
 				match = matchesNumberingFilterValue
 			}
 		case "side", "marker":
@@ -2505,12 +2524,14 @@ func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(s
 	return canonicalize(filter.ScalarString()) == canonical
 }
 
-func (evaluation *globFilter) matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
+func (evaluation *globFilter) matchDefaultShapeOption(owner Node, shape *Field, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
 	path := keyPath.Path
-	if m == nil || len(path) != 2 || d2ast.Keyword(path[0].Unbox()) != "shape" || filter.ScalarString() == "*" {
+	if len(path) != 2 || d2ast.Keyword(path[0].Unbox()) != "shape" || filter.ScalarString() == "*" {
 		return false
 	}
-	shape := m.getFieldIndexed(path[0].Unbox())
+	if shape == nil {
+		shape = owner.Map().lookupField(path[0].Unbox())
+	}
 	if shape == nil || shape.Primary() == nil {
 		return false
 	}
@@ -2529,12 +2550,20 @@ func (evaluation *globFilter) matchDefaultShapeOption(m *Map, keyPath *d2ast.Key
 	}
 	// An explicitly empty label makes the default port an invisible anchor.
 	if option.Name == "marker" && name == d2target.ShapePort {
-		label := m.getFieldIndexed(d2ast.FlatUnquotedString("label"))
-		if label == nil || label.Primary() == nil {
-			label, _ = m.Parent().(*Field)
+		label := owner.Primary()
+		kp := d2ast.MakeKeyPath([]string{"label"})
+		var fields []*Field
+		if f := owner.Map().lookupField(kp.Path[0].Unbox()); f != nil {
+			fields = []*Field{f}
 		}
-		if label != nil && label.Primary() != nil {
-			if value := evaluation.scalar(label.Primary(), false); value != nil && value.ScalarString() == "" {
+		if !evaluation.collectFilterVars {
+			fields, _ = evaluation.classProperties(owner, kp, fields)
+		}
+		if len(fields) != 0 && fields[0].primary != nil {
+			label = fields[0].primary
+		}
+		if label != nil {
+			if value := evaluation.scalar(label, false); value != nil && value.ScalarString() == "" {
 				def = "none"
 			}
 		}
