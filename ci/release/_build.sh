@@ -136,7 +136,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # from 49,360,192 to 49,385,648 bytes in paired builds.
 # Per-container layouts, including shaped timelines, and editor support
 # take macOS/amd64 from 49,385,648 to 49,443,632 bytes in paired builds.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49456000}
+# Cycle placement, arrow clearance and editing support take macOS/amd64
+# from 49,443,632 to 49,606,064 bytes in paired builds against cee7911.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49616000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -196,7 +198,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49456000}
 # bytes in paired builds with libdeflate-gzip 1.26.
 # The corresponding layout archives with libdeflate-gzip 1.26 measure
 # 20,465,753 and 20,489,695 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20500000}
+# The corresponding cycle archives with libdeflate-gzip 1.26 measure
+# 20,489,676 and 20,558,683 bytes.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20566000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

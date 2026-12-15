@@ -150,5 +150,8 @@
 # Integrating grid caption clearance and alignment from a5b251d adds
 # 8,112 bytes of code and 82 bytes of data. TinyGo d2.3 measures
 # 13,641,577 / 4,606,659 bytes with both changes.
-raw 13646000
-brotli 4610000
+# Cycle placement and routing, including stroked marker clearance.
+# Paired TinyGo d2.3 builds with the same version string measure
+# 13,641,577 / 4,606,844 on cee7911 and 13,698,379 / 4,629,975 here.
+raw 13703000
+brotli 4635000
