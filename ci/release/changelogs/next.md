@@ -41,6 +41,7 @@ D2 now lets you attach wires to named ports or directly to other connections. Se
 - **TALA hierarchies.** `shape: hierarchy` supports rectangle styles, including rounded corners, `style.3d`, and `style.double-border`. Setting `orthogonal: false` applies to the current scope. Nested containers keep their own routing settings. [Hierarchies](https://d2lang.com/tour/tala/#hierarchies) · [#3290](https://github.com/d2lang/d2/pull/3290) · [#3311](https://github.com/d2lang/d2/pull/3311)
 - **TALA routing and placement.** Fixed cases where wires and captions escaped their frames, self-loops crossed neighboring shapes, or a growing container overlapped the next row. [#3333](https://github.com/d2lang/d2/pull/3333) · [#3336](https://github.com/d2lang/d2/pull/3336) · [#3387](https://github.com/d2lang/d2/pull/3387)
 - **Sequence editing.** Styling an event early no longer moves it up the timeline. Imported frames keep their own messages and notes. Replies, activation labels, and pinned tooltips leave more room for each other on tight timelines. [#3374](https://github.com/d2lang/d2/pull/3374) · [#3397](https://github.com/d2lang/d2/pull/3397) · [#3402](https://github.com/d2lang/d2/pull/3402)
+- **Hollow arrowheads.** `circle`, `diamond`, `box`, unfilled `triangle`, `cf-one` and `cf-many` arrowheads are now see-through instead of painted with the diagram background, so they no longer leave a patch on a filled container or shape. [#635](https://github.com/d2lang/d2/issues/635)
 
 <a name="d2js"></a>
 

@@ -2,6 +2,7 @@ package d2scenebuild
 
 import (
 	"fmt"
+	"image/color"
 	"math"
 	"time"
 
@@ -507,6 +508,76 @@ var arrowOutlines = [...]struct {
 	},
 }
 
+// hollowArrowhead reports whether the arrowhead outlines an area that the
+// connection's own stroke would otherwise run through. Keep it in step with
+// the SVG renderer.
+func hollowArrowhead(arrowhead d2target.Arrowhead) bool {
+	switch arrowhead {
+	case d2target.UnfilledTriangleArrowhead, d2target.DiamondArrowhead, d2target.CircleArrowhead,
+		d2target.BoxArrowhead, d2target.CfOne, d2target.CfMany:
+		return true
+	}
+	return false
+}
+
+// hollowArrowheadHoles keeps a visible connection's stroke out of its hollow
+// arrowheads. Each hole is the arrowhead's own outline: black inside, with a
+// white stroke that leaves the outline itself at full width.
+func (b *builder) hollowArrowheadHoles(connection d2target.Connection) ([]*d2scene.Node, error) {
+	if b.options.Sketch || connection.Opacity == 0 || !hollowArrowhead(connection.SrcArrow) && !hollowArrowhead(connection.DstArrow) {
+		return nil, nil
+	}
+	srcAdjustment, dstAdjustment := connection.ArrowheadAdjustments(b.idToShape)
+	_, _, start, end, err := connectionPath(connection, srcAdjustment, dstAdjustment)
+	if err != nil {
+		return nil, fmt.Errorf("scene: connection %q: %w", connection.ID, err)
+	}
+	black := d2scene.SolidPaint{Color: color.NRGBA{A: 0xff}}
+	white := d2scene.SolidPaint{Color: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}}
+	cut := func(node *d2scene.Node) {
+		switch outline := node.Primitive.(type) {
+		case d2scene.Path:
+			outline.Fill = black
+			node.Primitive = outline
+		case d2scene.Ellipse:
+			outline.Fill = black
+			node.Primitive = outline
+		}
+	}
+	last := len(connection.Route) - 1
+	var holes []*d2scene.Node
+	for _, side := range []struct {
+		arrowhead d2target.Arrowhead
+		target    bool
+		endpoint  d2scene.Point
+		tangent   geo.Vector
+	}{
+		{connection.SrcArrow, false, start, connection.Route[0].VectorTo(connection.Route[1])},
+		{connection.DstArrow, true, end, connection.Route[last-1].VectorTo(connection.Route[last])},
+	} {
+		if !hollowArrowhead(side.arrowhead) {
+			continue
+		}
+		hole, err := b.arrowhead(connection, side.arrowhead, side.target, side.endpoint, side.tangent, white)
+		if err != nil {
+			return nil, err
+		}
+		hole.ID += ":mask-hole"
+		cut(hole)
+		// Only the crow's foot circle is hollow, not its other marks.
+		var outlines []*d2scene.Node
+		for _, child := range hole.Children {
+			if _, ok := child.Primitive.(d2scene.Ellipse); ok {
+				cut(child)
+				outlines = append(outlines, child)
+			}
+		}
+		hole.Children = outlines
+		holes = append(holes, hole)
+	}
+	return holes, nil
+}
+
 func arrowOutline(arrowhead d2target.Arrowhead, target bool) []arrowPoint {
 	for _, o := range arrowOutlines {
 		if o.arrowhead == arrowhead {
@@ -541,6 +612,12 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 	background, err := b.paint(d2target.BG_COLOR, fmt.Sprintf("connection %q arrowhead background", connection.ID))
 	if err != nil {
 		return nil, err
+	}
+	// A hollow arrowhead under the connection mask shows what is behind it:
+	// the mask keeps the connection's own stroke out of its outline.
+	hollowFill := background
+	if b.connectionMask != nil && connection.Opacity != 0 && hollowArrowhead(arrowhead) {
+		hollowFill = nil
 	}
 	endpointName := "src"
 	if target {
@@ -582,7 +659,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 		primitive = path(true, points...)
 	case d2target.UnfilledTriangleArrowhead, d2target.DiamondArrowhead:
 		p := path(true, points...)
-		p.Fill = background
+		p.Fill = hollowFill
 		p.Stroke = &d2scene.Stroke{Paint: strokePaint, Width: strokeWidth, Join: d2scene.JoinRound}
 		if arrowhead == d2target.DiamondArrowhead {
 			if target {
@@ -598,7 +675,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 		primitive = p
 	case d2target.BoxArrowhead:
 		p := path(true, points...)
-		p.Fill = background
+		p.Fill = hollowFill
 		p.Stroke = outlineStroke()
 		primitive = p
 	case d2target.FilledCircleArrowhead, d2target.CircleArrowhead:
@@ -611,7 +688,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 		if arrowhead == d2target.CircleArrowhead {
 			ellipse.RadiusX = radius - strokeWidth
 			ellipse.RadiusY = radius - strokeWidth
-			ellipse.Fill = background
+			ellipse.Fill = hollowFill
 			ellipse.Stroke = &d2scene.Stroke{Paint: strokePaint, Width: strokeWidth, Join: d2scene.JoinRound}
 		}
 		primitive = ellipse
@@ -643,7 +720,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 				Center:  d2scene.Point{X: offset/2 + 2, Y: height / 2},
 				RadiusX: offset / 2,
 				RadiusY: offset / 2,
-				Fill:    background,
+				Fill:    hollowFill,
 				Stroke:  outlineStroke(),
 			}
 			children = append(children, child("modifier", modifier, internalTransform))

@@ -497,7 +497,7 @@ func renderLegendConnectionIcon(c d2target.Connection, x, y int, theme *d2themes
 	return finalBuf.String(), nil
 }
 
-func arrowheadMarkerID(diagramHash string, isTarget bool, connection *d2target.Connection, placement string, compact bool) string {
+func arrowheadMarkerID(diagramHash string, isTarget bool, connection *d2target.Connection, placement string, compact, transparent bool) string {
 	var arrowhead d2target.Arrowhead
 	if isTarget {
 		arrowhead = connection.DstArrow
@@ -512,6 +512,10 @@ func arrowheadMarkerID(diagramHash string, isTarget bool, connection *d2target.C
 		scope, base, end = strings.TrimPrefix(diagramHash, "d2-"), 36, "_"
 	}
 	paint := fmt.Sprintf("%s,%t,%s,%s", arrowhead, isTarget, strconv.FormatFloat(connection.StrokeWidth, 'f', -1, 64), connection.Stroke)
+	if transparent && hollowArrowhead(arrowhead) {
+		// The same arrowhead can also be painted over the background color.
+		paint += ",transparent"
+	}
 	id := "mk-" + scope + "-" + hash(paint, base)
 	if placement != "" {
 		id += "-" + hash(placement, base)
@@ -528,7 +532,39 @@ func markerPoints(xy ...float64) string {
 	return strings.Join(pairs, " ")
 }
 
-func arrowheadMarker(isTarget bool, id string, connection *d2target.Connection, inlineTheme *d2themes.Theme, gradient *connectionGradient, worldToMarker d2scene.Matrix) string {
+// hollowArrowhead reports whether the arrowhead outlines an area that the
+// connection's own stroke would otherwise run through.
+func hollowArrowhead(arrowhead d2target.Arrowhead) bool {
+	switch arrowhead {
+	case d2target.UnfilledTriangleArrowhead, d2target.DiamondArrowhead, d2target.CircleArrowhead,
+		d2target.BoxArrowhead, d2target.CfOne, d2target.CfMany:
+		return true
+	}
+	return false
+}
+
+func arrowheadMarker(isTarget bool, id string, connection *d2target.Connection, inlineTheme *d2themes.Theme, gradient *connectionGradient, worldToMarker d2scene.Matrix, transparent bool) string {
+	art := newArrowheadArt(isTarget, connection, inlineTheme, gradient, worldToMarker, transparent)
+	if art.el == nil {
+		return ""
+	}
+	widthText, heightText := svg.FormatFloat(art.width), svg.FormatFloat(art.height)
+	return `<marker id="` + svg.EscapeAttribute(id) + `" markerWidth="` + widthText +
+		`" markerHeight="` + heightText + `" refX="` + svg.FormatFloat(art.refX) + `" refY="` + svg.FormatFloat(art.refY) +
+		`" viewBox="0 0 ` + widthText + " " + heightText + `" orient="auto" markerUnits="userSpaceOnUse">` +
+		art.el.Render() + "</marker>"
+}
+
+// arrowheadArt is an arrowhead drawn in its marker's coordinates.
+type arrowheadArt struct {
+	el *svgtheme.ThemableElement
+	// hollow lists the outlines, inside el, whose interior shows what is behind the arrowhead.
+	hollow []*svgtheme.ThemableElement
+	// width and height are the marker viewport. (refX, refY) sits on the end of the path.
+	width, height, refX, refY float64
+}
+
+func newArrowheadArt(isTarget bool, connection *d2target.Connection, inlineTheme *d2themes.Theme, gradient *connectionGradient, worldToMarker d2scene.Matrix, transparent bool) (art arrowheadArt) {
 	arrowhead := connection.DstArrow
 	if !isTarget {
 		arrowhead = connection.SrcArrow
@@ -567,7 +603,9 @@ func arrowheadMarker(isTarget bool, id string, connection *d2target.Connection, 
 
 	// stroked creates an element drawn in the connection's stroke width. Solid
 	// elements are filled with the stroke paint; outlined ones are stroked with
-	// it over the background color.
+	// it over the background color. A transparent hollow arrowhead has no fill:
+	// the caller masks the connection's stroke out of its outlines instead.
+	transparent = transparent && hollowArrowhead(arrowhead)
 	stroked := func(tag string, solid bool) *svgtheme.ThemableElement {
 		el := svgtheme.NewThemableElement(tag, inlineTheme)
 		el.ClassName = "connection"
@@ -576,6 +614,12 @@ func arrowheadMarker(isTarget bool, id string, connection *d2target.Connection, 
 		} else {
 			el.Fill = d2target.BG_COLOR
 			el.Stroke = stroke
+			if transparent {
+				el.Fill = color.None
+				if tag != "g" {
+					art.hollow = append(art.hollow, el)
+				}
+			}
 		}
 		el.AddAttributes(svg.FloatAttr("stroke-width", strokeWidth))
 		return el
@@ -700,13 +744,43 @@ func arrowheadMarker(isTarget bool, id string, connection *d2target.Connection, 
 		}
 		el.SetInnerSVG(svg.Join(svg.TrustedFragment(modifierEl.Render()), svg.TrustedFragment(childPathEl.Render())))
 	default:
+		return arrowheadArt{}
+	}
+	art.el, art.width, art.height, art.refX, art.refY = el, markerWidth, height, refX, refY
+	return art
+}
+
+// hollowArrowheadMask keeps the connection's stroke out of a transparent
+// hollow arrowhead. origin and radians place the marker as the path does. The
+// white stroke leaves the arrowhead's own outline at full width.
+func hollowArrowheadMask(isTarget bool, connection *d2target.Connection, origin geo.Point, radians float64) string {
+	art := newArrowheadArt(isTarget, connection, nil, nil, d2scene.Identity(), true)
+	if len(art.hollow) == 0 {
 		return ""
 	}
-	widthText, heightText := svg.FormatFloat(markerWidth), svg.FormatFloat(height)
-	return `<marker id="` + svg.EscapeAttribute(id) + `" markerWidth="` + widthText +
-		`" markerHeight="` + heightText + `" refX="` + svg.FormatFloat(refX) + `" refY="` + svg.FormatFloat(refY) +
-		`" viewBox="0 0 ` + widthText + " " + heightText + `" orient="auto" markerUnits="userSpaceOnUse">` +
-		el.Render() + "</marker>"
+	transform := fmt.Sprintf("translate(%s %s) rotate(%s) translate(%s %s)",
+		svg.FormatFloat(origin.X), svg.FormatFloat(origin.Y), svg.FormatFloat(radians*180/math.Pi),
+		svg.FormatFloat(-art.refX), svg.FormatFloat(-art.refY))
+	if art.el.Transform != "" {
+		transform += " " + art.el.Transform
+	}
+	paint := []svg.Attribute{svg.Attr("fill", "black"), svg.Attr("stroke", "white"), svg.FloatAttr("stroke-width", connection.StrokeWidth)}
+	var holes strings.Builder
+	for _, el := range art.hollow {
+		attrs := paint
+		if el.Points != "" {
+			join := "round"
+			if el.Style != "" {
+				join = "miter"
+			}
+			attrs = append([]svg.Attribute{svg.Attr("points", el.Points), svg.Attr("stroke-linejoin", join)}, paint...)
+			holes.WriteString(svg.EmptyElement("polygon", attrs...))
+			continue
+		}
+		attrs = append([]svg.Attribute{svg.FloatAttr("cx", el.Cx), svg.FloatAttr("cy", el.Cy), svg.FloatAttr("r", el.R)}, paint...)
+		holes.WriteString(svg.EmptyElement("circle", attrs...))
+	}
+	return svg.OpenElement("g", svg.Attr("transform", transform)) + holes.String() + svg.CloseElement("g")
 }
 
 // pathData serializes the same centerline used to find connection crossings.
@@ -832,6 +906,9 @@ func openMotionViewport(writer io.Writer, c *d2target.MotionClip) {
 }
 
 type connectionEffects struct {
+	// maskHollow leaves hollow arrowheads transparent. The caller must paint
+	// the connection under the label mask this connection adds its holes to.
+	maskHollow    bool
 	bands         *sequenceMaskBands
 	labelID       string
 	crossing      crossingEffect
@@ -908,6 +985,8 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			srcMarker, dstMarker = markerEndpoints(&connection, srcAdj, dstAdj)
 		}
 	}
+	// Sketch arrowheads are drawn as separate paths over the background color.
+	transparent := effects.maskHollow && !sketch && connection.Opacity != 0
 	marker := func(arrow d2target.Arrowhead, target bool, placement d2scene.Matrix) []svg.Attribute {
 		if arrow == d2target.NoArrowhead || (sketch && gradient != nil) {
 			return nil
@@ -916,9 +995,9 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		if gradient != nil {
 			position = fmt.Sprint(placement)
 		}
-		id := arrowheadMarkerID(markerScope, target, &connection, position, writer.compactMarkerIDs)
+		id := arrowheadMarkerID(markerScope, target, &connection, position, writer.compactMarkerIDs, transparent)
 		if _, exists := defined[id]; !exists {
-			markup := arrowheadMarker(target, id, &connection, inlineTheme, gradient, placement)
+			markup := arrowheadMarker(target, id, &connection, inlineTheme, gradient, placement, transparent)
 			if markup == "" {
 				panic(fmt.Sprintf("received empty arrow head marker for: %#v", connection))
 			}
@@ -985,6 +1064,26 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		labelMask = ""
 	} else if effects.bands != nil && maskTL != nil {
 		effects.bands.add(maskTL.Y, maskHeight, labelMask)
+	}
+	if transparent && (hollowArrowhead(connection.SrcArrow) || hollowArrowhead(connection.DstArrow)) {
+		first, startAngle, last, endAngle := markerPlacements(&connection, srcAdj, dstAdj)
+		for _, end := range []struct {
+			target  bool
+			arrow   d2target.Arrowhead
+			origin  geo.Point
+			radians float64
+		}{{false, connection.SrcArrow, first, startAngle}, {true, connection.DstArrow, last, endAngle}} {
+			if !hollowArrowhead(end.arrow) {
+				continue
+			}
+			hole := hollowArrowheadMask(end.target, &connection, end.origin, end.radians)
+			labelMask += hole
+			if effects.bands != nil {
+				width, height := end.arrow.Dimensions(connection.StrokeWidth)
+				reach := math.Ceil(math.Hypot(width, height))
+				effects.bands.add(end.origin.Y-reach, int(2*reach), hole)
+			}
+		}
 	}
 	path := pathData(&connection, srcAdj, dstAdj)
 	crossing := effects.crossing
@@ -2805,7 +2904,8 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		}
 		if c, is := obj.(indexedConnection); is {
 			shaft, shared := shafts[c.index]
-			paint := connectionEffects{bands: bands, labelID: isolatedDiagramHash, crossing: effects[c.index], hideShaft: shared || borderOwned[c.index]}
+			// A shaft owned by a shape border is not painted under the label mask.
+			paint := connectionEffects{maskHollow: !borderOwned[c.index], bands: bands, labelID: isolatedDiagramHash, crossing: effects[c.index], hideShaft: shared || borderOwned[c.index]}
 			paint.skipLabelMask = !c.LabelMasksStroke(paintVisible)
 			if shared {
 				// Mask the shaft and its markers together, as SVG does when a

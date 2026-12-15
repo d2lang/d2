@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image/color"
 	"math"
 	"reflect"
 	"testing"
@@ -55,7 +56,7 @@ func TestBuildSupportsEveryArrowheadAtBothEndpoints(t *testing.T) {
 				t.Fatalf("Build mutated %q arrowhead target", arrowhead)
 			}
 
-			connection := findSceneNode(t, document.Root, "a-b")
+			connection := connectionGeometry(findSceneNode(t, document.Root, "a-b"))
 			if connection.Children[0].ID != "a-b:path" {
 				t.Errorf("connection path ID = %q, want %q", connection.Children[0].ID, "a-b:path")
 			}
@@ -278,7 +279,16 @@ func buildArrowheadConnection(t *testing.T, arrowhead d2target.Arrowhead) *d2sce
 	if err != nil {
 		t.Fatalf("Build(%q) error = %v", arrowhead, err)
 	}
-	return findSceneNode(t, document.Root, "a-b")
+	return connectionGeometry(findSceneNode(t, document.Root, "a-b"))
+}
+
+// connectionGeometry is the node that holds the route and its arrowheads: the
+// connection itself, or its masked group when the connection mask applies.
+func connectionGeometry(connection *d2scene.Node) *d2scene.Node {
+	if len(connection.Children) == 1 && connection.Children[0].ID == connection.ID+":geometry" {
+		return connection.Children[0]
+	}
+	return connection
 }
 
 func findSceneNode(t *testing.T, root *d2scene.Node, id string) *d2scene.Node {
@@ -341,7 +351,8 @@ func assertArrowheadPaintRoles(t *testing.T, arrowhead d2target.Arrowhead, node 
 		if !ok {
 			t.Fatalf("%q primitive = %T, want Path", arrowhead, node.Primitive)
 		}
-		assertPaintRole(t, arrowhead, path.Fill, path.Stroke, background, strokePaint)
+		// Hollow arrowheads are transparent; the connection mask cuts the route out of them.
+		assertPaintRole(t, arrowhead, path.Fill, path.Stroke, nil, strokePaint)
 	case d2target.LineArrowhead:
 		path, ok := node.Primitive.(d2scene.Path)
 		if !ok {
@@ -359,7 +370,7 @@ func assertArrowheadPaintRoles(t *testing.T, arrowhead d2target.Arrowhead, node 
 		if !ok {
 			t.Fatalf("%q primitive = %T, want Ellipse", arrowhead, node.Primitive)
 		}
-		assertPaintRole(t, arrowhead, ellipse.Fill, ellipse.Stroke, background, strokePaint)
+		assertPaintRole(t, arrowhead, ellipse.Fill, ellipse.Stroke, nil, strokePaint)
 	case d2target.CrossArrowhead, d2target.CfOne, d2target.CfMany, d2target.CfOneRequired, d2target.CfManyRequired:
 		if node.Primitive != nil || len(node.Children) != 2 {
 			t.Fatalf("%q node = primitive %T, %d children; want two-child group", arrowhead, node.Primitive, len(node.Children))
@@ -369,7 +380,7 @@ func assertArrowheadPaintRoles(t *testing.T, arrowhead d2target.Arrowhead, node 
 			case d2scene.Path:
 				assertPaintRole(t, arrowhead, primitive.Fill, primitive.Stroke, background, strokePaint)
 			case d2scene.Ellipse:
-				assertPaintRole(t, arrowhead, primitive.Fill, primitive.Stroke, background, strokePaint)
+				assertPaintRole(t, arrowhead, primitive.Fill, primitive.Stroke, nil, strokePaint)
 			default:
 				t.Fatalf("%q child primitive = %T, want Path/Ellipse", arrowhead, child.Primitive)
 			}
@@ -405,4 +416,61 @@ func pathCommands(points ...d2scene.Point) []d2scene.PathCommand {
 
 func closedPathCommands(points ...d2scene.Point) []d2scene.PathCommand {
 	return append(pathCommands(points...), d2scene.ClosePath())
+}
+
+// A hollow arrowhead shows what is behind it. The connection mask keeps the
+// route out of its outline, exactly where the arrowhead is painted.
+func TestHollowArrowheadsAreCutFromConnectionMask(t *testing.T) {
+	for _, arrowhead := range allArrowheads {
+		t.Run(string(arrowhead), func(t *testing.T) {
+			geometry := buildArrowheadConnection(t, arrowhead)
+			if !hollowArrowhead(arrowhead) {
+				if geometry.Mask != nil {
+					t.Fatalf("%q connection is masked, want no mask without a hollow arrowhead", arrowhead)
+				}
+				return
+			}
+			if geometry.Mask == nil {
+				t.Fatalf("%q connection has no mask to cut its route out of the arrowheads", arrowhead)
+			}
+			for _, id := range []string{"a-b:src-arrowhead", "a-b:dst-arrowhead"} {
+				painted := findSceneNode(t, geometry, id)
+				hole := findSceneNode(t, geometry.Mask.Root, id+":mask-hole")
+				if hole.Transform != painted.Transform {
+					t.Errorf("%s hole transform = %+v, want the arrowhead's %+v", id, hole.Transform, painted.Transform)
+				}
+				outline := hole
+				if hole.Primitive == nil {
+					if len(hole.Children) != 1 {
+						t.Fatalf("%s hole children = %d, want only the hollow circle", id, len(hole.Children))
+					}
+					outline = hole.Children[0]
+				}
+				black := d2scene.SolidPaint{Color: color.NRGBA{A: 0xff}}
+				white := d2scene.SolidPaint{Color: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}}
+				switch primitive := outline.Primitive.(type) {
+				case d2scene.Path:
+					assertPaintRole(t, arrowhead, primitive.Fill, primitive.Stroke, black, white)
+				case d2scene.Ellipse:
+					assertPaintRole(t, arrowhead, primitive.Fill, primitive.Stroke, black, white)
+				default:
+					t.Fatalf("%s hole primitive = %T, want Path/Ellipse", id, outline.Primitive)
+				}
+			}
+		})
+	}
+}
+
+// An invisible connection erases nothing from the routes of other connections.
+func TestInvisibleHollowArrowheadAddsNoMaskHole(t *testing.T) {
+	diagram := validDiagram()
+	diagram.Connections[0].DstArrow = d2target.CircleArrowhead
+	diagram.Connections[0].Opacity = 0
+	document, err := Build(context.Background(), diagram, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if geometry := connectionGeometry(findSceneNode(t, document.Root, "a-b")); geometry.Mask != nil {
+		t.Fatal("invisible connection is masked, want no arrowhead hole")
+	}
 }
