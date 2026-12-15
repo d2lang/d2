@@ -1,6 +1,7 @@
 package d2talalayout
 
 import (
+	"context"
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
@@ -151,4 +152,66 @@ func (p cyclePath) route(e *d2graph.Edge, src, dst *cycleOutline) bool {
 	}
 	e.Route[3*n] = &endRoute
 	return true
+}
+
+// Outer and nested layouts attach ordinary wires to a measured proxy.
+// Whole-pixel export can move a raised face or a package tab under the
+// arrow tip. Check just the terminal segment in final board coordinates.
+// Preserve all interior bends, port anchors and indexed junctions.
+func clipProjectedArrows(ctx context.Context, g *d2graph.Graph) error {
+	outlines := make(map[*d2graph.Object]*cycleOutline)
+	inCycle := func(o *d2graph.Object) bool {
+		for ; o != nil; o = o.Parent {
+			if o.IsCycle() {
+				return true
+			}
+		}
+		return false
+	}
+	for _, e := range g.Edges {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if len(e.Route) < 2 || e.IsCurve || e.Src.Parent == e.Dst.Parent && e.Src.Parent.IsCycle() && e.Src.Port == nil && e.Dst.Port == nil {
+			continue
+		}
+		if !inCycle(e.Src) && !inCycle(e.Dst) {
+			continue
+		}
+		sw := e.StrokeWidth()
+		src, dst := e.Arrowheads()
+		a, b := e.EndpointStrokeWidths()
+		insets := (&d2target.Connection{StrokeWidth: sw, SrcArrow: src, DstArrow: dst}).EndpointInsets(a, b)
+		for j, node := range [2]*d2graph.Object{e.Src, e.Dst} {
+			head, stroke := src, a
+			end, next, peer := 0, 1, e.Dst
+			if j == 1 {
+				head, stroke = dst, b
+				end, next, peer = len(e.Route)-1, len(e.Route)-2, e.Src
+			}
+			if head == d2target.NoArrowhead || node.Port != nil || node.OuterSequenceDiagram() != nil ||
+				j == 0 && (e.SrcEdge != nil || e.SrcTableColumnIndex != nil) || j == 1 && (e.DstEdge != nil || e.DstTableColumnIndex != nil) ||
+				peer.IsDescendantOf(node) {
+				continue
+			}
+			p := cycleLine(*e.Route[end], *e.Route[next], 0)
+			if p.length <= insets[j]+1 {
+				continue
+			}
+			if outlines[node] == nil {
+				face := newCycleOutline(node)
+				outlines[node] = &face
+			}
+			boundary := outlines[node]
+			pt, axis := p.at(insets[j])
+			if boundary.clear(pt, axis, head, sw, stroke) {
+				continue
+			}
+			if dist, ok := p.trim(boundary, false, head, sw, stroke); ok && dist > insets[j] && dist < p.length-1 {
+				moved, _ := p.at(dist - insets[j])
+				e.Route[end] = &moved
+			}
+		}
+	}
+	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 )
 
@@ -49,7 +50,16 @@ func newCycleOutline(o *d2graph.Object) cycleOutline {
 		}
 		last.extra = &back
 	}
+	// A fixed caption is part of the terminal. Prefer a free spot on
+	// the body, but never let a marker land under an outside label.
+	if v.Attributes.LabelPosition != nil && v.LabelPosition != nil && v.HasLabel() && label.FromString(*v.LabelPosition).IsOutside() {
+		b.reserveCaption(geo.NewBox(v.GetLabelTopLeft(), float64(v.LabelDimensions.Width), float64(v.LabelDimensions.Height)))
+	}
 	return b
+}
+
+func (b *cycleOutline) reserveCaption(box *geo.Box) {
+	b.extra = &cycleOutline{center: *box.Center(), rx: box.Width/2 + 2, ry: box.Height/2 + 2, extra: b.extra}
 }
 
 func cycleFace(v *d2graph.Object) cycleOutline {

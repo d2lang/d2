@@ -118,7 +118,7 @@ func (r *cycleRing) route(ctx context.Context) error {
 		again := false
 		if err := r.labels(ctx, pass, func(o *d2graph.Object, box *geo.Box) {
 			b := boundary(r.byNode[o])
-			b.extra = &cycleOutline{center: *box.Center(), rx: box.Width/2 + 2, ry: box.Height/2 + 2, extra: b.extra}
+			b.reserveCaption(box)
 			again = true
 		}); err != nil {
 			return err
@@ -288,6 +288,11 @@ func (r *cycleRing) avoid(p cyclePath, a, b *d2graph.Object, from, to float64) (
 		if q.obstruction(a, from) == nil && q.obstruction(b, to) == nil {
 			return q, true
 		}
+	}
+	// When a fixed caption covers the whole face, trim to its outside
+	// edge. A port still needs the regular obstacle router.
+	if (left == nil || left == a) && (right == nil || right == b) {
+		return p, true
 	}
 	return cyclePath{}, false
 }

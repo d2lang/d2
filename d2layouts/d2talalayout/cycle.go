@@ -63,6 +63,9 @@ func layoutCycles(ctx context.Context, g *d2graph.Graph, opts *Options) error {
 	if err := d2ports.LayoutWithCycles(ctx, g, layout, cycles); err != nil {
 		return err
 	}
+	if err := clipProjectedArrows(ctx, g); err != nil {
+		return err
+	}
 	if err := validateD2Objects(ctx, visits, true); err != nil {
 		return err
 	}

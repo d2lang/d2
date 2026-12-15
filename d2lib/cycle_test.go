@@ -419,6 +419,44 @@ Hub.tx -> C`, nil)
 	}
 }
 
+// A forced caption can cover a whole side of a small node. Keep that
+// caption in place and measure the marker relative to its actual box.
+func TestCyclePinnedCaption(t *testing.T) {
+	d, g := compileContinuity(t, `layout: cycle {center: H}
+A -> B -> C -> D -> A
+H -> *
+A.label.near: outside-bottom-center
+B.label.near: outside-left-center
+C.label.near: outside-top-center
+D.label.near: outside-right-center`, nil)
+	for _, id := range []string{"A", "B", "C", "D"} {
+		o := g.Root.Children[strings.ToLower(id)]
+		box := geo.NewBox(o.GetLabelTopLeft(), float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height))
+		c := continuityWire(t, d, "H", id)
+		n := len(c.Route)
+		lo, hi, ok := c.DstArrow.ProjectedBounds(c.Route[n-2], c.Route[n-1], c.StrokeWidth)
+		if !ok || box.Overlaps(*geo.NewBox(&lo, hi.X-lo.X, hi.Y-lo.Y)) {
+			t.Errorf("arrow overlaps the caption on %s", id)
+		}
+	}
+}
+
+func TestCycleProjectedContact(t *testing.T) {
+	// The outer graph uses a leaf proxy. Test the tip in final,
+	// integer SVG coordinates against the raised top of that proxy.
+	d, _ := compileContinuity(t, `ring: {layout: cycle; style.3d: true; A -> B -> C -> D -> A}
+app -> ring
+ring -> Observer`, nil)
+	c := continuityWire(t, d, "app", "ring")
+	o := shapeByID(t, d, "ring")
+	src, dst := c.ArrowheadAdjustmentsForWidths(shapeByID(t, d, "app").StrokeWidth, o.StrokeWidth)
+	cmds := slices.Collect(c.PathCommands(src, dst))
+	tip := cmds[len(cmds)-1].End.Y + 1.5*c.StrokeWidth
+	if gap := float64(o.Pos.Y-d2target.THREE_DEE_OFFSET) - o.StrokeWidth/2 - tip; gap <= 0 || gap > 1 {
+		t.Errorf("expected the arrow just outside the raised face, got %.3fpx of clearance", gap)
+	}
+}
+
 func TestCycleSharedDestinations(t *testing.T) {
 	for _, tc := range []struct {
 		name, src, dst string
