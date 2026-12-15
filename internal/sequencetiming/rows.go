@@ -2,6 +2,7 @@
 package sequencetiming
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -19,10 +20,14 @@ func VariableLoop(e *d2graph.Edge) bool {
 
 // Check reports conflicting row assignments. A nil measure defers only
 // the checks that depend on the height of a variable self-call.
-func Check(timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measure func(*d2graph.Edge) float64, report func(*d2ast.Key, string)) {
+func Check(ctx context.Context, timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measure func(*d2graph.Edge) float64, report func(*d2ast.Key, string)) error {
 	var row []interval
 	var after *d2graph.Scalar
 	for i, it := range timeline {
+		// Many concurrent deliveries can keep the entire prefix active.
+		if i%64 == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		// A shared page advances the timeline only after its last lane.
 		if it.Gap != nil || it.Object == nil || !it.Object.SequenceNoteContinuation {
 			after = it.Gap
@@ -135,6 +140,7 @@ func Check(timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measu
 			row = advance(row, float64(height)+float64(gap))
 		}
 	}
+	return ctx.Err()
 }
 
 // A row includes wires that are still in flight from an earlier dispatch.

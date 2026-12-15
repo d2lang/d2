@@ -168,7 +168,7 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 	for i, a := range d.lanes {
 		d.rank[a] = i
 	}
-	if err := d.buildTimeline(trial); err != nil {
+	if err := d.buildTimeline(ctx, trial); err != nil {
 		return err
 	}
 	// Activation bounds are known only after routing. Clearing one caption
@@ -189,7 +189,7 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 		d.placeSharedNotes()
 		d.placeBoundaries()
 		d.routeEndpoints()
-		adjusted, err := d.clearFlights(pass)
+		adjusted, err := d.clearFlights(ctx, pass)
 		if err != nil {
 			return err
 		}
@@ -213,7 +213,7 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 	d.finishActors()
 	d.placeActorGroups(false)
 	d.fitRoot()
-	return nil
+	return ctx.Err()
 }
 
 func gap(s *d2graph.Scalar, fallback float64) float64 {
@@ -417,7 +417,7 @@ func onHeaderTop(p label.Position) bool {
 	return false
 }
 
-func (d *diagram) buildTimeline(trial *widthTrial) error {
+func (d *diagram) buildTimeline(ctx context.Context, trial *widthTrial) error {
 	var edges []*d2graph.Edge
 	var maxCaption float64
 	for _, e := range d.graph.Edges {
@@ -445,17 +445,22 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 			continue
 		}
 		var conflict error
-		sequencetiming.Check(timeline, d.rank, selfDrop, func(key *d2ast.Key, msg string) {
+		if err := sequencetiming.Check(ctx, timeline, d.rank, selfDrop, func(key *d2ast.Key, msg string) {
 			if conflict == nil {
 				conflict = timelineError(key, msg)
 			}
-		})
+		}); err != nil {
+			return err
+		}
 		if conflict != nil {
 			return conflict
 		}
 		break
 	}
-	for _, entry := range timeline {
+	for i, entry := range timeline {
+		if i%64 == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if o := entry.Object; o != nil && o.SequenceNoteContinuation {
 			if len(d.timeline) == 0 || !d.timeline[len(d.timeline)-1].object.IsSequenceDiagramNote() {
 				return fmt.Errorf("missing first page for shared note %s", o.AbsID())
@@ -592,7 +597,7 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 		}
 	}
 	if d.hasOvertakes {
-		if err := d.collectFlightPeers(arrivals[:0], maxCaption); err != nil {
+		if err := d.collectFlightPeers(ctx, arrivals[:0], maxCaption); err != nil {
 			return err
 		}
 	}

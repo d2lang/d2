@@ -1,6 +1,7 @@
 package sequencediagram
 
 import (
+	"context"
 	"math"
 	"math/bits"
 
@@ -24,7 +25,7 @@ func receiptHeight(e *d2graph.Edge) float64 {
 // A late part can turn an ordered pipeline into a crossing. Mark the
 // earlier parts before choosing which captions can move, keeping ordinary
 // pipelines on their neighbor-only fast path.
-func (d *diagram) collectFlightPeers(arrivals []pendingArrival, maxCaption float64) error {
+func (d *diagram) collectFlightPeers(ctx context.Context, arrivals []pendingArrival, maxCaption float64) error {
 	for i := len(d.timeline) - 1; i >= 0; i-- {
 		it := d.timeline[i]
 		if it.overtaking && it.previous != nil {
@@ -36,6 +37,9 @@ func (d *diagram) collectFlightPeers(arrivals []pendingArrival, maxCaption float
 	// Keep recently completed deliveries within reach of both captions,
 	// even when another message is still on its way.
 	for i := 1; i < len(d.timeline); i++ {
+		if i%32 == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		it := d.timeline[i]
 		arrivals = advanceArrivals(arrivals, d.timeline[i-1], it, 2*maxCaption)
 		if it.edge == nil || it.edge.SrcArrow == it.edge.DstArrow || it.edge.IsLostSequenceMessage() {
@@ -75,13 +79,16 @@ func (d *diagram) collectFlightPeers(arrivals []pendingArrival, maxCaption float
 
 // Try the center, then the available space near dispatch and receipt.
 // Keep the label and any icon together, and respect an explicit anchor.
-func (d *diagram) positionOvertakes() bool {
+func (d *diagram) positionOvertakes(ctx context.Context) (bool, error) {
 	if !d.hasOvertakes {
-		return false
+		return false, nil
 	}
 	var marks []captionObstacle
 	adjusted := false
-	for _, it := range d.timeline {
+	for i, it := range d.timeline {
+		if i%32 == 0 && ctx.Err() != nil {
+			return false, ctx.Err()
+		}
 		e := it.edge
 		others := it.flightPeers
 		if !it.overtaking || it.betweenTurns || it.turnFrom != nil || e.Label.Value == "" && e.SequenceNumber == 0 {
@@ -114,7 +121,7 @@ func (d *diagram) positionOvertakes() bool {
 	if adjusted {
 		d.reserveRunTop()
 	}
-	return adjusted
+	return adjusted, nil
 }
 
 func placeOvertakeCaption(it *item, c *d2target.Connection, marks []captionObstacle) bool {

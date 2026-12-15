@@ -1,6 +1,7 @@
 package sequencediagram
 
 import (
+	"context"
 	"math"
 	"sort"
 
@@ -10,9 +11,12 @@ import (
 
 // Check neighboring parts of an upload or a sequence of immediate
 // replies. Only move the lanes, never the times of the endpoints.
-func (d *diagram) clearFlights(pass int) (bool, error) {
-	moved := d.positionOvertakes()
-	adjusted, err := d.clearDuringFlight(pass)
+func (d *diagram) clearFlights(ctx context.Context, pass int) (bool, error) {
+	moved, err := d.positionOvertakes(ctx)
+	if err != nil {
+		return false, err
+	}
+	adjusted, err := d.clearDuringFlight(ctx, pass)
 	if err != nil {
 		return false, err
 	}

@@ -1,6 +1,7 @@
 package sequencediagram
 
 import (
+	"context"
 	"math"
 	"sort"
 
@@ -175,10 +176,13 @@ func (d *diagram) canFlipFlight(pair flightPair) bool {
 	return true
 }
 
-func (d *diagram) clearDuringFlight(pass int) (bool, error) {
+func (d *diagram) clearDuringFlight(ctx context.Context, pass int) (bool, error) {
 	adjusted := false
 	var last *laneConstraint
-	for _, pair := range d.duringFlight {
+	for k, pair := range d.duringFlight {
+		if k%128 == 0 && ctx.Err() != nil {
+			return false, ctx.Err()
+		}
 		e := pair.flight.edge
 		i, j := d.rank[d.owner[e.Src]], d.rank[d.owner[e.Dst]]
 		if i > j {
