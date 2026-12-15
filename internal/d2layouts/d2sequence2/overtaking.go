@@ -99,24 +99,10 @@ func (d *diagram) positionOvertakes(ctx context.Context) (bool, error) {
 			marks = append(marks, d.flight(other).marks...)
 		}
 		c := d.flight(it).wire
-		if !placeOvertakeCaption(it, &c, marks) {
+		if !placeFlightCaption(it, &c, &flightField{marks: marks}) {
 			continue
 		}
-		if e.Attributes.LabelPosition == nil {
-			pos, fraction := c.LabelPosition, c.LabelPercentage
-			e.LabelPosition, e.LabelPercentage = &pos, &fraction
-		}
-		it.drawing = nil
-		e.SequenceLabelOffsetY = c.SequenceLabelOffsetY
-		// The new caption can extend past either end of the message.
-		var parts [2]captionObstacle
-		for _, part := range messageCaptionObstacles(parts[:0], &c, 0) {
-			if it.y-part.minY > it.above || part.maxY-it.y > it.below {
-				it.above = max(it.above, math.Ceil(it.y-part.minY))
-				it.below = max(it.below, math.Ceil(part.maxY-it.y))
-				adjusted = true
-			}
-		}
+		adjusted = it.setFlightCaption(&c) || adjusted
 	}
 	if adjusted {
 		d.reserveRunTop()
@@ -124,17 +110,42 @@ func (d *diagram) positionOvertakes(ctx context.Context) (bool, error) {
 	return adjusted, nil
 }
 
-func placeOvertakeCaption(it *item, c *d2target.Connection, marks []captionObstacle) bool {
-	var a [2]captionObstacle
+func (it *item) reserveFlightCaption(box bounds) bool {
+	above, below := math.Ceil(it.y-box.minY), math.Ceil(box.maxY-it.y)
+	if above <= it.above && below <= it.below {
+		return false
+	}
+	it.above = max(it.above, above)
+	it.below = max(it.below, below)
+	return true
+}
+
+func (it *item) setFlightCaption(c *d2target.Connection) bool {
+	e := it.edge
+	if e.Attributes.LabelPosition == nil {
+		pos, fraction := c.LabelPosition, c.LabelPercentage
+		e.LabelPosition, e.LabelPercentage = &pos, &fraction
+	}
+	it.drawing = nil
+	e.SequenceLabelOffsetY = c.SequenceLabelOffsetY
+	var parts [2]captionObstacle
+	adjusted := false
+	for _, part := range messageCaptionObstacles(parts[:0], c, 0) {
+		adjusted = it.reserveFlightCaption(part.bounds) || adjusted
+	}
+	return adjusted
+}
+
+func placeFlightCaption(it *item, c *d2target.Connection, field *flightField) bool {
+	mixed := field.own.end != 0
+	var a, tags [2]captionObstacle
 	clear := func() bool {
+		// Flipping or sliding the main caption must leave room for
+		// this message's own endpoint labels as well as its neighbors.
+		ends := endpointObstacles(tags[:0], c, 0)
 		for _, part := range messageCaptionObstacles(a[:0], c, 0) {
-			for _, m := range marks {
-				if part.minX >= m.maxX || m.minX >= part.maxX {
-					continue
-				}
-				if b := m.at(part.bounds); part.minY <= b.maxY && b.minY <= part.maxY {
-					return false
-				}
+			if part.blockedBy(ends) || field.blocked(part.bounds, true) {
+				return false
 			}
 		}
 		return true
@@ -149,8 +160,20 @@ func placeOvertakeCaption(it *item, c *d2target.Connection, marks []captionObsta
 		if !pos.IsOutside() {
 			return false
 		}
+		if mixed {
+			// Packing an earlier turn can have pushed this label over
+			// a later row. Reclaim up to one line without crossing its wire.
+			offset := c.SequenceLabelOffsetY
+			for dy := 1.; dy <= min(math.Abs(offset), float64(c.FontSize)); dy++ {
+				c.SequenceLabelOffsetY = offset - math.Copysign(dy, offset)
+				if clear() {
+					return true
+				}
+			}
+			return false
+		}
 		for _, part := range messageCaptionObstacles(a[:0], c, 0) {
-			for _, m := range marks {
+			for _, m := range field.marks {
 				b := m.at(part.bounds)
 				if !part.overlaps(b) {
 					continue
@@ -193,9 +216,17 @@ func placeOvertakeCaption(it *item, c *d2target.Connection, marks []captionObsta
 	}
 	// An inner message may have wires on both sides. An inline mask
 	// is safe only when it clears every other line and arrowhead.
-	if icon == 0 && free != 0 {
+	// For a mixed run the neighbors may sit only a few pixels away.
+	// Probe the interior of the available interval as well as its ends.
+	if icon == 0 && (free != 0 || mixed) {
 		c.LabelPosition = label.UnlockedMiddle.String()
-		for _, offset := range []float64{-free, free} {
+		offsets := []float64{-free, free, 0, -free / 2, free / 2, -free / 4, free / 4, -3 * free / 4, 3 * free / 4}
+		if !mixed {
+			offsets = offsets[:2]
+		} else if free == 0 {
+			offsets = offsets[:1]
+		}
+		for _, offset := range offsets {
 			c.LabelPercentage = fraction(offset)
 			// Unlocked middle captions normally sit at mid-height on
 			// a turn. Center the mask on this wire at the chosen column.
@@ -203,10 +234,21 @@ func placeOvertakeCaption(it *item, c *d2target.Connection, marks []captionObsta
 			y := c.Route[0].Y + c.LabelPercentage*(c.Route[1].Y-c.Route[0].Y)
 			center := y - c.GetLabelTopLeft().Y - float64(c.LabelHeight)/2
 			pad := min(float64(label.PADDING), float64(c.LabelHeight)/4)
-			for _, dy := range []float64{0, pad, -pad} {
-				c.SequenceLabelOffsetY = center + dy
-				if clear() {
-					return true
+			c.SequenceLabelOffsetY = center
+			if clear() {
+				return true
+			}
+			step := pad
+			if mixed {
+				pad = min(2*float64(label.PADDING), float64(c.LabelHeight)/3)
+				step = 1
+			}
+			for dy := step; dy <= pad && dy > 0; dy += step {
+				for _, sign := range []float64{1, -1} {
+					c.SequenceLabelOffsetY = center + sign*dy
+					if clear() {
+						return true
+					}
 				}
 			}
 		}

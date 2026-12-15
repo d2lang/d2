@@ -51,6 +51,7 @@ type item struct {
 	lostMinimum  float64 // Shortest legible run for a message ending in flight.
 	loopLeft     bool    // Inward self-call in a width-constrained layout.
 	betweenTurns bool
+	tightReply   bool
 	centerLabel  bool // The endpoint labels share the caption side on a short row.
 	turnFrom     *item
 	captionBelow bool // Automatic placement below a turn or the final part of a pipeline.
@@ -58,6 +59,7 @@ type item struct {
 	previous     *item // Prior delivery on the same endpoints, still in flight at dispatch.
 	overtaking   bool  // This message belongs to a run with out-of-order arrivals.
 	drawing      *flightDrawing
+	beforeSlide  *captionDock
 	flightPeers  []*item // Other messages on the route within caption range.
 	spanMinimums []spanMinimum
 	repeats      []*d2graph.Object
@@ -122,6 +124,7 @@ type diagram struct {
 	frameRows                                         map[*d2graph.Object]rowRange
 	duringFlight                                      []flightPair
 	hasOvertakes                                      bool
+	crowdedWrap                                       *item
 	reflowLimit                                       int
 	emptySpans                                        map[*d2graph.Object]float64
 	frameTop, frameBottom                             map[*d2graph.Object]float64
@@ -194,16 +197,23 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 			return err
 		}
 		if pass == d.reflowLimit {
+			d.clearSlantedCaptions(false)
 			break
 		}
 		// Measure the frame before checking pinned text and neighboring
 		// lifelines. Only the final placement emits branch dividers.
-		adjusted = d.clearShortCaptions() || adjusted
+		short := d.clearShortCaptions()
+		if !adjusted {
+			adjusted = d.clearSlantedCaptions(true)
+		}
 		d.placeMessageGroups(false)
-		adjusted = d.clearMiddleTitles() || adjusted
+		adjusted = d.clearMiddleTitles() || adjusted || short
 		if !d.clearSpanCaptions() && !adjusted && len(d.laneGaps) == previousGaps {
 			break
 		}
+	}
+	if trial != nil && d.crowdedWrap != nil {
+		return timelineError(d.crowdedWrap.key, "wrapped caption does not fit between timed messages")
 	}
 	if err := d.checkLostRows(shared); err != nil {
 		return err
@@ -1097,8 +1107,20 @@ func messageIconSize(e *d2graph.Edge) float64 {
 	return float64(c.IconSize())
 }
 
-// An off-center label sits a quarter of the way along the message. Reserve
-// enough horizontal space for its near half to clear the participant.
+// Off-center anchors are a quarter of the way in from the chosen side.
+func messageLabelFraction(e *d2graph.Edge) float64 {
+	if near := e.Attributes.LabelPosition; near != nil {
+		switch d2ast.LabelPositionsMapping[near.Value] {
+		case label.InsideMiddleLeft, label.OutsideTopLeft, label.OutsideBottomLeft:
+			return label.LEFT_LABEL_POSITION
+		case label.InsideMiddleRight, label.OutsideTopRight, label.OutsideBottomRight:
+			return label.RIGHT_LABEL_POSITION
+		}
+	}
+	return label.CENTER_LABEL_POSITION
+}
+
+// Reserve enough run for the near half of the label to clear its participant.
 func messageLabelRun(e *d2graph.Edge, reversed bool, left, right float64) float64 {
 	margin := padding
 	if e.IsLostSequenceMessage() {
@@ -1106,15 +1128,7 @@ func messageLabelRun(e *d2graph.Edge, reversed bool, left, right float64) float6
 		margin = lostMessageGap(e)
 	}
 	mainWidth := float64(e.LabelDimensions.Width)
-	fraction := label.CENTER_LABEL_POSITION
-	if near := e.Attributes.LabelPosition; near != nil {
-		switch d2ast.LabelPositionsMapping[near.Value] {
-		case label.InsideMiddleLeft, label.OutsideTopLeft, label.OutsideBottomLeft:
-			fraction = label.LEFT_LABEL_POSITION
-		case label.InsideMiddleRight, label.OutsideTopRight, label.OutsideBottomRight:
-			fraction = label.RIGHT_LABEL_POSITION
-		}
-	}
+	fraction := messageLabelFraction(e)
 	var endpointRun float64
 	src, dst := left, right
 	if e.SrcArrowhead != nil && e.SrcArrowhead.Label.Value != "" {
@@ -1942,6 +1956,12 @@ func (d *diagram) routeEndpoints() {
 			continue
 		}
 		e := it.edge
+		// A slide belongs to the previous lane geometry. Start each
+		// reflow with the dock and offset that cleared the actual turn.
+		if saved := it.beforeSlide; saved != nil {
+			e.SequenceLabelOffsetY, e.SequenceEndpointSide = saved.offset, saved.side
+			it.beforeSlide = nil
+		}
 		if it.waitRadius > 0 {
 			if it.waitOffset != 0 {
 				x := e.Src.Center().X + it.waitOffset

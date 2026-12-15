@@ -959,7 +959,9 @@ func (d *diagram) shortRowObstacles(dst []captionObstacle, i int, next bool) []c
 	}
 	var c d2target.Connection
 	d.exportMessage(&c, it.edge)
-	if next && it.edge.Attributes.LabelPosition == nil && !it.edge.IsSequenceSeparator() && !it.captionBelow && !it.betweenTurns {
+	// A pipelined message already in flight cannot give up its
+	// caption slot to the previous row.
+	if next && it.previous == nil && it.edge.Attributes.LabelPosition == nil && !it.edge.IsSequenceSeparator() && !it.captionBelow && !it.betweenTurns {
 		c.Label, c.SequenceNumber = "", 0
 	}
 	return arrowheadObstacles(messageObstacles(dst, &c, i), &c, i)
@@ -1005,7 +1007,11 @@ func (d *diagram) separateWait(first, second int) bool {
 		if j == first && it.fixedGap || j == second && it.afterGap != nil {
 			continue
 		}
-		if d.shortLabelClear(j, false, d.shortRowObstacles(marks[:0], first+second-j, false)) {
+		neighbor := first
+		if j == first {
+			neighbor = second
+		}
+		if d.shortLabelClear(j, false, d.shortRowObstacles(marks[:0], neighbor, false)) {
 			continue
 		}
 		h := max(float64(e.LabelDimensions.Height), messageIconSize(e)) / 2
@@ -1098,6 +1104,11 @@ func (d *diagram) clearShortCaptions() bool {
 			prev.centerLabel = true
 			prev.above = max(prev.above, prev.below-prev.drop)
 			moved = true
+		}
+		// A following reply already packed between two turns has no
+		// free side. Move these labels together in clearSlantedCaptions.
+		if it.tightReply {
+			continue
 		}
 		if e == nil || it.captionBelow || it.betweenTurns || it.previous != nil ||
 			e.Attributes.LabelPosition != nil || e.IsSequenceSeparator() ||

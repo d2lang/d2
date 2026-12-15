@@ -31,3 +31,14 @@ func (index verticalIndex) window(top, bottom float64) (int, int) {
 	end := sort.Search(len(index), func(i int) bool { return index[i].top >= bottom })
 	return start, max(start, end)
 }
+
+// A label can move while a run is being packed. Expand only the affected
+// prefixes and suffixes. Keeping the old extent, too, is conservative.
+func (index verticalIndex) include(i int, top, bottom float64) {
+	for j := i; j < len(index) && bottom > index[j].bottom; j++ {
+		index[j].bottom = bottom
+	}
+	for j := i; j >= 0 && top < index[j].top; j-- {
+		index[j].top = top
+	}
+}

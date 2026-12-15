@@ -1,0 +1,134 @@
+package sequencediagram_test
+
+import (
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2exporter"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+// Compare the actual label masks, including number badges and endpoint
+// labels. All of these gaps and delivery times must survive reflow.
+func TestMixedFlightCaptions(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int64
+		src   string
+		gaps  []int
+	}{
+		{"return to pipeline", 0, `shape.numbered: tinted
+App; Relay; Store
+App.in -> Store: {height: 287; vertical-gap: 6; target-arrowhead: ID}
+App -> Store: Reply {height: 47; vertical-gap: 3}
+Store -> App: A short note {height: 248; vertical-gap: -222}
+Store -> App: Reply {height: 246}`, []int{6, 3, -222}},
+		{"number and endpoint", 0, `shape.numbered: inline
+App; Relay; Store
+App -> Store: A short note {height: 6; vertical-gap: 10; target-arrowhead: ID}
+App.in -> Store: x {height: 8; vertical-gap: 5}
+App -> Store: x {height: 22}`, []int{10, 5}},
+		{"adjacent endpoint labels", 0, `shape.numbered: filled
+App; Relay; Store
+App -> Store: Reply {height: 14; vertical-gap: 2; style.stroke-dash: 3; target-arrowhead: ID}
+App -> Store.out: {height: 22; vertical-gap: 3; target-arrowhead: ID}
+App -> Store: x {height: 171; style.stroke-width: 2}`, []int{2, 3}},
+		{"short horizontal turn", 0, `shape.numbered: filled
+App; Relay; Store
+App -> Store: {height: 10; vertical-gap: 21}
+App -> Store: A short note {height: 0; vertical-gap: 7}
+Store -> App: x {height: 38; vertical-gap: 24; style.stroke-width: 7}
+App -> Store: Reply {height: 0; label.near: outside-top-right}`, []int{21, 7, 24}},
+		{"fit across activation", 235, `shape.numbered: false
+App; Relay; Store
+App -> Store: Confirmed {height: 1; vertical-gap: 21; target-arrowhead: ID}
+App -> Store: Send new request {height: 19; vertical-gap: 18}
+App.in -> Store: Send new request {height: 11; vertical-gap: 19; style.stroke-width: 6; style.stroke-dash: 3}
+App -> Store: Reply {height: 11; vertical-gap: 28}
+App -> Relay: Confirmed {height: 4}`, []int{21, 18, 19, 28}},
+		{"reversed arrow", 0, `shape.numbered: tinted
+App; Relay; Store
+App -> Store: Send new request {height: 6; vertical-gap: 19}
+Store <- App: Reply {height: 32; vertical-gap: 13}
+App -> Store: x {height: 1; vertical-gap: 16; style.stroke-width: 2}
+Store <- App: A short note {height: 8; vertical-gap: 15}
+Store -> App: {height: 8; vertical-gap: 10}
+App -> Relay: Send new request {height: 39; vertical-gap: 38; style.stroke-width: 5}
+App -> Store: Send new request {height: 20; vertical-gap: 41; style.stroke-dash: 3; label.near: outside-top-right}
+App.in -> Store: x {height: 39}`, []int{19, 13, 16, 15, 10, 38, 41}},
+		{"same wire label and endpoint", 0, `shape.numbered: tinted
+App; Relay; Store
+App -> Store: A short note {height: 9; vertical-gap: 38; style.stroke-dash: 3; label.near: outside-bottom-center}
+App -> Store: Reply {height: 0; vertical-gap: 7; target-arrowhead: ID}
+App -> Store: Confirmed {height: 40}`, []int{38, 7}},
+		{"another activation before the reply", 0, `shape.numbered: filled
+App; Relay; Store
+App -> Store.out: Confirmed {height: 0; vertical-gap: 10; style.stroke-dash: 3}
+App -> Store: x {height: 35; vertical-gap: 14}
+App -> Store.out: Confirmed {height: 6; vertical-gap: 9; style.stroke-width: 3; style.stroke-dash: 3}
+Store -> App: Confirmed {height: 3; vertical-gap: 40}
+App -> Store: Confirmed {height: 1}`, []int{10, 14, 9, 40}},
+		{"pinned across an endpoint", 0, `shape.numbered: inline
+App; Relay; Store
+App -> Store: A short note {height: 13; vertical-gap: 18; style.stroke-width: 6; label.near: outside-bottom-center}
+App -> Relay: x {height: 0; vertical-gap: 25; style.stroke-dash: 3; target-arrowhead: ID}
+App.in -> Store: Reply {height: 30; label.near: outside-top-right}`, []int{18, 25}},
+		{"distinct pinned anchors", 0, `shape.numbered: false
+App; Relay; Store
+App -> Store: {height: 6; vertical-gap: 28; style.stroke-dash: 3; label.near: outside-top-left}
+App -> Relay: A short note {height: 12; vertical-gap: 7; style.stroke-width: 2; label.near: outside-bottom-center; target-arrowhead: ID}
+App -> Store: A short note {height: 21; label.near: outside-top-left}`, []int{28, 7}},
+		{"concurrent sends", 0, `shape.numbered: inline
+App; Relay; Store
+App -> Store: Confirmed {height: 273; vertical-gap: -203; style.stroke-dash: 3}
+Store -> App: {height: 47; vertical-gap: 4; style.stroke-dash: 3}
+App -> Store: Send new request {height: 176; vertical-gap: -135; style.stroke-dash: 3}
+App -> Store: x {height: 183; vertical-gap: -10; style.stroke-dash: 3}
+App -> Store: {height: 123; label.near: outside-top-left}`, []int{-203, 4, -135, -10}},
+		{"crossing with tag", 0, `shape.numbered: filled
+App; Relay; Store
+App -> Store: x {height: 71; vertical-gap: -64}
+Store -> App: A short note {height: 90; vertical-gap: -44; style.stroke-width: 6; target-arrowhead: ID}
+App -> Store: Reply {height: 183; vertical-gap: -126}
+Store -> App: x {height: 296}`, []int{-64, -44, -126}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _ := lostMessageLayout(t, tc.src, tc.width)
+			edges := messages(g)
+			if len(edges) != len(tc.gaps)+1 {
+				t.Fatalf("got %d messages", len(edges))
+			}
+			var labels []*geo.Box
+			check := func(i int, box *geo.Box) {
+				t.Helper()
+				for _, other := range labels {
+					if box.Overlaps(*other) {
+						t.Errorf("label of message %d at %v (%gx%g) covers label at %v (%gx%g)", i+1, box.TopLeft, box.Width, box.Height, other.TopLeft, other.Width, other.Height)
+					}
+				}
+				labels = append(labels, box)
+			}
+			for i, e := range edges {
+				if i > 0 {
+					_, a := flightEnds(edges[i-1])
+					b, _ := flightEnds(e)
+					if got := b.Y - a.Y; math.Abs(got-float64(tc.gaps[i-1])) > .01 {
+						t.Errorf("gap before message %d is %g, want %d", i+1, got, tc.gaps[i-1])
+					}
+				}
+				c := d2exporter.ToConnection(e, nil)
+				if c.HasLabel() {
+					p := c.GetLabelTopLeft()
+					x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+					check(i, geo.NewBox(geo.NewPoint(x, y), w, h))
+				}
+				for k, tag := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
+					if tag != nil {
+						check(i, geo.NewBox(c.GetArrowheadLabelPosition(k == 1), float64(tag.LabelWidth), float64(tag.LabelHeight)))
+					}
+				}
+			}
+		})
+	}
+}
