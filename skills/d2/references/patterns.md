@@ -56,6 +56,8 @@ Keep `focal` to 1-2 elements per board. Set `style.fill: transparent` at root wh
 
 A wildcard path selects existing objects. With `prod.api` and `qa.db`, `*.api.style.fill: salmon` colors only `prod.api`. To create an API child under both parents, use `*: {api.style.fill: salmon}`. Filters like `&shape: cylinder` also match properties supplied by classes. An explicit property on the object takes precedence.
 
+Use `**.Question*.class: question` to match names starting with `Question` at the current level and anywhere below it. Use `*.**.Question*` for nested objects only.
+
 Globs apply both backward and forward in a file and are case-insensitive. In D2 v0.12, direct settings take precedence over classes, which take precedence over globs. If you hide `a -> b` with an explicit `style.opacity: 0`, reveal it in a later step with `(a -> b)[0].style.opacity: 1`.
 
 Use `&leaf: true` / `&leaf: false` to separate shapes from containers. A shape whose only children are ports still counts as a leaf.

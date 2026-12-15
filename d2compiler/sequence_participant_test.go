@@ -209,6 +209,32 @@ service.Cloud: suspend`},
 	}
 }
 
+func TestSequenceRecursiveParticipantPaths(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string][]string{
+		"**.API":     {"direct"},
+		"API.**.job": {"activation", "nested"},
+		"API.**":     {"activation", "nested"},
+		"API.***":    {"activation", "nested"},
+		"***.API":    nil,
+	} {
+		g := compileSequence(t, `shape: sequence-diagram
+(`+path+` -> App)[*].style.stroke: green
+f: {shape: edge-group
+  API -> App: direct
+  API.job -> App: activation
+  API.outer.job -> App: nested
+}`)
+		var got []string
+		for _, e := range g.Edges {
+			if e.Style.Stroke != nil {
+				got = append(got, e.Label.Value)
+			}
+		}
+		require.Equal(t, want, got, path)
+	}
+}
+
 func TestSequenceRecursiveActivationFilter(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `shape: sequence-diagram
