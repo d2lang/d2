@@ -9,6 +9,7 @@
 
 #### Features 🚀
 
+- Place objects with `grid-map`. Repeat an ID to span rows or columns, and use `.` for an empty cell. D2 sizes the grid from its contents and `d2 fmt` aligns the source. Quote `"grid-map"` if you already use that name for an object. [#2391](https://github.com/d2lang/d2/issues/2391)
 - Declare a named port with `Payments.charge.shape: port` and connect to it with `Checkout -> Payments.charge`. Multiple wires can share the same point or continue inside the box. Set `shape.side` to pick a face and `shape.marker` to choose a square, a tab or a bare endpoint.
 - Slant a one-way message in a `sequence-diagram` with `Shop -> Bank: Pay {height: 24}`. The receiver is 24 pixels lower than the sender. The next gap starts at receipt.
 - A later message can now arrive first between the same two participants in a `sequence-diagram`. Use a negative `vertical-gap` on the first message and a shorter `height` on the next. Message numbers follow send order.
