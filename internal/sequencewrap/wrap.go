@@ -2,6 +2,7 @@
 package sequencewrap
 
 import (
+	"math"
 	"sort"
 	"strings"
 	"unicode"
@@ -82,11 +83,41 @@ const MaxBalancedWords = 32
 // At a fixed line count the sum of squared widths penalizes short final lines.
 // The callback measures a substring at byte offsets, ignoring trailing spaces.
 func Split(line string, ends []int, limit int, width func(start, end int) int) []string {
+	lines, _, _ := (*Measurements)(nil).Split(line, ends, limit, width)
+	return lines
+}
+
+// Measurements belongs to one line, font and set of breakpoints. It
+// can be reused for any number of width limits on that line.
+type Measurements struct{ runs []uint16 }
+
+// Split also returns the half-open interval of limits that lead to
+// identical width comparisons. A nil receiver disables the cache.
+func (m *Measurements) Split(line string, ends []int, limit int, width func(start, end int) int) ([]string, int, int) {
+	lo, hi := math.MinInt, math.MaxInt
 	if len(ends) == 1 {
-		return []string{line}
+		return []string{line}, lo, hi
+	}
+	compare := func(w int) {
+		if w <= limit {
+			lo = max(lo, w)
+		} else {
+			hi = min(hi, w)
+		}
 	}
 	if len(ends) > MaxBalancedWords {
-		return greedy(line, ends, limit, width)
+		lines := greedy(line, ends, limit, func(start, end int) int {
+			w := width(start, end)
+			compare(w)
+			return w
+		})
+		return lines, lo, hi
+	}
+	// The triangular table holds the spans from word j to word k,
+	// j <= k. Zero means unmeasured. Recompute outliers at full precision.
+	if m != nil && m.runs == nil {
+		n := len(ends)
+		m.runs = make([]uint16, n*(n+1)/2)
 	}
 	type cost struct {
 		rows, next int
@@ -99,9 +130,22 @@ func Split(line string, ends []int, limit int, width func(start, end int) int) [
 			start = ends[j-1]
 		}
 		for k := j; k < len(ends); k++ {
-			w := width(start, ends[k])
-			if w > limit && k > j {
-				break
+			slot := k*(k+1)/2 + j
+			w := 0
+			if m != nil {
+				w = int(m.runs[slot])
+			}
+			if w == 0 {
+				w = width(start, ends[k])
+				if m != nil && int(uint16(w)) == w {
+					m.runs[slot] = uint16(w)
+				}
+			}
+			if k > j {
+				compare(w)
+				if w > limit {
+					break
+				}
 			}
 			tail := best[k+1]
 			next := cost{tail.rows + 1, k + 1, tail.squares + float64(w)*float64(w)}
@@ -117,7 +161,7 @@ func Split(line string, ends []int, limit int, width func(start, end int) int) [
 		result = append(result, strings.TrimRight(line[start:end], " \t"))
 		start = end
 	}
-	return result
+	return result, lo, hi
 }
 
 func greedy(line string, ends []int, limit int, width func(start, end int) int) []string {

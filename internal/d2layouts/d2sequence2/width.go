@@ -113,6 +113,7 @@ func (fit *widthTrial) fit(ctx context.Context, g *d2graph.Graph, opts FitOption
 func (fit *widthTrial) fitOnce(ctx context.Context, g *d2graph.Graph, opts FitOptions, constantNears []*d2graph.Graph, reset func()) (err error) {
 	sequenceEdges, objects := g.Edges, g.Objects
 	step := int(defaultLaneStep)
+	var canvas d2target.Diagram
 	layout := func() (int64, error) {
 		if err := layoutStep(ctx, g, float64(step), fit); err != nil {
 			return 0, err
@@ -120,12 +121,12 @@ func (fit *widthTrial) fitOnce(ctx context.Context, g *d2graph.Graph, opts FitOp
 		if err := d2near.Layout(ctx, g, constantNears); err != nil {
 			return 0, err
 		}
-		d, err := d2exporter.Export(ctx, g, opts.FontFamily, opts.MonoFontFamily)
-		if err != nil {
+		if err := d2exporter.ExportInto(ctx, &canvas, g, opts.FontFamily, opts.MonoFontFamily); err != nil {
 			return 0, err
 		}
-		fit.width, err = d2svg.CanvasWidth(d, opts.Pad)
-		return fit.width, err
+		width, err := d2svg.CanvasWidth(&canvas, opts.Pad)
+		fit.width = width
+		return width, err
 	}
 	natural, err := layout()
 	// Replaying the winning parameters takes one pass and does not
@@ -200,7 +201,7 @@ func (fit *widthTrial) fitOnce(ctx context.Context, g *d2graph.Graph, opts FitOp
 		for _, line := range m.lines {
 			ends := sequencewrap.Breakpoints(line)
 			splittable = splittable || len(ends) > 1
-			m.words = append(m.words, ends)
+			m.words = append(m.words, sequenceLine{ends: ends})
 		}
 		if splittable {
 			m.font = g.LabelFont(font, opts.FontFamily, opts.MonoFontFamily)
@@ -410,12 +411,17 @@ type runStyle struct {
 	bold, italic bool
 }
 
+type sequenceLine struct {
+	ends         []int
+	measurements sequencewrap.Measurements
+}
+
 type sequenceLines struct {
 	text      d2target.MText
 	note      *d2graph.Object
 	edge      *d2graph.Edge
 	lines     []string
-	words     [][]int
+	words     []sequenceLine
 	opts      *FitOptions
 	font      *d2fonts.FontFamily
 	room      int
@@ -432,18 +438,18 @@ func notePadding(o *d2graph.Object) (float64, float64) {
 }
 
 func (m *sequenceLines) measure(s string, first bool) d2target.TextDimensions {
-	t := m.text
-	t.Text = s
 	if e := m.edge; e != nil && first && !d2target.IsSequenceBadge(e.SequenceNumberStyle) {
-		t.Text = d2target.SequenceCaption(e.SequenceOrdinal(), s)
+		s = d2target.SequenceCaption(e.SequenceOrdinal(), s)
 	}
-	if dims, ok := m.metrics[t.Text]; ok {
+	if dims, ok := m.metrics[s]; ok {
 		return dims
 	}
+	t := m.text
+	t.Text = s
 	dims := *d2graph.GetTextDimensions(m.opts.MeasuredTexts, m.opts.Ruler, &t, m.font)
-	if *m.remaining > 0 && len(t.Text) <= 512 {
-		*m.remaining--
-		m.metrics[t.Text] = dims
+	if *m.remaining > 0 && len(s) <= 512 {
+		(*m.remaining)--
+		m.metrics[s] = dims
 	}
 	return dims
 }
@@ -470,16 +476,13 @@ func (m *sequenceLines) wrap(limit int, finish bool) string {
 	m.lo, m.hi = math.MinInt, math.MaxInt
 	var result []string
 	for i, line := range m.lines {
-		result = append(result, sequencewrap.Split(line, m.words[i], limit, func(start, end int) int {
+		words := &m.words[i]
+		parts, lo, hi := words.measurements.Split(line, words.ends, limit, func(start, end int) int {
 			s := strings.TrimRight(line[start:end], " \t")
-			w := m.measure(s, i == 0 && start == 0).Width
-			if w <= limit {
-				m.lo = max(m.lo, w)
-			} else {
-				m.hi = min(m.hi, w)
-			}
-			return w
-		})...)
+			return m.measure(s, i == 0 && start == 0).Width
+		})
+		m.lo, m.hi = max(m.lo, lo), min(m.hi, hi)
+		result = append(result, parts...)
 	}
 	s := strings.Join(result, "\n")
 	if s == m.text.Text {
