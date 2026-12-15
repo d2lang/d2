@@ -704,7 +704,10 @@ export interface Attributes {
   layout?: Scalar;
   hierarchy?: { orthogonal: boolean };
   /** Zero-based cell positions and spans keyed by case-folded child ID. */
-  gridMap?: Record<string, { row: number; column: number; rows: number; columns: number }>;
+  gridMap?: Record<
+    string,
+    { row: number; column: number; rows: number; columns: number }
+  >;
   gridRows?: Scalar;
   gridColumns?: Scalar;
   gridRowsFirst?: boolean;
