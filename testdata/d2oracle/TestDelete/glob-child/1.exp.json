@@ -3,13 +3,13 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:0:0-3:0:16",
+      "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:0:0-4:0:21",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:0:0-0:3:3",
+            "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:0:0-0:6:6",
             "key": {
-              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:0:0-0:3:3",
+              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:0:0-0:1:1",
               "path": [
                 {
                   "unquoted_string": {
@@ -24,33 +24,51 @@
                       "*"
                     ]
                   }
-                },
-                {
-                  "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:2:2-0:3:3",
-                    "value": [
-                      {
-                        "string": "b",
-                        "raw_string": "b"
-                      }
-                    ]
-                  }
                 }
               ]
             },
             "primary": {},
-            "value": {}
+            "value": {
+              "map": {
+                "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:3:3-0:6:6",
+                "nodes": [
+                  {
+                    "map_key": {
+                      "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:4:4-0:5:5",
+                      "key": {
+                        "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:4:4-0:5:5",
+                        "path": [
+                          {
+                            "unquoted_string": {
+                              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:4:4-0:5:5",
+                              "value": [
+                                {
+                                  "string": "b",
+                                  "raw_string": "b"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      "primary": {},
+                      "value": {}
+                    }
+                  }
+                ]
+              }
+            }
           }
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:4-1:1:5",
+            "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:7-1:1:8",
             "key": {
-              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:4-1:1:5",
+              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:7-1:1:8",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:4-1:1:5",
+                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:7-1:1:8",
                     "value": [
                       {
                         "string": "a",
@@ -67,13 +85,36 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:6-2:9:15",
+            "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:9-2:1:10",
             "key": {
-              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:6-2:3:9",
+              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:9-2:1:10",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:6-2:1:7",
+                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:9-2:1:10",
+                    "value": [
+                      {
+                        "string": "c",
+                        "raw_string": "c"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "primary": {},
+            "value": {}
+          }
+        },
+        {
+          "map_key": {
+            "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,3:0:11-3:9:20",
+            "key": {
+              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,3:0:11-3:3:14",
+              "path": [
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,3:0:11-3:1:12",
                     "value": [
                       {
                         "string": "a",
@@ -84,7 +125,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:2:8-2:3:9",
+                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,3:2:13-3:3:14",
                     "value": [
                       {
                         "string": "b",
@@ -98,7 +139,7 @@
             "primary": {},
             "value": {
               "null": {
-                "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:5:11-2:9:15"
+                "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,3:5:16-3:9:20"
               }
             }
           }
@@ -132,16 +173,62 @@
     "edges": null,
     "objects": [
       {
+        "id": "b",
+        "id_val": "b",
+        "references": [
+          {
+            "key": {
+              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:4:4-0:5:5",
+              "path": [
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,0:4:4-0:5:5",
+                    "value": [
+                      {
+                        "string": "b",
+                        "raw_string": "b"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "key_path_index": 0,
+            "map_key_edge_index": -1
+          }
+        ],
+        "attributes": {
+          "label": {
+            "value": "b"
+          },
+          "labelDimensions": {
+            "width": 0,
+            "height": 0
+          },
+          "style": {},
+          "iconStyle": {},
+          "near_key": null,
+          "shape": {
+            "value": "rectangle"
+          },
+          "direction": {
+            "value": ""
+          },
+          "constraint": null
+        },
+        "zIndex": 0
+      },
+      {
         "id": "a",
         "id_val": "a",
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:4-1:1:5",
+              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:7-1:1:8",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:4-1:1:5",
+                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,1:0:7-1:1:8",
                     "value": [
                       {
                         "string": "a",
@@ -157,11 +244,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:6-2:3:9",
+              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,3:0:11-3:3:14",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:6-2:1:7",
+                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,3:0:11-3:1:12",
                     "value": [
                       {
                         "string": "a",
@@ -172,7 +259,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:2:8-2:3:9",
+                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,3:2:13-3:3:14",
                     "value": [
                       {
                         "string": "b",
@@ -190,6 +277,52 @@
         "attributes": {
           "label": {
             "value": "a"
+          },
+          "labelDimensions": {
+            "width": 0,
+            "height": 0
+          },
+          "style": {},
+          "iconStyle": {},
+          "near_key": null,
+          "shape": {
+            "value": "rectangle"
+          },
+          "direction": {
+            "value": ""
+          },
+          "constraint": null
+        },
+        "zIndex": 0
+      },
+      {
+        "id": "c",
+        "id_val": "c",
+        "references": [
+          {
+            "key": {
+              "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:9-2:1:10",
+              "path": [
+                {
+                  "unquoted_string": {
+                    "range": "d2/testdata/d2oracle/TestDelete/glob-child/1.d2,2:0:9-2:1:10",
+                    "value": [
+                      {
+                        "string": "c",
+                        "raw_string": "c"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "key_path_index": 0,
+            "map_key_edge_index": -1
+          }
+        ],
+        "attributes": {
+          "label": {
+            "value": "c"
           },
           "labelDimensions": {
             "width": 0,

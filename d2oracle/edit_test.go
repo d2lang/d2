@@ -8236,12 +8236,14 @@ b
 		{
 			name: "glob-child/1",
 
-			text: `*.b
+			text: `*: {b}
 a
+c
 `,
 			key: `a.b`,
-			exp: `*.b
+			exp: `*: {b}
 a
+c
 a.b: null
 `,
 		},

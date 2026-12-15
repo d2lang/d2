@@ -92,20 +92,18 @@ func TestInputsThatPanicked(t *testing.T) {
 			objects: "a b",
 		},
 		{
-			// The globs match nothing. a gets a reference from the edge's
-			// keys; b, made only for the common prefix a.b, gets none and
-			// is dropped, as a.b.*.x -> a.c.*.y has a and no a.b.
+			// An unmatched wildcard endpoint does not create its shared prefix.
 			name:    "glob_edge_matching_nothing",
 			text:    "q\na.b.*.x -> a.b.*.y\n",
-			objects: "q a",
+			objects: "q",
 			edges:   "none",
 		},
 		{
-			// a.b, made for the edge, gets its references from the keys
-			// after it, and stays.
+			// The shared prefix and both endpoints can be declared later.
 			name:    "glob_edge_before_keys_under_it",
 			text:    "a.b.*.x -> a.b.*.y\na.b.c.x\na.b.c.y\n",
 			objects: "a b c x y",
+			edges:   "a.b.c.(x -> y)[0]",
 		},
 		{
 			// A block comment in an array is skipped like a line comment;

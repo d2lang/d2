@@ -2887,7 +2887,7 @@ y
 		},
 		{
 			name: "reserved_quoted/3",
-			text: `*."shape"
+			text: `*: {"shape"}
 x
 		`,
 			assertions: func(t *testing.T, g *d2graph.Graph) {

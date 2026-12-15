@@ -1642,9 +1642,19 @@ func (m *Map) ensureFieldMode(kp *d2ast.KeyPath, refctx *RefContext, create bool
 		gctx = c.getGlobContext(refctx)
 	}
 
+	// In a wildcard path, the whole object path selects existing objects.
+	// Only the trailing properties may be created. An explicit map body
+	// starts a fresh path, so *: {api.style.fill: red} can introduce api.
+	createFrom := 0
+	if !create {
+		createFrom = len(kp.Path)
+	} else if kp.HasGlob() {
+		createFrom = globSelectorEnd(kp)
+	}
+
 	var fa []*Field
 	var created []*Field
-	err := m.ensureField(i, kp, refctx, create, gctx, c, indexed, &fa, &created)
+	err := m.ensureField(i, kp, refctx, createFrom, gctx, c, indexed, &fa, &created)
 	if c != nil && c.applyingLazyWorklist && len(c.globRefContextStack) > 0 {
 		if len(created) > 0 {
 			c.enqueueLazyGlobFields(fa...)
@@ -1666,9 +1676,28 @@ func (m *Map) ensureFieldMode(kp *d2ast.KeyPath, refctx *RefContext, create bool
 	return fa, err
 }
 
-func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create bool, gctx *globContext, c *compiler, indexed bool, fa, created *[]*Field) error {
+// Board groups are part of the selector, as in layers.*.service.style.fill.
+// In a shape those same names refer to children, also part of the selector.
+func globSelectorEnd(kp *d2ast.KeyPath) int {
+	end := len(kp.Path)
+	for i := len(kp.Path) - 1; i >= 0; i-- {
+		part := kp.Path[i]
+		if part.UnquotedString != nil && len(part.UnquotedString.Pattern) > 0 {
+			break
+		}
+		keyword := d2ast.Keyword(part.Unbox())
+		if _, board := d2ast.BoardKeywords[keyword]; keyword != "" && !board {
+			end = i
+		}
+	}
+	return end
+}
+
+func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFrom int, gctx *globContext, c *compiler, indexed bool, fa, created *[]*Field) error {
 	visitGlobCandidate := func(*Field) bool {
-		if c == nil || gctx == nil {
+		// A read-only check against a board base also visits candidates,
+		// even though it does not record applications in a glob context.
+		if c == nil || (gctx == nil && len(c.globRefContextStack) == 0) {
 			return true
 		}
 		return c.reserveGlobWork(c.globSource(refctx), 1)
@@ -1683,9 +1712,10 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 				}
 				return true
 			}
-			// For globs with edges, we only ignore duplicate fields if the glob is not at the terminal of the keypath, the glob is on the common key or the glob is on the edge key. And only for globs with edge indexes.
-			lastEl := kp.Path[len(kp.Path)-1]
-			if len(refctx.Key.Edges) == 0 || lastEl.UnquotedString == nil || len(lastEl.UnquotedString.Pattern) == 0 || kp == refctx.Key.Key || kp == refctx.Key.EdgeKey {
+			// A later match at the other end of an edge must see every
+			// endpoint again, even when the path ends in a literal name.
+			// The edge itself is deduplicated by its resolved endpoints.
+			if len(refctx.Key.Edges) == 0 || kp == refctx.Key.Key || kp == refctx.Key.EdgeKey {
 				if _, ok := applied[ks]; ok {
 					return false
 				}
@@ -1714,6 +1744,30 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 		}
 	}
 
+	// A scenario or step can have inherited children even before its
+	// own map has opened. Other bare fields cannot match a child selector.
+	canDescend := func(f *Field) bool {
+		if f.Map() != nil || i+1 >= createFrom {
+			return true
+		}
+		if gctx == nil {
+			return false
+		}
+		base := boardBase(f)
+		if base == nil {
+			return false
+		}
+		// Probe the inherited selector without recording applications or
+		// opening a new board on a miss. Walk errors on the actual board.
+		remaining := d2ast.KeyPath{Path: kp.Path[i+1 : createFrom]}
+		if !remaining.HasGlob() {
+			return base.getFieldIndexed(remaining.IDA()...) != nil
+		}
+		view, _ := base.baseCopyView()
+		matches, err := view.ensureFieldMode(&remaining, nil, false, c, indexed)
+		return err != nil || len(matches) > 0
+	}
+
 	us, ok := kp.Path[i].Unbox().(*d2ast.UnquotedString)
 	if ok && us.Pattern != nil {
 		var fa2 []*Field
@@ -1737,12 +1791,12 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 						continue
 					}
 					if f.Map() == nil {
-						if !create {
+						if !canDescend(f) {
 							continue
 						}
 						c.openFieldMap(f)
 					}
-					err := f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
+					err := f.Map().ensureField(i+1, kp, refctx, createFrom, gctx, c, indexed, fa, created)
 					if err != nil {
 						return err
 					}
@@ -1784,7 +1838,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 					if !filter(f, true) {
 						continue
 					}
-					if !create && f.Map() == nil {
+					if !canDescend(f) {
 						continue
 					}
 					if !c.ensurePathMap(f, gctx) {
@@ -1793,7 +1847,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 						}
 						continue
 					}
-					err := f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
+					err := f.Map().ensureField(i+1, kp, refctx, createFrom, gctx, c, indexed, fa, created)
 					if err != nil {
 						return err
 					}
@@ -1835,7 +1889,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	} else {
 		existing = m.getFieldLinear(false, head)
 	}
-	if f := existing; f != nil {
+	appendReference := func(f *Field) {
 		// Don't add references for fake common KeyPath from trimCommon in CreateEdge.
 		if refctx != nil {
 			dueToGlob := c != nil && len(c.globRefContextStack) > 0
@@ -1849,6 +1903,19 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 				implicit:      c.currentImplicit(m),
 			})
 		}
+	}
+	if f := existing; f != nil {
+		if gctx != nil && i+1 < createFrom {
+			// A literal selector prefix is referenced only on a full match.
+			before := len(*fa)
+			defer func() {
+				if len(*fa) > before {
+					appendReference(f)
+				}
+			}()
+		} else {
+			appendReference(f)
+		}
 
 		if i+1 == len(kp.Path) {
 			faAppend(f)
@@ -1860,17 +1927,17 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 		if _, ok := f.Composite.(*Array); ok {
 			return d2parser.Errorf(kp.Path[i].Unbox(), "cannot index into array")
 		}
-		if !create && f.Map() == nil {
+		if !canDescend(f) {
 			return nil
 		}
 		c.applyBoardEntryGlobs(f, false)
 		if !c.ensurePathMap(f, gctx) {
 			return nil
 		}
-		return f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
+		return f.Map().ensureField(i+1, kp, refctx, createFrom, gctx, c, indexed, fa, created)
 	}
 
-	if !create {
+	if i < createFrom {
 		return nil
 	}
 	if keyword == "" && c != nil && len(c.globRefContextStack) > 0 {
@@ -1917,19 +1984,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 			gctx2.fields(ks)[ks] = struct{}{}
 		}
 	}()
-	// Don't add references for fake common KeyPath from trimCommon in CreateEdge.
-	if refctx != nil {
-		dueToGlob := c != nil && len(c.globRefContextStack) > 0
-		dueToLazyGlob := c != nil && c.lazyGlobBeingApplied
-		f.appendReference(&FieldReference{
-			String:        kp.Path[i].Unbox(),
-			KeyPath:       kp,
-			context:       refctx,
-			dueToGlob:     dueToGlob,
-			dueToLazyGlob: dueToLazyGlob,
-			implicit:      c.currentImplicit(m),
-		})
-	}
+	appendReference(f)
 	if !filter(f, true) {
 		return nil
 	}
@@ -1951,7 +2006,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, create b
 	if f.Composite == nil {
 		c.openFieldMap(f)
 	}
-	return f.Map().ensureField(i+1, kp, refctx, create, gctx, c, indexed, fa, created)
+	return f.Map().ensureField(i+1, kp, refctx, createFrom, gctx, c, indexed, fa, created)
 }
 
 // A dotted declaration enters its board group and its board in sequence.
@@ -2409,7 +2464,10 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 				ctx = refctx
 			}
 		}
-		fa, err := m.ensureFieldMode(commonKP, ctx, true, c, indexed)
+		// A shared literal prefix of two wildcard endpoints is still
+		// part of the selector. A literal endpoint can declare its scope.
+		createScope := !refctx.Edge.Src.HasGlob() || !refctx.Edge.Dst.HasGlob()
+		fa, err := m.ensureFieldMode(commonKP, ctx, createScope, c, indexed)
 		if err != nil {
 			return err
 		}
@@ -2421,6 +2479,9 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 				return d2parser.Errorf(refctx.Edge.Src, "cannot index into array")
 			}
 			if f.Map() == nil {
+				if !createScope && boardBase(f) == nil {
+					continue
+				}
 				c.openFieldMap(f)
 			}
 			err = f.Map().createEdge(eid, refctx, gctx, c, indexed, ea)

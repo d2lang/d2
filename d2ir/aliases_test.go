@@ -113,7 +113,7 @@ func TestParentShapeCanonicalizesAlias(t *testing.T) {
 
 	for _, shape := range []string{"sql-table", "sql_table", "SQL_TABLE"} {
 		t.Run(shape, func(t *testing.T) {
-			src := "box: {shape: " + shape + "; id: int}\n*.generated: value\n"
+			src := "box: {shape: " + shape + "; id: int}\n*: {generated: value}\n"
 			ast, err := d2parser.Parse("in.d2", strings.NewReader(src), nil)
 			if err != nil {
 				t.Fatal(err)
