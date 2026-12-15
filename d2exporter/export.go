@@ -142,6 +142,7 @@ func ExportInto(ctx context.Context, diagram *d2target.Diagram, g *d2graph.Graph
 	}
 	diagram.Name = g.Name
 	diagram.IsFolderOnly = g.IsFolderOnly
+	diagram.HasCycleLayout = g.Root.IsCycle()
 	diagram.Root.Annotation = toAnnotation(g.Root.Annotation, "")
 	if fontFamily == nil {
 		fontFamily = go2.Pointer(d2fonts.SourceSansPro)
@@ -168,6 +169,7 @@ func ExportInto(ctx context.Context, diagram *d2target.Diagram, g *d2graph.Graph
 	var obstacles []captionObstacle
 	for i, obj := range objects {
 		diagram.Shapes[i] = toShape(obj, g)
+		diagram.HasCycleLayout = diagram.HasCycleLayout || obj.IsCycle()
 		s := &diagram.Shapes[i]
 		// Preserve the text backdrop on author-tinted and C4 frames. Their
 		// fill can be much darker than the theme's normal sequence fill.

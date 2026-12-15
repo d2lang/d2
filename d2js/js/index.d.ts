@@ -231,6 +231,8 @@ export interface Diagram {
   /** Exclusive millisecond end offsets for nonuniform samples. Omitted for uniform timing. */
   tweenFrameEndsMS?: number[];
   gridMotion?: boolean;
+  /** The board contains at least one scope placed on a circle. */
+  hasCycleLayout?: boolean;
   layoutContinuity?: boolean;
   tweenDurationMS?: number;
   /** A box the board's bounds always include. Shared by the boards of an annotated animation. */

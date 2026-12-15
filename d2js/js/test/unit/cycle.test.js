@@ -21,6 +21,7 @@ test("TALA cycles preserve options and painted arcs across cached edits", async 
       expect(mesh.attributes.cycle).toEqual({ center: "H", start });
       const position = (id) => diagram.shapes.find((s) => s.id === "mesh." + id).pos;
       expect(position("A").x < position("H").x).toBe(start === "left");
+      expect(diagram.hasCycleLayout).toBe(true);
       expect(diagram.connections).toHaveLength(9);
       expect(diagram.connections.filter((c) => c.isCurve)).toHaveLength(4);
       const svg = await d2.render(JSON.parse(JSON.stringify(diagram)), renderOptions);

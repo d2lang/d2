@@ -945,3 +945,62 @@ func TestCycleTextBranches(t *testing.T) {
 		}
 	}
 }
+
+func TestCycleInkBounds(t *testing.T) {
+	// Without any diagram padding, neither the SVG viewport nor the
+	// mask cutting holes under labels may crop a wide terminal.
+	d, _ := compileContinuity(t, `layout: cycle {start: right}
+v0 <-> v1 <-> v2 <-> v3 <-> v4 <-> v5 <-> v6 <-> v7 <-> v8 <-> v9 <-> v0
+(* <-> *)[*]: {
+  style.stroke-width: 15
+  target-arrowhead: {shape: triangle; style.filled: false}
+  source-arrowhead: {shape: triangle; style.filled: false}
+}`, nil)
+	tl, br := d.InkBoundingBox()
+	inside := func(name string, x, y float64) {
+		t.Helper()
+		if x < float64(tl.X) || x > float64(br.X) || y < float64(tl.Y) || y > float64(br.Y) {
+			t.Fatalf("%s at (%.3f, %.3f) outside %v to %v", name, x, y, tl, br)
+		}
+	}
+	shapes := make(map[string]d2target.Shape)
+	for _, s := range d.Shapes {
+		shapes[s.ID] = s
+	}
+	for _, c := range d.Connections {
+		from, to := c.ArrowheadAdjustments(shapes)
+		cmds := slices.Collect(c.PathCommands(from, to))
+		last := cmds[len(cmds)-1]
+		w, h := d2target.UnfilledTriangleArrowhead.Dimensions(c.StrokeWidth)
+		// Measure the two far corners from the painted terminal and
+		// its tangent, independently of the raw route endpoints.
+		check := func(p, q geo.Point) {
+			u, v := q.X-p.X, q.Y-p.Y
+			scale := math.Hypot(u, v)
+			u, v = u/scale, v/scale
+			for _, side := range []float64{-h / 2, h / 2} {
+				inside(c.ID, p.X+u*(w-1.5*c.StrokeWidth)-v*side, p.Y+v*(w-1.5*c.StrokeWidth)+u*side)
+			}
+		}
+		check(cmds[0].End, cmds[1].Control1)
+		check(last.End, last.Control2)
+	}
+
+	d, _ = compileContinuity(t, `layout: cycle {start: left}
+primary -> standby: replicate
+standby -> primary: confirm`, nil)
+	tl, br = d.InkBoundingBox()
+	for _, c := range d.Connections {
+		p := c.GetLabelTopLeft()
+		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+		inside(c.Label, x, y)
+		inside(c.Label, x+w, y+h)
+	}
+
+	d, _ = compileContinuity(t, `layout: cycle
+actor: "" {shape: c4-person; width: 183; height: 49; style.stroke-width: 3}`, nil)
+	tl, br = d.InkBoundingBox()
+	person := d.Shapes[0]
+	// A C4 head scales with width even on an explicitly short body.
+	inside("C4 head", cycleCenter(person).X, float64(person.Pos.Y)+math.Round(.44*float64(person.Width))+person.StrokeWidth/2)
+}
