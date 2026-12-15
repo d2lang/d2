@@ -366,7 +366,9 @@ func buildObjectPatch(ctx context.Context, object *d2graph.Object, node *layoutg
 			},
 		}
 	}
-	if node.Icon != nil {
+	// Image nodes paint the URL as their body. Writing an empty icon
+	// position makes their layout invalid on a second pass.
+	if node.HasIconDecoration() {
 		patch.icon = new(node.Icon.Position.String())
 	}
 	if node.FontSize != nil {

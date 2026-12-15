@@ -467,6 +467,30 @@ Deploy -> edge.H`
 	}
 }
 
+func TestCycleImageCaller(t *testing.T) {
+	// A caller is positioned by the surrounding layout, and each peer by
+	// the cycle. Neither image uses a separate icon position.
+	const source = `classes.client: {shape: image; icon: https://example.org/node.svg; width: 90; height: 90}
+Users.class: client
+cluster: {
+  shape: cycle
+  A.class: client
+  B.class: client
+  C.class: client
+  A <-> B <-> C <-> A: replicate
+}
+Users -> cluster.A: writes`
+	d, _ := compileContinuity(t, source, nil)
+	if len(d.Connections) != 4 {
+		t.Fatal("lost a query or peer connection")
+	}
+	for _, id := range strings.Fields("Users cluster.A cluster.B cluster.C") {
+		if s := shapeByID(t, d, id); s.Type != d2target.ShapeImage || s.Icon == nil {
+			t.Fatalf("lost image %s", id)
+		}
+	}
+}
+
 func TestCycleExamples(t *testing.T) {
 	for _, name := range []string{"token-ring", "fanout", "distribution"} {
 		t.Run(name, func(t *testing.T) {
