@@ -434,7 +434,7 @@ func renderLegendShapeIcon(s d2target.Shape, x, y int, diagramHash string, theme
 	}
 	writer := &objectWriter{buf: buf, sharedStrokeThemes: shareThemes, imageSize: imageSize}
 	// A legend icon is square, even if a diagram shape uses the same gradient on a rectangle.
-	defineShapeGradients(writer, iconShape, defined)
+	defineShapeGradients(writer, &iconShape, defined)
 	markdown := newMarkdownRenderer(nil, nil, theme)
 	markdown.defined = defined
 	_, err := drawShape(writer, appendixBuf, nil, diagramHash, diagramHash, &iconShape, border, false, theme, markdown)
@@ -1191,10 +1191,10 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	}
 
 	if connection.SrcLabel != nil && connection.SrcLabel.Label != "" {
-		renderArrowheadLabel(writer, connection, false, inlineTheme, markdown.defined)
+		renderArrowheadLabel(writer, &connection, false, inlineTheme, markdown.defined)
 	}
 	if connection.DstLabel != nil && connection.DstLabel.Label != "" {
-		renderArrowheadLabel(writer, connection, true, inlineTheme, markdown.defined)
+		renderArrowheadLabel(writer, &connection, true, inlineTheme, markdown.defined)
 	}
 	if connection.Tooltip != "" {
 		writer.buf.WriteString(`<title>`)
@@ -1358,7 +1358,7 @@ func writeCode(writer *objectWriter, text d2target.Text, tl *geo.Point, frame *d
 	return nil
 }
 
-func renderArrowheadLabel(writer *objectWriter, connection d2target.Connection, isDst bool, inlineTheme *d2themes.Theme, defined map[string]struct{}) {
+func renderArrowheadLabel(writer *objectWriter, connection *d2target.Connection, isDst bool, inlineTheme *d2themes.Theme, defined map[string]struct{}) {
 	labelText := connection.SrcLabel
 	if isDst {
 		labelText = connection.DstLabel
@@ -1445,7 +1445,8 @@ func drawOval(writer *objectWriter, tl *geo.Point, width, height float64, fill, 
 	}
 }
 
-func defineShapeGradients(writer io.Writer, shape d2target.Shape, defined map[string]struct{}) {
+func defineShapeGradients(writer io.Writer, source *d2target.Shape, defined map[string]struct{}) {
+	shape := *source
 	shape.ResolveGradientAngles()
 	defineGradientPaint(writer, shape.Fill, defined)
 	defineGradientPaint(writer, shape.FillPatternColor, defined)
@@ -1648,14 +1649,14 @@ func motionTranslation(p *geo.Point) svg.Attribute {
 
 // The shared mask is in world coordinates. A moving group needs the same
 // holes mapped into its own coordinates before the group translation applies.
-func borderMaskID(shape d2target.Shape, hash string) string {
-	if p := shape.MotionOffset; p != nil && (p.X != 0 || p.Y != 0) && hasBorderLabel(shape) {
+func borderMaskID(shape *d2target.Shape, hash string) string {
+	if p := shape.MotionOffset; p != nil && (p.X != 0 || p.Y != 0) && hasBorderLabel(*shape) {
 		return hash + "-moving-border-" + svg.SVGID(shape.ID)
 	}
 	return hash
 }
 
-func openShapeLink(writer *objectWriter, targetShape d2target.Shape, extra ...svg.Attribute) string {
+func openShapeLink(writer *objectWriter, targetShape *d2target.Shape, extra ...svg.Attribute) string {
 	if targetShape.Link == "" {
 		return ""
 	}
@@ -1664,7 +1665,7 @@ func openShapeLink(writer *objectWriter, targetShape d2target.Shape, extra ...sv
 	return "</a>"
 }
 
-func openShapeGroup(writer *objectWriter, targetShape d2target.Shape) string {
+func openShapeGroup(writer *objectWriter, targetShape *d2target.Shape) string {
 	closingTag := "</g>"
 	classes := []string{base64.URLEncoding.EncodeToString([]byte(svg.EscapeText(targetShape.ID)))}
 	if targetShape.Animated {
@@ -1708,7 +1709,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		// is painted in a separate, pointer-clickable foreground layer.
 		linkAttrs = []svg.Attribute{svg.Attr("aria-label", targetShape.Label)}
 	}
-	closeLink := openShapeLink(writer, targetShape, linkAttrs...)
+	closeLink := openShapeLink(writer, &targetShape, linkAttrs...)
 	targetShape.Label = targetShape.VisualLabel()
 	// this clipPath must be defined outside `g` element
 	if targetShape.BorderRadius != 0 && (targetShape.Type == d2target.ShapeClass || targetShape.Type == d2target.ShapeSQLTable) {
@@ -1720,9 +1721,9 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 		// https://www.w3.org/Style/CSS/Tracker/issues/29?changelog
 		targetShape.IconBorderRadius = min(targetShape.IconBorderRadius, min(targetShape.Width, targetShape.Height)/2)
 		iconClipPathID = svg.LiteralID(fmt.Sprintf("%v-%v-icon", resourceHash, svg.SVGID(targetShape.ID)))
-		fmt.Fprint(writer, applyIconBorderRadius(iconClipPathID, targetShape))
+		fmt.Fprint(writer, applyIconBorderRadius(iconClipPathID, &targetShape))
 	}
-	closingTag := openShapeGroup(writer, targetShape) + closeLink
+	closingTag := openShapeGroup(writer, &targetShape) + closeLink
 	tl := geo.NewPoint(float64(targetShape.Pos.X), float64(targetShape.Pos.Y))
 	width := float64(targetShape.Width)
 	height := float64(targetShape.Height)
@@ -1751,7 +1752,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 	}
 
 	borderLabelMask := hasBorderLabel(targetShape)
-	maskHash := borderMaskID(targetShape, resourceHash)
+	maskHash := borderMaskID(&targetShape, resourceHash)
 	if targetShape.HasSequenceFrameTitle() {
 		maskHash = resourceHash + "-frame-" + svg.SVGID(targetShape.ID)
 		backing, gap := targetShape.SequenceFrameMask(sketch)
@@ -1995,8 +1996,8 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 				openMotionViewport(writer, c)
 				closeCaption = "</svg>"
 			}
-			closeCaption = openShapeLink(writer, targetShape, svg.Attr("tabindex", "-1"), svg.Attr("aria-hidden", "true")) + closeCaption
-			closeCaption = openShapeGroup(writer, targetShape) + closeCaption
+			closeCaption = openShapeLink(writer, &targetShape, svg.Attr("tabindex", "-1"), svg.Attr("aria-hidden", "true")) + closeCaption
+			closeCaption = openShapeGroup(writer, &targetShape) + closeCaption
 		}
 		labelPosition := label.FromString(targetShape.LabelPosition)
 		// The foreignObject Markdown renderer historically defaulted an unset
@@ -2112,7 +2113,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 	return labelMask, nil
 }
 
-func applyIconBorderRadius(clipPathID svg.ID, shape d2target.Shape) string {
+func applyIconBorderRadius(clipPathID svg.ID, shape *d2target.Shape) string {
 	box := geo.NewBox(
 		geo.NewPoint(float64(shape.Pos.X), float64(shape.Pos.Y)),
 		float64(shape.Width),
@@ -2680,7 +2681,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	definePaint(diagram.Root.FillPatternColor)
 	definePaint(diagram.Root.Stroke)
 	for _, shape := range diagram.Shapes {
-		defineShapeGradients(writer, shape, defined)
+		defineShapeGradients(writer, &shape, defined)
 	}
 	for _, connection := range diagram.Connections {
 		connection.ResolveGradientAngles()
@@ -2890,7 +2891,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		for i := range movingMasks {
 			s := &movingMasks[i]
 			p := s.MotionOffset
-			id := borderMaskID(*s, isolatedDiagramHash)
+			id := borderMaskID(s, isolatedDiagramHash)
 			attrs := []svg.Attribute{svg.Attr("id", id), svg.Attr("maskUnits", "userSpaceOnUse")}
 			buf.WriteString(svg.OpenElement("mask", append(attrs, bounds...)...))
 			buf.WriteString(svg.EmptyElement("rect", append(bounds, svg.Attr("fill", "white"),
