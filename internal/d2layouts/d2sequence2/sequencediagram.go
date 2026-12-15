@@ -17,6 +17,7 @@ import (
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	"github.com/d2lang/d2/internal/sequencetiming"
@@ -25,7 +26,7 @@ import (
 )
 
 const (
-	maxReflows           = 3
+	defaultReflowLimit   = 3
 	padding              = 24.
 	framePadding         = 10.
 	defaultHorizontalGap = 16.
@@ -54,7 +55,9 @@ type item struct {
 	turnFrom     *item
 	captionBelow bool // Automatic placement below a turn or the final part of a pipeline.
 	key          *d2ast.Key
-	previous     *item // Prior delivery on the same endpoints, still in flight at dispatch.
+	previous     *item   // Prior delivery on the same endpoints, still in flight at dispatch.
+	overtaking   bool    // This message belongs to a run with out-of-order arrivals.
+	flightPeers  []*item // Other messages on the route within caption range.
 	spanMinimums []spanMinimum
 	repeats      []*d2graph.Object
 	captionGap   float64
@@ -111,6 +114,8 @@ type diagram struct {
 	spanStart, spanEnd                                map[*d2graph.Object]int
 	timeline                                          []*item
 	duringFlight                                      []flightPair
+	hasOvertakes                                      bool
+	reflowLimit                                       int
 	emptySpans                                        map[*d2graph.Object]float64
 	frameTop, frameBottom                             map[*d2graph.Object]float64
 	frameTitleGap                                     map[*d2graph.Object]float64
@@ -132,7 +137,7 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 		return err
 	}
 	d := &diagram{
-		graph: g, laneStep: step,
+		graph: g, laneStep: step, reflowLimit: defaultReflowLimit,
 		owner: make(map[*d2graph.Object]*d2graph.Object),
 		rank:  make(map[*d2graph.Object]int), depth: make(map[*d2graph.Object]int),
 		emptySpans: make(map[*d2graph.Object]float64),
@@ -181,7 +186,7 @@ func layoutStep(ctx context.Context, g *d2graph.Graph, step float64, trial *widt
 		if err != nil {
 			return err
 		}
-		if pass == maxReflows {
+		if pass == d.reflowLimit {
 			break
 		}
 		// Measure the frame before checking pinned text and neighboring
@@ -548,7 +553,8 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 		if standaloneIcon(e) || (hasEndpointLabels(e) && (!self || it.waitRadius > 0)) {
 			// Endpoint captions and standalone icons follow the route, including
 			// its direction. Measure them before choosing the row's height.
-			c := d2exporter.ToConnection(e, nil)
+			var c d2target.Connection
+			exportMessage(&c, e, nil)
 			if self {
 				c.Route = it.messageRoute(0, 0, true)
 			} else {
@@ -577,7 +583,15 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 			}
 		}
 	}
+	if d.hasOvertakes {
+		d.collectFlightPeers(arrivals[:0], maxCaption)
+	}
 	d.reserveSpanExtents()
+	d.reserveRunTop()
+	return nil
+}
+
+func (d *diagram) reserveRunTop() {
 	// A fixed gap links the next row to this one. Reserve the top of
 	// the entire run before placing its first item, including a taller
 	// event declared second on a shared row.
@@ -587,7 +601,6 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 			prev.above = max(prev.above, cur.above-signedGap(prev.afterGap, 0)-prev.drop)
 		}
 	}
-	return nil
 }
 
 // All declarations occupy one timeline slot. Keep the last explicit gap,
@@ -687,6 +700,16 @@ func (d *diagram) reserveSpanExtents() {
 		}
 		above[start] = math.Max(above[start], top)
 		below[end] = math.Max(below[end], endOffset+bottom)
+		// Source order still bounds the span's contents. Its bottom,
+		// however, follows the last receipt, even if it was sent first.
+		if it := d.timeline[end]; it.overtaking {
+			_, to := it.edge.SequenceEndpoints()
+			if to.IsDescendantOf(s) {
+				for _, other := range it.flightPeers {
+					other.below = max(other.below, other.drop+bottom)
+				}
+			}
+		}
 	}
 	for i, it := range d.timeline {
 		if it.edge != nil {
@@ -1119,7 +1142,8 @@ func selfDrop(e *d2graph.Edge) float64 {
 	}
 	// Both endpoint captions sit inside the loop. Keep the same clearance
 	// from each leg even if only one endpoint has a caption.
-	c := d2exporter.ToConnection(e, nil)
+	var c d2target.Connection
+	exportMessage(&c, e, nil)
 	need := 2 * c.ArrowheadLabelGap()
 	for _, t := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
 		if t != nil {
@@ -1531,17 +1555,22 @@ func (d *diagram) spanOffsetX(s *d2graph.Object) float64 {
 
 // On one row, arrivals from opposite sides can meet at different bars of
 // the same actor. Favor the side facing the sender at the first pair of
-// siblings where their paths diverge. The timeline is in arrival order.
+// siblings where their paths diverge. A delayed receipt can appear before
+// an earlier one in the timeline, so match by time as well as by parent.
 func (d *diagram) sharedArrivals(extents map[*d2graph.Object]*spanExtent) {
 	if len(extents) < 2 {
 		return
 	}
-	type arrival struct {
-		bar      *spanExtent
-		y, width float64
-		left     bool
+	type arrivalKey struct {
+		parent *d2graph.Object
+		y      float64
 	}
-	last := make(map[*d2graph.Object]arrival)
+	type arrival struct {
+		bar   *spanExtent
+		width float64
+		left  bool
+	}
+	last := make(map[arrivalKey]arrival)
 	for _, it := range d.timeline {
 		e := it.edge
 		if e == nil || d.owner[e.Src] == d.owner[e.Dst] {
@@ -1558,10 +1587,11 @@ func (d *diagram) sharedArrivals(extents map[*d2graph.Object]*spanExtent) {
 			y := e.Route[i].Y
 			left := d.rank[d.owner[ends[1-i]]] < d.rank[d.owner[end]]
 			for s := end; extents[s] != nil; s = s.Parent {
-				a := arrival{extents[s], y, width, left}
-				b := last[s.Parent]
-				last[s.Parent] = a
-				if b.bar == nil || a.y != b.y || a.bar == b.bar || a.left == b.left {
+				a := arrival{extents[s], width, left}
+				key := arrivalKey{s.Parent, y}
+				b := last[key]
+				last[key] = a
+				if b.bar == nil || a.bar == b.bar || a.left == b.left {
 					continue
 				}
 				if !a.left {
@@ -1898,8 +1928,12 @@ func messageLabelPosition(e *d2graph.Edge) label.Position {
 // across the many trial placements without allocating each result.
 //
 //go:noinline
+func exportMessage(dst *d2target.Connection, e *d2graph.Edge, theme *d2themes.Theme) {
+	*dst = d2exporter.ToConnection(e, theme)
+}
+
 func (d *diagram) exportMessage(dst *d2target.Connection, e *d2graph.Edge) {
-	*dst = d2exporter.ToConnection(e, d.graph.Theme)
+	exportMessage(dst, e, d.graph.Theme)
 }
 
 // D2 target positions follow the route direction. Sequence positions follow
@@ -1907,6 +1941,9 @@ func (d *diagram) exportMessage(dst *d2target.Connection, e *d2graph.Edge) {
 func (d *diagram) positionMessageLabel(it *item) {
 	e := it.edge
 	position := it.labelPosition()
+	if it.overtaking && it.turnFrom == nil && !it.betweenTurns {
+		e.SequenceLabelOffsetY = 0
+	}
 	if len(e.Route) == 2 && e.Attributes.LabelPosition == nil && it.waitRadius == 0 && it.captionShift == 0 {
 		e.LabelPercentage = nil
 		position = d.automaticMessagePosition(it, position)
@@ -2115,7 +2152,8 @@ func edgeBounds(e *d2graph.Edge) bounds {
 		b.point(p.X+float64(e.LabelDimensions.Width), p.Y+float64(e.LabelDimensions.Height))
 	}
 	if hasEndpointLabels(e) || standaloneIcon(e) {
-		c := d2exporter.ToConnection(e, nil)
+		var c d2target.Connection
+		exportMessage(&c, e, nil)
 		b.include(attachmentBounds(&c))
 	}
 	return b

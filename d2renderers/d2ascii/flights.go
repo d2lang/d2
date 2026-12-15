@@ -39,6 +39,8 @@ type flight struct {
 }
 
 type flightBend struct {
+	track             int     // One-based column of an out-of-order run, counted from the receiver.
+	separate          bool    // A simultaneous receipt crosses the dispatch on this column.
 	elbow, caption    float64 // insets from the receiver and caption center
 	advance, at, lead float64 // optional extra step to reuse columns on long pipelines
 }
@@ -298,6 +300,23 @@ func (a *ASCIIartist) planSequenceGrid(yOffset int, br *d2target.Point) map[int]
 	if len(flights) == 0 && len(rows) == 0 && len(cols) == 0 {
 		return nil
 	}
+	// A horizontal message can pass an earlier diagonal. Include it in
+	// the run so its caption doesn't cover a still-live vertical leg.
+	if len(flights) > 0 {
+		for _, row := range flat {
+			for _, f := range row {
+				c := &a.diagram.Connections[f.index]
+				if (c.SrcArrow == d2target.NoArrowhead) == (c.DstArrow == d2target.NoArrowhead) {
+					continue
+				}
+				f.from, f.to = c.Route[0], c.Route[1]
+				if c.SrcArrow != d2target.NoArrowhead {
+					f.from, f.to = f.to, f.from
+				}
+				flights = append(flights, f)
+			}
+		}
+	}
 	// Group pipelines in send order regardless of connection paint order.
 	sort.Slice(flights, func(i, j int) bool {
 		p, q := flights[i], flights[j]
@@ -316,11 +335,15 @@ func (a *ASCIIartist) planSequenceGrid(yOffset int, br *d2target.Point) map[int]
 	for len(flights) > 0 {
 		n := 1
 		p := flights[0]
-		for n < len(flights) && flights[n].from.X == p.from.X && flights[n].to.X == p.to.X && flights[n-1].to.Y > flights[n].from.Y {
+		latest := p.to.Y
+		unordered := false
+		for n < len(flights) && flights[n].from.X == p.from.X && flights[n].to.X == p.to.X && latest > flights[n].from.Y {
+			unordered = unordered || flights[n].to.Y < latest
+			latest = max(latest, flights[n].to.Y)
 			n++
 		}
 		if n > 1 {
-			a.pipeline(flights[:n], rows, cols, bends)
+			a.pipeline(flights[:n], unordered, rows, cols, bends)
 		}
 		runs[[2]float64{p.from.X, p.to.X}] = append(runs[[2]float64{p.from.X, p.to.X}], flights[:n]...)
 		flights = flights[n:]
@@ -351,7 +374,7 @@ func (a *ASCIIartist) planSequenceGrid(yOffset int, br *d2target.Point) map[int]
 			p, q = q, p
 			sender = c.Dst
 		}
-		if arrivals[arrival{*p, q.X < p.X}] {
+		if bends[i].separate || arrivals[arrival{*p, q.X < p.X}] {
 			turns[i] = p.Y
 			// The outgoing leg will occupy the next row. Keep a later
 			// arrival there from looking simultaneous with the response.
@@ -438,18 +461,28 @@ func (a *ASCIIartist) avoidFlightEvents(bends map[int]flightBend) {
 		}
 		left, right := min(p.X, q.X), max(p.X, q.X)
 		lo, hi := left+pad, right-pad
+		b := bends[i]
+		// Move adjacent vertical legs together past a receiver event.
+		offset := float64(max(0, b.track-1)) * pad
 		for _, s := range events {
 			x, y := float64(s.Pos.X)+float64(s.Width)/2, float64(s.Pos.Y)+float64(s.Height)/2
 			if y <= p.Y || y >= q.Y || x < left-1 || x > right+1 {
 				continue
 			}
 			if p.X+(q.X-p.X)*(y-p.Y)/(q.Y-p.Y) < x {
-				hi = min(hi, float64(s.Pos.X)-pad)
+				x0 := float64(s.Pos.X) - pad
+				if p.X < q.X {
+					x0 -= offset
+				}
+				hi = min(hi, x0)
 			} else {
-				lo = max(lo, float64(s.Pos.X+s.Width)+pad)
+				x1 := float64(s.Pos.X+s.Width) + pad
+				if p.X > q.X {
+					x1 += offset
+				}
+				lo = max(lo, x1)
 			}
 		}
-		b := bends[i]
 		mid := (left + right) / 2
 		if b.elbow != 0 {
 			mid = q.X - b.elbow
@@ -461,8 +494,7 @@ func (a *ASCIIartist) avoidFlightEvents(bends map[int]flightBend) {
 	}
 }
 
-// Flights in each direction arrive in send order, so each pass can
-// skip the deliveries which have already reached the other participant.
+// Dispatches are sorted, but a completed delivery can follow a live one.
 func (a *ASCIIartist) crossedFlights(forward, backward []flight, rows, cols gridGaps, bends map[int]flightBend) {
 	cell := a.fw / a.scale
 	row := a.fh / a.scale
@@ -473,6 +505,9 @@ func (a *ASCIIartist) crossedFlights(forward, backward []flight, rows, cols grid
 		for _, b := range backward {
 			if b.from.Y >= f.to.Y {
 				break
+			}
+			if b.to.Y <= f.from.Y {
+				continue
 			}
 			for _, p := range []flight{f, b} {
 				if _, ok := bends[p.index]; !ok {
@@ -500,22 +535,67 @@ func (a *ASCIIartist) crossedFlights(forward, backward []flight, rows, cols grid
 	}
 }
 
+// A column can become free while an earlier send is still using its own.
+// Reuse the first free column, keeping distinct bends even when a dispatch
+// and a receipt touch the same row.
+func (a *ASCIIartist) overtakingTracks(run []flight, rows gridGaps, bends map[int]flightBend) int {
+	var occupied []float64
+	times := make([]float64, 0, 2*len(run))
+	for _, f := range run {
+		col := 0
+		for col < len(occupied) && occupied[col] >= f.from.Y {
+			col++
+		}
+		if col == len(occupied) {
+			occupied = append(occupied, 0)
+		}
+		occupied[col] = f.to.Y
+		// On reuse, a delivery turning farther from the receiver
+		// can occupy part of this send's horizontal leg. Give that
+		// send the next text row, just like an immediate reply.
+		bends[f.index] = flightBend{track: col + 1, separate: slices.Contains(occupied[col+1:], f.from.Y)}
+		times = append(times, f.from.Y, f.to.Y)
+	}
+	// Rounding a later dispatch onto a receipt can join their horizontal
+	// legs, even though they touch different lifelines.
+	sort.Float64s(times)
+	row := a.fh / a.scale
+	for i, y := range times[1:] {
+		if y > times[i] && y-times[i] < row {
+			rows[y] = max(rows[y], int(math.Ceil(row)))
+		}
+	}
+	return len(occupied)
+}
+
 // The first part turns closest to the receiver. Each subsequent part
 // passes beside it. Peak concurrency bounds the width.
-func (a *ASCIIartist) pipeline(run []flight, rows, cols gridGaps, bends map[int]flightBend) {
-	depth, receiver := 0, 0
-	var width float64
-	for i, first := 0, 0; i < len(run); i++ {
-		for run[first].to.Y <= run[i].from.Y {
-			first++
+func (a *ASCIIartist) pipeline(run []flight, unordered bool, rows, cols gridGaps, bends map[int]flightBend) {
+	depth, lanes := 0, 0
+	if unordered {
+		lanes = a.overtakingTracks(run, rows, bends)
+	} else {
+		for i, first := 0, 0; i < len(run); i++ {
+			for run[first].to.Y <= run[i].from.Y {
+				first++
+			}
+			depth = max(depth, i-first+1)
 		}
-		depth = max(depth, i-first+1)
-		width = max(width, a.flightCaptionWidth(run[i]))
+		// Keep room for the preceding batch's remaining deliveries.
+		lanes = min(len(run), 2*depth-1)
+		if lanes == len(run) {
+			depth = lanes
+		}
+	}
+	receiver := 0
+	var width float64
+	for _, f := range run {
+		width = max(width, a.flightCaptionWidth(f))
 		// A later wire passes beside the preceding delivery. Make room
 		// for the whole endpoint label, including spaces and punctuation.
-		c := &a.diagram.Connections[run[i].index]
+		c := &a.diagram.Connections[f.index]
 		end := c.DstLabel
-		if c.Route[0] == run[i].to {
+		if c.Route[0] == f.to {
 			end = c.SrcLabel
 		}
 		if end != nil {
@@ -528,21 +608,21 @@ func (a *ASCIIartist) pipeline(run []flight, rows, cols gridGaps, bends map[int]
 			receiver = max(receiver, columns)
 		}
 	}
-	// A batch of 'depth' sends needs at most depth-1 additional columns
-	// for the previous batch's remaining deliveries.
-	lanes := min(len(run), 2*depth-1)
-	if lanes == len(run) {
-		depth = lanes
-	}
 	p := run[0]
 	cell := math.Copysign(a.fw/a.scale, p.to.X-p.from.X)
 	inset := float64(receiver+1+2*lanes) * cell
 	gap := width + math.Abs(inset) + 3*math.Abs(cell) - math.Abs(p.to.X-p.from.X)
 	a.reserveRun(cols, p.from.X, p.to.X, gap)
 	for i, f := range run {
-		elbow := float64(receiver+3+2*(lanes-depth+i%depth)) * cell
-		bends[f.index] = flightBend{elbow: elbow, caption: inset / 2}
-		if i == 0 || i%depth != 0 {
+		b := bends[f.index]
+		col := b.track - 1
+		if !unordered {
+			col = lanes - depth + i%depth
+		}
+		b.elbow = float64(receiver+3+2*col) * cell
+		b.caption = inset / 2
+		bends[f.index] = b
+		if unordered || i == 0 || i%depth != 0 {
 			continue
 		}
 		// Before reusing the columns, advance any unfinished wires toward

@@ -917,7 +917,7 @@ func (d *diagram) clearShortCaptions() bool {
 	moved := false
 	for i, it := range d.timeline {
 		e := it.edge
-		if i == 0 || !it.fixedGap {
+		if i == 0 || !it.fixedGap || it.overtaking {
 			continue
 		}
 		prev := d.timeline[i-1]

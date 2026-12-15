@@ -29,7 +29,13 @@ func TestSequenceFlightGaps(t *testing.T) {
 		{"crossing", "a -> c {height: 40; vertical-gap: -20}\nd -> b {height: 20}", "in flight", 4},
 		{"same departure", "a -> b {height: 80; vertical-gap: -80}\na -> b {height: 160}", "in flight", 4},
 		{"same delivery", "a -> b {height: 80; vertical-gap: -40}\na -> b {height: 40}", "in flight", 4},
-		{"overtaking", "a -> b {height: 100; vertical-gap: -70}\nb <- a {height: 60}", "in flight", 4},
+		{"flat simultaneous send", "a -> b {height: 100; vertical-gap: -100}\nb <- a", "in flight", 4},
+		{"flat simultaneous receipt", "a -> b {height: 100; vertical-gap: 0}\nb <- a", "shared row", 4},
+		{"tie with older receipt", "a -> b {height: 100; vertical-gap: -70}\nb <- a {height: 40; vertical-gap: -20}\na -> b {height: 50}", "in flight", 5},
+		{"early flat reply after overtake", "a -> b {height: 100; vertical-gap: -70}\nb <- a {height: 40; vertical-gap: 0}\nb -> a", "in flight", 5},
+		{"flat reply to flat send", "a -> b {vertical-gap: 0}\nb -> a", "shared row", 4},
+		{"overtake lost", "a -> b {height: 100; vertical-gap: -70}\na -> b {width: 90; target-arrowhead.shape: cross}", "in flight", 4},
+		{"overtake different target", "a -> b.x {height: 100; vertical-gap: -70}\na -> b.y {height: 40}", "in flight", 4},
 		{"different source", "a.x -> b {height: 100; vertical-gap: -30}\na.y -> b {height: 100}", "in flight", 4},
 		{"different target", "a -> b.x {height: 100; vertical-gap: -30}\na -> b.y {height: 100}", "in flight", 4},
 		{"undelivered", "a -> b {height: 100; vertical-gap: -30; width: 90; target-arrowhead.shape: cross}\na -> b {height: 100}", "in flight", 4},
@@ -71,6 +77,18 @@ func TestSequenceFlightGaps(t *testing.T) {
 	} {
 		_, _, err := d2compiler.Compile("other.d2", strings.NewReader(input), nil)
 		require.ErrorContains(t, err, "vertical-gap must be a non-negative integer", input)
+	}
+}
+
+func TestSequenceOvertaking(t *testing.T) {
+	t.Parallel()
+	for _, input := range []string{
+		"a -> b {height: 100; vertical-gap: -70}\nb <- a {height: 60}",
+		"a -> b {height: 100; vertical-gap: -70}\na -> b",
+		"a.x -> b.y {height: 100; vertical-gap: -70}\nb.y <- a.x",
+		"a -> b {height: 100; vertical-gap: -70}\nb <- a {height: 40; vertical-gap: 0}\na -> b {height: 80}",
+	} {
+		compileSequence(t, "shape: sequence-diagram\n"+input)
 	}
 }
 

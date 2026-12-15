@@ -53,8 +53,8 @@ func advanceArrivals(arrivals []pendingArrival, prev, next *item, maxCaption flo
 	return active
 }
 
-// Follow a transmission to the exact activation. Scanning in send order
-// leaves the closest preceding part when several are still in flight.
+// Follow a transmission to the exact activation. A shorter flight can
+// cross more than one earlier part before it reaches the receiver.
 func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 	start, to := it.edge.SequenceEndpoints()
 	closest := math.Inf(-1)
@@ -68,8 +68,19 @@ func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 			d.duringFlight = append(d.duringFlight, flightPair{pending.part, it})
 			it.captionBelow = it.edge.Attributes.LabelPosition == nil
 		}
-		if pending.remaining > 0 && it.drop > 0 && start == from && to == turn {
+		if pending.remaining > 0 && start == from && to == turn {
 			it.previous = pending.part
+			if it.drop < pending.remaining {
+				d.hasOvertakes = true
+				it.overtaking, pending.part.overtaking = true, true
+				if it.drop > 0 && hasEndpointLabels(it.edge) {
+					// The open side switches at the crossing. Dock the sender's
+					// label below the wire and the earlier receipt's above it.
+					it.edge.SequenceEndpointSide = "split"
+				}
+			} else if pending.part.overtaking {
+				it.overtaking = true
+			}
 		}
 		// A horizontal call only changes automatic reply placement.
 		if pending.part.drop == 0 && it.edge.Attributes.LabelPosition != nil {

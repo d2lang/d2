@@ -9,7 +9,7 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
-// A local event or an opposite send may occur between dispatch and receipt.
+// A local event or another send may occur between dispatch and receipt.
 // The timing check keeps both instants fixed. Check the actual ink once
 // we know the lane spacing and any activation offsets.
 type flightPair struct {
@@ -32,20 +32,7 @@ func (d *diagram) connectEvent(event *item, arrivals []pendingArrival) {
 
 // Include the arrowhead when another wire can pass in front of the tip.
 func flightObstacles(dst []captionObstacle, c *d2target.Connection) []captionObstacle {
-	dst = messageObstacles(dst, c, 0)
-	if c.Opacity <= 0 {
-		return dst
-	}
-	a, b := c.Route[0], c.Route[1]
-	head := c.DstArrow
-	if a.Y > b.Y {
-		a, b = b, a
-		head = c.SrcArrow
-	}
-	if tip, ok := arrowheadBounds(a, b, head, c.StrokeWidth); ok {
-		dst = append(dst, captionObstacle{bounds: tip})
-	}
-	return dst
+	return arrowheadObstacles(messageObstacles(dst, c, 0), c, 0)
 }
 
 // Move the right endpoint on a private copy when testing wider lanes.
@@ -128,12 +115,15 @@ func (d *diagram) eventSpacing(pair flightPair, first d2target.Connection, left,
 	return lane, right, after
 }
 
-func crossingSpacing(first, second d2target.Connection, limit int) int {
+func crossingSpacing(first, second d2target.Connection, sameRoute bool, limit int) int {
 	moveFirst, moveSecond := flightTrial(&first), flightTrial(&second)
 	var a, b [6]captionObstacle
 	clear := func(extra int) bool {
 		moveFirst(float64(extra))
 		moveSecond(float64(extra))
+		if sameRoute && !clearFlightTips(&first, &second) {
+			return false
+		}
 		return obstaclesClear(flightObstacles(a[:0], &first), flightObstacles(b[:0], &second), true)
 	}
 	if clear(0) {
@@ -147,7 +137,7 @@ func crossingSpacing(first, second d2target.Connection, limit int) int {
 // Coupled deliveries choose their caption sides together in clearFlights.
 func (d *diagram) canFlipFlight(pair flightPair) bool {
 	it := pair.flight
-	if it.edge.Attributes.LabelPosition != nil || it.captionBelow || it.betweenTurns || it.previous != nil {
+	if it.edge.Attributes.LabelPosition != nil || it.captionBelow || it.betweenTurns || it.previous != nil || it.overtaking {
 		return false
 	}
 	for _, p := range d.duringFlight {
@@ -178,7 +168,7 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 		if pair.next.object != nil {
 			left, right := i, j
 			i, j, extra = d.eventSpacing(pair, first, left, right, limit)
-			if extra > 0 && pass < maxReflows && first.HasLabel() && d.canFlipFlight(pair) {
+			if extra > 0 && pass < d.reflowLimit && first.HasLabel() && d.canFlipFlight(pair) {
 				it := pair.flight
 				it.captionBelow = true
 				d.positionMessageLabel(it)
@@ -194,7 +184,7 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 					d.positionMessageLabel(it)
 				}
 			}
-			if extra == limit || extra > 0 && pass == maxReflows {
+			if extra == limit || extra > 0 && pass == d.reflowLimit {
 				return false, timelineError(pair.next.key, "sequence event overlaps a message in flight. Move the event farther from the wire or change the message height")
 			}
 		} else if _, end := pair.next.edge.SequenceEndpoints(); end.SequenceLifetimeEvent() == "delete" {
@@ -217,12 +207,18 @@ func (d *diagram) clearDuringFlight(pass int) (bool, error) {
 		} else {
 			var second d2target.Connection
 			d.exportMessage(&second, pair.next.edge)
-			extra = crossingSpacing(first, second, limit)
-			if extra == limit && pass < maxReflows && packTurn(pair.flight, pair.next, first, second) {
+			from, _ := e.SequenceEndpoints()
+			start, _ := pair.next.edge.SequenceEndpoints()
+			extra = crossingSpacing(first, second, start == from, limit)
+			if start == from && pass < d.reflowLimit && extra > limit/2 {
+				// A wider run also frees new positions along the wire.
+				extra = limit / 2
+			}
+			if extra == limit && pass < d.reflowLimit && packTurn(pair.flight, pair.next, first, second) {
 				adjusted = true
 				continue
 			}
-			if extra == limit || extra > 0 && pass == maxReflows {
+			if extra == limit || extra > 0 && pass == d.reflowLimit {
 				return false, timelineError(pair.next.key, "crossed messages overlap a caption or arrowhead. Leave more time between endpoints or move a caption")
 			}
 		}
