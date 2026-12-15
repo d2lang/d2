@@ -63,7 +63,7 @@ func TestCycleValidation(t *testing.T) {
 	}{
 		{"option", "invalid cycle start", func(g *d2graph.Graph) { g.Root.Cycle.Start = "north" }},
 		{"hub", "direct child", func(g *d2graph.Graph) { g.Root.Cycle.Center = "ghost" }},
-		{"size", "maximum layout size", func(g *d2graph.Graph) { g.Objects[0].Width = 30000 }},
+		{"size", "on the board exceeds TALA's maximum layout size", func(g *d2graph.Graph) { g.Objects[0].Width = 30000 }},
 		{"grid", "also be a grid", func(g *d2graph.Graph) { g.Root.GridRows = &d2graph.Scalar{Value: "1"} }},
 		{"foreign", "outside the object tree", func(g *d2graph.Graph) { g.Edges[0].Dst = &d2graph.Object{ID: "foreign"} }},
 		{"unknown wire", "invalid indexed endpoint", func(g *d2graph.Graph) { g.Edges[0].DstEdge = g.Edges[0] }},
@@ -76,6 +76,15 @@ func TestCycleValidation(t *testing.T) {
 				t.Fatalf("expected %q, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestCycleNestedLimit(t *testing.T) {
+	g := cycleFixture(t, "cluster: {layout: cycle; A -> B -> C -> A}")
+	g.Root.Children["cluster"].Children["a"].Width = 30000
+	err := DefaultLayout(t.Context(), g)
+	if err == nil || !strings.Contains(err.Error(), `cycle layout in "cluster"`) || !strings.Contains(err.Error(), "needs ") {
+		t.Fatalf("expected the oversized scope and its dimensions, got %v", err)
 	}
 }
 

@@ -59,6 +59,13 @@ type cycleCall struct {
 	width       float64
 }
 
+func cycleLocation(o *d2graph.Object) string {
+	if o.Parent == nil {
+		return "on the board"
+	}
+	return fmt.Sprintf("in %q", o.AbsID())
+}
+
 // newCycleLayout indexes a ring of upright children and an optional hub for
 // each cycle. Placement never creates a connection between the children.
 func newCycleLayout(ctx context.Context, g *d2graph.Graph) (*cycleLayout, error) {
@@ -71,7 +78,7 @@ func newCycleLayout(ctx context.Context, g *d2graph.Graph) (*cycleLayout, error)
 			return nil
 		}
 		if o.IsGridDiagram() {
-			return fmt.Errorf("cycle %q cannot also be a grid", o.ID)
+			return fmt.Errorf("cycle layout %s cannot also be a grid", cycleLocation(o))
 		}
 		if c := o.Cycle; c != nil && c.Start != "" && c.Start != "auto" {
 			if _, ok := cycleBearing(c.Start); !ok {
@@ -348,7 +355,7 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 	r.radius = math.Ceil(r.radius)
 	body := r.bounds(arcSpace)
 	if max(body.Width, body.Height) > limits.MaxGraphSize {
-		return nil, fmt.Errorf("cycle %q exceeds TALA's maximum layout size of %d", owner.AbsID(), limits.MaxGraphSize)
+		return nil, fmt.Errorf("cycle layout %s exceeds TALA's maximum layout size of %d (needs %.0f x %.0f)", cycleLocation(owner), limits.MaxGraphSize, math.Ceil(body.Width), math.Ceil(body.Height))
 	}
 	return body, nil
 }
