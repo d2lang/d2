@@ -2952,9 +2952,28 @@ func TestEditSequenceShapeOption(t *testing.T) {
 		},
 		{
 			name: "from_class",
-			text: "classes: {trace: {shape: sequence-diagram {numbered: true}}}\na.class: trace\nb.class: trace",
+			text: "classes: {trace: {shape: sequence-diagram {numbered: filled}}}\na.class: trace\nb.class: trace",
 			key:  "a.shape.numbered",
-			exp:  "classes: {trace: {shape: sequence-diagram {numbered: true}}}\na.class: trace\nb.class: trace\na.shape.numbered: false\n",
+			exp:  "classes: {trace: {shape: sequence-diagram {numbered: filled}}}\na.class: trace\nb.class: trace\na.shape.numbered: paired\n",
+		},
+		{
+			name: "delete_inherited_branch_numbering",
+			text: "classes.trace.shape: edge-group {branched: true; numbered: true}\nshape: sequence-diagram\nresult.class: trace",
+			key:  "result.shape.numbered",
+			exp:  "classes.trace.shape: edge-group {branched: true; numbered: true}\nshape: sequence-diagram\nresult.class: trace\nresult.shape.numbered: false\n",
+		},
+		{
+			name: "inherited_default",
+			text: "classes.trace.shape: sequence-diagram {numbered: true}\na.class: trace",
+			key:  "a.shape.numbered",
+			exp:  "classes.trace.shape: sequence-diagram {numbered: true}\na.class: trace\n",
+		},
+		{
+			name:  "change_style",
+			text:  "shape: sequence-diagram {numbered: inline}",
+			key:   "shape.numbered",
+			value: go2.Pointer("tinted"),
+			exp:   "shape: sequence-diagram {numbered: tinted}\n",
 		},
 		{
 			name: "from_import",

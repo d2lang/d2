@@ -1,0 +1,543 @@
+// Package d2ports lays out named connection points on shape boundaries.
+package d2ports
+
+import (
+	"context"
+	"errors"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+// NeedsProjection reports whether the layout engine needs a shape-only
+// view of the graph before we can attach the real connection endpoints.
+func NeedsProjection(g *d2graph.Graph) bool {
+	if g.HasEdgeEndpoints() {
+		return true
+	}
+	if g != nil {
+		for _, o := range g.Objects {
+			if o.Port != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Each owner exposes one fixed-size node to the surrounding layout. Its
+// contents are an independent layout, with space reserved for the interface.
+// Keep these projections separate from the semantic graph. In particular,
+// references, edge indices and endpoint identities must survive layout.
+type scope struct {
+	graph   *d2graph.Graph
+	owner   *d2graph.Object
+	depth   int
+	objects map[string]*d2graph.Object
+	edges   map[string]*d2graph.Edge
+	bounds  *geo.Box
+	inset   geo.Point
+}
+
+type plan struct {
+	scopes   []*scope
+	at       map[*d2graph.Object]*scope
+	proxy    map[*d2graph.Object]*d2graph.Object
+	owners   map[*d2graph.Object]*host
+	pins     map[*d2graph.Object]*pin
+	wires    []*d2graph.Edge
+	branches []*d2graph.Edge
+	guide    BranchGuide
+	refine   bool // TALA can adjust the port placement and try direct routes.
+	solePeer map[*d2graph.Object]*d2graph.Object
+}
+
+func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph) error {
+	return LayoutWithBranches(ctx, g, engine, layout, nil)
+}
+
+// BranchLayout can try different routing orders on the same placed board.
+// The callback must route all branches. Changing its order never reorders
+// the graph or changes the indices that identify its connections.
+type BranchLayout func(branches []*d2graph.Edge, route BranchRouter) error
+
+// A guide proposes one projection per branch for a straight-only trial.
+// A nil point, missed projection or blocked route returns ErrBranchDetour.
+// Retry with a nil guide for the ordinary search, including detours.
+var ErrBranchDetour = errors.New("no direct route for branch")
+
+type BranchRouter func(order []*d2graph.Edge, guide BranchGuide) error
+type BranchGuide func(BranchGeometry) *geo.Point
+
+// BranchGeometry is a read-only view of the rendered paths and obstacles
+// at the time the router chooses the taps. Source and Target are empty at
+// shape ends. From and To are the preferred sites on a pair of wires.
+type BranchGeometry struct {
+	Edge           *d2graph.Edge
+	Source, Target d2target.IconMotionPath
+	From, To       geo.Point
+	Obstacles      []*geo.Box
+	Lines          [][]*geo.Point
+}
+
+func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph, branches BranchLayout) error {
+	p := &plan{
+		at:     make(map[*d2graph.Object]*scope),
+		proxy:  make(map[*d2graph.Object]*d2graph.Object),
+		owners: make(map[*d2graph.Object]*host),
+		pins:   make(map[*d2graph.Object]*pin),
+	}
+	p.collect(g)
+	p.project(g.Root, 0)
+	p.sanitizeNearKeys(g)
+	tala := strings.EqualFold(engine, "tala")
+	p.connect(g, tala && p.fixedPortBoard(g))
+	p.refine = tala && p.canRefine(g)
+	for i := len(p.scopes) - 1; i >= 0; i-- {
+		s := p.scopes[i]
+		var stages []*host
+		var face string
+		if p.refine && i == 0 {
+			stages, face = p.pipeline(g, s.graph)
+		}
+		var grids []*d2graph.Object
+		var overhangs [][4]float64
+		for _, o := range s.graph.Objects {
+			if h := p.owners[s.objects[o.AbsID()]]; h != nil {
+				h.measure(o)
+				if o.Parent != nil && o.Parent.IsGridDiagram() {
+					idx := slices.Index(grids, o.Parent)
+					if idx < 0 {
+						idx = len(grids)
+						grids = append(grids, o.Parent)
+						overhangs = append(overhangs, [4]float64{})
+					}
+					overhangs[idx][0] = max(overhangs[idx][0], h.tabProtrusion("left"))
+					overhangs[idx][1] = max(overhangs[idx][1], h.tabProtrusion("right"))
+					overhangs[idx][2] = max(overhangs[idx][2], h.tabProtrusion("top"))
+					overhangs[idx][3] = max(overhangs[idx][3], h.tabProtrusion("bottom"))
+				}
+			}
+		}
+		if len(stages) > 0 {
+			p.placePipeline(s.graph, stages, face)
+		}
+		for idx, grid := range grids {
+			ov := overhangs[idx]
+			if maxTabH := ov[0] + ov[1]; maxTabH > 0 && grid.HorizontalGap == nil && grid.GridGap == nil {
+				grid.HorizontalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabH)) + 48)}
+			}
+			if maxTabV := ov[2] + ov[3]; maxTabV > 0 && grid.VerticalGap == nil && grid.GridGap == nil {
+				grid.VerticalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabV)) + 48)}
+			}
+		}
+		if err := layout(ctx, s.graph); err != nil {
+			return err
+		}
+		s.bounds = bounds(s.graph)
+	}
+	for _, s := range p.scopes {
+		s.restore(p)
+	}
+	// An outer port may align with a port on a nested child.
+	for i := len(p.scopes) - 1; i >= 0; i-- {
+		for _, o := range p.scopes[i].objects {
+			if h := p.owners[o]; h != nil {
+				h.place()
+			}
+		}
+	}
+	p.align(g)
+	for _, e := range p.branches {
+		e.Route = nil
+	}
+	if err := p.routeEdges(ctx, g); err != nil {
+		return err
+	}
+	if len(p.branches) != 0 {
+		if branches == nil {
+			return p.routeBranches(ctx, g)
+		}
+		return branches(p.branches, func(order []*d2graph.Edge, guide BranchGuide) error {
+			p.branches, p.guide = order, guide
+			return p.routeBranches(ctx, g)
+		})
+	}
+	return nil
+}
+
+// fixedPortBoard reports whether the outer placement is independent of
+// its connections. Even a single free object can move when a constraint is
+// removed. Nested scopes still need their routes to measure the enclosing
+// box, and ordinary endpoints may have labels positioned by the router.
+func (p *plan) fixedPortBoard(g *d2graph.Graph) bool {
+	if !g.IsWholeLayout() || g.Root.Shape.Value != "" || g.Root.IsGridDiagram() {
+		return false
+	}
+	for _, e := range g.Edges {
+		if e.Src.Port == nil || e.Dst.Port == nil {
+			return false
+		}
+	}
+	for _, o := range g.Root.ChildrenArray {
+		if o.Left == nil || o.Top == nil || o.NearKey != nil || o.IsGridDiagram() {
+			return false
+		}
+		if p.owners[o] == nil {
+			// Pinned text and unlabeled images are common diagram keys.
+			decoration := o.Shape.Value == d2target.ShapeText || (o.Shape.Value == d2target.ShapeImage && !o.HasLabel())
+			if o.IsContainer() || !decoration {
+				return false
+			}
+		}
+		if o.HasIcon() && o.Attributes.IconPosition == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *plan) project(owner *d2graph.Object, depth int) {
+	g := owner.Graph
+	part := d2graph.NewGraph()
+	part.Theme, part.Data = g.Theme, g.Data
+	part.RootLevel = int(owner.Level())
+	part.IsPartialLayout = depth > 0 || g.IsPartialLayout
+	part.Root.Attributes = owner.Attributes
+	if depth > 0 {
+		// Placement attributes belong to the external box. Reapplying a pin
+		// or a near inside its own contents would move it a second time.
+		part.Root.NearKey = nil
+		part.Root.Left, part.Root.Top = nil, nil
+		part.Root.WidthAttr, part.Root.HeightAttr = nil, nil
+	}
+	s := &scope{graph: part, owner: owner, depth: depth, objects: make(map[string]*d2graph.Object), edges: make(map[string]*d2graph.Edge)}
+	p.scopes = append(p.scopes, s)
+	if h := p.owners[owner]; h != nil {
+		h.body = s
+		// Stack internal stages parallel to the faces carrying the ports.
+		if part.Root.Direction.Value == "" {
+			part.Root.Direction.Value = "down"
+			if len(h.sides["top"])+len(h.sides["bottom"]) > len(h.sides["left"])+len(h.sides["right"]) {
+				part.Root.Direction.Value = "right"
+			}
+		}
+	}
+	var visit func(*d2graph.Object, *d2graph.Object)
+	visit = func(orig, parent *d2graph.Object) {
+		for _, child := range orig.ChildrenArray {
+			if child.Port != nil {
+				continue
+			}
+			o := *child
+			o.Box = &geo.Box{Width: child.Width, Height: child.Height}
+			o.Graph, o.Parent = part, parent
+			o.Children, o.ChildrenArray = make(map[string]*d2graph.Object), nil
+			parent.Children[strings.ToLower(o.ID)] = &o
+			parent.ChildrenArray = append(parent.ChildrenArray, &o)
+			part.Objects = append(part.Objects, &o)
+			p.at[child], p.proxy[child] = s, &o
+			s.objects[o.AbsID()] = child
+			if p.owners[child] != nil {
+				if child.IsContainer() {
+					// Preserve container title FontSize, non-bold weight, and default
+					// outside-top-left icon placement on the leaf proxy so outer layout
+					// measures and spaces them accurately.
+					if child.Style.FontSize == nil && child.OuterSequenceDiagram() == nil && child.Shape.Value != d2target.ShapeText {
+						o.Style.FontSize = &d2graph.Scalar{Value: strconv.Itoa(child.Level().LabelSize())}
+					}
+					if child.Style.Bold == nil {
+						o.Style.Bold = &d2graph.Scalar{Value: "false"}
+					}
+					if child.HasIcon() && child.Attributes.IconPosition == nil {
+						o.Attributes.IconPosition = &d2graph.Scalar{Value: "outside-top-left"}
+						o.IconPosition = new(label.OutsideTopLeft.String())
+					}
+					p.project(child, depth+1)
+				}
+			} else {
+				visit(child, &o)
+			}
+		}
+	}
+	visit(owner, part.Root)
+}
+
+func relKeyPath(o *d2graph.Object) *d2ast.KeyPath {
+	var parts []*d2ast.StringBox
+	for cur := o; cur != nil && cur.Parent != nil; cur = cur.Parent {
+		var s d2ast.String
+		if cur.ID != cur.IDVal {
+			s = d2ast.FlatDoubleQuotedString(cur.IDVal)
+		} else {
+			s = d2ast.RawString(cur.IDVal, true)
+		}
+		parts = append(parts, d2ast.MakeValueBox(s).StringBox())
+	}
+	slices.Reverse(parts)
+	return &d2ast.KeyPath{Path: parts}
+}
+
+// Rewrite or drop NearKey references on projected proxies so inner and outer
+// scopes never pass missing or cross-boundary object keys to the layout engine.
+func (p *plan) sanitizeNearKeys(g *d2graph.Graph) {
+	for _, orig := range g.Objects {
+		if orig.NearKey == nil {
+			continue
+		}
+		proxy := p.proxy[orig]
+		if proxy == nil {
+			continue
+		}
+		origTarget, ok := g.Root.HasChild(d2graph.Key(orig.NearKey))
+		if !ok || origTarget == nil {
+			continue
+		}
+		target := ownerOf(origTarget)
+		srcScope := p.at[orig]
+		dstScope := p.at[target]
+		if srcScope == nil || dstScope == nil {
+			proxy.NearKey = nil
+			continue
+		}
+		if srcScope == dstScope {
+			if target == orig {
+				proxy.NearKey = nil
+			} else if srcScope.depth > 0 || target != origTarget {
+				if tp := p.proxy[target]; tp != nil {
+					proxy.NearKey = relKeyPath(tp)
+				}
+			}
+			continue
+		}
+		// Lift deeper targets up to srcScope's proxy when possible; otherwise drop
+		// the cross-boundary constraint during inner layout so the engine does not fail.
+		anc := target
+		for p.at[anc] != nil && p.at[anc].depth > srcScope.depth {
+			anc = p.at[anc].owner
+		}
+		if anc != nil && p.at[anc] == srcScope && anc != orig {
+			if ap := p.proxy[anc]; ap != nil {
+				proxy.NearKey = relKeyPath(ap)
+				continue
+			}
+		}
+		proxy.NearKey = nil
+	}
+}
+
+func ownerOf(o *d2graph.Object) *d2graph.Object {
+	if o.Port != nil {
+		return o.Parent
+	}
+	return o
+}
+
+// Use flow direction on both the branch and its host. Reversing either
+// spelling (a -> b and b <- a) must produce the same placement constraint.
+func branchPeer(e *d2graph.Edge, src bool) *d2graph.Object {
+	host := e.DstEdge
+	if src {
+		host = e.SrcEdge
+	}
+	start := src != (e.SrcArrow && !e.DstArrow)
+	if start != (host.SrcArrow && !host.DstArrow) {
+		return host.Src
+	}
+	return host.Dst
+}
+
+// Lift cross-boundary endpoints to their nearest common scope. Multiple
+// wires on the same pair of boxes need just one placement constraint.
+func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
+	seen := make(map[[2]*d2graph.Object]bool)
+	for _, e := range g.Edges {
+		if e.IsBranch() {
+			continue
+		}
+		a, b := ownerOf(e.Src), ownerOf(e.Dst)
+		if a == e.Src && b == e.Dst && p.at[a] == p.at[b] {
+			seen[[2]*d2graph.Object{a, b}] = true
+		}
+	}
+	for _, e := range g.Edges {
+		a, b := ownerOf(e.Src), ownerOf(e.Dst)
+		if e.IsBranch() {
+			p.branches = append(p.branches, e)
+			// A dependency on a wire also relates the branch to its
+			// endpoints. Keep that placement constraint in the projection
+			// only. The final route will attach to the wire itself.
+			if e.SrcEdge != nil {
+				a = ownerOf(branchPeer(e, true))
+			}
+			if e.DstEdge != nil {
+				b = ownerOf(branchPeer(e, false))
+			}
+			if a == b || a.Left != nil && a.Top != nil && b.Left != nil && b.Top != nil {
+				continue
+			}
+		}
+		for p.at[a] != p.at[b] {
+			if p.at[a].depth >= p.at[b].depth {
+				a = p.at[a].owner
+			} else {
+				b = p.at[b].owner
+			}
+		}
+		wire := a != e.Src || b != e.Dst
+		if wire {
+			if !e.IsBranch() {
+				p.wires = append(p.wires, e)
+			}
+			// Keep all real wires. Only the temporary constraints on
+			// the outermost fixed boxes can be omitted.
+			if fixedOuter && p.at[a].depth == 0 {
+				continue
+			}
+			pair := [2]*d2graph.Object{a, b}
+			if a == b || seen[pair] || seen[[2]*d2graph.Object{b, a}] {
+				continue
+			}
+			seen[pair] = true
+		}
+		s := p.at[a]
+		edge := *e
+		edge.Src, edge.Dst = p.proxy[a], p.proxy[b]
+		edge.SrcEdge, edge.DstEdge = nil, nil
+		edge.Route = nil
+		if a != e.Src {
+			edge.SrcTableColumnIndex = nil
+		}
+		if b != e.Dst {
+			edge.DstTableColumnIndex = nil
+		}
+		if !wire {
+			s.edges[edge.AbsID()] = e
+		}
+		s.graph.Edges = append(s.graph.Edges, &edge)
+	}
+}
+
+func bounds(g *d2graph.Graph) *geo.Box {
+	x, y := math.Inf(1), math.Inf(1)
+	right, bottom := math.Inf(-1), math.Inf(-1)
+	for _, o := range g.Objects {
+		x, y = min(x, o.TopLeft.X), min(y, o.TopLeft.Y)
+		right, bottom = max(right, o.TopLeft.X+o.Width), max(bottom, o.TopLeft.Y+o.Height)
+	}
+	for _, e := range g.Edges {
+		for _, pt := range e.Route {
+			x, y = min(x, pt.X), min(y, pt.Y)
+			right, bottom = max(right, pt.X), max(bottom, pt.Y)
+		}
+	}
+	return geo.NewBox(geo.NewPoint(x, y), right-x, bottom-y)
+}
+
+func (s *scope) restore(p *plan) {
+	var dx, dy float64
+	if s.depth > 0 {
+		dx = s.owner.TopLeft.X + s.inset.X - s.bounds.TopLeft.X
+		dy = s.owner.TopLeft.Y + s.inset.Y - s.bounds.TopLeft.Y
+	}
+	for _, o := range s.graph.Objects {
+		orig := s.objects[o.AbsID()]
+		if orig == nil {
+			// A nested sequence can create mirrored actors and checkpoint
+			// headers during layout. Attach them to the original actor.
+			clone := *o
+			clone.Graph, clone.Parent = s.owner.Graph, s.objects[o.Parent.AbsID()]
+			if o.Parent == s.graph.Root {
+				clone.Parent = s.owner
+			}
+			if clone.Parent.Children == nil {
+				clone.Parent.Children = make(map[string]*d2graph.Object)
+			}
+			orig = &clone
+			clone.Parent.Children[strings.ToLower(o.ID)] = orig
+			clone.Parent.ChildrenArray = append(clone.Parent.ChildrenArray, orig)
+			clone.Graph.Objects = append(clone.Graph.Objects, orig)
+			s.objects[o.AbsID()] = orig
+		}
+		orig.Box = o.Box.Copy()
+		orig.TopLeft.X += dx
+		orig.TopLeft.Y += dy
+		if h := p.owners[orig]; h != nil {
+			orig.TopLeft.X += h.reserve.Left
+			orig.TopLeft.Y += h.reserve.Top
+			orig.Width -= h.reserve.Left + h.reserve.Right
+			orig.Height -= h.reserve.Top + h.reserve.Bottom
+		}
+		orig.LabelPosition, orig.IconPosition = o.LabelPosition, o.IconPosition
+		orig.LabelDimensions = o.LabelDimensions
+		if h := p.owners[orig]; h != nil && h.body != nil {
+			// Restore container defaults instead of letting leaf-proxy values overwrite them.
+			if orig.Style.FontSize != nil {
+				orig.Style.FontSize = o.Style.FontSize
+			}
+			if orig.Attributes.IconPosition == nil && orig.HasIcon() {
+				orig.IconPosition = new(label.OutsideTopLeft.String())
+			}
+		} else {
+			orig.Style.FontSize = o.Style.FontSize
+			if o.HasLayoutFontSize() {
+				orig.MarkLayoutFontSize()
+			}
+		}
+		orig.ZIndex, orig.ContentAspectRatio = o.ZIndex, o.ContentAspectRatio
+		orig.MotionOffset = o.MotionOffset
+	}
+	for _, edge := range s.graph.Edges {
+		id := edge.AbsID()
+		if e := s.edges[id]; e != nil {
+			delete(s.edges, id)
+			// The layout engine attached the route to the outer box.
+			// Reconnect it to the visible face, clear of protruding tabs.
+			if p.padded(e.Src) || p.padded(e.Dst) {
+				e.Route = nil
+				p.wires = append(p.wires, e)
+				continue
+			}
+			e.Route, e.IsCurve, e.ZIndex = edge.Route, edge.IsCurve, edge.ZIndex
+			e.LabelPosition, e.LabelPercentage = edge.LabelPosition, edge.LabelPercentage
+			e.LabelDimensions, e.WrappedLabel = edge.LabelDimensions, edge.WrappedLabel
+			e.Move(dx, dy)
+		} else if d2sequence.IsLifelineEnd(edge.Dst) {
+			// Lifelines are generated during layout. Their synthetic ends
+			// have no parent, but the actor must belong to the real graph.
+			line := *edge
+			line.Src = s.objects[edge.Src.AbsID()]
+			line.Move(dx, dy)
+			g := s.owner.Graph
+			g.Edges = append(g.Edges, &line)
+		}
+	}
+	if len(s.edges) > 0 {
+		pruned := make([]*d2graph.Edge, 0, len(s.edges))
+		for _, orig := range s.edges {
+			pruned = append(pruned, orig)
+		}
+		g := s.owner.Graph
+		kept := g.Edges[:0]
+		for _, e := range g.Edges {
+			if !slices.Contains(pruned, e) {
+				kept = append(kept, e)
+			}
+		}
+		clear(g.Edges[len(kept):])
+		g.Edges = kept
+	}
+}
+
+func (p *plan) padded(o *d2graph.Object) bool {
+	h := p.owners[o]
+	return h != nil && h.reserve != (geo.Spacing{})
+}

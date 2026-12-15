@@ -305,7 +305,7 @@ func TestNearestBetweenConnectedMatchesOrderedList(t *testing.T) {
 			for _, isHorizontal := range []bool{true, false} {
 				for _, forwards := range []bool{true, false} {
 					want := nearestBetween(layoutgraph.Nodes(ahead.ConnectedNodes(excluded, graph)), behind, ahead, inContainer, isHorizontal, forwards)
-					got := nearestBetweenConnected(ahead, excluded, graph, behind, inContainer, isHorizontal, forwards)
+					got, _ := nearestBetweenConnected(ahead, excluded, graph, behind, inContainer, isHorizontal, forwards)
 					if got != want {
 						t.Fatalf("seed %d: nearest %v, want %v", seed, got, want)
 					}

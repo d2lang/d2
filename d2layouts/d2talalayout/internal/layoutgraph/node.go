@@ -1089,6 +1089,8 @@ func deltaForOrientation(n1, n2 *Node, horizontalDelta, verticalDelta int, o geo
 }
 
 func (n *Node) UpdateSpacing() {
+	n.margin = Spacing{}
+	n.padding = Spacing{}
 	if n.Label != nil && n.Label.PositionFixed() {
 		width := n.Label.Width + 2*label.PADDING
 		height := n.Label.Height + 2*label.PADDING
@@ -1699,14 +1701,14 @@ func orientation(p, q, r *geo.Point) float64 {
 	return pqY*prX - pqX*prY
 }
 
-func intersects(p1, q1, p2, q2 *geo.Point) bool {
-	p2Side := orientation(p1, q1, p2)
-	q2Side := orientation(p1, q1, q2)
+func intersects(p1, q1, p2, q2 geo.Point) bool {
+	p2Side := orientation(&p1, &q1, &p2)
+	q2Side := orientation(&p1, &q1, &q2)
 	if (p2Side < 0 && q2Side < 0) || (p2Side > 0 && q2Side > 0) {
 		return false
 	}
-	p1Side := orientation(p2, q2, p1)
-	q1Side := orientation(p2, q2, q1)
+	p1Side := orientation(&p2, &q2, &p1)
+	q1Side := orientation(&p2, &q2, &q1)
 
 	if p2Side == 0 && q2Side == 0 && p1Side == 0 && q1Side == 0 {
 		return closedIntervalsOverlap(p1.X, q1.X, p2.X, q2.X) &&
@@ -1746,24 +1748,33 @@ func (node *Node) containsPoint(p *geo.Point, delta float64) bool {
 
 // return true if the line overlaps the node bounding box
 func (node *Node) overlapsLine(p1, p2 *geo.Point, delta float64) bool {
-	if node.containsPoint(p1, delta) || node.containsPoint(p2, delta) {
+	return BoxOverlapsLine(node.Box, p1, p2, delta)
+}
+
+// BoxOverlapsLine reports whether a closed segment touches the padded box.
+func BoxOverlapsLine(box geo.Box, p1, p2 *geo.Point, delta float64) bool {
+	l, r := box.TopLeft.X-delta, box.TopLeft.X+box.Width+delta
+	t, b := box.TopLeft.Y-delta, box.TopLeft.Y+box.Height+delta
+	if l <= p1.X && p1.X <= r && t <= p1.Y && p1.Y <= b ||
+		l <= p2.X && p2.X <= r && t <= p2.Y && p2.Y <= b {
 		return true
 	}
+	x1, y1, x2, y2 := p1.X, p1.Y, p2.X, p2.Y
+	// With axis-aligned segments the cross products reduce to signed
+	// distances times side lengths. Only take this shortcut on ordinary
+	// spans where those products cannot round a nonzero distance to zero.
+	// Bound the coordinates too so differences stay finite.
+	if (x1 == x2 || y1 == y2) && r-l >= 1 && b-t >= 1 && (math.Abs(x1-x2) >= 1 || math.Abs(y1-y2) >= 1) &&
+		math.Abs(l)+math.Abs(r)+math.Abs(t)+math.Abs(b)+math.Abs(x1)+math.Abs(x2)+math.Abs(y1)+math.Abs(y2) < math.MaxFloat64/2 {
+		return (x1 >= l || x2 >= l) && (x1 <= r || x2 <= r) && (y1 >= t || y2 >= t) && (y1 <= b || y2 <= b)
+	}
 
-	l := node.TopLeft.X - delta
-	r := node.TopLeft.X + node.Width + delta
-	t := node.TopLeft.Y - delta
-	b := node.TopLeft.Y + node.Height + delta
-
-	tl := geo.NewPoint(l, t)
-	br := geo.NewPoint(r, b)
-	tr := geo.NewPoint(r, t)
-	bl := geo.NewPoint(l, b)
-
-	return intersects(tl, tr, p1, p2) ||
-		intersects(tr, br, p1, p2) ||
-		intersects(br, bl, p1, p2) ||
-		intersects(bl, tl, p1, p2)
+	// Keep the four corners as values. TinyGo allocated four short-lived
+	// points for every miss here, including the inner loops of label placement.
+	tl, tr := geo.Point{X: l, Y: t}, geo.Point{X: r, Y: t}
+	bl, br := geo.Point{X: l, Y: b}, geo.Point{X: r, Y: b}
+	return intersects(tl, tr, *p1, *p2) || intersects(tr, br, *p1, *p2) ||
+		intersects(br, bl, *p1, *p2) || intersects(bl, tl, *p1, *p2)
 }
 
 func (node *Node) Surrounds(other *Node, withPadding float64) bool {
@@ -1899,6 +1910,16 @@ func (node *Node) reachableNodesGuarded(
 	ignore map[*Node]struct{},
 	guard workStepper,
 ) ([]*Node, error) {
+	return node.walkReachable(shouldVisit, includeContainers, includeNears, traverseTrees, ignore, guard, packingWalk{})
+}
+
+func (node *Node) walkReachable(
+	shouldVisit func(*Node) bool,
+	includeContainers, includeNears, traverseTrees bool,
+	ignore map[*Node]struct{},
+	guard workStepper,
+	walk packingWalk,
+) ([]*Node, error) {
 	// The queue already holds nodes in discovery order. Keep the returned
 	// nodes in its consumed prefix, omitting tree members as they are visited.
 	scratch := traversalPool.Get()
@@ -1922,6 +1943,7 @@ func (node *Node) reachableNodesGuarded(
 
 	seen := scratch.seen
 	seen[node] = true
+	walk.visit(node)
 
 	queue := func(n *Node) {
 		if _, ok := ignore[n]; ok {
@@ -1934,6 +1956,7 @@ func (node *Node) reachableNodesGuarded(
 			return
 		}
 		seen[n] = true
+		walk.visit(n)
 		scratch.queue = append(scratch.queue, n)
 	}
 
@@ -2026,6 +2049,14 @@ func (node *Node) reachableNodesGuarded(
 
 			if flat && ancestryParent(curr) == nil {
 				continue
+			}
+			if walk.index != nil {
+				if handled, err := walk.enqueueRelatives(curr, seen, queue); handled {
+					if err != nil {
+						return nil, err
+					}
+					continue
+				}
 			}
 			for _, otherNode := range node.Graph.Nodes {
 				if err := guard.Step(); err != nil {
@@ -2380,16 +2411,6 @@ func (n Node) portsByOrientation(orientation geo.Orientation) []geo.Point {
 	return portsForOrientation
 }
 
-func (n Node) mirroredPorts() map[geo.Point]geo.Point {
-	ports := n.ports()
-
-	portToMirrored := make(map[geo.Point]geo.Point)
-	for index, mirrorIndex := range n.Shape.MirroredPortIndices() {
-		portToMirrored[ports[index]] = ports[mirrorIndex]
-	}
-	return portToMirrored
-}
-
 func (node *Node) mirror(x, y bool) {
 	// When mirroring, we need to consider the loop offsets
 	// otherwise, the node bounding box can change can end up in the wrong position.
@@ -2445,11 +2466,7 @@ func (n *Node) moveNodeWithChildren(dx, dy float64) {
 		return
 	}
 	n.translate(dx, dy)
-	// The walk completes before the first descendant moves, as when the list
-	// was copied out first; moving changes no ownership the walk reads.
-	n.Graph.forEachDescendant(n, true, func(child *Node) {
-		child.translate(dx, dy)
-	})
+	n.Graph.translateDescendants(n, dx, dy)
 }
 
 func (n *Node) translate(dx, dy float64) {

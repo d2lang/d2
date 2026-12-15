@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/d2layouts/d2near"
+	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
@@ -30,8 +31,10 @@ const (
 )
 
 type GraphInfo struct {
+	LayoutEngine   string
 	IsConstantNear bool
 	DiagramType    DiagramType
+	SequenceWidth  *d2sequence2.FitOptions
 }
 
 // graphShapes logs a graph's objects. Printing them only when a handler
@@ -96,6 +99,17 @@ func SaveOrder(g *d2graph.Graph) (restoreOrder func()) {
 
 func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges) error {
 	g.Root.Box = &geo.Box{}
+	// TALA places and compares complete networks, including their real
+	// connection endpoints. Give it the authored graph before projecting
+	// any ports or extracting child scopes.
+	if g.HasEdgeEndpoints() && strings.EqualFold(graphInfo.LayoutEngine, "tala") {
+		return coreLayout(ctx, g)
+	}
+	if d2ports.NeedsProjection(g) {
+		return d2ports.Layout(ctx, g, graphInfo.LayoutEngine, func(ctx context.Context, part *d2graph.Graph) error {
+			return LayoutNested(ctx, part, NestedGraphInfo(part.Root), coreLayout, edgeRouter)
+		})
+	}
 
 	// Before we can layout these nodes, we need to handle all nested diagrams first.
 	extracted := make(map[string]*d2graph.Graph)
@@ -309,7 +323,11 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 
 		case SequenceDiagram:
 			log.Debug(ctx, "layout sequence", slog.Any("rootlevel", g.RootLevel), slog.Any("shapes", graphShapes{g}))
-			if g.Root.IsSequenceDiagramV2() {
+			if g.Root.IsSequenceDiagramV2() && graphInfo.SequenceWidth != nil {
+				// Detached near objects contribute to the canvas of each fit trial.
+				err = d2sequence2.LayoutToWidth(ctx, g, *graphInfo.SequenceWidth, constantNears)
+				constantNears = nil
+			} else if g.Root.IsSequenceDiagramV2() {
 				err = d2sequence2.Layout(ctx, g)
 			} else {
 				err = d2sequence.Layout(ctx, g, coreLayout)

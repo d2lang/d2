@@ -79,7 +79,11 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 			for _, id := range so["ChildrenArray"].([]any) {
 				o := idToObj[id.(string)]
 				childrenArray = append(childrenArray, o)
-				children[strings.ToLower(o.ID)] = o
+				key := o.ID
+				if o.SequencePath != nil {
+					key = o.AbsID()
+				}
+				children[strings.ToLower(key)] = o
 
 				o.Parent = idToObj[so["AbsID"].(string)]
 			}
@@ -89,7 +93,9 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 		}
 	}
 
+	g.edgeEndpoints = nil
 	var edges []*Edge
+	var branches []int
 	for _, se := range sg.Edges {
 		var e Edge
 		if err := Convert(se, &e); err != nil {
@@ -109,14 +115,69 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 			}
 		}
 		if se["Src"] != nil {
-			e.Src = idToObj[se["Src"].(string)]
+			id, ok := se["Src"].(string)
+			if !ok || se["SrcEdge"] != nil {
+				return fmt.Errorf("invalid source endpoint on edge %d", len(edges))
+			}
+			e.Src = idToObj[id]
 		}
 		if se["Dst"] != nil {
-			e.Dst = idToObj[se["Dst"].(string)]
+			id, ok := se["Dst"].(string)
+			if !ok || se["DstEdge"] != nil {
+				return fmt.Errorf("invalid destination endpoint on edge %d", len(edges))
+			}
+			e.Dst = idToObj[id]
+		}
+		if se["SrcEdge"] != nil || se["DstEdge"] != nil {
+			if se["sequenceKey"] != nil || se["sequenceFrame"] != nil {
+				return fmt.Errorf("sequence edge %d cannot reference a connection", len(edges))
+			}
+			branches = append(branches, len(edges))
 		}
 		edges = append(edges, &e)
 	}
 
+	// Source order can put a branch before either referenced wire. Bind
+	// by the full scoped ID only after both endpoints of every host exist.
+	if len(branches) > 0 {
+		hosts := make(map[string]*Edge)
+		for i, e := range edges {
+			if sg.Edges[i]["SrcEdge"] != nil || sg.Edges[i]["DstEdge"] != nil {
+				continue
+			}
+			if e.Src != nil && e.Dst != nil && e.SequenceKey == nil && e.Src.OuterSequenceDiagram() == nil && e.Dst.OuterSequenceDiagram() == nil {
+				id := e.AbsID()
+				if _, duplicate := hosts[id]; duplicate {
+					hosts[id] = nil
+				} else {
+					hosts[id] = e
+				}
+			}
+		}
+		for _, i := range branches {
+			e, se := edges[i], sg.Edges[i]
+			for _, key := range []string{"SrcEdge", "DstEdge"} {
+				if se[key] == nil {
+					continue
+				}
+				id, ok := se[key].(string)
+				if !ok || hosts[id] == nil {
+					return fmt.Errorf("invalid or ambiguous %s reference %q", key, id)
+				}
+				if key == "SrcEdge" {
+					e.SrcEdge, e.Src = hosts[id], g.edgeEndpoint(hosts[id])
+				} else {
+					e.DstEdge, e.Dst = hosts[id], g.edgeEndpoint(hosts[id])
+				}
+			}
+			if e.Src == nil || e.Dst == nil || e.SrcEdge == e.DstEdge ||
+				e.Src.OuterSequenceDiagram() != nil || e.Dst.OuterSequenceDiagram() != nil ||
+				e.SrcEdgePosition < 0 || e.SrcEdgePosition > 1 ||
+				e.DstEdgePosition < 0 || e.DstEdgePosition > 1 {
+				return fmt.Errorf("invalid endpoints of branch %d", i)
+			}
+		}
+	}
 	g.Objects = objects
 	g.Edges = edges
 
@@ -204,10 +265,14 @@ func ToSerializedEdge(e *Edge) (SerializedEdge, error) {
 			}
 		}
 	}
-	if e.Src != nil {
+	if e.SrcEdge != nil {
+		se["SrcEdge"] = e.SrcEdge.AbsID()
+	} else if e.Src != nil {
 		se["Src"] = go2.Pointer(e.Src.AbsID())
 	}
-	if e.Dst != nil {
+	if e.DstEdge != nil {
+		se["DstEdge"] = e.DstEdge.AbsID()
+	} else if e.Dst != nil {
 		se["Dst"] = go2.Pointer(e.Dst.AbsID())
 	}
 

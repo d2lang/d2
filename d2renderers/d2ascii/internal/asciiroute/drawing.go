@@ -32,6 +32,14 @@ func drawSegmentBetweenPoints(ctx context.Context, rd RouteDrawer, start, end *g
 	log.Debug(ctx, "step vector", slog.Float64("x", sx), slog.Float64("y", sy), slog.Float64("steps", step))
 
 	fx, fy := ax, ay
+	// A long sequence caption or a wide lane gap can put the tip
+	// past 200 columns. Each step advances one cell on the longer
+	// axis, so bound the walk by the allocated grid in that direction.
+	limit := MaxRouteAttempts
+	if conn.SequenceRole == "message" {
+		canvas := rd.GetCanvas()
+		limit = max(limit, 2+max(canvas.Width(), canvas.Height()))
+	}
 	attempt := 0
 	x := int(math.Round(ax))
 	y := int(math.Round(ay))
@@ -45,9 +53,9 @@ func drawSegmentBetweenPoints(ctx context.Context, rd RouteDrawer, start, end *g
 
 	for {
 		attempt++
-		if x == int(math.Round(cx)) && y == int(math.Round(cy)) || attempt == MaxRouteAttempts {
-			if attempt == MaxRouteAttempts {
-				log.Debug(ctx, "max route attempts reached", slog.Int("attempts", MaxRouteAttempts))
+		if x == int(math.Round(cx)) && y == int(math.Round(cy)) || attempt == limit {
+			if attempt == limit {
+				log.Debug(ctx, "max route attempts reached", slog.Int("attempts", limit))
 			} else {
 				log.Debug(ctx, "reached segment endpoint", slog.Int("x", x), slog.Int("y", y))
 			}
@@ -105,6 +113,22 @@ func drawRoutePoint(rd RouteDrawer, x, y int, sx, sy float64, segmentIndex, rout
 	// Check for corners first
 	if char, ok := corners[turnDir[key]]; ok {
 		log.Debug(rd.GetContext(), "drawing corner", slog.Int("x", x), slog.Int("y", y), slog.String("char", char), slog.String("direction", turnDir[key]))
+		// Two branches that turn onto the same port's stem share a single
+		// junction. Both segments paint their corner, so retain the join.
+		if (frmBoundary.port || toBoundary.port) && existingChar != " " && existingChar != char {
+			c := rd.GetChars()
+			for _, join := range [][3]string{
+				{c.TopLeftCorner(), c.TopRightCorner(), c.TDown()},
+				{c.BottomLeftCorner(), c.BottomRightCorner(), c.TUp()},
+				{c.TopLeftCorner(), c.BottomLeftCorner(), c.TRight()},
+				{c.TopRightCorner(), c.BottomRightCorner(), c.TLeft()},
+			} {
+				if (char == join[0] || char == join[1]) && (existingChar == join[0] || existingChar == join[1] || existingChar == join[2]) {
+					char = join[2]
+					break
+				}
+			}
+		}
 		canvas.Set(x, y, char)
 		return Point{}, false
 	}
@@ -114,7 +138,8 @@ func drawRoutePoint(rd RouteDrawer, x, y int, sx, sy float64, segmentIndex, rout
 			drawEndpointLabel(rd, &conn, conn.DstLabel.Label, true, int(cx), int(cy), sx)
 		}
 		if conn.DstArrow != d2target.NoArrowhead {
-			return drawArrowhead(rd, x, y, sx, sy, arrows), true
+			mark := arrowGlyph(&conn, conn.DstArrow, sx, sy, arrows)
+			return drawArrowhead(rd, x, y, sx, sy, mark), true
 		}
 	}
 	if segmentIndex == 1 && x == int(math.Round(ax)) && y == int(math.Round(ay)) {
@@ -122,8 +147,7 @@ func drawRoutePoint(rd RouteDrawer, x, y int, sx, sy float64, segmentIndex, rout
 			drawEndpointLabel(rd, &conn, conn.SrcLabel.Label, false, int(ax), int(ay), sx)
 		}
 		if conn.SrcArrow != d2target.NoArrowhead {
-			arrowKey := fmt.Sprintf("%d%d", geo.Sign(sx)*-1, geo.Sign(sy)*-1)
-			canvas.Set(x, y, arrows[arrowKey])
+			canvas.Set(x, y, arrowGlyph(&conn, conn.SrcArrow, -sx, -sy, arrows))
 			return Point{X: x, Y: y}, true
 		}
 	}
@@ -195,9 +219,17 @@ func drawHorizontalSegment(ctx context.Context, rd RouteDrawer, x, y int, sx flo
 	}
 }
 
-func drawArrowhead(rd RouteDrawer, x, y int, sx, sy float64, arrows map[string]string) Point {
+// A sequence cross can stop in transit or reach the actor. Choose the
+// mark per endpoint so the other end of a two-way call keeps its arrow.
+func arrowGlyph(conn *d2target.Connection, head d2target.Arrowhead, sx, sy float64, arrows map[string]string) string {
+	if conn.SequenceLost || conn.SequenceRole == "message" && head == d2target.CrossArrowhead {
+		return "X"
+	}
+	return arrows[fmt.Sprintf("%d%d", geo.Sign(sx), geo.Sign(sy))]
+}
+
+func drawArrowhead(rd RouteDrawer, x, y int, sx, sy float64, mark string) Point {
 	canvas := rd.GetCanvas()
-	arrowKey := fmt.Sprintf("%d%d", geo.Sign(sx), geo.Sign(sy))
 
 	// Check if we're about to place arrow on a shape boundary character
 	if canvas.IsInBounds(x, y) &&
@@ -209,7 +241,7 @@ func drawArrowhead(rd RouteDrawer, x, y int, sx, sy float64, arrows map[string]s
 			x, y = arrowX, arrowY
 		}
 	}
-	canvas.Set(x, y, arrows[arrowKey])
+	canvas.Set(x, y, mark)
 	return Point{X: x, Y: y}
 }
 

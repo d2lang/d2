@@ -25,9 +25,13 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 		return nil, nil, fmt.Errorf(`"%s" is invalid`, key)
 	}
 
+	board := m
 	var f *d2ir.Field
 	if mk.Key != nil {
 		for _, p := range mk.Key.Path {
+			if m == nil {
+				return nil, nil, nil
+			}
 			f = m.GetField(p.Unbox())
 			if f == nil {
 				return nil, nil, nil
@@ -36,7 +40,25 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 		}
 	}
 
+	uses := board.IndexEndpointReferences()
+	seen := make(map[d2ast.Range]bool)
+	appendRange := func(owner d2ir.Node, node d2ast.Node) {
+		r := node.GetRange()
+		if len(uses[owner]) > 0 {
+			// A scoped selector can mention its container through both
+			// endpoints, and a chain shares its middle spelling.
+			if seen[r] {
+				return
+			}
+			seen[r] = true
+		}
+		ranges = append(ranges, r)
+	}
+
 	if len(mk.Edges) > 0 {
+		if m == nil {
+			return nil, nil, nil
+		}
 		eids := d2ir.NewEdgeIDs(mk)
 		var edges []*d2ir.Edge
 		for _, eid := range eids {
@@ -47,7 +69,10 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 		}
 		for _, edge := range edges {
 			for _, ref := range edge.References {
-				ranges = append(ranges, ref.AST().GetRange())
+				appendRange(edge, ref.AST())
+			}
+			for _, use := range uses[edge] {
+				appendRange(edge, use)
 			}
 			if edge.ImportAST() != nil {
 				importRanges = append(importRanges, edge.ImportAST().GetRange())
@@ -55,7 +80,10 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 		}
 	} else {
 		for _, ref := range f.References {
-			ranges = append(ranges, ref.AST().GetRange())
+			appendRange(f, ref.AST())
+		}
+		for _, use := range uses[f] {
+			appendRange(f, use)
 		}
 		if f.ImportAST() != nil {
 			importRanges = append(importRanges, f.ImportAST().GetRange())

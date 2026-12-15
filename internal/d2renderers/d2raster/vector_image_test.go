@@ -293,16 +293,14 @@ func TestVectorImageNestedAssetsEffectsAndDeterminism(t *testing.T) {
 	errors := make(chan error, renders)
 	var group sync.WaitGroup
 	for range renders {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			got, renderErr := renderTestPNG(context.Background(), document, testOptions())
 			if renderErr != nil {
 				errors <- renderErr
 				return
 			}
 			results <- got
-		}()
+		})
 	}
 	group.Wait()
 	close(results)

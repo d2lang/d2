@@ -57,6 +57,11 @@ type Graph struct {
 	Edges   []*Edge   `json:"edges"`
 	Objects []*Object `json:"objects"`
 
+	// Indexed connections have endpoint identities, but are never children
+	// of a container or entries in Objects. Multiple references share one.
+	edgeEndpoints map[*Edge]*Object
+	edgeCounts    map[edgeFamily]int
+
 	Layers    []*Graph `json:"layers,omitempty"`
 	Scenarios []*Graph `json:"scenarios,omitempty"`
 	Steps     []*Graph `json:"steps,omitempty"`
@@ -232,6 +237,22 @@ type Object struct {
 	Attributes `json:"attributes"`
 
 	ZIndex int `json:"zIndex"`
+	// SequenceBoundary distinguishes a create/delete endpoint from an ordinary
+	// activation after the compiler has resolved references and quoting.
+	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
+	// Sequence badges can dock on the left to clear a label or the first message.
+	SequenceAppendixLeft bool `json:"sequenceAppendixLeft,omitempty"`
+	// WrappedLabel preserves display-only breaks without changing the note's source text.
+	WrappedLabel string `json:"wrappedLabel,omitempty"`
+	// An unlabeled page extending the previous note is still addressable by ID.
+	SequenceNoteContinuation bool `json:"sequenceNoteContinuation,omitempty"`
+	// SequenceDecisionTitle distinguishes a spoken title from a fallback ID
+	// while building the pre-layout accessibility description.
+	SequenceDecisionTitle bool `json:"-"`
+	// SequenceCallout is the visible box of a positioned participant or event tooltip.
+	SequenceCallout *d2target.TextDimensions `json:"-"`
+	// SequencePath preserves an imported timeline item's address before its actor is hoisted.
+	SequencePath []string `json:"sequencePath,omitempty"`
 	// Retain the scalar identity and its value so a later author edit, even
 	// replacing it with a new scalar of the same size, takes precedence.
 	layoutFont      *Scalar
@@ -254,13 +275,20 @@ func (obj *Object) MarkLayoutFontSize() {
 }
 
 type SequenceOptions struct {
-	Branched bool `json:"branched,omitempty"`
-	Mirrored bool `json:"mirrored,omitempty"`
-	Numbered bool `json:"numbered,omitempty"`
+	Branched    bool   `json:"branched,omitempty"`
+	Mirrored    bool   `json:"mirrored,omitempty"`
+	Numbered    bool   `json:"numbered,omitempty"`
+	NumberStyle string `json:"numberStyle,omitempty"`
 }
 
 type HierarchyOptions struct {
 	Orthogonal bool `json:"orthogonal"`
+}
+
+// PortOptions places a named connection endpoint on its parent's boundary.
+type PortOptions struct {
+	Side   string `json:"side,omitempty"`
+	Marker string `json:"marker,omitempty"`
 }
 
 // IsNonOrthogonalHierarchy reports whether obj explicitly opts into
@@ -287,7 +315,10 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 		if obj.Sequence == nil {
 			return nil
 		}
-		if name == "branched" {
+		switch name {
+		case "numbered":
+			return &obj.Sequence.Numbered
+		case "branched":
 			return &obj.Sequence.Branched
 		}
 	case d2target.ShapeHierarchy:
@@ -304,6 +335,7 @@ func (obj *Object) ShapeOptionFlag(name string) *bool {
 type Attributes struct {
 	Sequence  *SequenceOptions  `json:"sequence,omitempty"`
 	Hierarchy *HierarchyOptions `json:"hierarchy,omitempty"`
+	Port      *PortOptions      `json:"port,omitempty"`
 	// SequenceOrder orders v2 timeline items at their import or spread occurrence.
 	SequenceOrder []uint64 `json:"sequenceOrder,omitempty"`
 	// SequenceDeclarationIndex identifies the reference that introduced this timeline item.
@@ -411,6 +443,14 @@ func (e *Edge) Arrowheads() (d2target.Arrowhead, d2target.Arrowhead) {
 	marker := func(enabled bool, attrs *Attributes) d2target.Arrowhead {
 		if !enabled {
 			return d2target.NoArrowhead
+		}
+		// A dashed one-way sequence message uses an open tip. Endpoint
+		// labels alone do not override it, but a shape or fill choice does.
+		if e.SrcArrow != e.DstArrow && e.Style.StrokeDash != nil &&
+			(attrs == nil || attrs.Shape.Value == "" && attrs.Style.Filled == nil) && e.isSequenceMessage() {
+			if dash, _ := strconv.ParseFloat(e.Style.StrokeDash.Value, 64); dash > 0 {
+				return d2target.LineArrowhead
+			}
 		}
 		if attrs == nil {
 			return d2target.DefaultArrowhead
@@ -701,7 +741,7 @@ func (obj *Object) GetFill() string {
 	if diagram := obj.OuterSequenceDiagram(); diagram.IsSequenceDiagramV2() {
 		switch {
 		case obj.IsSequenceDiagramGroup():
-			// Alternate neutral theme fills so nested frames remain distinct in
+			// Alternate theme fills so nested frames remain distinct in
 			// both palettes without blending the fills of overlapping groups.
 			depth := 0
 			for p := obj.Parent; p != diagram; p = p.Parent {
@@ -710,11 +750,15 @@ func (obj *Object) GetFill() string {
 				}
 			}
 			if depth%2 == 0 {
-				return color.N6
+				return color.B6
 			}
 			return color.N5
 		case obj.isRectangularSequenceActor():
 			return color.B6
+		case obj.IsSequenceDiagramActorGroup() && (level-int(diagram.Level()))%2 == 0:
+			// Alternate the canvas and group fills to distinguish nested
+			// participants without drawing a border across their messages.
+			return color.N7
 		case obj.IsSequenceDiagramActor(), obj.IsSequenceDiagramActorGroup(), obj.IsSequenceDiagramEvent():
 			return color.B5
 
@@ -817,6 +861,12 @@ func (obj *Object) StrokeWidth() float64 {
 	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup || obj.isSequenceActivationBar() {
 		return 1
 	}
+	if obj.isRectangularSequenceActor() {
+		return 1.5
+	}
+	if obj.Shape.Value == d2target.ShapeSequenceDiagramActorGroup && obj.Style.Stroke == nil && obj.Style.StrokeDash == nil {
+		return 0
+	}
 	if obj.IsSequenceDiagram() || obj.IsSequenceDiagramGroup() {
 		return 0
 	}
@@ -831,7 +881,7 @@ func (obj *Object) StrokeWidth() float64 {
 
 func (obj *Object) GetStroke(dashGapSize any) string {
 	if obj.isSequenceActivationBar() {
-		return color.N2
+		return color.B1
 	}
 	shape := obj.Shape.Value
 	if shape == d2target.ShapeSequenceDiagramEdgeGroup {
@@ -859,7 +909,16 @@ func (obj *Object) Level() ContainerLevel {
 }
 
 func (obj *Object) IsContainer() bool {
-	return len(obj.Children) > 0
+	if len(obj.Children) == 0 {
+		return false
+	}
+	// A shape with only ports keeps the appearance of a leaf.
+	for _, child := range obj.Children {
+		if child == nil || child.Shape.Value != d2target.ShapePort {
+			return true
+		}
+	}
+	return false
 }
 
 func (obj *Object) HasOutsideBottomLabel() bool {
@@ -891,6 +950,9 @@ func (obj *Object) HasIcon() bool {
 }
 
 func (obj *Object) AbsID() string {
+	if obj.SequencePath != nil {
+		return strings.Join(obj.SequencePath, ".")
+	}
 	if obj.Parent != nil && obj.Parent.ID != "" {
 		return obj.Parent.AbsID() + "." + obj.ID
 	}
@@ -898,6 +960,9 @@ func (obj *Object) AbsID() string {
 }
 
 func (obj *Object) AbsIDArray() []string {
+	if obj.SequencePath != nil {
+		return slices.Clone(obj.SequencePath)
+	}
 	if obj.Parent == nil {
 		return nil
 	}
@@ -905,7 +970,7 @@ func (obj *Object) AbsIDArray() []string {
 }
 
 func (obj *Object) Text() *d2target.MText {
-	isBold := !obj.IsContainer() && obj.Shape.Value != "text"
+	isBold := !obj.IsContainer() && obj.Shape.Value != "text" && obj.Shape.Value != d2target.ShapePort
 	isItalic := false
 	if obj.Style.Bold != nil {
 		if b, err := strconv.ParseBool(obj.Style.Bold.Value); err == nil {
@@ -916,6 +981,9 @@ func (obj *Object) Text() *d2target.MText {
 		isItalic = true
 	}
 	fontSize := d2fonts.FONT_SIZE_M
+	if obj.Shape.Value == d2target.ShapePort {
+		fontSize = 15
+	}
 
 	if obj.Class != nil || obj.SQLTable != nil {
 		fontSize = d2fonts.FONT_SIZE_L
@@ -935,7 +1003,7 @@ func (obj *Object) Text() *d2target.MText {
 				if obj.Language != "" || !obj.isRectangularSequenceActor() {
 					fontSize = sequenceFontSize
 				}
-			case obj.IsSequenceDiagramGroup():
+			case obj.IsSequenceDiagramGroup(), obj.IsSequenceDiagramActorGroup():
 				isBold = true
 			case obj.IsSequenceDiagramBranch():
 				fontSize, isBold = 15, true
@@ -1040,6 +1108,35 @@ func (obj *Object) hasChild(ids []string, near bool) (*Object, bool) {
 			}
 		}
 	}
+	if child != nil && child.SequencePath != nil {
+		// The frame-qualified index is not a literal child of this actor.
+		child, ok = nil, false
+	}
+	if !ok && !near && obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
+		// Imported timeline items have a source address within their frame
+		// and a physical parent on the shared lifeline.
+		if (obj.IsSequenceDiagramGroup() || obj.IsSequenceDiagramBranch()) && len(ids) != 0 {
+			parent := append([]string{id}, ids[:len(ids)-1]...)
+			if actor, found := obj.OuterSequenceDiagram().hasChild(parent, false); found {
+				path := append(append(obj.AbsIDArray(), id), ids...)
+				candidate := actor.Children[strings.ToLower(strings.Join(path, "."))]
+				if candidate != nil && slices.EqualFunc(path, candidate.SequencePath, strings.EqualFold) {
+					return candidate, true
+				}
+			}
+		} else if len(ids) == 0 {
+			// Preserve unqualified lookup for a single imported declaration.
+			for _, candidate := range obj.ChildrenArray {
+				path := candidate.SequencePath
+				if len(path) != 0 && strings.EqualFold(path[len(path)-1], id) {
+					if child != nil {
+						return nil, false
+					}
+					child, ok = candidate, true
+				}
+			}
+		}
+	}
 	if !ok {
 		return nil, false
 	}
@@ -1104,32 +1201,65 @@ func ResolveUnderscoreKey(ida []string, obj *Object) (resolvedObj *Object, resol
 	return resolvedObj, resolvedIDA, nil
 }
 
+// Resolve connection references through their host, so reversing the inner
+// arrow or spelling a shared scope on the two shapes finds the same branch.
+func (obj *Object) endpointID(kp *d2ast.KeyPath) (string, bool) {
+	if kp == nil {
+		return "", false
+	}
+	if ref := kp.Edge; ref != nil {
+		scope := obj
+		if ref.Key != nil {
+			path := Key(ref.Key)
+			for len(path) > 0 && path[0] == "_" {
+				if scope.Parent == nil {
+					return "", false
+				}
+				scope, path = scope.Parent, path[1:]
+			}
+			var ok bool
+			scope, ok = scope.HasChild(path)
+			if !ok {
+				return "", false
+			}
+		}
+		host, ok := scope.HasEdge(ref)
+		if !ok {
+			return "", false
+		}
+		return host.AbsID(), true
+	}
+	scope, path, err := ResolveUnderscoreKey(graphKey(kp, false), obj)
+	if err != nil {
+		return "", false
+	}
+	id := strings.Join(path, ".")
+	if scope.Parent != nil {
+		id = scope.AbsID() + "." + id
+	}
+	return id, true
+}
+
 // TODO: remove edges []edge and scope each edge inside Object.
 func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
-	if len(mk.Edges) != 1 {
-		return nil, false
-	}
-	if mk.EdgeIndex.Int == nil {
+	if len(mk.Edges) != 1 || mk.EdgeIndex == nil || mk.EdgeIndex.Int == nil {
 		return nil, false
 	}
 	ae := mk.Edges[0]
-
-	srcObj, srcID, err := ResolveUnderscoreKey(graphKey(ae.Src, false), obj)
-	if err != nil {
+	if obj.Parent == nil && mk.Key != nil && ae.HasEdgeEndpoint() {
+		var ok bool
+		obj, ok = obj.HasChild(Key(mk.Key))
+		if !ok {
+			return nil, false
+		}
+	}
+	src, ok := obj.endpointID(ae.Src)
+	if !ok {
 		return nil, false
 	}
-	dstObj, dstID, err := ResolveUnderscoreKey(graphKey(ae.Dst, false), obj)
-	if err != nil {
+	dst, ok := obj.endpointID(ae.Dst)
+	if !ok {
 		return nil, false
-	}
-
-	src := strings.Join(srcID, ".")
-	dst := strings.Join(dstID, ".")
-	if srcObj.Parent != nil {
-		src = srcObj.AbsID() + "." + src
-	}
-	if dstObj.Parent != nil {
-		dst = dstObj.AbsID() + "." + dst
 	}
 
 	var ea []*Edge
@@ -1146,13 +1276,18 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 			}
 			continue
 		}
-		direct := strings.EqualFold(src, e.Src.AbsID()) &&
+		from, to := e.Src.AbsID(), e.Dst.AbsID()
+		if e.MemberAddress != nil {
+			from += e.MemberAddress.Src
+			to += e.MemberAddress.Dst
+		}
+		direct := strings.EqualFold(src, from) &&
 			srcArrow == e.SrcArrow &&
-			strings.EqualFold(dst, e.Dst.AbsID()) &&
+			strings.EqualFold(dst, to) &&
 			dstArrow == e.DstArrow
-		flipped := strings.EqualFold(src, e.Dst.AbsID()) &&
+		flipped := strings.EqualFold(src, to) &&
 			srcArrow == e.DstArrow &&
-			strings.EqualFold(dst, e.Src.AbsID()) &&
+			strings.EqualFold(dst, from) &&
 			dstArrow == e.SrcArrow
 		if direct || flipped {
 			ea = append(ea, e)
@@ -1299,7 +1434,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				return nil, err
 			}
 			dims = d2target.NewTextDimensions(width, height)
-		} else if obj.Language != "" && obj.Language != "markdown" && shapeType == d2target.ShapePage && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && obj.IsSequenceDiagramNote() {
+		} else if obj.Language != "" && obj.Language != "markdown" && obj.isSequencePageNote() {
 			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
 			if dims != nil {
 				// A code snippet inside a v2 note has a half-em inset on each side.
@@ -1308,7 +1443,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 			}
 		} else if obj.Language != "" && shapeType != d2target.ShapeCode {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
+			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily, false)
 			if err != nil {
 				return nil, err
 			}
@@ -1481,6 +1616,24 @@ func (obj *Object) GetDefaultSize(mtexts []*d2target.MText, ruler *textmeasure.R
 	return &dims, nil
 }
 
+// LabelDecorationPadding is the room an auto-sized shape reserves for
+// an icon, link or tooltip, in addition to its ordinary shape padding.
+// Recompute it when line wrapping changes the measured label height.
+func (obj *Object) LabelDecorationPadding(shapeType string) (x, y float64) {
+	switch shapeType {
+	case shape.TABLE_TYPE, shape.CLASS_TYPE, shape.CODE_TYPE:
+		return 0, 0
+	}
+	if obj.Icon != nil && shapeType != shape.TEXT_TYPE {
+		y = float64(obj.LabelDimensions.Height + INNER_LABEL_PADDING)
+		x = y
+	}
+	if obj.Link != nil && obj.Tooltip != nil {
+		x += 64
+	}
+	return x, y
+}
+
 // resizes the object to fit content of the given width and height in its inner box with the given padding.
 // this accounts for the shape of the object, and if there is a desired width or height set for the object
 func (obj *Object) SizeToContent(contentWidth, contentHeight, paddingX, paddingY float64) {
@@ -1576,10 +1729,37 @@ func (obj *Object) IsConstantNear() bool {
 	return isConst
 }
 
+// MemberAddress keeps the path suffixes and source index of connections to
+// table columns and class members. Layout uses the enclosing objects with
+// a shared graph index. A branch must distinguish (db.id -> b)[0] from
+// (db -> b)[0] even when both point at the same pair of graph objects.
+type MemberAddress struct {
+	Src, Dst string
+	Index    int
+}
+
 type Edge struct {
-	SequenceNumber int `json:"sequenceNumber,omitempty"`
-	// SequenceNumberWidth reserves space beside a rich label for its plain-text ordinal.
+	// For a connection endpoint, Src or Dst carries its scoped identity
+	// and SrcEdge or DstEdge points to the original, unsplit connection.
+	SrcEdge         *Edge          `json:"-"`
+	DstEdge         *Edge          `json:"-"`
+	SrcEdgePosition float64        `json:"srcEdgePosition,omitempty"`
+	DstEdgePosition float64        `json:"dstEdgePosition,omitempty"`
+	MemberAddress   *MemberAddress `json:"memberAddress,omitempty"`
+
+	SequenceNumber      int    `json:"sequenceNumber,omitempty"`
+	SequenceNumberText  string `json:"sequenceNumberText,omitempty"`
+	SequenceNumberStyle string `json:"sequenceNumberStyle,omitempty"`
+	// SequenceNumberWidth includes the gap after a badge or a separate rich-label ordinal.
 	SequenceNumberWidth int `json:"sequenceNumberWidth,omitempty"`
+
+	// SequenceEndpointSide keeps arrowhead captions outside an immediate turn.
+	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
+	SequenceLabelOffsetY float64 `json:"sequenceLabelOffsetY,omitempty"`
+
+	// WrappedLabel holds optional display-only breaks in a plain sequence label.
+	WrappedLabel string `json:"wrappedLabel,omitempty"`
 
 	// SequenceKey is the v2 source address before participant hoisting and graph indexing.
 	SequenceKey *d2ast.Key `json:"-"`
@@ -1649,10 +1829,30 @@ func (e *Edge) ArrowString() string {
 	return "--"
 }
 
+// StrokeWidth keeps the stroke used for label placement and painting in sync.
+func (e *Edge) StrokeWidth() float64 {
+	if e.Style.StrokeWidth != nil {
+		return ParseStrokeWidth(e.Style.StrokeWidth)
+	}
+	if e.IsSequenceSeparator() {
+		return 1
+	}
+	return 1.5
+}
+
 func (e *Edge) Text() *d2target.MText {
+	text := e.labelText()
+	return &text
+}
+
+// Keep the value on the caller's stack during repeated layout exports.
+func (e *Edge) labelText() d2target.MText {
 	fontSize := defaultEdgeLabelFontSize
-	isItalic := false
-	if owner := e.Src.SequenceTimelineOwner(); owner != nil && e.Dst.SequenceTimelineOwner() == owner && !e.Dst.IsSequenceDiagramBranch() {
+	isItalic, isBold := false, false
+	switch {
+	case e.IsSequenceSeparator():
+		fontSize, isBold = 16, true
+	case e.isSequenceMessage():
 		fontSize = sequenceFontSize
 	}
 	if e.Style.Italic != nil {
@@ -1661,11 +1861,10 @@ func (e *Edge) Text() *d2target.MText {
 	if e.Style.FontSize != nil {
 		fontSize, _ = strconv.Atoi(e.Style.FontSize.Value)
 	}
-	isBold := false
 	if e.Style.Bold != nil {
 		isBold, _ = strconv.ParseBool(e.Style.Bold.Value)
 	}
-	return &d2target.MText{
+	return d2target.MText{
 		Text:     e.Label.Value,
 		FontSize: fontSize,
 		IsBold:   isBold,
@@ -1722,18 +1921,26 @@ func (a *Attributes) HasEndpointLabelPill() bool {
 	return true
 }
 
-// measurementText includes a message ordinal only when the label is plain text.
+func (e *Edge) SequenceOrdinal() string {
+	return d2target.SequenceOrdinal(e.SequenceNumber, e.SequenceNumberText)
+}
+
+func (e *Edge) hasSequenceBadge() bool {
+	return e.SequenceNumber > 0 && d2target.IsSequenceBadge(e.SequenceNumberStyle)
+}
+
+// Only inline plain-text numbers are measured as part of the caption.
 func (e *Edge) measurementText() *d2target.MText {
 	t := e.Text()
-	if t.Language == "" {
-		t.Text = d2target.NumberedCaption(e.SequenceNumber, t.Text)
+	if t.Language == "" && !e.hasSequenceBadge() {
+		t.Text = d2target.SequenceCaption(e.SequenceOrdinal(), t.Text)
 	}
 	return t
 }
 
 func (e *Edge) ordinalText() *d2target.MText {
 	t := e.Text()
-	t.Text = strconv.Itoa(e.SequenceNumber) + "."
+	t.Text = e.SequenceOrdinal() + "."
 	t.Language = ""
 	return t
 }
@@ -1751,6 +1958,9 @@ func (e *Edge) SourceIndex() int {
 	if e.SequenceKey != nil {
 		return *e.SequenceKey.EdgeIndex.Int
 	}
+	if e.MemberAddress != nil {
+		return e.MemberAddress.Index
+	}
 	return e.Index
 }
 
@@ -1767,6 +1977,10 @@ func (e *Edge) AbsID() string {
 	var srcBuf, dstBuf [16]string
 	srcIDA := appendAbsIDArray(srcBuf[:0], e.Src)
 	dstIDA := appendAbsIDArray(dstBuf[:0], e.Dst)
+	if e.MemberAddress != nil {
+		srcIDA[len(srcIDA)-1] += e.MemberAddress.Src
+		dstIDA[len(dstIDA)-1] += e.MemberAddress.Dst
+	}
 
 	common := 0
 	for len(srcIDA)-common > 1 && len(dstIDA)-common > 1 {
@@ -1777,7 +1991,7 @@ func (e *Edge) AbsID() string {
 	}
 	arrow := e.ArrowString()
 	var indexBuf [20]byte
-	index := strconv.AppendInt(indexBuf[:0], int64(e.Index), 10)
+	index := strconv.AppendInt(indexBuf[:0], int64(e.SourceIndex()), 10)
 
 	size := len(arrow) + len(index) + 5
 	for _, id := range srcIDA {
@@ -1835,6 +2049,28 @@ func appendAbsIDArray(ids []string, obj *Object) []string {
 }
 
 func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool, label string) (*Edge, error) {
+	return obj.ConnectEndpoints(srcID, dstID, nil, nil, srcArrow, dstArrow, label)
+}
+
+// ConnectEndpoints takes either an object path or an existing connection
+// on each side. Only the new branch receives a new edge index.
+func (obj *Object) ConnectEndpoints(srcID, dstID []d2ast.String, srcEdge, dstEdge *Edge, srcArrow, dstArrow bool, label string) (*Edge, error) {
+	if srcEdge != nil || dstEdge != nil {
+		if srcEdge == dstEdge {
+			return nil, errors.New("a branch must reference two different connections")
+		}
+		if srcEdge == nil && len(srcID) == 0 || dstEdge == nil && len(dstID) == 0 {
+			return nil, errors.New("a branch requires two endpoints")
+		}
+		if srcEdge != nil && len(srcID) != 0 || dstEdge != nil && len(dstID) != 0 {
+			return nil, errors.New("an endpoint cannot be both a shape and a connection")
+		}
+		for _, host := range []*Edge{srcEdge, dstEdge} {
+			if host != nil && (host.IsBranch() || host.Src == nil || host.Dst == nil || host.Src.Graph != obj.Graph || host.Dst.Graph != obj.Graph) {
+				return nil, errors.New("expected a connection between shapes on this board")
+			}
+		}
+	}
 	for _, id := range [][]d2ast.String{srcID, dstID} {
 		scope := obj
 		for len(id) > 0 && id[0].IsUnquoted() && id[0].ScalarString() == "_" {
@@ -1853,8 +2089,17 @@ func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool,
 		}
 	}
 
-	src := obj.ensureChildEdge(srcID)
-	dst := obj.ensureChildEdge(dstID)
+	var src, dst *Object
+	if srcEdge == nil {
+		src = obj.ensureChildEdge(srcID)
+	} else {
+		src = obj.Graph.edgeEndpoint(srcEdge)
+	}
+	if dstEdge == nil {
+		dst = obj.ensureChildEdge(dstID)
+	} else {
+		dst = obj.Graph.edgeEndpoint(dstEdge)
+	}
 
 	e := &Edge{
 		Attributes: Attributes{
@@ -1863,8 +2108,10 @@ func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool,
 			},
 		},
 		Src:      src,
+		SrcEdge:  srcEdge,
 		SrcArrow: srcArrow,
 		Dst:      dst,
+		DstEdge:  dstEdge,
 		DstArrow: dstArrow,
 	}
 	e.initIndex()
@@ -1873,6 +2120,36 @@ func (obj *Object) Connect(srcID, dstID []d2ast.String, srcArrow, dstArrow bool,
 
 	obj.Graph.Edges = append(obj.Graph.Edges, e)
 	return e, nil
+}
+
+func (e *Edge) IsBranch() bool { return e.SrcEdge != nil || e.DstEdge != nil }
+
+// HasEdgeEndpoints reports whether layout must resolve references to wires.
+func (g *Graph) HasEdgeEndpoints() bool { return g != nil && len(g.edgeEndpoints) != 0 }
+
+// edgeEndpoint uses the same common scope as Edge.AbsID. A scoped branch
+// therefore formats as rack.((a -> b)[0] -> c)[0], even across serde.
+func (g *Graph) edgeEndpoint(host *Edge) *Object {
+	if g.edgeEndpoints == nil {
+		g.edgeEndpoints = make(map[*Edge]*Object)
+	}
+	if o := g.edgeEndpoints[host]; o != nil {
+		return o
+	}
+	parent := host.Src.Parent
+	for parent != nil && parent != g.Root && (host.Dst == parent || !host.Dst.IsDescendantOf(parent)) {
+		parent = parent.Parent
+	}
+	if parent == nil {
+		parent = g.Root
+	}
+	id := host.AbsID()
+	if parent != g.Root {
+		id = strings.TrimPrefix(id, parent.AbsID()+".")
+	}
+	o := &Object{Graph: g, Parent: parent, ID: id, IDVal: id, Box: geo.NewBox(geo.NewPoint(0, 0), 0, 0)}
+	g.edgeEndpoints[host] = o
+	return o
 }
 
 func addSQLTableColumnIndices(e *Edge, srcID, dstID []d2ast.String, obj, src, dst *Object) {
@@ -1906,7 +2183,41 @@ func addSQLTableColumnIndices(e *Edge, srcID, dstID []d2ast.String, obj, src, ds
 	}
 }
 
+type edgeFamily struct {
+	src, dst           *Object
+	srcArrow, dstArrow bool
+}
+
+// WithEdgeIndex assigns parallel edge indexes during append-only construction.
+// Build must add edges through Connect or ConnectEndpoints. Discard the counts
+// afterwards because callers may freely edit Edges and their endpoints.
+func (g *Graph) WithEdgeIndex(build func()) {
+	g.edgeCounts = make(map[edgeFamily]int)
+	defer func() { g.edgeCounts = nil }()
+	for _, e := range g.Edges {
+		e.countFamily(g.edgeCounts)
+	}
+	build()
+}
+
+func (e *Edge) countFamily(counts map[edgeFamily]int) int {
+	key := edgeFamily{e.Src, e.Dst, e.SrcArrow, e.DstArrow}
+	n, ok := counts[key]
+	if !ok {
+		reverse := edgeFamily{e.Dst, e.Src, e.DstArrow, e.SrcArrow}
+		if count, found := counts[reverse]; found {
+			key, n = reverse, count
+		}
+	}
+	counts[key] = n + 1
+	return n
+}
+
 func (e *Edge) initIndex() {
+	if counts := e.Src.Graph.edgeCounts; counts != nil {
+		e.Index = e.countFamily(counts)
+		return
+	}
 	for _, e2 := range e.Src.Graph.Edges {
 		if e2.IsEquivalent(e.Src, e.SrcArrow, e.Dst, e.DstArrow) {
 			e.Index++
@@ -1953,17 +2264,20 @@ func findMeasured(mtexts []*d2target.MText, t1 *d2target.MText) *d2target.TextDi
 	return nil
 }
 
-func getMarkdownDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.TextDimensions, error) {
+func getMarkdownDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fitCodeBlocks bool) (*d2target.TextDimensions, error) {
 	if dims := findMeasured(mtexts, t); dims != nil {
 		return dims, nil
 	}
 
 	if ruler != nil {
-		width, height, err := textmeasure.MeasureMarkdown(t.Text, ruler, fontFamily, monoFontFamily, t.FontSize)
+		layout, err := textmeasure.LayoutMarkdown(t.Text, ruler, fontFamily, monoFontFamily, t.FontSize)
 		if err != nil {
 			return nil, err
 		}
-		return d2target.NewTextDimensions(width, height), nil
+		if fitCodeBlocks {
+			layout.FitCodeBlocks()
+		}
+		return d2target.NewTextDimensions(layout.Width, layout.Height), nil
 	}
 
 	if strings.TrimSpace(t.Text) == "" {
@@ -2045,6 +2359,23 @@ func appendTextDedup(texts []*d2target.MText, t *d2target.MText) []*d2target.MTe
 	return texts
 }
 
+func (g *Graph) effectiveFontFamily(fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	if g.Theme != nil && g.Theme.SpecialRules.Mono {
+		if monoFontFamily != nil {
+			return monoFontFamily
+		}
+		mono := d2fonts.SourceCodePro
+		return &mono
+	}
+	return fontFamily
+}
+
+// LabelFont resolves the same theme and style overrides used by SetDimensions
+// when remeasuring a label after line breaking.
+func (g *Graph) LabelFont(styleFont *Scalar, fontFamily, monoFontFamily *d2fonts.FontFamily) *d2fonts.FontFamily {
+	return resolveStyleFont(styleFont, g.effectiveFontFamily(fontFamily, monoFontFamily), fontFamily, monoFontFamily)
+}
+
 func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) error {
 	if ruler != nil && fontFamily != nil {
 		if ok := ruler.HasFontFamilyLoaded(fontFamily); !ok {
@@ -2058,14 +2389,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 	}
 
 	baseFontFamily := fontFamily
-	if g.Theme != nil && g.Theme.SpecialRules.Mono {
-		if monoFontFamily != nil {
-			fontFamily = monoFontFamily
-		} else {
-			tmp := d2fonts.SourceCodePro
-			fontFamily = &tmp
-		}
-	}
+	fontFamily = g.effectiveFontFamily(fontFamily, monoFontFamily)
 
 	boardFont := resolveStyleFont(g.Root.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
 	if err := g.setAnnotationDimensions(mtexts, ruler, boardFont, monoFontFamily); err != nil {
@@ -2074,6 +2398,16 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 
 	for _, obj := range g.Objects {
 		obj.Box = &geo.Box{}
+
+		obj.SequenceCallout = nil
+		if obj.Tooltip != nil && obj.Tooltip.Value != "" && obj.TooltipPosition != nil && obj.TooltipPosition.Value != "" &&
+			obj.SequenceTimelineOwner() != nil && obj.SequenceDiagramActor() != nil && !obj.IsSequenceDiagramSpan() && ruler != nil {
+			font := resolveStyleFont(obj.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
+			w, h, err := textmeasure.MeasureMarkdown(obj.Tooltip.Value, ruler, font, monoFontFamily, d2fonts.FONT_SIZE_M)
+			if err == nil {
+				obj.SequenceCallout = &d2target.TextDimensions{Width: w + 20, Height: h + 20}
+			}
+		}
 
 		// user-specified label/icon positions
 		if obj.HasLabel() && obj.Attributes.LabelPosition != nil {
@@ -2178,38 +2512,15 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			// the measured name, including multiline and custom font sizes.
 			paddingX, paddingY = 32, 11
 		}
+		extraX, extraY := obj.LabelDecorationPadding(shapeType)
+		paddingX += extraX
+		paddingY += extraY
 		if desiredWidth != 0 {
-			paddingX = 0.
+			paddingX = 0
 		}
 		if desiredHeight != 0 {
-			paddingY = 0.
+			paddingY = 0
 		}
-
-		// give shapes with icons extra padding to fit their label
-		if obj.Icon != nil {
-			switch shapeType {
-			case shape.TABLE_TYPE, shape.CLASS_TYPE, shape.CODE_TYPE, shape.TEXT_TYPE:
-			default:
-				labelHeight := float64(labelDims.Height + INNER_LABEL_PADDING)
-				// Evenly pad enough to fit label above icon
-				if desiredWidth == 0 {
-					paddingX += labelHeight
-				}
-				if desiredHeight == 0 {
-					paddingY += labelHeight
-				}
-			}
-		}
-		if desiredWidth == 0 {
-			switch shapeType {
-			case shape.TABLE_TYPE, shape.CLASS_TYPE, shape.CODE_TYPE:
-			default:
-				if obj.Link != nil && obj.Tooltip != nil {
-					paddingX += 64
-				}
-			}
-		}
-
 		obj.SizeToContent(contentBox.Width, contentBox.Height, paddingX, paddingY)
 	}
 	for _, edge := range g.Edges {
@@ -2245,11 +2556,29 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			return err
 		}
 
+		edge.SequenceNumberWidth = 0
 		if edge.Label.Value == "" && edge.SequenceNumber == 0 {
 			continue
 		}
 
-		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() {
+		var numberHeight int
+		if edge.hasSequenceBadge() {
+			edge.SequenceNumberWidth, numberHeight = d2target.SequenceBadgeTextSize(edge.SequenceOrdinal(), edge.Text().FontSize, edge.Label.Value != "")
+			// A stand-alone badge needs neither a gap nor a measured text run.
+			if edge.Label.Value == "" {
+				edge.LabelDimensions = d2target.TextDimensions{Width: edge.SequenceNumberWidth, Height: numberHeight}
+				continue
+			}
+		} else if edge.SequenceNumber > 0 && edge.Language != "" {
+			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
+			if ordinal == nil {
+				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
+			}
+			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
+			numberHeight = ordinal.Height
+		}
+
+		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
 			edge.Label.Value = strings.ToUpper(edge.Label.Value)
 		}
 		edge.ApplyTextTransform()
@@ -2263,7 +2592,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			dims = d2target.NewTextDimensions(width, height)
 		} else if edge.Language == "markdown" {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, edge.Text(), usedFont, monoFontFamily)
+			dims, err = getMarkdownDimensions(mtexts, ruler, edge.Text(), usedFont, monoFontFamily, edge.isRichMessage())
 			if err != nil {
 				return err
 			}
@@ -2275,15 +2604,12 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 
 		edge.LabelDimensions = *dims
-		if edge.SequenceNumber > 0 && edge.Language != "" {
-			ordinal := GetTextDimensions(mtexts, ruler, edge.ordinalText(), usedFont)
-			if ordinal == nil {
-				return fmt.Errorf("dimensions for sequence number %d not found", edge.SequenceNumber)
-			}
-			edge.SequenceNumberWidth = ordinal.Width + d2target.SequenceNumberGap
-			edge.LabelDimensions.Width += edge.SequenceNumberWidth
-			edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, ordinal.Height)
+		if edge.isRichMessage() && edge.Language != "markdown" {
+			edge.LabelDimensions.Width, edge.LabelDimensions.Height = textmeasure.CodeBlockSize(
+				dims.Width, edge.Text().FontSize, 1+strings.Count(edge.Label.Value, "\n"))
 		}
+		edge.LabelDimensions.Width += edge.SequenceNumberWidth
+		edge.LabelDimensions.Height = max(edge.LabelDimensions.Height, numberHeight)
 	}
 	return nil
 }
@@ -2345,13 +2671,14 @@ func (g *Graph) Texts() []*d2target.MText {
 		if a := edge.Annotation; a != nil && a.Markdown() != "" {
 			texts = appendTextDedup(texts, a.MText(d2target.AnnotationFontSize))
 		}
-		if edge.SequenceNumber > 0 && edge.Language != "" {
+		inline := edge.SequenceNumber > 0 && !edge.hasSequenceBadge()
+		if inline && edge.Language != "" {
 			texts = appendTextDedup(texts, edge.ordinalText())
 		}
-		if edge.Label.Value != "" || edge.SequenceNumber > 0 {
+		if edge.Label.Value != "" || inline {
 			edge.ApplyTextTransform()
 			text := edge.measurementText()
-			if capsLock && !edge.Style.NoneTextTransform() {
+			if capsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
 				text.Text = strings.ToUpper(text.Text)
 			}
 			texts = appendTextDedup(texts, text)
@@ -2393,7 +2720,18 @@ func Key(k *d2ast.KeyPath) []string {
 }
 
 func graphKey(k *d2ast.KeyPath, quoteKeywords bool) []string {
+	if k == nil {
+		return nil
+	}
 	var ids []string
+	if k.Edge != nil {
+		ref := *k.Edge
+		if ref.Key != nil {
+			ids = graphKey(ref.Key, quoteKeywords)
+			ref.Key = nil
+		}
+		return append(ids, d2format.Format(&ref))
+	}
 	for _, box := range k.Path {
 		name := box.Unbox()
 		id := objectID(name)
@@ -2534,6 +2872,18 @@ func (obj *Object) SpacingOpt(labelPadding, iconPadding float64, maxIconSize boo
 			margin.Left = labelWidth
 		case label.OutsideRightTop, label.OutsideRightMiddle, label.OutsideRightBottom:
 			margin.Right = labelWidth
+		case label.OutsideCornerNW:
+			margin.Top = labelHeight
+			margin.Left = labelWidth
+		case label.OutsideCornerNE:
+			margin.Top = labelHeight
+			margin.Right = labelWidth
+		case label.OutsideCornerSE:
+			margin.Bottom = labelHeight
+			margin.Right = labelWidth
+		case label.OutsideCornerSW:
+			margin.Bottom = labelHeight
+			margin.Left = labelWidth
 		case label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight:
 			padding.Top = labelHeight
 		case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:

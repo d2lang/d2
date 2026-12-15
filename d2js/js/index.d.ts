@@ -76,7 +76,7 @@ export interface RenderOptions {
   darkThemeOverrides?: ThemeOverrides | null;
   /** Center the SVG in the containing viewbox [default: false] */
   center?: boolean;
-  /** Pixels padded around the rendered diagram [default: 100] */
+  /** Pixels around the diagram. Defaults to 24 for a standalone or individually targeted sequence-diagram and 100 otherwise. */
   pad?: number;
   /** Overrides vars.d2-config.scale. A positive multiplier sets the SVG dimensions. Use -1 to fit the screen (default). */
   scale?: number;
@@ -105,10 +105,14 @@ export interface RenderOptions {
 }
 
 export interface CompileOptions extends RenderOptions {
+  /** Target width in unscaled pixels, including padding, for a standalone or individually targeted sequence-diagram. Wraps plain messages, auto-sized notes and printed footnotes when set. */
+  sequenceWidth?: number;
   /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
   /** Layout engine to use [default: 'dagre'] */
   layout?: "dagre" | "elk" | "tala";
+  /** Reuse up to four recent TALA layouts for single-board edits in this instance. Disabled by default. */
+  layoutCache?: boolean;
   /** A byte array containing .ttf file to use for the regular font. If none provided, Source Sans Pro Regular is used. */
   fontRegular?: Uint8Array;
   /** A byte array containing .ttf file to use for the italic font. If none provided, Source Sans Pro Italic is used. */
@@ -209,6 +213,10 @@ export interface Diagram {
    */
   isFolderOnly: boolean;
   description?: string;
+  /** Ordered text for a short, titled sequence when no description was supplied. */
+  sequenceDescription?: string;
+  /** Unscaled column width retained when a sequence can have printed footnotes. */
+  sequenceWidth?: number;
   fontFamily?: any /* d2fonts.FontFamily */;
   monoFontFamily?: string /* d2fonts.FontFamily */;
   shapes: Shape[];
@@ -249,9 +257,14 @@ export type ImagePosition =
   | "bottom-center"
   | "bottom-right";
 
+export type PortSide = "auto" | "left" | "right" | "top" | "bottom";
+export type PortMarker = "square" | "tab" | "none";
+
 export type Shape = (Class | SQLTable | Text) & ShapeBase;
 
 export interface ShapeBase {
+  /** Named endpoint on its owner's boundary. Connections reference this shape's id. */
+  portMarker?: PortMarker;
   /** Timeline role for an opt-in sequence diagram. */
   sequenceRole?:
     | "container"
@@ -261,7 +274,14 @@ export interface ShapeBase {
     | "span"
     | "note"
     | "event"
+    | "delete"
     | "repeat";
+  /** Participant ID whose tooltip and link footnotes this repeated header reuses. */
+  sequenceRepeatOf?: string;
+  /** Dock the activation's tooltip and link icons to the left. */
+  sequenceAppendixLeft?: boolean;
+  /** Display-only line breaks for a plain sequence note. The label retains the original text. */
+  wrappedLabel?: string;
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
   motionOffset?: { x: number; y: number };
   motionClip?: MotionClip;
@@ -405,12 +425,25 @@ export interface Text {
   labelOpacity?: number;
 }
 
+export type SequenceNumberStyle = "paired" | "inline" | "filled" | "tinted";
+
 export interface Connection extends Text {
+  /** Label with layout-only line breaks. The original text remains in label. */
+  wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
-  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  /** Display ordinal in or after a numbered branch, such as "2b". Defaults to sequenceNumber. */
+  sequenceNumberText?: string;
+  /** Numbering style for this message. Older diagrams without a style use inline numbers. */
+  sequenceNumberStyle?: SequenceNumberStyle;
+  /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
+  /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
+  sequenceEndpointSide?: "top" | "bottom" | "split";
+  sequenceLabelOffsetY?: number;
   sequenceRole?: "message" | "lifeline" | "divider";
+  /** The message ends in transit. The intended recipient is still addressable. */
+  sequenceLost?: boolean;
   motionClip?: MotionClip;
   motionLabel?: Point & { opacity: number };
   /** Free end of a partially drawn polyline connection. */
@@ -418,6 +451,10 @@ export interface Connection extends Text {
   motionDashOffset?: number;
   id: string;
   classes?: string[];
+  /** When true, src is a connection ID on this board. */
+  srcIsConnection?: boolean;
+  /** When true, dst is a connection ID on this board. */
+  dstIsConnection?: boolean;
   src: string;
   srcArrow: Arrowhead;
   srcLabel?: Text;
@@ -561,6 +598,10 @@ export interface ObjectReference {
 export interface GraphObject {
   id: string;
   id_val: string;
+  /** Implicit create or delete endpoint on a v2 sequence timeline. */
+  sequenceBoundary?: boolean;
+  /** Dock the activation's tooltip and link icons to the left. */
+  sequenceAppendixLeft?: boolean;
   references?: ObjectReference[];
   box?: {
     TopLeft?: { x: number; y: number } | null;
@@ -582,8 +623,14 @@ export interface GraphObject {
 export interface Edge {
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
-  /** Width reserved for the ordinal beside a rich label, in pixels. */
+  /** Display ordinal in or after a numbered branch, such as "2b". Defaults to sequenceNumber. */
+  sequenceNumberText?: string;
+  sequenceNumberStyle?: SequenceNumberStyle;
+  /** Width of a number badge or separate rich-label ordinal, including its gap, in pixels. */
   sequenceNumberWidth?: number;
+  /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
+  sequenceEndpointSide?: "top" | "bottom" | "split";
+  sequenceLabelOffsetY?: number;
   iconShape?: Scalar;
   index: number /* int */;
   srcTableColumnIndex?: number /* int */;
@@ -605,7 +652,15 @@ export interface Edge {
 }
 
 export interface Attributes {
-  sequence?: { numbered?: boolean; mirrored?: boolean; branched?: boolean };
+  /** Declared port options including defaults. An automatically placed port retains "auto". */
+  port?: { side: PortSide; marker: PortMarker };
+  sequence?: {
+    numbered?: boolean;
+    /** Selected message numbering style. Defaults to paired and is omitted when disabled. */
+    numberStyle?: SequenceNumberStyle;
+    mirrored?: boolean;
+    branched?: boolean;
+  };
   sequenceOrder?: number[];
   sequenceDeclarationIndex?: number;
   label: Scalar;

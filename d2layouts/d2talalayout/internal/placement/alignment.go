@@ -13,6 +13,27 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+// Alignment only moves boxes. Tree membership, fixed nodes and the
+// endpoint excluded from each directed walk are the same on every pass.
+// Keep both groups separately because the two walks can overlap.
+type alignmentGroups [][2][]*layoutgraph.Node
+
+func (groups *alignmentGroups) connected(g *layoutgraph.Graph, index, side int, start *layoutgraph.Node, excluded []*layoutgraph.Node) []*layoutgraph.Node {
+	// Bound the retained groups on dense graphs.
+	const maxEdges = 64
+	if groups == nil || index >= maxEdges || len(g.Nodes) > 512 {
+		return start.ConnectedNodeSet(excluded, g)
+	}
+	if *groups == nil {
+		*groups = make(alignmentGroups, min(maxEdges, len(g.Edges)))
+	}
+	edge := &(*groups)[index]
+	if edge[side] == nil {
+		edge[side] = start.ConnectedNodeSet(excluded, g)
+	}
+	return edge[side]
+}
+
 // alignAxes tries to align connected nodes that currently differ on both axes.
 // Below, a and b can be lined up. If b has more connections, consider its subgraph.
 // .
@@ -26,7 +47,7 @@ import (
 // .     │           │     │       │     │
 // .     └───────────►  b  ├───────►     │
 // .                 └─────┘       └─────┘
-func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Transaction) (bool, error) {
+func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Transaction, groups *alignmentGroups) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -70,7 +91,7 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 		}
 	}
 
-	for _, e := range g.Edges {
+	for i, e := range g.Edges {
 		if _, is := isTreeEdge[e]; is {
 			continue
 		}
@@ -101,7 +122,7 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 		// Try to move e.From
 		{
 			excluded[len(excluded)-1] = e.To
-			connectedNodes := e.From.ConnectedNodeSet(excluded, g)
+			connectedNodes := groups.connected(g, i, 0, e.From, excluded)
 			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, connectedNodes, edgeAbductions, xDiff, yDiff)
 			if err != nil {
 				return false, err
@@ -122,7 +143,7 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 		// Try to move e.To
 		{
 			excluded[len(excluded)-1] = e.From
-			connectedNodes := e.To.ConnectedNodeSet(excluded, g)
+			connectedNodes := groups.connected(g, i, 1, e.To, excluded)
 			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, connectedNodes, edgeAbductions, -xDiff, -yDiff)
 			if err != nil {
 				return false, err
@@ -753,11 +774,12 @@ func tryMove(ctx context.Context, txn *layoutgraph.Transaction, g *layoutgraph.G
 				bestEdgeLength = edgeLength
 				bestAttempt = *attempt
 			}
+			// Commit rolls back its own rejected candidates.
+			txn.Rollback()
 		} else if !layoutgraph.IsCandidateRejection(err) {
 			return 0, 0, 0, err
 		}
 		txn.Clear()
-		txn.Rollback()
 	}
 
 	return bestEdgeLength, bestAttempt.X, bestAttempt.Y, nil

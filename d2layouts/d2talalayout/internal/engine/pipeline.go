@@ -15,6 +15,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/packing"
@@ -130,6 +131,8 @@ func routingCostsBitEqual(a, b layoutgraph.RoutingCostState) bool {
 
 // LayoutOptions configures one deterministic layout attempt.
 type LayoutOptions struct {
+	// CheckPlacement may stop an initial seed after the first alignment.
+	CheckPlacement           func(context.Context, *layoutgraph.Graph) error
 	PortLengths              map[layoutgraph.EntityID]float64
 	PrescaleCaps             map[layoutgraph.EntityID]placement.AxisPrescale
 	Seed                     int64
@@ -141,8 +144,9 @@ type LayoutOptions struct {
 	skipDirectedSplitJoins   bool
 	// PreGapCheckpoint, when non-nil, captures the exact pipeline state before
 	// GapNormalization whenever KeepPreGap is nil or returns true after
-	// GapNormalization completes.
-	PreGapCheckpoint **PreGapCheckpoint
+	// GapNormalization completes. A nil value resets the caller before
+	// each attempt, including a retry without directed split / joins.
+	PreGapCheckpoint func(*PreGapCheckpoint)
 	KeepPreGap       func() bool
 }
 
@@ -194,7 +198,7 @@ type pipeline struct {
 	prescaleCaps        map[layoutgraph.EntityID]placement.AxisPrescale
 	preGapSource        *layoutgraph.Graph
 	preGapOptions       LayoutOptions
-	preGapOut           **PreGapCheckpoint
+	preGapOut           func(*PreGapCheckpoint)
 	keepPreGap          func() bool
 }
 
@@ -265,8 +269,8 @@ func newPipeline(graph *layoutgraph.Graph, randSeed int64, storeSnapshots bool) 
 	return &pipeline{
 		graph:              graph,
 		seed:               randSeed,
-		hierarchyPlacement: hierarchy.Placement{Random: rand.New(rand.NewSource(randSeed))},
-		random:             rand.New(rand.NewSource(randSeed)),
+		hierarchyPlacement: hierarchy.Placement{Random: lazyrand.New(randSeed)},
+		random:             lazyrand.New(randSeed),
 		storeSnapshots:     storeSnapshots,
 		alignAxesNeeded:    true,
 	}
@@ -320,7 +324,15 @@ func (p *pipeline) gapNormalizationStage(ctx context.Context) error {
 }
 
 func (p *pipeline) nodePlacementStage(ctx context.Context) error {
-	return placement.Place(ctx, p.graph, p.seed)
+	if err := placement.Place(ctx, p.graph, p.seed); err != nil {
+		return err
+	}
+	// A split/join may still overflow later and retry with another
+	// placement. Let that attempt reach its usual extent checks.
+	if !p.hierarchyDiscovery.UsedDirectedSplitJoin && placement.UnchangedHerdTrial(ctx) {
+		return fmt.Errorf("unchanged herd placement")
+	}
+	return nil
 }
 
 func (p *pipeline) optimizeClustersStage(ctx context.Context) error {
@@ -420,6 +432,7 @@ func (p *pipeline) runGraphRouting(ctx context.Context, workLimit *uint64) (err 
 		RoutesPreviouslyCompleted: p.edgeRoutingComplete,
 		Observer:                  p.routeObserver(ctx),
 		CompletionObserver:        p,
+		RecycleOVG:                !p.storeSnapshots,
 	}
 	var routingComplete bool
 	if workLimit == nil {
@@ -565,6 +578,12 @@ func (p *pipeline) runStagesFrom(ctx context.Context, startStage int, resumeChec
 			// pre-routing BinPack or the new route search.
 			p.resetFullLayoutRouteState()
 		}
+		if stageIndex == gapNormalizationStageIndex && p.preGapOptions.CheckPlacement != nil {
+			if err := p.preGapOptions.CheckPlacement(ctx, p.graph); err != nil {
+				return err
+			}
+			p.preGapOptions.CheckPlacement = nil
+		}
 		if stageIndex == gapNormalizationStageIndex && p.preGapOut != nil && p.stages == nil {
 			if cloned, cloneErr := layoutgraph.ClonePipelineState(ctx, p.graph); cloneErr == nil {
 				pendingPreGap = &PreGapCheckpoint{
@@ -604,11 +623,13 @@ func (p *pipeline) runStagesFrom(ctx context.Context, startStage int, resumeChec
 		if stageIndex == gapNormalizationStageIndex {
 			if pendingPreGap != nil {
 				if p.keepPreGap == nil || p.keepPreGap() {
+					pendingPreGap.options.PreGapCheckpoint = nil
+					pendingPreGap.options.KeepPreGap = nil
 					pendingPreGap.postGapBoxes = captureGraphBoxesBits(p.graph)
 					pendingPreGap.postGapAlignAxesNeeded = p.alignAxesNeeded
 					pendingPreGap.postGapCellSizeBits = math.Float64bits(p.graph.CellSize)
 					pendingPreGap.postGapRoutingCosts = p.graph.RoutingCosts()
-					*p.preGapOut = pendingPreGap
+					p.preGapOut(pendingPreGap)
 				}
 				pendingPreGap = nil
 			}
@@ -627,12 +648,12 @@ func (p *pipeline) runStagesFrom(ctx context.Context, startStage int, resumeChec
 
 var errPreGapIdentical = fmt.Errorf("pre-gap checkpoint unchanged after GapNormalization")
 
-// ResumeFromPreGap resumes a layout from a PreGapCheckpoint captured right
+// Resume resumes a layout from a PreGapCheckpoint captured right
 // before GapNormalization. It consumes cp.graph. If GapNormalization leaves
 // every node box, cell size, routing cost, and alignAxesNeeded flag bit-for-bit
 // identical to the ordinary pass, it returns (nil, true, nil) so the caller can
 // skip stages 12..36 completely.
-func ResumeFromPreGap(ctx context.Context, cp *PreGapCheckpoint) (*layoutgraph.Graph, bool, error) {
+func (cp *PreGapCheckpoint) Resume(ctx context.Context) (*layoutgraph.Graph, bool, error) {
 	if ctx == nil {
 		return nil, false, fmt.Errorf("TALA Autolayout requires a context")
 	}
@@ -674,8 +695,6 @@ func ResumeFromPreGap(ctx context.Context, cp *PreGapCheckpoint) (*layoutgraph.G
 		if p.retrySplitJoin && !cp.options.skipDirectedSplitJoins && !cp.options.CompactHierarchySpacing && cp.source != nil {
 			retryOpts := cp.options
 			retryOpts.skipDirectedSplitJoins = true
-			retryOpts.PreGapCheckpoint = nil
-			retryOpts.KeepPreGap = nil
 			g, retryErr := Layout(ctx, cp.source, retryOpts)
 			return g, false, retryErr
 		}
@@ -717,12 +736,13 @@ func Layout(ctx context.Context, graph *layoutgraph.Graph, options LayoutOptions
 			return nil, err
 		}
 		if options.PreGapCheckpoint != nil {
-			*options.PreGapCheckpoint = nil
+			options.PreGapCheckpoint(nil)
 		}
 		attempt, err := runLayoutWithSource(ctx, workspace, graph, options, pipelineInstrumentation{}, false)
 		if err != nil {
 			if attempt != nil && attempt.retrySplitJoin && !options.skipDirectedSplitJoins && !options.CompactHierarchySpacing {
 				options.skipDirectedSplitJoins = true
+				options.CheckPlacement = nil
 				continue
 			}
 			return nil, err

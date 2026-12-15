@@ -1,6 +1,7 @@
 // Completion implements lsp autocomplete features
 // Currently handles:
 // - Complete dot and inside maps for reserved keyword holders (style, labels, etc)
+// - Complete ports after a dotted owner path
 // - Complete discrete values for keywords like shape
 // - Complete suggestions for formats for keywords like opacity
 package d2lsp
@@ -48,7 +49,19 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 
 	ast, err := d2parser.Parse("", strings.NewReader(text), parseOpts)
 	if err != nil {
-		ast, _ = d2parser.Parse("", strings.NewReader(getTextUntilPosition(text, line, column, utf16Pos)), parseOpts)
+		prefix := getTextUntilPosition(text, line, column, utf16Pos)
+		// A dangling dot is a parse error. Keep the full AST for port
+		// declarations that may appear below the connection.
+		if ast != nil {
+			if items := portCompletions(ast, line, column); len(items) > 0 {
+				return items, nil
+			}
+		}
+		ast, _ = d2parser.Parse("", strings.NewReader(prefix), parseOpts)
+	} else if ast != nil {
+		if items := portCompletions(ast, line, column); len(items) > 0 {
+			return items, nil
+		}
 	}
 
 	keyword := completionScope{root: ast}.keywordContext(text, ast, line, column, utf16Pos)
@@ -71,7 +84,7 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 		return []CompletionItem{{Label: "(color name or hex code)", Kind: KeywordCompletion, Detail: `e.g. blue or "#ff0000"`}}, nil
 	case "style", "style.":
 		return getStyleCompletions(), nil
-	case "shape", "shape:", "sequence-lane.shape:", "sequence-actor-group.shape:", "sequence-frame.shape:", "sequence-item.shape:":
+	case "shape", "shape:", "child.shape:", "sequence-lane.shape:", "sequence-actor-group.shape:", "sequence-frame.shape:", "sequence-item.shape:":
 		return getShapeCompletions(keyword), nil
 	case "shadow", "3d", "multiple", "animated", "bold", "italic", "underline", "filled", "double-border",
 		"shadow:", "3d:", "multiple:", "animated:", "bold:", "italic:", "underline:", "filled:", "double-border:",
@@ -412,8 +425,13 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
 	shapePath := d2ast.MakeKeyPath([]string{"shape"}).Path
 	context := "shape:"
+	boardRoot := 0
+	legacySequence := false
 	for i := 0; i < len(owner); i++ {
 		part := owner[i].Unbox()
+		if _, board := d2ast.BoardKeywords[d2ast.Keyword(part)]; board && i == boardRoot {
+			boardRoot += 2 // the board keyword and board name
+		}
 		if part.IsUnquoted() && part.ScalarString() == "annotation" {
 			return "annotation.shape:"
 		}
@@ -429,6 +447,10 @@ func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
 		case name == d2target.ShapeSequenceDiagramV2:
 			context = "sequence-lane.shape:"
 		case context == "shape:":
+			legacySequence = legacySequence || name == d2target.ShapeSequenceDiagram
+			if i == len(owner)-1 && i > boardRoot && !legacySequence && d2target.CanHavePorts(name) {
+				return "child.shape:"
+			}
 			continue
 		case name == d2target.ShapeSequenceDiagramActorGroup:
 			context = "sequence-actor-group.shape:"
@@ -524,15 +546,18 @@ func declaredShape(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
 		if !k.Key.Last().Unbox().IsUnquoted() {
 			continue
 		}
-		shape := k.Primary.Unbox()
-		if shape == nil {
-			shape = k.Value.ScalarBox().Unbox()
-		}
-		if shape != nil {
+		if shape := shapeScalar(k); shape != nil {
 			return shape
 		}
 	}
 	return nil
+}
+
+func shapeScalar(k *d2ast.Key) d2ast.Scalar {
+	if primary := k.Primary.Unbox(); primary != nil {
+		return primary
+	}
+	return k.Value.ScalarBox().Unbox()
 }
 
 // AnnotationStylePath tracks annotation color keys across dotted and nested maps.
@@ -631,6 +656,10 @@ func getShapeCompletions(context string) []CompletionItem {
 	items := make([]CompletionItem, 0, len(d2target.Shapes))
 	for _, shape := range d2target.Shapes {
 		switch shape {
+		case d2target.ShapePort:
+			if context != "child.shape:" {
+				continue
+			}
 		case d2target.ShapeSequenceDiagramActor:
 			if context != "sequence-item.shape:" {
 				continue
@@ -654,8 +683,11 @@ func getShapeCompletions(context string) []CompletionItem {
 			Detail:     "shape",
 			InsertText: shape,
 		}
-		if shape == d2target.ShapeSequenceDiagram {
+		switch shape {
+		case d2target.ShapeSequenceDiagram:
 			item.Detail = "Deprecated legacy sequence diagram. Use sequence-diagram for new diagrams."
+		case d2target.ShapePort:
+			item.Detail = "Named connection point on the parent border. Set shape.side and shape.marker."
 		}
 		items = append(items, item)
 	}

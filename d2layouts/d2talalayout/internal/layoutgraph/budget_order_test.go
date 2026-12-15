@@ -117,6 +117,11 @@ func TestContainerCheckOrder(t *testing.T) {
 		require.Same(t, containers[1], order[2], fmt.Sprintf("round %d", round))
 		require.Same(t, containers[3], order[3])
 	}
+	// A stable topology can still have multiple copies of an entity.
+	txn.memo = &containerMemo{}
+	require.Same(t, containers[1], txn.containerCheckOrder()[2])
+	containers[1].TopLeft.X = 400
+	require.Same(t, containers[3], txn.containerCheckOrder()[2])
 }
 
 // TestExistingOverlapRegressionStepsDoNotDependOnMapOrder: a commit that

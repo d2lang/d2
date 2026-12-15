@@ -285,9 +285,11 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 			return err
 		}
 	} else {
+		var verify func()
 		var probe *KeywordOrderProbe
 		var initialOrder hierarchyOrderSnapshot
 		if keyword {
+			verify = beginOrderCheck(ctx, byLevel)
 			if probe = keywordOrderProbe(ctx); probe != nil {
 				initialOrder = snapshotHierarchyOrder(byLevel)
 			}
@@ -307,6 +309,9 @@ func (p Placement) placeNodesInHierarchy(ctx context.Context, g *layoutgraph.Gra
 				return err
 			}
 			probe.CanDiffer = fewer
+		}
+		if verify != nil {
+			verify()
 		}
 	}
 	if err := p.placeAndAlignLevels(ctx, g, byLevel); err != nil {
@@ -825,7 +830,7 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 					rightOver = math.Max(rightOver, math.Ceil(pn.graphNode.LoopOffsets[geo.Right]))
 				}
 				if j > 0 && leftOver > 0 {
-					pn.graphNode.MoveWithChildren(leftOver, 0)
+					translatePlacementNode(pn, leftOver, 0)
 					xOffset += leftOver
 				}
 				levelHeight = math.Max(levelHeight, pn.graphNode.Height)
@@ -840,10 +845,19 @@ func (p Placement) placeNodesByLevel(g *layoutgraph.Graph, byLevel map[int][]*pl
 		// move to center
 		center := layoutgraph.Nodes(nodes).Center()
 		center.Y = math.Ceil(center.Y)
-		for _, node := range nodes {
-			yDiff := math.Ceil(center.Y - node.Center().Y)
-			node.Translate(0, yDiff)
+		for _, pn := range byLevel[i] {
+			yDiff := math.Ceil(center.Y - pn.graphNode.Center().Y)
+			translatePlacementNode(pn, 0, yDiff)
 		}
+	}
+}
+
+func translatePlacementNode(pn *placementNode, dx, dy float64) {
+	if pn.graphNode != nil && pn.graphNode.TopLeft != nil {
+		pn.graphNode.Translate(dx, dy)
+	}
+	for _, child := range pn.children {
+		translatePlacementNode(child, dx, dy)
 	}
 }
 
@@ -931,6 +945,7 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 	nextLevelEdges := 0
 	labeledEdges := 0
 	maxLabelSize := 0.
+	junctionGap := 0.
 	maxFan := 0
 	var outCounts, inCounts map[*layoutgraph.Node]int
 	if p.DirectedMode {
@@ -942,13 +957,15 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 			return
 		}
 		for _, edge := range node.graphNode.Edges {
-			if edge.Label == nil && !p.CompactSpacing && !p.DirectedMode {
+			if edge.Label == nil && !p.CompactSpacing && !p.DirectedMode && edge.JunctionSpan == 0 {
 				continue
 			}
 			adjacent := node.graphNode.Adjacent(edge)
 			if adjacent.Hierarchy == nil || adjacent.HierarchyLevel() != node.level+1 {
 				continue
 			}
+			// The placement pass adds port clearance at both ends.
+			junctionGap = max(junctionGap, float64(edge.JunctionSpan)-2*layoutgraph.MinPortClearance)
 			if p.DirectedMode {
 				outCounts[node.graphNode]++
 				inCounts[adjacent]++
@@ -990,9 +1007,10 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 		nestedTracks := (maxFan + 1) / 2
 		fanDistance = math.Min(parentSpacing, float64(nestedTracks)*24.0)
 	}
+	fanDistance = max(fanDistance, junctionGap)
 	// Parallel edges share a crossing segment, but still need separate routing lanes.
 	if p.CompactSpacing && len(segments) == 1 && nextLevelEdges == 1 && maxLabelSize == 0 {
-		return layoutgraph.ConnectedNodeGap - 2*layoutgraph.MinPortClearance
+		return max(junctionGap, layoutgraph.ConnectedNodeGap-2*layoutgraph.MinPortClearance)
 	}
 	// In a planar, unlabeled strip, disjoint transverse runs can use the
 	// same channel. Estimate the simultaneous demand on each boundary

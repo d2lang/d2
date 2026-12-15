@@ -11,8 +11,8 @@ The runtime is divided by concrete layout-engine responsibilities:
 
 1. `d2talalayout` validates options and translates a D2 graph into TALA's graph
    representation.
-2. Each seed runs the ordered TALA placement, routing, and labeling stages on
-   an independent graph clone.
+2. Each seed starts placement on an independent graph clone. Candidates
+   that pass the early comparison continue through routing and labeling.
 3. Completed graphs are validated and scored. The adapter applies the selected
    graph's geometry and routes to the original D2 graph.
 4. `nodeshape` owns TALA's shape-specific port and label-position policy on top
@@ -151,6 +151,17 @@ nontransitive and allow completion order to affect selection.
 The number of requested seeds and the number executed concurrently are
 separate policies. The public adapter coordinates attempts locally, while one
 internal engine run always represents one seed.
+
+For eligible orthogonal layouts the first two configured seeds run to
+completion. After the first alignment, a later seed compares its straight
+line crossings, distances between boxes and possible bends with the same
+measurements from those two placements. It can stop before gap normalization
+only when the estimates show a clear disadvantage and both completed
+reference drawings confirm a lead. A failed reference, an ambiguous preview
+or a reference with a shape or text conflict keeps the candidate in play.
+This is a heuristic. A skipped seed cannot win the later comparison or be
+chosen for a second placement. The reference pair is fixed by configuration
+order, so a single worker and a parallel search use the same evidence.
 
 Hierarchy ranking is deterministic and does not consume the placement random
 stream. `hierarchy/rank_graph.go` validates and indexes a connected simple DAG,
@@ -439,6 +450,55 @@ that do, the one with the smaller penalty wins, and with equal penalties the
 one that keeps more parts lined up as packing lined them up, even if larger.
 The comparisons have a work limit, past which the selection stands. Parts
 inside a container are not moved.
+
+## Connections to connections
+
+TALA receives the authored board before port projection. A junction keeps a
+reference to an unsplit host edge. The port router provides the painted path,
+candidate attachment points and obstacle routing for each placement.
+
+On whole boards with at most 80 objects and 128 edges, excluding grids and
+sequences, TALA checks for two direct placements before running the general
+solver. Both require a flat board without pinned objects.
+
+* For parallel paths, rank the **gaps** between successive nodes. Ranks
+  increase along each path. A bridge gives its two host gaps the same rank.
+  Pull each path's unconnected prefix up to its first bridge. This leaves
+  room for extra steps on other paths. Measure the boxes, captions and
+  arrowheads before placing the nodes. Offset adjacent bridges that use
+  the same host so their junction markers remain distinct. Conflicting
+  ranks, forks, cycles and repeated bridges in a gap use ordinary routing.
+* On a single path, a long row of independent tools can use both sides of
+  the wire. Separate balanced groups of writers and readers, or alternate
+  sides for six or more tools going one way. The staggered row must shorten
+  the space reserved for the attachments by at least a fifth, including
+  caption and end clearance. When a single row has a tap under its host
+  caption, slide the caption into the nearest gap that fits it.
+
+The router projects the proposed taps onto the painted paths. Keep a
+direct placement only if the completed drawing has no bends, crossings,
+collisions or crowded junctions. Otherwise restore the original board.
+
+When the longest straight runs on two wires are parallel, TALA can move
+both taps together without moving the nodes. Intersect the usable spans,
+subtract the space occupied by obstacles, and choose a clear interval near
+the preferred taps. The other runs of each wire remain obstacles. This also
+works with fixed positions and named ports. Limit this search to boards
+without containers and at most 24 branches. Guided attempts test only
+straight segments. If a tap is unavailable, a segment is blocked, or the
+clearance checks fail, retry with the ordinary site search and router.
+
+In the general solver, a bridge between A → B and C → D can benefit from
+ranking A before D and C before B. These constraints exist only in a trial
+rank problem. Cycles discard the preferences. For tools on a single line,
+the spacing pass reserves their measured widths or heights along the real
+host. A simple chain with independent tools can use this directed placement
+even for larger fans.
+
+Within the same board limits, a detour can trigger a second placement.
+With up to 24 branches, TALA can also route the most bent branch first.
+Compare finished routes and captions, rejecting increases in collisions,
+crossings or crowded junctions. The ordinary placement wins ties.
 
 ## Compatibility
 

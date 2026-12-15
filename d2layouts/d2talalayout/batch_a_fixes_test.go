@@ -31,7 +31,7 @@ func TestRefineSpacingAndClearPartLabelsRefreshCachedMetrics(t *testing.T) {
 	}
 	// Inject bogus stale cached metrics onto base.
 	base.metrics = quality.Metrics{NodeOverlaps: 77}
-	base.hasMetrics = true
+	base.flags |= seedHasMetrics
 
 	// Spacing pass tightens b closer to a, strictly reducing area and route length.
 	tighten := func(_ context.Context, trial *layoutgraph.Graph) (bool, error) {
@@ -46,8 +46,8 @@ func TestRefineSpacingAndClearPartLabelsRefreshCachedMetrics(t *testing.T) {
 	if got.graph == base.graph {
 		t.Fatalf("expected refineSpacing to accept tightening pass")
 	}
-	if !got.hasMetrics || got.metrics.NodeOverlaps != 0 {
-		t.Fatalf("refineSpacing kept stale cached metrics: hasMetrics=%v metrics=%+v", got.hasMetrics, got.metrics)
+	if !got.has(seedHasMetrics) || got.metrics.NodeOverlaps != 0 {
+		t.Fatalf("refineSpacing kept stale cached metrics: hasMetrics=%v metrics=%+v", got.has(seedHasMetrics), got.metrics)
 	}
 
 	// 2. clearPartLabels must copy evaluated.metrics/hasMetrics when separating
@@ -80,7 +80,7 @@ func TestRefineSpacingAndClearPartLabelsRefreshCachedMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	pBase.metrics = quality.Metrics{TextOcclusions: 88}
-	pBase.hasMetrics = true
+	pBase.flags |= seedHasMetrics
 
 	sep, err := clearPartLabels(t.Context(), pInput, pBase, maxPartLabelWork)
 	if err != nil {
@@ -89,7 +89,7 @@ func TestRefineSpacingAndClearPartLabelsRefreshCachedMetrics(t *testing.T) {
 	if sep.graph == pBase.graph {
 		t.Fatalf("expected clearPartLabels to separate colliding root part label")
 	}
-	if !sep.hasMetrics || sep.metrics.TextOcclusions == 88 {
-		t.Fatalf("clearPartLabels kept stale cached metrics: hasMetrics=%v metrics=%+v", sep.hasMetrics, sep.metrics)
+	if !sep.has(seedHasMetrics) || sep.metrics.TextOcclusions == 88 {
+		t.Fatalf("clearPartLabels kept stale cached metrics: hasMetrics=%v metrics=%+v", sep.has(seedHasMetrics), sep.metrics)
 	}
 }

@@ -83,6 +83,11 @@ func TestGetCompletionItems(t *testing.T) {
 			line: 1, column: len("  branched: "), want: getBooleanCompletions(),
 		},
 		{
+			name: "edge-group numbering is a boolean",
+			text: "result.shape: edge-group\nresult.shape.numbered: ",
+			line: 1, column: len("result.shape.numbered: "), want: getBooleanCompletions(),
+		},
+		{
 			name: "edge-group dotted option",
 			text: "result.shape: edge-group\nresult.shape.",
 			line: 1, column: len("result.shape."), want: getShapeOptionCompletions("edge-group"),
@@ -104,10 +109,10 @@ func TestGetCompletionItems(t *testing.T) {
 			want: getShapeOptionCompletions("sequence-diagram"),
 		},
 		{
-			name: "sequence option boolean",
+			name: "sequence numbering styles",
 			text: "shape: sequence-diagram {\n  numbered: \n}",
 			line: 1, column: len("  numbered: "),
-			want: getBooleanCompletions(),
+			want: getShapeOptionValues(&d2target.ShapeOptionValues{Type: "message numbering", Allowed: []string{"paired", "inline", "filled", "tinted", "true", "false"}}),
 		},
 		{
 			name: "dotted sequence option",
@@ -207,7 +212,7 @@ func TestGetCompletionItems(t *testing.T) {
 `,
 			line:   2,
 			column: 10,
-			want:   getShapeCompletions("shape:"),
+			want:   getShapeCompletions("child.shape:"),
 		},
 		{
 			name: "nested style map suggestions",

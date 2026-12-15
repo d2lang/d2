@@ -60,7 +60,7 @@ func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2tar
 	return shafts
 }
 
-func connectionPath(c d2target.Connection, d string, theme *d2themes.Theme) *svgtheme.ThemableElement {
+func connectionPath(c *d2target.Connection, d string, theme *d2themes.Theme) *svgtheme.ThemableElement {
 	el := svgtheme.NewThemableElement("path", theme)
 	el.D = d
 	el.Fill = color.None
@@ -73,7 +73,7 @@ func connectionPath(c d2target.Connection, d string, theme *d2themes.Theme) *svg
 	return el
 }
 
-func drawSharedShaft(writer *objectWriter, c d2target.Connection, commands []d2target.ConnectionPathCommand, theme *d2themes.Theme) {
+func drawSharedShaft(writer *objectWriter, c *d2target.Connection, commands []d2target.ConnectionPathCommand, theme *d2themes.Theme) {
 	// Preserve the authored parent classes and the standard stroke caps and
 	// joins. Only the original interactive edges are exposed as path.connection.
 	if len(c.Classes) != 0 {

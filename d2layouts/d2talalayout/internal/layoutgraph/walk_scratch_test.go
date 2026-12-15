@@ -118,9 +118,16 @@ func TestDescendantWalkScratchMatchesReference(t *testing.T) {
 				require.Equal(t, len(want), len(got))
 				require.True(t, slices.Equal(want, got))
 				require.Equal(t, wantUnits, walkGuard.Used())
-				var moved []*Node
-				g.forEachDescendant(start, true, func(n *Node) { moved = append(moved, n) })
-				require.True(t, slices.Equal(want, moved))
+				require.True(t, slices.Equal(want, g.allDescendantNodes(start, true)))
+				g.translateDescendants(start, 0.25, -0.5)
+				for _, n := range want {
+					n.translate(-0.25, 0.5)
+				}
+				for index, n := range all {
+					if n.TopLeft.X != float64(index*20) || n.TopLeft.Y != 0 {
+						t.Fatalf("unexpected translation of node %d from start %p", index, start)
+					}
+				}
 				if start != nil {
 					generation := txn.beginMarks()
 					units := txn.walkDescendants(start, generation)
@@ -166,4 +173,18 @@ func TestFixedBoundsValuesMatchesFixedBounds(t *testing.T) {
 		require.Equal(t, *wantTL, gotTL, "seed %d", seed)
 		require.Equal(t, *wantBR, gotBR, "seed %d", seed)
 	}
+}
+
+func TestLeafWalkStillFinishesGuard(t *testing.T) {
+	g := NewGraph()
+	leaf := g.AddNode(NewNode(1, 1, 1))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	guard, err := limits.NewWorkGuard(ctx, "leaf walk", 10)
+	require.NoError(t, err)
+	cancel()
+	got, err := g.allDescendantNodesGuarded(leaf, true, guard)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, got)
+	require.Zero(t, guard.Used())
 }

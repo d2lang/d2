@@ -32,6 +32,9 @@ func (c *Connection) MovingIconFootprint() MovingIconFootprint {
 	return c.iconFootprint()
 }
 
+// Share the icon shape switch across layout, measurement and rendering.
+//
+//go:noinline
 func (c *Connection) iconFootprint() MovingIconFootprint {
 	if c.Icon != nil {
 		return movingImage
@@ -65,7 +68,63 @@ func (icon MovingIconFootprint) size() int {
 // for painting. Inline captions retain their intentional gap in the connection.
 // A layout work guard can stop the measurement by returning false from charge.
 func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, fraction, width, height float64, charge func(int64) bool) *geo.Point {
-	topLeft, segment := pos.GetPointOnRoute(c.Route, c.StrokeWidth, fraction, width, height)
+	fixedIcon := c.HasStaticIcon() && c.HasLabel()
+	if fixedIcon && c.SequenceRole == "message" && len(c.Route) == 4 && (pos == label.UnlockedTop || pos == label.UnlockedBottom) {
+		// A self-call anchors the icon and text together on the selected
+		// horizontal leg. Follow the route normal even for a reversed loop.
+		size := float64(c.IconSize())
+		inset := size + CONNECTION_ICON_LABEL_GAP
+		at, _ := pos.GetPointOnRoute(c.Route, c.StrokeWidth, fraction, width+inset, max(height, size))
+		at.X += inset
+		at.Y += max(0, size-height) / 2
+		return at
+	}
+	var topLeft *geo.Point
+	var segment int
+	// A slanted message has exactly one segment. Its outside caption
+	// uses the normal distance to the nearest corner. Computing a
+	// generic route label first would only discard that position.
+	// A full-size image can be taller than the caption, even on a flat wire.
+	if !pos.IsOnEdge() && c.isInterLaneMessage() && (fixedIcon || c.Route[0].Y != c.Route[1].Y) {
+		switch pos {
+		case label.OutsideTopLeft, label.OutsideBottomLeft:
+			fraction = label.LEFT_LABEL_POSITION
+		case label.OutsideTopCenter, label.OutsideBottomCenter:
+			fraction = label.CENTER_LABEL_POSITION
+		case label.OutsideTopRight, label.OutsideBottomRight:
+			fraction = label.RIGHT_LABEL_POSITION
+		case label.UnlockedTop, label.UnlockedBottom:
+			// Keep the caller's fraction.
+		default:
+			return nil
+		}
+		x := c.Route[0].X + fraction*(c.Route[1].X-c.Route[0].X)
+		bottom := pos == label.OutsideBottomLeft || pos == label.OutsideBottomCenter || pos == label.OutsideBottomRight || pos == label.UnlockedBottom
+		gap := label.PADDING + c.StrokeWidth/2
+		topLeft = c.slantCaption(x, width, height, gap, bottom)
+		if fixedIcon {
+			// The fixed icon sits to the left of the text. Keep their centers
+			// aligned while clearing whichever corner is closer to the wire.
+			size := float64(c.IconSize())
+			iconX := topLeft.X - CONNECTION_ICON_LABEL_GAP - size/2
+			iconTop := c.slantCaption(iconX, size, size, gap, bottom)
+			y := iconTop.Y + (size-height)/2
+			if bottom == (c.Route[1].X > c.Route[0].X) {
+				topLeft.Y = max(topLeft.Y, y)
+			} else {
+				topLeft.Y = min(topLeft.Y, y)
+			}
+		}
+	} else {
+		topLeft, segment = pos.GetPointOnRoute(c.Route, c.StrokeWidth, fraction, width, height)
+		// An inline caption between two immediate turns may be shifted
+		// horizontally to accommodate an icon. Keep the pair at the same
+		// time on the wire and clear a flat reply leaving its lower tip.
+		if topLeft != nil && pos == label.UnlockedMiddle && c.IsSlantedMessage() && c.HasLabel() {
+			a, b := c.Route[0], c.Route[1]
+			topLeft.Y = min((a.Y+b.Y-height)/2, max(a.Y, b.Y)-height-label.PADDING)
+		}
+	}
 	if icon == noMovingIcon || topLeft == nil || pos.IsOnEdge() || segment < 0 {
 		return topLeft
 	}
@@ -207,7 +266,7 @@ func firstIconClearance(path []geo.Point, center, direction geo.Point, extent fu
 		if charge != nil && !charge(int64(len(later))*int64(bits.Len(uint(len(later))))) {
 			return 0, false
 		}
-		xsort.Func(later, func(a, b interval) int { return cmp.Compare(a.start, b.start) })
+		xsort.SharedFunc(later, func(a, b interval) int { return cmp.Compare(a.start, b.start) })
 		for _, blocked := range later {
 			if blocked.start > shift {
 				break

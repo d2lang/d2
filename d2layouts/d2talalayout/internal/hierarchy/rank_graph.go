@@ -106,7 +106,7 @@ func newRankProblem(g *layoutgraph.Graph, guard *limits.OptimizationWorkGuard) (
 	if err := guard.AddSort(len(edges)); err != nil {
 		return nil, err
 	}
-	xsort.Func(edges, func(a, b indexedEdge) int {
+	xsort.SharedFunc(edges, func(a, b indexedEdge) int {
 		if order := cmp.Compare(a.from, b.from); order != 0 {
 			return order
 		}
@@ -206,6 +206,8 @@ func newRankProblem(g *layoutgraph.Graph, guard *limits.OptimizationWorkGuard) (
 	return &rankProblem{nodeCount: len(nodes), nodes: nodes, edges: problemEdges, outgoingStart: outgoingStart, pivotOrder: pivotOrder}, nil
 }
 
+var errRankCycle = errors.New("input graph contains a directed cycle")
+
 func (problem *rankProblem) longestPathLevels(guard *limits.OptimizationWorkGuard) ([]int64, error) {
 	indegree := make([]int, len(problem.nodes))
 	for _, edge := range problem.edges {
@@ -256,7 +258,7 @@ func (problem *rankProblem) longestPathLevels(guard *limits.OptimizationWorkGuar
 		}
 	}
 	if visited != len(problem.nodes) {
-		return nil, errors.New("input graph contains a directed cycle")
+		return nil, errRankCycle
 	}
 	return levels, nil
 }

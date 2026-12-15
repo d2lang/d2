@@ -11,19 +11,19 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-// optimizeDirectedCrossings performs deterministic multi-start crossing
+// solveDirectedCrossings performs deterministic multi-start crossing
 // minimization (alternating top-down / bottom-up barycenter and weighted-median
 // sweeps, two-sided adjacent transpose, bounded global sifting, and joint
 // adjacent-level untangling) and keeps the lowest-crossing, shortest-span layer
 // ordering.
-func optimizeDirectedCrossings(ctx context.Context, byLevel map[int][]*placementNode, multiStart bool) error {
+func solveDirectedCrossings(ctx context.Context, byLevel map[int][]*placementNode, multiStart bool) error {
 	widestLevel := 0
 	totalNodes := 0
 	for _, nodes := range byLevel {
 		widestLevel = max(widestLevel, len(nodes))
 		totalNodes += len(nodes)
 	}
-	if len(byLevel) < 2 || widestLevel <= 1 {
+	if len(byLevel) < 2 || (widestLevel <= 1 && !hasReorderableChildren(byLevel)) {
 		return nil
 	}
 	guard, err := limits.NewWorkGuard(ctx, "DirectedCrossings", limits.MaxEngineWorkUnits)
@@ -195,11 +195,19 @@ func orderLevelsByDFS(byLevel map[int][]*placementNode, topDown bool) {
 			}
 		}
 		if topDown {
-			add(pn.belows)
-			add(pn.aboves)
+			iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+				add(desc.belows)
+			})
+			iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+				add(desc.aboves)
+			})
 		} else {
-			add(pn.aboves)
-			add(pn.belows)
+			iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+				add(desc.aboves)
+			})
+			iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+				add(desc.belows)
+			})
 		}
 		nbs := scratch[start:]
 		xsort.Func(nbs, func(a, b *placementNode) int {
@@ -439,23 +447,20 @@ func sweepLevelFixed(nodes []*placementNode, byLevel map[int][]*placementNode, f
 	if len(nodes) > 1 {
 		sortLevelByFixedNeighbors(nodes, fromAbove, useMedian)
 		computeLevelRanks(byLevel[nodes[0].level])
-		segments := scratch.crossLevelSegments(nodes, fromAbove, !fromAbove)
-		crossings := scratch.countCrossings(segments)
-		length := addLengths(segments)
+		row, length := scratch.row(nodes, fromAbove, !fromAbove)
+		crossings := row.crossings
 		for j := 0; j < len(nodes)-1; j++ {
 			if err := guard.Step(); err != nil {
 				return err
 			}
-			nodes[j], nodes[j+1] = nodes[j+1], nodes[j]
+			row.swap(j, j+1)
 			computeLevelRanks(byLevel[nodes[0].level])
-			seg := scratch.crossLevelSegments(nodes, fromAbove, !fromAbove)
-			nc := scratch.countCrossings(seg)
-			nl := addLengths(seg)
+			nc, nl := row.score(crossings)
 			if nc < crossings || (nc == crossings && geo.PrecisionCompare(nl, length, crossingComparisonPrecision) == -1) {
 				crossings = nc
 				length = nl
 			} else {
-				nodes[j], nodes[j+1] = nodes[j+1], nodes[j]
+				row.swap(j, j+1)
 				computeLevelRanks(byLevel[nodes[0].level])
 			}
 		}
@@ -481,26 +486,23 @@ func transposeHierarchyLevels(byLevel map[int][]*placementNode, scratch *crossin
 
 func transposeLevelTwoSided(nodes []*placementNode, byLevel map[int][]*placementNode, scratch *crossingScratch, guard *limits.WorkGuard) error {
 	if len(nodes) > 1 {
-		segments := scratch.crossLevelSegments(nodes, true, true)
-		crossings := scratch.countCrossings(segments)
-		length := addLengths(segments)
+		row, length := scratch.row(nodes, true, true)
+		crossings := row.crossings
 		for pass := 0; pass < 2; pass++ {
 			improved := false
 			for j := 0; j < len(nodes)-1; j++ {
 				if err := guard.Step(); err != nil {
 					return err
 				}
-				nodes[j], nodes[j+1] = nodes[j+1], nodes[j]
+				row.swap(j, j+1)
 				computeLevelRanks(byLevel[nodes[0].level])
-				seg := scratch.crossLevelSegments(nodes, true, true)
-				nc := scratch.countCrossings(seg)
-				nl := addLengths(seg)
+				nc, nl := row.score(crossings)
 				if nc < crossings || (nc == crossings && geo.PrecisionCompare(nl, length, crossingComparisonPrecision) == -1) {
 					crossings = nc
 					length = nl
 					improved = true
 				} else {
-					nodes[j], nodes[j+1] = nodes[j+1], nodes[j]
+					row.swap(j, j+1)
 					computeLevelRanks(byLevel[nodes[0].level])
 				}
 			}
@@ -519,6 +521,21 @@ func transposeLevelTwoSided(nodes []*placementNode, byLevel map[int][]*placement
 	return nil
 }
 
+func hasReorderableChildren(byLevel map[int][]*placementNode) bool {
+	found := false
+	for _, row := range byLevel {
+		iterAllDescendants(row, func(pn *placementNode) {
+			if len(pn.children) > 1 && pn.optimizeChildrenCrossings {
+				found = true
+			}
+		})
+		if found {
+			return true
+		}
+	}
+	return false
+}
+
 func sortLevelByFixedNeighbors(nodes []*placementNode, useConnectionsAbove, useMedian bool) {
 	type entry struct {
 		node  *placementNode
@@ -528,27 +545,29 @@ func sortLevelByFixedNeighbors(nodes []*placementNode, useConnectionsAbove, useM
 	connectedSlots := make([]int, 0, len(nodes))
 	var adjRanks []int
 	for i, pn := range nodes {
-		adj := pn.aboves
-		if !useConnectionsAbove {
-			adj = pn.belows
-		}
-		if len(adj) == 0 {
+		adjRanks = adjRanks[:0]
+		iterAllDescendants([]*placementNode{pn}, func(desc *placementNode) {
+			adj := desc.aboves
+			if !useConnectionsAbove {
+				adj = desc.belows
+			}
+			for n := range adj {
+				adjRanks = append(adjRanks, n.rank)
+			}
+		})
+		if len(adjRanks) == 0 {
 			continue
 		}
 		var score float64
 		if useMedian {
-			adjRanks = adjRanks[:0]
-			for n := range adj {
-				adjRanks = append(adjRanks, n.rank)
-			}
 			xsort.Ordered(adjRanks)
 			score = weightedMedianRank(adjRanks)
 		} else {
 			sum := 0
-			for n := range adj {
-				sum += n.rank
+			for _, r := range adjRanks {
+				sum += r
 			}
-			score = float64(sum) / float64(len(adj))
+			score = float64(sum) / float64(len(adjRanks))
 		}
 		connected = append(connected, entry{node: pn, score: score})
 		connectedSlots = append(connectedSlots, i)

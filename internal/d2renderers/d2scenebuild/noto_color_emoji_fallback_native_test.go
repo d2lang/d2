@@ -148,11 +148,9 @@ func TestBuildReusesBundledNotoAcrossConcurrentBuilds(t *testing.T) {
 	var errorsByBuild [2]error
 	var group sync.WaitGroup
 	for index := range documents {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			documents[index], errorsByBuild[index] = Build(context.Background(), mixedFontDiagram("✅"), options)
-		}()
+		})
 	}
 	group.Wait()
 

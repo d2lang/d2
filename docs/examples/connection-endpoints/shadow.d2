@@ -1,0 +1,32 @@
+# A live model and a candidate model see identical requests.
+# The candidate produces comparison data and never answers a customer.
+vars.d2-config: {layout-engine: tala; pad: 45}
+direction: right
+style.fill: "#FCFAF6"
+classes: {
+  box: {width: 190; height: 94; style: {font-size: 20; font-color: "#19362E"; fill: "#FFFFFF"; stroke: "#809D92"; border-radius: 16}}
+  input.style: {fill: "#173E37"; font-color: "#FFFFFF"; stroke: "#173E37"}
+  live.style: {stroke: "#007653"; font-color: "#07573E"; stroke-width: 3; fill: transparent; font-size: 18}
+  watch.style: {stroke: "#B14F29"; stroke-width: 2; font-color: "#9A4729"; fill: transparent; font-size: 18}
+  trial.style: {stroke: "#5D54B5"; stroke-width: 2.5; font-color: "#51438C"; fill: transparent; font-size: 18; stroke-dash: 5}
+}
+gateway: "Checkout\ncard payment" {class: [box; input]}
+enrich: "Feature lookup\naccount + device" {class: box}
+current: "Risk model\nv18   •   live" {class: box; style.fill: "#D7F3DB"}
+decision: "Policy engine\napply thresholds" {class: box}
+reply: "Approve, decline\nor request 3DS" {class: [box; input]}
+gateway -> enrich -> current -> decision -> reply: {class: live}
+candidate: "Risk model\nv19   •   shadow" {class: box; style: {stroke: "#6654B5"; fill: "#EDE9FF"}}
+compare: "Compare scores\nby payment ID" {class: box; style: {stroke: "#6654B5"; fill: "#EDE9FF"}}
+(enrich -> current)[0] -> candidate: mirror {class: trial}
+candidate -> compare: new score {class: trial}
+(current -> decision)[0] -> compare: live score {class: trial}
+sample: "Replay set\nredacted inputs" {class: box}
+timer: "Latency SLO\np99 by region" {class: box}
+review: "Drift report\nby merchant" {class: box}
+reviewer: "Model review\nrollout decision" {class: box}
+(gateway -> enrich)[0] -> sample: sample 1% {class: watch}
+(decision -> reply)[0] -> timer: observe {class: watch}
+compare -> review -> reviewer: {class: watch}
+appeals: "Disputes\nchargebacks" {class: box}
+appeals -> (compare -> review)[0]: actuals {class: watch}

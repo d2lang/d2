@@ -14,6 +14,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2target"
 	libcolor "github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/codestyle"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
 	"github.com/d2lang/d2/lib/geo"
@@ -52,7 +53,7 @@ func (b *builder) buildShapeMarkdown(targetShape d2target.Shape) ([]*d2scene.Nod
 		fmt.Sprintf("shape %q", targetShape.ID), targetShape.ID+":markdown",
 		targetShape.Text,
 		targetShape.GetFontColor(), d2sketch.MarkdownBackground(targetShape, b.options.Sketch),
-		targetShape.Link != "", topLeft,
+		targetShape.Link != "" || targetShape.SequenceRole != "" && targetShape.Opacity == 0, topLeft,
 	)
 	if err != nil {
 		return nil, err
@@ -61,11 +62,11 @@ func (b *builder) buildShapeMarkdown(targetShape d2target.Shape) ([]*d2scene.Nod
 }
 
 func (b *builder) buildConnectionMarkdown(connection d2target.Connection, topLeft *geo.Point) (*d2scene.Node, error) {
-	return b.buildMarkdownLabel(
-		fmt.Sprintf("connection %q", connection.ID), connection.ID+":markdown",
+	return b.buildMarkdownLabelFor(
+		&connection, fmt.Sprintf("connection %q", connection.ID), connection.ID+":markdown",
 		connection.Text,
 		connection.GetFontColor(), connection.Fill,
-		connection.Link != "", topLeft,
+		connection.Link != "" || connection.SequenceRole != "" && connection.Opacity == 0, topLeft,
 	)
 }
 
@@ -80,6 +81,15 @@ func markdownShapeLabelTopLeft(targetShape d2target.Shape) *geo.Point {
 
 func (b *builder) buildMarkdownLabel(
 	object, id string, text d2target.Text,
+	foreground, background string,
+	disableLinks bool,
+	topLeft *geo.Point,
+) (*d2scene.Node, error) {
+	return b.buildMarkdownLabelFor(nil, object, id, text, foreground, background, disableLinks, topLeft)
+}
+
+func (b *builder) buildMarkdownLabelFor(
+	c *d2target.Connection, object, id string, text d2target.Text,
 	foreground, background string,
 	disableLinks bool,
 	topLeft *geo.Point,
@@ -104,7 +114,9 @@ func (b *builder) buildMarkdownLabel(
 		layoutFontSize = d2fonts.FONT_SIZE_M
 	}
 	var layout *textmeasure.MarkdownLayout
-	if strike := text.MarkdownStrike; strike != nil {
+	if c != nil && c.Language != "markdown" {
+		layout = textmeasure.LayoutCodeBlock(text.Label, text.Language, width-c.SequenceNumberWidth, layoutFontSize, &mono, ruler)
+	} else if strike := text.MarkdownStrike; strike != nil {
 		if len(strike.From) > maxMarkdownSourceBytes {
 			return nil, invalidField(object, "markdownStrike.from", len(strike.From), "Markdown source exceeds limit")
 		}
@@ -114,6 +126,10 @@ func (b *builder) buildMarkdownLabel(
 	}
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s Markdown layout: %w", object, err)
+	}
+	var badge *d2target.SequenceBadge
+	if c != nil && codestyle.IsMessageLabel(c) {
+		badge = codestyle.StyleMessage(c, layout, &mono, ruler)
 	}
 	if len(layout.Primitives) > maxMarkdownPrimitives {
 		return nil, fmt.Errorf("scene: %s Markdown primitive count %d exceeds limit %d", object, len(layout.Primitives), maxMarkdownPrimitives)
@@ -167,9 +183,16 @@ func (b *builder) buildMarkdownLabel(
 		if !linkBox.Valid {
 			continue
 		}
-		if err := b.addMarkdownLinkRegion(object, index, link, primitive.LinkTitle, linkBox.Translate(d2scene.Point{X: topLeft.X, Y: topLeft.Y}).Box()); err != nil {
+		if err := b.addMarkdownLinkRegion(c, object, index, link, primitive.LinkTitle, linkBox.Translate(d2scene.Point{X: topLeft.X, Y: topLeft.Y}).Box()); err != nil {
 			return nil, err
 		}
+	}
+	if badge != nil {
+		number, err := b.buildSequenceBadge(c, badge, 0, 0)
+		if err != nil {
+			return nil, err
+		}
+		root.Children = append(root.Children, number...)
 	}
 	return root, nil
 }
@@ -187,6 +210,9 @@ func (b *builder) markdownFontFamilies(fontName string) (d2fonts.FontFamily, d2f
 
 func (b *builder) markdownRolePaints(foreground string, width, height int) (map[textmeasure.MarkdownColorRole]d2scene.Paint, error) {
 	values := map[textmeasure.MarkdownColorRole]string{
+		codestyle.MessageInk:                      libcolor.N1,
+		codestyle.MessageAccent:                   libcolor.B1,
+		codestyle.MessageBorder:                   libcolor.N4,
 		textmeasure.MarkdownColorForeground:       foreground,
 		textmeasure.MarkdownColorForegroundStroke: foreground,
 		textmeasure.MarkdownColorMuted:            libcolor.N2,
@@ -405,7 +431,7 @@ func markdownEstimatedAdvance(text string, fontSize float64) float64 {
 	return math.Max(1, float64(count)*fontSize*.6)
 }
 
-func (b *builder) addMarkdownLinkRegion(object string, primitiveIndex int, link, title string, box d2scene.Box) error {
+func (b *builder) addMarkdownLinkRegion(c *d2target.Connection, object string, primitiveIndex int, link, title string, box d2scene.Box) error {
 	if b.options.LinkBudget.MaxRegions <= 0 || b.options.LinkBudget.MaxStringBytes <= 0 {
 		return invalidField("options", "linkBudget", b.options.LinkBudget, "must provide positive MaxRegions and MaxStringBytes for Markdown links")
 	}
@@ -420,7 +446,7 @@ func (b *builder) addMarkdownLinkRegion(object string, primitiveIndex int, link,
 	if err := b.addLinkRegion(metadataObject, d2scene.LinkRegion{Box: box, URL: link, Tooltip: title}); err != nil {
 		return err
 	}
-	if err := b.addAppendixItem(metadataObject, "linkTitle", title); err != nil {
+	if err := b.addAppendixItem(metadataObject, "linkTitle", title, c); err != nil {
 		b.links = b.links[:startLinks]
 		b.linkBytes = startBytes
 		return err

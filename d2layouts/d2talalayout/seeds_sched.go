@@ -26,8 +26,10 @@ func runParallelTasks(n int, fn func(int)) {
 			fn(idx)
 		}(i)
 	}
+	// The caller may recover from a panic. Always join workers before
+	// returning ownership of the source graph to it.
+	defer wg.Wait()
 	fn(0)
-	wg.Wait()
 }
 
 // attemptSeeds runs every seed on up to concurrency goroutines and passes each

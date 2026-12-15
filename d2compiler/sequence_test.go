@@ -112,8 +112,8 @@ scenarios: {unmirrored: {configured.shape.mirrored: false}}
 `)
 	plain := sequenceObject(t, g, "plain")
 	configured := sequenceObject(t, g, "configured")
-	require.Equal(t, &d2graph.SequenceOptions{}, plain.Sequence)
-	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, Mirrored: true}, configured.Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired"}, plain.Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired", Mirrored: true}, configured.Sequence)
 	require.Len(t, g.Edges, 2)
 	require.Equal(t, "chapter", g.Edges[0].Label.Value)
 	require.Equal(t, "chapter", g.Edges[1].Label.Value)
@@ -121,7 +121,73 @@ scenarios: {unmirrored: {configured.shape.mirrored: false}}
 	require.True(t, sequenceObject(t, g, "plain.numbered").IsSequenceDiagramActor())
 	require.True(t, sequenceObject(t, g, "plain.mirrored").IsSequenceDiagramActor())
 	require.Len(t, g.Scenarios, 1)
-	require.Equal(t, &d2graph.SequenceOptions{Numbered: true}, sequenceObject(t, g.Scenarios[0], "configured").Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired"}, sequenceObject(t, g.Scenarios[0], "configured").Sequence)
+}
+
+func TestSequenceV2NumberStyles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ value, style string }{
+		{"", "paired"}, {"true", "paired"}, {"false", ""},
+		{"paired", "paired"}, {"inline", "inline"}, {"filled", "filled"}, {"tinted", "tinted"},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			source := "shape: sequence-diagram"
+			if tc.value != "" {
+				source += " {numbered: " + tc.value + "}"
+			}
+			g := compileSequence(t, source+`
+a -- b: Before
+a -> b: Request
+f: {
+  shape: edge-group
+  a -- b: Wait {style.stroke-dash: 0}
+  a <- b: Reply {style.stroke-dash: 3}
+}
+b -- b
+b <-> c: Sync
+a -> c`)
+			require.Equal(t, tc.style != "", g.Root.Sequence.Numbered)
+			require.Equal(t, tc.style, g.Root.Sequence.NumberStyle)
+			want := []int{0, 1, 0, 2, 0, 3, 4}
+			require.Len(t, g.Edges, len(want))
+			for i, number := range want {
+				if tc.style == "" || number == 0 {
+					require.Zero(t, g.Edges[i].SequenceNumber)
+					require.Empty(t, g.Edges[i].SequenceNumberStyle)
+					continue
+				}
+				require.Equal(t, number, g.Edges[i].SequenceNumber)
+				require.Equal(t, tc.style, g.Edges[i].SequenceNumberStyle)
+			}
+		})
+	}
+}
+
+func TestSequenceNumberStyleInheritance(t *testing.T) {
+	t.Parallel()
+	const source = `...@styles
+vars: {mode: tinted}
+first: {class: trace; a -> b}
+second: {class: trace; shape.numbered: ${mode}; a -> b}
+third: {class: trace; shape.numbered: false; a -> b}
+scenarios: {variant: {first.shape.numbered: inline}}
+`
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(source), &d2compiler.CompileOptions{
+		FS: fstest.MapFS{"styles.d2": {Data: []byte("classes.trace.shape: sequence-diagram {numbered: filled}")}},
+	})
+	require.NoError(t, err)
+	require.Len(t, g.Scenarios, 1)
+	for i, graph := range []*d2graph.Graph{g, g.Scenarios[0]} {
+		require.Len(t, graph.Edges, 3)
+		want := map[string]string{"first": "filled", "second": "tinted", "third": ""}
+		if i == 1 {
+			want["first"] = "inline"
+		}
+		for _, e := range graph.Edges {
+			require.Contains(t, want, e.Src.Parent.ID)
+			require.Equal(t, want[e.Src.Parent.ID], e.SequenceNumberStyle)
+		}
+	}
 }
 
 func TestSequenceV2ShapeOptionGlobs(t *testing.T) {
@@ -141,7 +207,7 @@ box.shape: rectangle
 `)
 	checkout := sequenceObject(t, g, "checkout")
 	refund := sequenceObject(t, g, "refund")
-	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, Mirrored: true}, checkout.Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired", Mirrored: true}, checkout.Sequence)
 	require.Equal(t, &d2graph.SequenceOptions{Mirrored: true}, refund.Sequence)
 	require.Equal(t, "red", checkout.Style.Stroke.Value)
 	require.Equal(t, "blue", refund.Style.Stroke.Value)
@@ -162,7 +228,8 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`shape: sequence-diagram; result: {shape: edge-group {branched: true}; a -> b}`, "place messages inside a named branch"},
 		{`shape: sequence-diagram; result: {shape: edge-group {branched: true}; ok: {shape: square}}`, "a branch cannot have a shape"},
 		{`shape: sequence-diagram {mirrored: maybe}`, "shape.mirrored must be true or false"},
-		{`shape: sequence-diagram; shape.numbered: {yes}`, "shape.numbered must be true or false"},
+		{`shape: sequence-diagram; shape.numbered: {yes}`, "shape.numbered must be paired, inline, filled, tinted, true or false"},
+		{`shape: sequence-diagram {numbered: yes}`, "shape.numbered must be paired, inline, filled, tinted, true or false"},
 		{`shape: sequence-diagram; shape.mirror: true`, "unknown sequence diagram shape option \"mirror\" (available: numbered, mirrored)"},
 		{`shape: sequence-diagram {numbering: true}`, "unknown sequence diagram shape option \"numbering\""},
 		{`shape: sequence-diagram {a -> b}`, "cannot contain connections"},
@@ -172,6 +239,7 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`shape: sequence-diagram; a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "connections and arrowheads cannot declare object shape options"},
 		{`shape: sequence-diagram; a -> b: hi {label.near: border-left-top}`, "sequence message label.near"},
 		{`shape: sequence-diagram; a.note.shape: page; a.note -> b`, "can only connect actors or spans"},
+		{`shape: sequence-diagram; **.shape: oval; App -> Bank; Legend: {near: top-right; Red -> Blue}`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; a.event.shape: diamond; a.event -> b`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; a.again.shape: actor; a.again -> b`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; group.shape: edge-group; group -> b`, "can only connect actors or spans"},
@@ -292,7 +360,7 @@ team: {class: participants; a}
 handshake: {class: messages; team.a -> b}
 `)
 	require.True(t, g.Root.IsSequenceDiagramV2())
-	require.Equal(t, &d2graph.SequenceOptions{Numbered: true}, g.Root.Sequence)
+	require.Equal(t, &d2graph.SequenceOptions{Numbered: true, NumberStyle: "paired"}, g.Root.Sequence)
 	require.True(t, sequenceObject(t, g, "handshake").IsSequenceDiagramGroup())
 	require.True(t, sequenceObject(t, g, "team.a").IsSequenceDiagramActor())
 	require.Same(t, sequenceObject(t, g, "team.a"), g.Edges[0].Src)
@@ -335,6 +403,63 @@ a.note: At import {shape: page}`)},
 	require.Equal(t, 3, labels["After"].SequenceNumber)
 	require.Negative(t, slices.Compare(labels["Imported"].SequenceOrder, sequenceObject(t, g, "a.note").SequenceOrder))
 	require.Negative(t, slices.Compare(sequenceObject(t, g, "a.note").SequenceOrder, labels["After"].SequenceOrder))
+}
+
+func TestSequenceV2DirectImportOrder(t *testing.T) {
+	t.Parallel()
+	const frame = `shape: edge-group
+Client: Default
+Client -> API: Upload
+API -> Client: Timeout`
+	files := fstest.MapFS{
+		"template.d2": {Data: []byte(frame)},
+		"library.d2":  {Data: []byte("attempt: {" + frame + "}")},
+	}
+	for _, imp := range []string{"@template", "@library.attempt"} {
+		t.Run(imp, func(t *testing.T) {
+			src := `shape: sequence-diagram
+Client: Mobile
+Observer
+First: ` + imp + `
+Client -> API: Check status
+Second: ` + imp + `
+Second.(API -> Client)[0].label: Stored`
+			g, _, err := d2compiler.Compile("root.d2", strings.NewReader(src), &d2compiler.CompileOptions{FS: files})
+			require.NoError(t, err)
+			var ordered []string
+			for i, item := range d2graph.SequenceTimeline(g.Edges, nil, nil, nil) {
+				require.Equal(t, i+1, item.Edge.SequenceNumber)
+				ordered = append(ordered, item.Edge.Label.Value)
+			}
+			require.Equal(t, []string{"Upload", "Timeout", "Check status", "Upload", "Stored"}, ordered)
+			// The local declaration still fixes both the label and lane.
+			client := sequenceObject(t, g, "Client")
+			require.Equal(t, "Mobile", client.Label.Value)
+			require.Negative(t, slices.Compare(client.SequenceOrder, sequenceObject(t, g, "Observer").SequenceOrder))
+		})
+	}
+}
+
+func TestSequenceV2NestedDirectImportOrder(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"outer.d2": {Data: []byte(`shape: edge-group
+a -> b: Begin
+inner: @nested
+b -> a: End`)},
+		"nested.d2": {Data: []byte(`shape: edge-group
+a.note: At import {shape: page}
+a -> b: Work`)},
+	}
+	g, _, err := d2compiler.Compile("root.d2", strings.NewReader("shape: sequence-diagram\nouter: @outer"), &d2compiler.CompileOptions{FS: files})
+	require.NoError(t, err)
+	note := sequenceObject(t, g, "a.note")
+	rows := d2graph.SequenceTimeline(g.Edges, []*d2graph.Object{note}, nil, nil)
+	require.Len(t, rows, 4)
+	require.Same(t, note, rows[1].Object)
+	require.Equal(t, "Begin", rows[0].Edge.Label.Value)
+	require.Equal(t, "Work", rows[2].Edge.Label.Value)
+	require.Equal(t, "End", rows[3].Edge.Label.Value)
 }
 
 func TestSequenceV2ImportedAttributeOrder(t *testing.T) {
@@ -581,4 +706,83 @@ func TestSequenceNestedFrameDeletionKeepsActor(t *testing.T) {
 		require.Equal(t, "diamond", sequenceObject(t, g, "a").Shape.Value)
 		require.Len(t, g.Edges, 1)
 	}
+}
+
+func TestSequenceSharedNoteImport(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"hold.d2": {Data: []byte(`shape: edge-group
+shop.expiry: Hold {shape: page}
+bank.expiry: {shape: page}
+ledger.expiry: {class: receipt}`)},
+	}
+	g, _, err := d2compiler.Compile("root.d2", strings.NewReader(`shape: sequence-diagram
+classes.receipt: {shape: page; label: Receipt}
+shop; bank; ledger
+hold: @hold
+shop -> ledger: Save
+shop.expiry.style.stroke: green`), &d2compiler.CompileOptions{FS: files})
+	require.NoError(t, err)
+	data, err := d2graph.SerializeGraph(g)
+	require.NoError(t, err)
+	var restored d2graph.Graph
+	require.NoError(t, d2graph.DeserializeGraph(data, &restored))
+	require.False(t, sequenceObject(t, &restored, "shop.expiry").SequenceNoteContinuation)
+	require.True(t, sequenceObject(t, &restored, "bank.expiry").SequenceNoteContinuation)
+	require.False(t, sequenceObject(t, &restored, "ledger.expiry").SequenceNoteContinuation)
+}
+
+func TestSequenceRemovedMessageSpans(t *testing.T) {
+	t.Parallel()
+	const base = "shape: sequence-diagram\nQueue; Worker\n"
+	const removed = "Queue -> Worker.job: Run\n(Queue -> Worker.job)[0]: null\n"
+	for _, body := range []string{
+		removed,
+		strings.Replace(removed, "null", "suspend", 1),
+		"Queue.send -> Worker.job.retry\n(Queue.send -> Worker.job.retry)[0]: null\n",
+		"Queue -> Worker.create\n(Queue -> Worker.create)[0]: null\n",
+		"Queue -> Worker.delete\n(Queue -> Worker.delete)[0]: suspend\n",
+	} {
+		g := compileSequence(t, base+body+"Queue -> Worker: Refresh")
+		require.Len(t, g.Objects, 2, body)
+		for _, actor := range g.Objects {
+			require.Empty(t, actor.Children, body)
+			require.Empty(t, actor.ChildrenArray, body)
+		}
+		require.Len(t, g.Edges, 1)
+		require.Equal(t, 1, g.Edges[0].SequenceNumber)
+	}
+	for _, keep := range []string{
+		"Worker.job",
+		"Worker.job: Batch",
+		"Worker.job.style.fill: red",
+		"Worker.job.status: Running {shape: diamond}",
+		"Worker.job -> Queue: Done",
+		"Worker.job.retry -> Queue: Done",
+		"work: {shape: edge-group; Queue -> Worker.job: Retry}",
+	} {
+		g := compileSequence(t, base+removed+keep)
+		span := sequenceObject(t, g, "Worker.job")
+		require.True(t, span.IsSequenceDiagramSpan(), keep)
+		require.Contains(t, span.Parent.ChildrenArray, span)
+	}
+
+	g := compileSequence(t, base+`Queue -> Worker.job.retry
+Queue -> Worker.job.finish
+(Queue -> Worker.job.retry)[0]: null`)
+	job := sequenceObject(t, g, "Worker.job")
+	require.Len(t, job.ChildrenArray, 1)
+	require.Same(t, sequenceObject(t, g, "Worker.job.finish"), job.ChildrenArray[0])
+	require.Same(t, g.Edges[0].Dst, job.ChildrenArray[0])
+
+	// An implicit activation left after deletion would fail lifetime validation.
+	compileSequence(t, base+"Queue -> Worker.delete: Stop\n"+removed)
+	g = compileSequence(t, base+`work: {shape: edge-group; Queue -> Worker.job: Run}
+scenarios: {skip: {work.(Queue -> Worker.job)[0]: null}}
+`)
+	require.NotNil(t, sequenceObject(t, g, "Worker.job"))
+	require.Empty(t, sequenceObject(t, g.Scenarios[0], "Worker").ChildrenArray)
+	g = compileSequence(t, "other: {"+removed+"}\nseq: {"+base+removed+"}")
+	require.NotNil(t, sequenceObject(t, g, "other.Worker.job"))
+	require.Empty(t, sequenceObject(t, g, "seq.Worker").ChildrenArray)
 }

@@ -224,16 +224,18 @@ func (s *Shape) CenterPortIndex(orientation geo.Orientation) int {
 	return centers[len(centers)-4+orientationSides[orientation][0]]
 }
 
-// MirroredPortIndices maps each port index to its reflected counterpart.
-func (s *Shape) MirroredPortIndices() map[int]int {
+// MirroredPorts maps port coordinates to their reflected counterparts.
+// Roundoff can put multiple sides of a tiny node at the same coordinate.
+// Apply the pairs in policy order, so the last pair always wins a collision.
+func (s *Shape) MirroredPorts(ports []geo.Point) map[geo.Point]geo.Point {
 	if s.numColumns > 0 {
 		return nil
 	}
 	pairs := policies[s.kind].ports.mirrored
-	mirrored := make(map[int]int, len(pairs))
+	mirrored := make(map[geo.Point]geo.Point, len(pairs))
 	for i := 0; i < len(pairs); i += 2 {
-		mirrored[pairs[i]] = pairs[i+1]
-		mirrored[pairs[i+1]] = pairs[i]
+		a, b := ports[pairs[i]], ports[pairs[i+1]]
+		mirrored[a], mirrored[b] = b, a
 	}
 	return mirrored
 }

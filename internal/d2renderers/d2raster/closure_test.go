@@ -67,7 +67,7 @@ func TestRasterPackageHasNoIOCapabilities(t *testing.T) {
 			if err != nil {
 				t.Fatalf("list production raster dependencies: %v\n%s", err, output)
 			}
-			for _, path := range strings.Fields(string(output)) {
+			for path := range strings.FieldsSeq(string(output)) {
 				if path == "os/exec" || path == "plugin" || path == "net" {
 					t.Errorf("production raster dependency closure contains forbidden I/O capability %q", path)
 				}

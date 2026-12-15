@@ -1,0 +1,402 @@
+# Matchday · live football coverage
+# Six field feeds, two replay channels, keyed score graphics and two audio mixes.
+# The SDI router splits each camera to the live switcher and an isolated recorder.
+# A clean international feed carries stadium sound without the local commentary.
+# Diagram covers the selected video and audio paths. Timing, tally and intercom omitted.
+vars.d2-config: {layout-engine: tala; pad: 38}
+direction: right
+style.fill: "#0B1423"
+
+classes: {
+  box: {
+    style: {stroke: "#36506E"; stroke-width: 1.5; fill: "#16243A"; border-radius: 13}
+  }
+  text: {shape: text; style: {font: default; font-color: "#ECF4FF"; font-size: 24; bold: true}}
+  tiny: {shape: text; style: {font: mono; font-size: 17; bold: false; font-color: "#A8BBD2"}}
+  socket: {shape: port; style: {font: mono; font-size: 18; bold: true; border-radius: 4}}
+  live: {style: {stroke: "#46E0CB"; fill: "#46E0CB"; font-color: "#46E0CB"}}
+  live_wire: {style: {stroke: "#46E0CB"; stroke-width: 3; border-radius: 9}}
+  gfx: {style: {stroke: "#FF88C2"; fill: "#FF88C2"; font-color: "#FF88C2"}}
+  gfx_wire: {style: {stroke: "#FF88C2"; stroke-width: 3; border-radius: 9}}
+  replay: {style: {stroke: "#FFB94E"; fill: "#FFB94E"; font-color: "#FFB94E"}}
+  replay_wire: {style: {stroke: "#FFB94E"; stroke-width: 3; border-radius: 9}}
+  air: {style: {stroke: "#8DB9FF"; fill: "#8DB9FF"; font-color: "#8DB9FF"}}
+  air_wire: {style: {stroke: "#8DB9FF"; stroke-width: 3; border-radius: 9}}
+  audio: {style: {stroke: "#C5A3FF"; fill: "#C5A3FF"; font-color: "#C5A3FF"}}
+  audio_wire: {style: {stroke: "#C5A3FF"; stroke-width: 3; border-radius: 9}}
+  mv: {style: {stroke: "#92ACC0"; fill: "#92ACC0"; font-color: "#92ACC0"}}
+  mv_wire: {style: {stroke: "#92ACC0"; stroke-width: 3; border-radius: 9}}
+}
+
+# Drawing key
+title: "Matchday control room" {class: text; left: 0; top: 0; style: {font-color: "#ECF4FF"; font-size: 48; bold: true}}
+subtitle: "Six-camera football coverage   /   1080p50   /   3G-SDI video   /   48 kHz audio" {class: text; left: 2; top: 70; style: {font-color: "#A8BBD2"; font-size: 21; bold: false}}
+key_live: "●  CAMERAS" {class: tiny; left: 1200; top: 48; style: {font-color: "#46E0CB"; font-size: 20; bold: true}}
+key_gfx: "●  GRAPHICS" {class: tiny; left: 1380; top: 48; style: {font-color: "#FF88C2"; font-size: 20; bold: true}}
+key_replay: "●  REPLAY" {class: tiny; left: 1570; top: 48; style: {font-color: "#FFB94E"; font-size: 20; bold: true}}
+key_audio: "●  AUDIO" {class: tiny; left: 1730; top: 48; style: {font-color: "#C5A3FF"; font-size: 20; bold: true}}
+key_air: "●  TRANSMISSION" {class: tiny; left: 1880; top: 48; style: {font-color: "#8DB9FF"; font-size: 20; bold: true}}
+key_mv: "●  MONITORING" {class: tiny; left: 2150; top: 48; style: {font-color: "#92ACC0"; font-size: 20; bold: true}}
+col0: "01   /   SOURCES" {class: tiny; left: 0; top: 147; style: {font-color: "#9FB4D0"; font-size: 19; bold: true}}
+col1: "02   /   ROUTING" {class: tiny; left: 475; top: 147; style: {font-color: "#9FB4D0"; font-size: 19; bold: true}}
+col2: "03   /   PRODUCTION" {class: tiny; left: 980; top: 147; style: {font-color: "#9FB4D0"; font-size: 19; bold: true}}
+col3: "04   /   SOUND & VISION" {class: tiny; left: 1510; top: 147; style: {font-color: "#9FB4D0"; font-size: 19; bold: true}}
+col4: "05   /   LINES & BOOTHS" {class: tiny; left: 2050; top: 147; style: {font-color: "#9FB4D0"; font-size: 19; bold: true}}
+
+# Stadium scoreboard and synchronous key / fill
+
+scoreboard: "" {
+  class: box
+  left: 0
+  top: 200
+  width: 360
+  height: 150
+  data: "DATA" {class: [socket; gfx]; shape.side: right}
+}
+scoreboard_title: "Match clock" {class: text; left: 26; top: 218; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+scoreboard_digits: "72:18   2–1" {class: tiny; left: 26; top: 268; style: {font-color: "#FF9BCD"; font-size: 28; bold: true}}
+
+graphics: "" {
+  class: box
+  left: 475
+  top: 200
+  width: 350
+  height: 150
+  clock: "DATA" {class: [socket; gfx]; shape.side: left}
+  fill_sdi: "FILL" {class: [socket; gfx]; shape.side: right}
+  key: "KEY" {class: [socket; gfx]; shape.side: right}
+}
+graphics_title: "Score bug" {class: text; left: 570; top: 247; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+graphics_sub: "CG   /   01" {class: tiny; left: 571; top: 286; style: {font-color: "#A8BBD2"; font-size: 17; bold: false}}
+
+# The camera cards show approximate shot coverage on the pitch.
+
+cam1: "" {
+  class: box
+  left: 0
+  top: 411
+  width: 360
+  height: 116
+  sdi: "C01" {class: [socket; live]; shape.side: right}
+}
+cam1_title: "High wide" {class: text; left: 119; top: 434; style: {font-color: "#ECF4FF"; font-size: 23; bold: true}}
+cam1_sub: "Main stand" {class: tiny; left: 119; top: 475; style: {font-color: "#A8BBD2"; font-size: 17; bold: false}}
+cam1_pic: "" {shape: image; icon: ${cam1_art}; left: 13; top: 440; width: 93; height: 56}
+
+cam2: "" {
+  class: box
+  left: 0
+  top: 559
+  width: 360
+  height: 116
+  sdi: "C02" {class: [socket; live]; shape.side: right}
+}
+cam2_title: "Tight follow" {class: text; left: 119; top: 582; style: {font-color: "#ECF4FF"; font-size: 23; bold: true}}
+cam2_sub: "Main stand" {class: tiny; left: 119; top: 623; style: {font-color: "#A8BBD2"; font-size: 17; bold: false}}
+cam2_pic: "" {shape: image; icon: ${cam2_art}; left: 13; top: 588; width: 93; height: 56}
+
+cam3: "" {
+  class: box
+  left: 0
+  top: 707
+  width: 360
+  height: 116
+  sdi: "C03" {class: [socket; live]; shape.side: right}
+}
+cam3_title: "Near touchline" {class: text; left: 119; top: 730; style: {font-color: "#ECF4FF"; font-size: 23; bold: true}}
+cam3_sub: "Halfway line" {class: tiny; left: 119; top: 771; style: {font-color: "#A8BBD2"; font-size: 17; bold: false}}
+cam3_pic: "" {shape: image; icon: ${cam3_art}; left: 13; top: 736; width: 93; height: 56}
+
+cam4: "" {
+  class: box
+  left: 0
+  top: 855
+  width: 360
+  height: 116
+  sdi: "C04" {class: [socket; live]; shape.side: right}
+}
+cam4_title: "North goal" {class: text; left: 119; top: 878; style: {font-color: "#ECF4FF"; font-size: 23; bold: true}}
+cam4_sub: "Goal line" {class: tiny; left: 119; top: 919; style: {font-color: "#A8BBD2"; font-size: 17; bold: false}}
+cam4_pic: "" {shape: image; icon: ${cam4_art}; left: 13; top: 884; width: 93; height: 56}
+
+cam5: "" {
+  class: box
+  left: 0
+  top: 1003
+  width: 360
+  height: 116
+  sdi: "C05" {class: [socket; live]; shape.side: right}
+}
+cam5_title: "South goal" {class: text; left: 119; top: 1026; style: {font-color: "#ECF4FF"; font-size: 23; bold: true}}
+cam5_sub: "Goal line" {class: tiny; left: 119; top: 1067; style: {font-color: "#A8BBD2"; font-size: 17; bold: false}}
+cam5_pic: "" {shape: image; icon: ${cam5_art}; left: 13; top: 1032; width: 93; height: 56}
+
+cam6: "" {
+  class: box
+  left: 0
+  top: 1151
+  width: 360
+  height: 116
+  sdi: "C06" {class: [socket; live]; shape.side: right}
+}
+cam6_title: "Handheld" {class: text; left: 119; top: 1174; style: {font-color: "#ECF4FF"; font-size: 23; bold: true}}
+cam6_sub: "Team benches" {class: tiny; left: 119; top: 1215; style: {font-color: "#A8BBD2"; font-size: 17; bold: false}}
+cam6_pic: "" {shape: image; icon: ${cam6_art}; left: 13; top: 1180; width: 93; height: 56}
+
+# The six router inputs feed both banks of outputs.
+
+router: "" {
+  class: box
+  left: 475
+  top: 395
+  width: 350
+  height: 888
+  style: {fill: "#1A2D47"; stroke: "#51729A"}
+  cam1: "IN 01" {class: [socket; live]; shape.side: left}
+  cam2: "IN 02" {class: [socket; live]; shape.side: left}
+  cam3: "IN 03" {class: [socket; live]; shape.side: left}
+  cam4: "IN 04" {class: [socket; live]; shape.side: left}
+  cam5: "IN 05" {class: [socket; live]; shape.side: left}
+  cam6: "IN 06" {class: [socket; live]; shape.side: left}
+  vision1: "01 M/E" {class: [socket; live]; shape.side: right}
+  vision2: "02 M/E" {class: [socket; live]; shape.side: right}
+  vision3: "03 M/E" {class: [socket; live]; shape.side: right}
+  vision4: "04 M/E" {class: [socket; live]; shape.side: right}
+  vision5: "05 M/E" {class: [socket; live]; shape.side: right}
+  vision6: "06 M/E" {class: [socket; live]; shape.side: right}
+  iso1: "07 ISO" {class: [socket; replay]; shape.side: right}
+  iso2: "08 ISO" {class: [socket; replay]; shape.side: right}
+  iso3: "09 ISO" {class: [socket; replay]; shape.side: right}
+  iso4: "10 ISO" {class: [socket; replay]; shape.side: right}
+  iso5: "11 ISO" {class: [socket; replay]; shape.side: right}
+  iso6: "12 ISO" {class: [socket; replay]; shape.side: right}
+}
+router_title: "SDI router" {class: text; left: 566; top: 485; style: {font-color: "#ECF4FF"; font-size: 28; bold: true}}
+router_sub: "6 IN  ×  12 OUT" {class: tiny; left: 569; top: 534; style: {font-color: "#A8BBD2"; font-size: 17; bold: false}}
+crosspoints_pic: "" {shape: image; icon: ${crosspoints_art}; left: 570; top: 606; width: 150; height: 448}
+route_key: "6 LIVE FEEDS" {class: tiny; left: 570; top: 1118; style: {font-color: "#46E0CB"; font-size: 17; bold: true}}
+route_bank: "6 ISO FEEDS" {class: tiny; left: 570; top: 1153; style: {font-color: "#FFB94E"; font-size: 17; bold: true}}
+
+# Live sources and the two independent replay outputs
+
+vision: "" {
+  class: box
+  left: 980
+  top: 200
+  width: 380
+  height: 600
+  style: {fill: "#1A2D47"; stroke: "#51729A"}
+  fill_sdi: "FILL" {class: [socket; gfx]; shape.side: left}
+  key: "KEY" {class: [socket; gfx]; shape.side: left}
+  cam1: "C01" {class: [socket; live]; shape.side: left}
+  cam2: "C02" {class: [socket; live]; shape.side: left}
+  cam3: "C03" {class: [socket; live]; shape.side: left}
+  cam4: "C04" {class: [socket; live]; shape.side: left}
+  cam5: "C05" {class: [socket; live]; shape.side: left}
+  cam6: "C06" {class: [socket; live]; shape.side: left}
+  pgm: "PGM" {class: [socket; air]; shape.side: right}
+  clean: "CLEAN" {class: [socket; air]; shape.side: right}
+  mv1: "MV 1" {class: [socket; mv]; shape.side: right}
+  mv2: "MV 2" {class: [socket; mv]; shape.side: right}
+  a: "RPL A" {class: [socket; replay]; shape.side: bottom}
+  b: "RPL B" {class: [socket; replay]; shape.side: bottom}
+}
+vision_title: "Vision mixer" {class: text; left: 1081; top: 324; style: {font-color: "#ECF4FF"; font-size: 28; bold: true}}
+vision_sub: "M/E   /   01" {class: tiny; left: 1096; top: 369; style: {font-color: "#A8BBD2"; font-size: 18; bold: false}}
+mixer_pic: "" {shape: image; icon: ${mixer_art}; left: 1072; top: 438; width: 176; height: 82}
+vision_pgm: "PGM     C02" {class: tiny; left: 1084; top: 569; style: {font-color: "#FF92B3"; font-size: 19; bold: true}}
+vision_pvw: "PVW     C04" {class: tiny; left: 1084; top: 611; style: {font-color: "#65E6D3"; font-size: 19; bold: true}}
+
+replays: "" {
+  class: box
+  left: 980
+  top: 862
+  width: 380
+  height: 421
+  iso1: "ISO 1" {class: [socket; replay]; shape.side: left}
+  iso2: "ISO 2" {class: [socket; replay]; shape.side: left}
+  iso3: "ISO 3" {class: [socket; replay]; shape.side: left}
+  iso4: "ISO 4" {class: [socket; replay]; shape.side: left}
+  iso5: "ISO 5" {class: [socket; replay]; shape.side: left}
+  iso6: "ISO 6" {class: [socket; replay]; shape.side: left}
+  a: "PLAY A" {class: [socket; replay]; shape.side: top}
+  b: "PLAY B" {class: [socket; replay]; shape.side: top}
+  audio: "AES" {class: [socket; audio]; shape.side: right}
+}
+replays_title: "Replay server" {class: text; left: 1103; top: 1007; style: {font-color: "#ECF4FF"; font-size: 25; bold: true}}
+replays_sub: "6 REC  /  2 PLAY" {class: tiny; left: 1104; top: 1050; style: {font-color: "#A8BBD2"; font-size: 18; bold: false}}
+replay_buffer_pic: "" {shape: image; icon: ${replay_buffer_art}; left: 1104; top: 1140; width: 181; height: 68}
+
+# Two SDI pictures paired with two AES3 mixes before transmission
+
+embed: "" {
+  class: box
+  left: 1510
+  top: 200
+  width: 340
+  height: 392
+  style: {fill: "#1A2D47"; stroke: "#51729A"}
+  pgm: "PGM" {class: [socket; air]; shape.side: left}
+  clean: "CLEAN" {class: [socket; air]; shape.side: left}
+  p1: "P1" {class: [socket; air]; shape.side: right}
+  p2: "P2" {class: [socket; air]; shape.side: right}
+  w1: "W1" {class: [socket; air]; shape.side: right}
+  w2: "W2" {class: [socket; air]; shape.side: right}
+  a: "AES 1" {class: [socket; audio]; shape.side: bottom}
+  b: "AES 2" {class: [socket; audio]; shape.side: bottom}
+}
+embed_title: "Audio embedder" {class: text; left: 1583; top: 228; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+embed_home: "P  /  LOCAL" {class: tiny; left: 1604; top: 302; style: {font-color: "#95BFFF"; font-size: 19; bold: true}}
+embed_world: "W  /  WORLD" {class: tiny; left: 1604; top: 413; style: {font-color: "#95BFFF"; font-size: 19; bold: true}}
+level0_pic: "" {shape: image; icon: ${level0_art}; left: 1604; top: 340; width: 150; height: 41}
+level1_pic: "" {shape: image; icon: ${level1_art}; left: 1604; top: 451; width: 150; height: 41}
+
+sound: "" {
+  class: box
+  left: 1510
+  top: 779
+  width: 340
+  height: 270
+  a: "AES 1" {class: [socket; audio]; shape.side: top}
+  b: "AES 2" {class: [socket; audio]; shape.side: top}
+  replay: "PLAY" {class: [socket; audio]; shape.side: left}
+  com: "A1" {class: [socket; audio]; shape.side: right}
+  fx: "A2" {class: [socket; audio]; shape.side: right}
+}
+sound_title: "Audio console" {class: text; left: 1591; top: 846; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+sound_home: "1   FULL MIX" {class: tiny; left: 1590; top: 903; style: {font-color: "#C5A3FF"; font-size: 18; bold: true}}
+sound_world: "2   FX ONLY" {class: tiny; left: 1590; top: 946; style: {font-color: "#C5A3FF"; font-size: 18; bold: true}}
+
+wall: "" {
+  class: box
+  left: 1510
+  top: 1112
+  width: 340
+  height: 171
+  pgm: "MV 1" {class: [socket; mv]; shape.side: left}
+  cam: "MV 2" {class: [socket; mv]; shape.side: left}
+}
+wall_title: "Monitor wall" {class: text; left: 1607; top: 1141; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+wall_pic: "" {shape: image; icon: ${wall_art}; left: 1607; top: 1188; width: 196; height: 64}
+
+# Transmission outputs and independent stereo stems from the venue
+
+tx_a: "" {
+  class: box
+  left: 2050
+  top: 200
+  width: 350
+  height: 144
+  sdi: "P1" {class: [socket; air]; shape.side: left}
+}
+tx_a_title: "Primary encoder" {class: text; left: 2123; top: 236; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+tx_a_sub: "LOCAL   /   SRT A" {class: tiny; left: 2123; top: 283; style: {font-color: "#A8BBD2"; font-size: 18; bold: false}}
+
+tx_b: "" {
+  class: box
+  left: 2050
+  top: 377
+  width: 350
+  height: 144
+  sdi: "P2" {class: [socket; air]; shape.side: left}
+}
+tx_b_title: "Backup encoder" {class: text; left: 2123; top: 413; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+tx_b_sub: "LOCAL   /   SRT B" {class: tiny; left: 2123; top: 460; style: {font-color: "#A8BBD2"; font-size: 18; bold: false}}
+
+world: "" {
+  class: box
+  left: 2050
+  top: 554
+  width: 350
+  height: 144
+  sdi: "W1" {class: [socket; air]; shape.side: left}
+}
+world_title: "World feed" {class: text; left: 2123; top: 590; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+world_sub: "CLEAN   /   SRT C" {class: tiny; left: 2123; top: 637; style: {font-color: "#A8BBD2"; font-size: 18; bold: false}}
+
+archive: "" {
+  class: box
+  left: 2050
+  top: 731
+  width: 350
+  height: 144
+  sdi: "W2" {class: [socket; air]; shape.side: left}
+}
+archive_title: "Clean recorder" {class: text; left: 2123; top: 767; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+archive_sub: "ARCHIVE   /   SSD" {class: tiny; left: 2123; top: 814; style: {font-color: "#A8BBD2"; font-size: 18; bold: false}}
+
+booth: "" {
+  class: box
+  left: 2050
+  top: 962
+  width: 350
+  height: 144
+  send: "A1" {class: [socket; audio]; shape.side: left}
+}
+booth_title: "Commentary" {class: text; left: 2123; top: 998; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+booth_sub: "STEREO   /   AES3" {class: tiny; left: 2123; top: 1045; style: {font-color: "#A8BBD2"; font-size: 18; bold: false}}
+
+field: "" {
+  class: box
+  left: 2050
+  top: 1139
+  width: 350
+  height: 144
+  send: "A2" {class: [socket; audio]; shape.side: left}
+}
+field_title: "Stadium mix" {class: text; left: 2123; top: 1175; style: {font-color: "#ECF4FF"; font-size: 24; bold: true}}
+field_sub: "STEREO   /   AES3" {class: tiny; left: 2123; top: 1222; style: {font-color: "#A8BBD2"; font-size: 18; bold: false}}
+
+# Patch by connector name
+scoreboard.data -> graphics.clock: {class: gfx_wire}
+cam1.sdi -> router.cam1: {class: live_wire}
+cam2.sdi -> router.cam2: {class: live_wire}
+cam3.sdi -> router.cam3: {class: live_wire}
+cam4.sdi -> router.cam4: {class: live_wire}
+cam5.sdi -> router.cam5: {class: live_wire}
+cam6.sdi -> router.cam6: {class: live_wire}
+graphics.fill_sdi -> vision.fill_sdi: {class: gfx_wire}
+graphics.key -> vision.key: {class: gfx_wire}
+router.vision1 -> vision.cam1: {class: live_wire}
+router.vision2 -> vision.cam2: {class: live_wire}
+router.vision3 -> vision.cam3: {class: live_wire}
+router.vision4 -> vision.cam4: {class: live_wire}
+router.vision5 -> vision.cam5: {class: live_wire}
+router.vision6 -> vision.cam6: {class: live_wire}
+router.iso1 -> replays.iso1: {class: replay_wire}
+router.iso2 -> replays.iso2: {class: replay_wire}
+router.iso3 -> replays.iso3: {class: replay_wire}
+router.iso4 -> replays.iso4: {class: replay_wire}
+router.iso5 -> replays.iso5: {class: replay_wire}
+router.iso6 -> replays.iso6: {class: replay_wire}
+replays.a -> vision.a: {class: replay_wire}
+replays.b -> vision.b: {class: replay_wire}
+vision.pgm -> embed.pgm: {class: air_wire}
+vision.clean -> embed.clean: {class: air_wire}
+sound.a -> embed.a: {class: audio_wire}
+sound.b -> embed.b: {class: audio_wire}
+embed.p1 -> tx_a.sdi: {class: air_wire}
+embed.p2 -> tx_b.sdi: {class: air_wire}
+embed.w1 -> world.sdi: {class: air_wire}
+embed.w2 -> archive.sdi: {class: air_wire}
+field.send -> sound.fx: {class: audio_wire}
+booth.send -> sound.com: {class: audio_wire}
+replays.audio -> sound.replay: {class: audio_wire}
+vision.mv1 -> wall.pgm: {class: mv_wire}
+vision.mv2 -> wall.cam: {class: mv_wire}
+
+# Embedded pitch maps and panel indicators keep this file self-contained.
+vars: {
+  cam1_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCAxMDAgNjAiPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHJ4PSI1IiBmaWxsPSIjMTAzNDQyIi8+PGcgc3Ryb2tlPSIjNzI5N0ExIiBzdHJva2Utd2lkdGg9IjEiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik02IDdIOTRWNTNINlogTTUwIDdWNTMgTTYgMTZIMThWNDRINiBNOTQgMTZIODJWNDRIOTQiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjMwIiByPSI4Ii8+PC9nPjxwb2x5Z29uIHBvaW50cz0iNTAsNyAxMiw1MSA4OCw1MSIgZmlsbD0iIzQ0REZDNCIgZmlsbC1vcGFjaXR5PSIuNTUiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjciIHI9IjMiIGZpbGw9IiNBNUZGRjIiLz48L3N2Zz4="
+  cam2_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCAxMDAgNjAiPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHJ4PSI1IiBmaWxsPSIjMTAzNDQyIi8+PGcgc3Ryb2tlPSIjNzI5N0ExIiBzdHJva2Utd2lkdGg9IjEiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik02IDdIOTRWNTNINlogTTUwIDdWNTMgTTYgMTZIMThWNDRINiBNOTQgMTZIODJWNDRIOTQiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjMwIiByPSI4Ii8+PC9nPjxwb2x5Z29uIHBvaW50cz0iNTAsNyAyOCwzOSA2NSwzNyIgZmlsbD0iIzQ0REZDNCIgZmlsbC1vcGFjaXR5PSIuNTUiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjciIHI9IjMiIGZpbGw9IiNBNUZGRjIiLz48L3N2Zz4="
+  cam3_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCAxMDAgNjAiPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHJ4PSI1IiBmaWxsPSIjMTAzNDQyIi8+PGcgc3Ryb2tlPSIjNzI5N0ExIiBzdHJva2Utd2lkdGg9IjEiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik02IDdIOTRWNTNINlogTTUwIDdWNTMgTTYgMTZIMThWNDRINiBNOTQgMTZIODJWNDRIOTQiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjMwIiByPSI4Ii8+PC9nPjxwb2x5Z29uIHBvaW50cz0iNTAsNTMgMzMsMTcgNjgsMTciIGZpbGw9IiM0NERGQzQiIGZpbGwtb3BhY2l0eT0iLjU1Ii8+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MyIgcj0iMyIgZmlsbD0iI0E1RkZGMiIvPjwvc3ZnPg=="
+  cam4_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCAxMDAgNjAiPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHJ4PSI1IiBmaWxsPSIjMTAzNDQyIi8+PGcgc3Ryb2tlPSIjNzI5N0ExIiBzdHJva2Utd2lkdGg9IjEiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik02IDdIOTRWNTNINlogTTUwIDdWNTMgTTYgMTZIMThWNDRINiBNOTQgMTZIODJWNDRIOTQiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjMwIiByPSI4Ii8+PC9nPjxwb2x5Z29uIHBvaW50cz0iNiwzMCA0MSwxNSA0MSw0NSIgZmlsbD0iIzQ0REZDNCIgZmlsbC1vcGFjaXR5PSIuNTUiLz48Y2lyY2xlIGN4PSI2IiBjeT0iMzAiIHI9IjMiIGZpbGw9IiNBNUZGRjIiLz48L3N2Zz4="
+  cam5_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCAxMDAgNjAiPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHJ4PSI1IiBmaWxsPSIjMTAzNDQyIi8+PGcgc3Ryb2tlPSIjNzI5N0ExIiBzdHJva2Utd2lkdGg9IjEiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik02IDdIOTRWNTNINlogTTUwIDdWNTMgTTYgMTZIMThWNDRINiBNOTQgMTZIODJWNDRIOTQiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjMwIiByPSI4Ii8+PC9nPjxwb2x5Z29uIHBvaW50cz0iOTQsMzAgNTksMTUgNTksNDUiIGZpbGw9IiM0NERGQzQiIGZpbGwtb3BhY2l0eT0iLjU1Ii8+PGNpcmNsZSBjeD0iOTQiIGN5PSIzMCIgcj0iMyIgZmlsbD0iI0E1RkZGMiIvPjwvc3ZnPg=="
+  cam6_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCAxMDAgNjAiPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iNjAiIHJ4PSI1IiBmaWxsPSIjMTAzNDQyIi8+PGcgc3Ryb2tlPSIjNzI5N0ExIiBzdHJva2Utd2lkdGg9IjEiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik02IDdIOTRWNTNINlogTTUwIDdWNTMgTTYgMTZIMThWNDRINiBNOTQgMTZIODJWNDRIOTQiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjMwIiByPSI4Ii8+PC9nPjxwb2x5Z29uIHBvaW50cz0iNzYsNTMgNTEsNDQgNjcsMjYiIGZpbGw9IiM0NERGQzQiIGZpbGwtb3BhY2l0eT0iLjU1Ii8+PGNpcmNsZSBjeD0iNzYiIGN5PSI1MyIgcj0iMyIgZmlsbD0iI0E1RkZGMiIvPjwvc3ZnPg=="
+  crosspoints_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNTAiIGhlaWdodD0iNDQ4IiB2aWV3Qm94PSIwIDAgMTUwIDQ0OCI+PHJlY3Qgd2lkdGg9IjE1MCIgaGVpZ2h0PSI0NDgiIGZpbGw9IiMwRTFDMzAiIHJ4PSI5Ii8+PGNpcmNsZSBjeD0iMjAiIGN5PSIyNSIgcj0iNiIgZmlsbD0iIzQ2RTBDQiIvPjxjaXJjbGUgY3g9IjQyIiBjeT0iMjUiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI2NCIgY3k9IjI1IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iODYiIGN5PSIyNSIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjEwOCIgY3k9IjI1IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMTMwIiBjeT0iMjUiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIyMCIgY3k9IjYwIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iNDIiIGN5PSI2MCIgcj0iNiIgZmlsbD0iIzQ2RTBDQiIvPjxjaXJjbGUgY3g9IjY0IiBjeT0iNjAiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI4NiIgY3k9IjYwIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMTA4IiBjeT0iNjAiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIxMzAiIGN5PSI2MCIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjIwIiBjeT0iOTUiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI0MiIgY3k9Ijk1IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iNjQiIGN5PSI5NSIgcj0iNiIgZmlsbD0iIzQ2RTBDQiIvPjxjaXJjbGUgY3g9Ijg2IiBjeT0iOTUiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIxMDgiIGN5PSI5NSIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjEzMCIgY3k9Ijk1IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMjAiIGN5PSIxMzAiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI0MiIgY3k9IjEzMCIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjY0IiBjeT0iMTMwIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iODYiIGN5PSIxMzAiIHI9IjYiIGZpbGw9IiM0NkUwQ0IiLz48Y2lyY2xlIGN4PSIxMDgiIGN5PSIxMzAiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIxMzAiIGN5PSIxMzAiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIyMCIgY3k9IjE2NSIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjQyIiBjeT0iMTY1IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iNjQiIGN5PSIxNjUiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI4NiIgY3k9IjE2NSIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjEwOCIgY3k9IjE2NSIgcj0iNiIgZmlsbD0iIzQ2RTBDQiIvPjxjaXJjbGUgY3g9IjEzMCIgY3k9IjE2NSIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjIwIiBjeT0iMjAwIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iNDIiIGN5PSIyMDAiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI2NCIgY3k9IjIwMCIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9Ijg2IiBjeT0iMjAwIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMTA4IiBjeT0iMjAwIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMTMwIiBjeT0iMjAwIiByPSI2IiBmaWxsPSIjNDZFMENCIi8+PGNpcmNsZSBjeD0iMjAiIGN5PSIyNDciIHI9IjYiIGZpbGw9IiNGRkI5NEUiLz48Y2lyY2xlIGN4PSI0MiIgY3k9IjI0NyIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjY0IiBjeT0iMjQ3IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iODYiIGN5PSIyNDciIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIxMDgiIGN5PSIyNDciIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIxMzAiIGN5PSIyNDciIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIyMCIgY3k9IjI4MiIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjQyIiBjeT0iMjgyIiByPSI2IiBmaWxsPSIjRkZCOTRFIi8+PGNpcmNsZSBjeD0iNjQiIGN5PSIyODIiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI4NiIgY3k9IjI4MiIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjEwOCIgY3k9IjI4MiIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjEzMCIgY3k9IjI4MiIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjIwIiBjeT0iMzE3IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iNDIiIGN5PSIzMTciIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI2NCIgY3k9IjMxNyIgcj0iNiIgZmlsbD0iI0ZGQjk0RSIvPjxjaXJjbGUgY3g9Ijg2IiBjeT0iMzE3IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMTA4IiBjeT0iMzE3IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMTMwIiBjeT0iMzE3IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMjAiIGN5PSIzNTIiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI0MiIgY3k9IjM1MiIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjY0IiBjeT0iMzUyIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iODYiIGN5PSIzNTIiIHI9IjYiIGZpbGw9IiNGRkI5NEUiLz48Y2lyY2xlIGN4PSIxMDgiIGN5PSIzNTIiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIxMzAiIGN5PSIzNTIiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSIyMCIgY3k9IjM4NyIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjQyIiBjeT0iMzg3IiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iNjQiIGN5PSIzODciIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI4NiIgY3k9IjM4NyIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjEwOCIgY3k9IjM4NyIgcj0iNiIgZmlsbD0iI0ZGQjk0RSIvPjxjaXJjbGUgY3g9IjEzMCIgY3k9IjM4NyIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9IjIwIiBjeT0iNDIyIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iNDIiIGN5PSI0MjIiIHI9IjQiIGZpbGw9IiMzMjQ3NjAiLz48Y2lyY2xlIGN4PSI2NCIgY3k9IjQyMiIgcj0iNCIgZmlsbD0iIzMyNDc2MCIvPjxjaXJjbGUgY3g9Ijg2IiBjeT0iNDIyIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMTA4IiBjeT0iNDIyIiByPSI0IiBmaWxsPSIjMzI0NzYwIi8+PGNpcmNsZSBjeD0iMTMwIiBjeT0iNDIyIiByPSI2IiBmaWxsPSIjRkZCOTRFIi8+PHBhdGggZD0iTTExIDIyM0gxMzkiIHN0cm9rZT0iIzM5NTQ2RSIvPjwvc3ZnPg=="
+  mixer_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNzYiIGhlaWdodD0iODIiIHZpZXdCb3g9IjAgMCAxNzYgODIiPjxyZWN0IHg9IjAiIHk9IjAiIHdpZHRoPSIxNzYiIGhlaWdodD0iODIiIHJ4PSI4IiBmaWxsPSIjMTAxRjMzIi8+PHJlY3QgeD0iMTMiIHk9IjE0IiB3aWR0aD0iMTkiIGhlaWdodD0iMjMiIHJ4PSIzIiBmaWxsPSIjNDA1NjczIi8+PHJlY3QgeD0iMzkiIHk9IjE0IiB3aWR0aD0iMTkiIGhlaWdodD0iMjMiIHJ4PSIzIiBmaWxsPSIjRkY3MDk3Ii8+PHJlY3QgeD0iNjUiIHk9IjE0IiB3aWR0aD0iMTkiIGhlaWdodD0iMjMiIHJ4PSIzIiBmaWxsPSIjNDA1NjczIi8+PHJlY3QgeD0iOTEiIHk9IjE0IiB3aWR0aD0iMTkiIGhlaWdodD0iMjMiIHJ4PSIzIiBmaWxsPSIjNDA1NjczIi8+PHJlY3QgeD0iMTE3IiB5PSIxNCIgd2lkdGg9IjE5IiBoZWlnaHQ9IjIzIiByeD0iMyIgZmlsbD0iIzQwNTY3MyIvPjxyZWN0IHg9IjE0MyIgeT0iMTQiIHdpZHRoPSIxOSIgaGVpZ2h0PSIyMyIgcng9IjMiIGZpbGw9IiM0MDU2NzMiLz48cmVjdCB4PSIxMyIgeT0iNDUiIHdpZHRoPSIxOSIgaGVpZ2h0PSIyMyIgcng9IjMiIGZpbGw9IiM0MDU2NzMiLz48cmVjdCB4PSIzOSIgeT0iNDUiIHdpZHRoPSIxOSIgaGVpZ2h0PSIyMyIgcng9IjMiIGZpbGw9IiM0MDU2NzMiLz48cmVjdCB4PSI2NSIgeT0iNDUiIHdpZHRoPSIxOSIgaGVpZ2h0PSIyMyIgcng9IjMiIGZpbGw9IiM0MDU2NzMiLz48cmVjdCB4PSI5MSIgeT0iNDUiIHdpZHRoPSIxOSIgaGVpZ2h0PSIyMyIgcng9IjMiIGZpbGw9IiM0NkUwQ0IiLz48cmVjdCB4PSIxMTciIHk9IjQ1IiB3aWR0aD0iMTkiIGhlaWdodD0iMjMiIHJ4PSIzIiBmaWxsPSIjNDA1NjczIi8+PHJlY3QgeD0iMTQzIiB5PSI0NSIgd2lkdGg9IjE5IiBoZWlnaHQ9IjIzIiByeD0iMyIgZmlsbD0iIzQwNTY3MyIvPjwvc3ZnPg=="
+  replay_buffer_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxODEiIGhlaWdodD0iNjgiIHZpZXdCb3g9IjAgMCAxODEgNjgiPjxyZWN0IHdpZHRoPSIxODEiIGhlaWdodD0iNjgiIGZpbGw9IiMwQzFDMkYiIHJ4PSI2Ii8+PHJlY3QgeD0iOCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjRkZCOTRFIiByeD0iMSIvPjxyZWN0IHg9IjE4IiB5PSIxMCIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiNGRkI5NEUiIHJ4PSIxIi8+PHJlY3QgeD0iMjgiIHk9IjEwIiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSIzOCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjRkZCOTRFIiByeD0iMSIvPjxyZWN0IHg9IjQ4IiB5PSIxMCIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iNTgiIHk9IjEwIiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iI0ZGQjk0RSIgcng9IjEiLz48cmVjdCB4PSI2OCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjRkZCOTRFIiByeD0iMSIvPjxyZWN0IHg9Ijc4IiB5PSIxMCIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iODgiIHk9IjEwIiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSI5OCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjNkQ1NDM4IiByeD0iMSIvPjxyZWN0IHg9IjEwOCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjNkQ1NDM4IiByeD0iMSIvPjxyZWN0IHg9IjExOCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjNkQ1NDM4IiByeD0iMSIvPjxyZWN0IHg9IjEyOCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjNkQ1NDM4IiByeD0iMSIvPjxyZWN0IHg9IjEzOCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjRkZCOTRFIiByeD0iMSIvPjxyZWN0IHg9IjE0OCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjRkZCOTRFIiByeD0iMSIvPjxyZWN0IHg9IjE1OCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjNkQ1NDM4IiByeD0iMSIvPjxyZWN0IHg9IjE2OCIgeT0iMTAiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjRkZCOTRFIiByeD0iMSIvPjxyZWN0IHg9IjgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSIxOCIgeT0iMjgiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjRkZCOTRFIiByeD0iMSIvPjxyZWN0IHg9IjI4IiB5PSIyOCIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiNGRkI5NEUiIHJ4PSIxIi8+PHJlY3QgeD0iMzgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSI0OCIgeT0iMjgiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjNkQ1NDM4IiByeD0iMSIvPjxyZWN0IHg9IjU4IiB5PSIyOCIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iNjgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSI3OCIgeT0iMjgiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjNkQ1NDM4IiByeD0iMSIvPjxyZWN0IHg9Ijg4IiB5PSIyOCIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iOTgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iI0ZGQjk0RSIgcng9IjEiLz48cmVjdCB4PSIxMDgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iI0ZGQjk0RSIgcng9IjEiLz48cmVjdCB4PSIxMTgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSIxMjgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iI0ZGQjk0RSIgcng9IjEiLz48cmVjdCB4PSIxMzgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSIxNDgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iI0ZGQjk0RSIgcng9IjEiLz48cmVjdCB4PSIxNTgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iI0ZGQjk0RSIgcng9IjEiLz48cmVjdCB4PSIxNjgiIHk9IjI4IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSI4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iMTgiIHk9IjQ2IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSIyOCIgeT0iNDYiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjNkQ1NDM4IiByeD0iMSIvPjxyZWN0IHg9IjM4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iNDgiIHk9IjQ2IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSI1OCIgeT0iNDYiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjRkZCOTRFIiByeD0iMSIvPjxyZWN0IHg9IjY4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiNGRkI5NEUiIHJ4PSIxIi8+PHJlY3QgeD0iNzgiIHk9IjQ2IiB3aWR0aD0iOCIgaGVpZ2h0PSIxMiIgZmlsbD0iIzZENTQzOCIgcng9IjEiLz48cmVjdCB4PSI4OCIgeT0iNDYiIHdpZHRoPSI4IiBoZWlnaHQ9IjEyIiBmaWxsPSIjRkZCOTRFIiByeD0iMSIvPjxyZWN0IHg9Ijk4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iMTA4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiNGRkI5NEUiIHJ4PSIxIi8+PHJlY3QgeD0iMTE4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiNGRkI5NEUiIHJ4PSIxIi8+PHJlY3QgeD0iMTI4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iMTM4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iMTQ4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iMTU4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PHJlY3QgeD0iMTY4IiB5PSI0NiIgd2lkdGg9IjgiIGhlaWdodD0iMTIiIGZpbGw9IiM2RDU0MzgiIHJ4PSIxIi8+PC9zdmc+"
+  level0_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNTAiIGhlaWdodD0iNDEiIHZpZXdCb3g9IjAgMCAxNTAgNDEiPjxyZWN0IHg9IjAiIHk9IjAiIHdpZHRoPSIxNTAiIGhlaWdodD0iNDEiIHJ4PSI2IiBmaWxsPSIjMTAxQzJEIi8+PHJlY3QgeD0iOSIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iMTgiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjI3IiB5PSI3IiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSIzNiIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iNDUiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjU0IiB5PSI3IiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSI2MyIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iNzIiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjgxIiB5PSI3IiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSI5MCIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iOTkiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjEwOCIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjRkJDMzc1Ii8+PHJlY3QgeD0iMTE3IiB5PSI3IiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiMzNDRCNjQiLz48cmVjdCB4PSIxMjYiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iIzM0NEI2NCIvPjxyZWN0IHg9IjEzNSIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iOSIgeT0iMjIiIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjE4IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iMjciIHk9IjIyIiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSIzNiIgeT0iMjIiIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjQ1IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iNTQiIHk9IjIyIiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSI2MyIgeT0iMjIiIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjcyIiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iODEiIHk9IjIyIiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSI5MCIgeT0iMjIiIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9Ijk5IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iMTA4IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iMTE3IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iMTI2IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iMTM1IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PC9zdmc+"
+  level1_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNTAiIGhlaWdodD0iNDEiIHZpZXdCb3g9IjAgMCAxNTAgNDEiPjxyZWN0IHg9IjAiIHk9IjAiIHdpZHRoPSIxNTAiIGhlaWdodD0iNDEiIHJ4PSI2IiBmaWxsPSIjMTAxQzJEIi8+PHJlY3QgeD0iOSIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iMTgiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjI3IiB5PSI3IiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSIzNiIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iNDUiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjU0IiB5PSI3IiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSI2MyIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iNzIiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjgxIiB5PSI3IiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiMzNDRCNjQiLz48cmVjdCB4PSI5MCIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iOTkiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iIzM0NEI2NCIvPjxyZWN0IHg9IjEwOCIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iMTE3IiB5PSI3IiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiMzNDRCNjQiLz48cmVjdCB4PSIxMjYiIHk9IjciIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iIzM0NEI2NCIvPjxyZWN0IHg9IjEzNSIgeT0iNyIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iOSIgeT0iMjIiIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjE4IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iMjciIHk9IjIyIiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSIzNiIgeT0iMjIiIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjQ1IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iNTQiIHk9IjIyIiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSI2MyIgeT0iMjIiIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iI0M1QTNGRiIvPjxyZWN0IHg9IjcyIiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjQzVBM0ZGIi8+PHJlY3QgeD0iODEiIHk9IjIyIiB3aWR0aD0iNyIgaGVpZ2h0PSIxMSIgcng9IjEiIGZpbGw9IiNDNUEzRkYiLz48cmVjdCB4PSI5MCIgeT0iMjIiIHdpZHRoPSI3IiBoZWlnaHQ9IjExIiByeD0iMSIgZmlsbD0iIzM0NEI2NCIvPjxyZWN0IHg9Ijk5IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iMTA4IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iMTE3IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iMTI2IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PHJlY3QgeD0iMTM1IiB5PSIyMiIgd2lkdGg9IjciIGhlaWdodD0iMTEiIHJ4PSIxIiBmaWxsPSIjMzQ0QjY0Ii8+PC9zdmc+"
+  wall_art: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOTYiIGhlaWdodD0iNjQiIHZpZXdCb3g9IjAgMCAxOTYgNjQiPjxyZWN0IHdpZHRoPSIxOTYiIGhlaWdodD0iNjQiIGZpbGw9IiMwQzFDMkYiIHJ4PSI1Ii8+PHJlY3QgeD0iNyIgeT0iNyIgd2lkdGg9IjQxIiBoZWlnaHQ9IjIzIiBmaWxsPSIjMUIzMTQ5IiByeD0iMiIgc3Ryb2tlPSIjRkY3MDk3Ii8+PHJlY3QgeD0iNTQiIHk9IjciIHdpZHRoPSI0MSIgaGVpZ2h0PSIyMyIgZmlsbD0iIzFCMzE0OSIgcng9IjIiIHN0cm9rZT0iIzUyNjk4NyIvPjxyZWN0IHg9IjEwMSIgeT0iNyIgd2lkdGg9IjQxIiBoZWlnaHQ9IjIzIiBmaWxsPSIjMUIzMTQ5IiByeD0iMiIgc3Ryb2tlPSIjNTI2OTg3Ii8+PHJlY3QgeD0iMTQ4IiB5PSI3IiB3aWR0aD0iNDEiIGhlaWdodD0iMjMiIGZpbGw9IiMxQjMxNDkiIHJ4PSIyIiBzdHJva2U9IiM1MjY5ODciLz48cmVjdCB4PSI3IiB5PSIzNCIgd2lkdGg9IjQxIiBoZWlnaHQ9IjIzIiBmaWxsPSIjMUIzMTQ5IiByeD0iMiIgc3Ryb2tlPSIjNDZFMENCIi8+PHJlY3QgeD0iNTQiIHk9IjM0IiB3aWR0aD0iNDEiIGhlaWdodD0iMjMiIGZpbGw9IiMxQjMxNDkiIHJ4PSIyIiBzdHJva2U9IiM1MjY5ODciLz48cmVjdCB4PSIxMDEiIHk9IjM0IiB3aWR0aD0iNDEiIGhlaWdodD0iMjMiIGZpbGw9IiMxQjMxNDkiIHJ4PSIyIiBzdHJva2U9IiM1MjY5ODciLz48cmVjdCB4PSIxNDgiIHk9IjM0IiB3aWR0aD0iNDEiIGhlaWdodD0iMjMiIGZpbGw9IiMxQjMxNDkiIHJ4PSIyIiBzdHJva2U9IiM1MjY5ODciLz48L3N2Zz4="
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -232,7 +233,7 @@ func shortcutPaintFor(input seedInput) (shortcutPaint, bool) {
 		}
 		body := o.StrokeWidth() / 2
 		// Allow for the offset and blur of a painted shadow.
-		if isTrueScalar(o.Style.Shadow) {
+		if talapaint.Enabled(o.Style.Shadow) {
 			body += 10
 		}
 		maxBody = max(maxBody, body)
@@ -245,7 +246,7 @@ func shortcutPaintFor(input seedInput) (shortcutPaint, bool) {
 		}
 	}
 	for e := range input.bindings.edgeIDs {
-		if e.Link != nil || e.Tooltip != nil || isTrueScalar(e.Style.Shadow) {
+		if e.Link != nil || e.Tooltip != nil || talapaint.Enabled(e.Style.Shadow) {
 			return p, false
 		}
 		width := 1.5

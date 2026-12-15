@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/grouping"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/packing"
@@ -146,7 +147,14 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		// TODO: this must be a better check, like only select the nodes that must be placed
 		// probably, we want to skip placing nodes that were already placed
 		if subgraph.Nodes[0].Hierarchy == nil {
-			rng := rand.New(rand.NewSource(randomSeed))
+			// The lone member of an isolated component normally draws nothing.
+			// Keep a direct generator in the annealing loop for larger components.
+			var rng *rand.Rand
+			if len(subgraph.Nodes) == 1 {
+				rng = lazyrand.New(randomSeed)
+			} else {
+				rng = rand.New(rand.NewSource(randomSeed))
+			}
 			if err := placeNodesOrthogonally(ctx, root, subgraph, edgeAbductions, rng, localObstacles, randomSeed); err != nil {
 				return err
 			}
@@ -435,6 +443,7 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 	}
 
 	if err := compaction(ctx, subgraph, compactionOptions{
+		scratch:        &compactions.scratch,
 		edgeAbductions: edgeAbductions,
 		axis:           horizontalAxis,
 		includeSizes:   true,
@@ -444,6 +453,7 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 		return err
 	}
 	if err := compaction(ctx, subgraph, compactionOptions{
+		scratch:        &compactions.scratch,
 		edgeAbductions: edgeAbductions,
 		axis:           verticalAxis,
 		includeSizes:   true,
@@ -501,13 +511,11 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 		return err
 	}
 	defer sized.release()
-	// Scores are kept across the optimize calls below; the stages between
-	// them are bracketed by begin/endExternalChanges. When boundary-wall
-	// corridor visibility is active, bypass memoization so every candidate move
-	// sees exact live sibling visibility.
-	if !anchored {
-		sized.enableScoreMemo(ctx)
-	}
+	// A wall trial fixes its wall assignments for this level. Its scores
+	// also read sibling positions and edges. The memo already invalidates on
+	// every other mover, and begin/endExternalChanges cover compaction, cluster
+	// changes and herd fences. Wall bounds only select additional candidates.
+	sized.enableScoreMemo(ctx)
 
 	proximity.SyncHerdFences(subgraph)
 	// The sized phase anneals from the temperature the sizeless phase left

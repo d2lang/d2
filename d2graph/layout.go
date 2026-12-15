@@ -410,6 +410,8 @@ func (obj *Object) GetLabelTopLeft() *geo.Point {
 	var box *geo.Box
 	if labelPosition.IsOutside() {
 		box = s.GetBox()
+	} else if obj.isSequencePageNote() {
+		box = shape.PageNoteLabelBox(s, labelPosition, float64(obj.LabelDimensions.Width), float64(obj.LabelDimensions.Height))
 	} else if obj.Language != "" && obj.Language != "latex" && obj.Language != "markdown" {
 		box = s.GetInnerBox()
 	} else {

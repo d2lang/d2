@@ -1,15 +1,22 @@
 package d2graph
 
 import (
+	"strconv"
+
 	"github.com/d2lang/d2/d2target"
 )
 
 const sequenceFontSize = 18
 
+// These predicates appear throughout compilation, layout and export.
+// Sharing the shape comparisons saves about 16 KB on macOS/amd64.
+//
+//go:noinline
 func (obj *Object) IsSequenceDiagram() bool {
 	return obj != nil && (obj.Shape.Value == d2target.ShapeSequenceDiagram || obj.IsSequenceDiagramV2())
 }
 
+//go:noinline
 func (obj *Object) IsSequenceDiagramV2() bool {
 	return obj != nil && obj.Shape.Value == d2target.ShapeSequenceDiagramV2
 }
@@ -80,21 +87,29 @@ func (obj *Object) SequenceDiagramActor() *Object {
 	return nil
 }
 
+// Spans, repeats, events and page notes belong to a lifeline. The
+// actor itself can have the same shape as one of these descendants.
+func (obj *Object) isSequenceActorDescendant() bool {
+	return obj.OuterSequenceDiagram().IsSequenceDiagramV2() && !obj.IsSequenceDiagramActor() &&
+		obj.SequenceDiagramActor() != nil
+}
+
 func (obj *Object) IsSequenceDiagramSpan() bool {
-	return obj != nil && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && !obj.IsSequenceDiagramActor() &&
-		obj.SequenceDiagramActor() != nil && obj.Shape.Value == ""
+	return obj != nil && obj.Shape.Value == "" && obj.isSequenceActorDescendant()
 }
 
 func (obj *Object) IsSequenceDiagramActorRepeat() bool {
-	return obj != nil && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && !obj.IsSequenceDiagramActor() &&
-		obj.SequenceDiagramActor() != nil && obj.Shape.Value == d2target.ShapeSequenceDiagramActor
+	return obj != nil && obj.Shape.Value == d2target.ShapeSequenceDiagramActor && obj.isSequenceActorDescendant()
 }
 
 func (obj *Object) IsSequenceDiagramEvent() bool {
-	return obj != nil && obj.OuterSequenceDiagram().IsSequenceDiagramV2() && !obj.IsSequenceDiagramActor() &&
-		obj.SequenceDiagramActor() != nil && obj.Shape.Value != "" && obj.Shape.Value != d2target.ShapePage &&
+	return obj != nil && obj.Shape.Value != "" && obj.Shape.Value != d2target.ShapePage &&
 		obj.Shape.Value != d2target.ShapeSequenceDiagramActor && obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup &&
-		obj.Shape.Value != d2target.ShapeSequenceDiagramActorGroup && !obj.IsSequenceDiagramCheckpoint()
+		obj.Shape.Value != d2target.ShapeSequenceDiagramActorGroup && !obj.IsSequenceDiagramCheckpoint() && obj.isSequenceActorDescendant()
+}
+
+func (obj *Object) isSequencePageNote() bool {
+	return obj.Shape.Value == d2target.ShapePage && obj.isSequenceActorDescendant()
 }
 
 func (obj *Object) OuterSequenceDiagram() *Object {
@@ -131,13 +146,15 @@ func (obj *Object) IsSequenceDiagramGroup() bool {
 	return obj.ContainsAnyObject(obj.Graph.Objects) || obj.ContainsAnyEdge(obj.Graph.Edges)
 }
 
-// notes are descendant of actors with no edges and no children
+// A v2 note is a page owned by an actor. Legacy diagrams use
+// descendants without edges or children.
 func (obj *Object) IsSequenceDiagramNote() bool {
-	if obj.OuterSequenceDiagram().IsSequenceDiagramV2() {
-		return !obj.IsSequenceDiagramActor() && obj.SequenceDiagramActor() != nil && obj.Shape.Value == d2target.ShapePage
-	}
-	if obj.OuterSequenceDiagram() == nil {
+	outer := obj.OuterSequenceDiagram()
+	if outer == nil {
 		return false
+	}
+	if outer.IsSequenceDiagramV2() {
+		return obj.isSequencePageNote()
 	}
 	return !obj.hasEdgeRef() && !obj.ContainsAnyEdge(obj.Graph.Edges) && len(obj.ChildrenArray) == 0 && !obj.ContainsAnyObject(obj.Graph.Objects)
 }
@@ -203,4 +220,45 @@ func (e *Edge) GetGroup() *Object {
 		}
 	}
 	return nil
+}
+
+// isSequenceMessage excludes outer connections, generated lifelines and
+// branch dividers. They can also be arrowless and still need distinct styles.
+func (e *Edge) isSequenceMessage() bool {
+	owner := e.Src.SequenceTimelineOwner()
+	return owner != nil && owner == e.Dst.SequenceTimelineOwner() && !e.Dst.IsSequenceDiagramBranch()
+}
+
+// IsSequenceSeparator uses the authored -- operator, independent of any
+// arrowhead styling or words in the caption.
+func (e *Edge) IsSequenceSeparator() bool {
+	return !e.SrcArrow && !e.DstArrow && e.isSequenceMessage()
+}
+
+// SequenceEndpoints returns the sender and receiver in time order for
+// one-way messages. Other connections keep their written order.
+func (e *Edge) SequenceEndpoints() (sender, receiver *Object) {
+	if e.SrcArrow && !e.DstArrow {
+		return e.Dst, e.Src
+	}
+	return e.Src, e.Dst
+}
+
+// IsLostSequenceMessage reports whether width sets the horizontal distance
+// to a receiving cross. Bare crosses and lifetime events reach the actor.
+func (e *Edge) IsLostSequenceMessage() bool {
+	if e.WidthAttr == nil || e.SrcArrow == e.DstArrow || e.Src.SequenceBoundary || e.Dst.SequenceBoundary {
+		return false
+	}
+	head := e.DstArrowhead
+	if e.SrcArrow {
+		head = e.SrcArrowhead
+	}
+	width, _ := strconv.Atoi(e.WidthAttr.Value)
+	return width > 0 && head != nil && head.Shape.Value == string(d2target.CrossArrowhead) &&
+		e.isSequenceMessage() && e.Src.SequenceDiagramActor() != e.Dst.SequenceDiagramActor()
+}
+
+func (e *Edge) isRichMessage() bool {
+	return e.Language != "" && e.Language != "latex" && e.isSequenceMessage()
 }

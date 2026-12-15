@@ -364,3 +364,31 @@ func TestRouteEdgesResourceFailurePreservesSelectedRoute(t *testing.T) {
 		t.Fatalf("cell size changed after resource failure: got %v, want 123", graph.CellSize)
 	}
 }
+
+func TestHierarchyLanesBorrowNodeStorage(t *testing.T) {
+	g, h := newOVGHierarchyResourceGraph()
+	guard := newBackgroundOVGBuildGuardForTest(t)
+	owner := new(OVG)
+	child := &OVG{nodeOwner: owner}
+	lanes, err := child.buildHierarchyLanes(g, h, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lanes.slabs) != 0 || len(owner.slabs) == 0 || len(lanes.Nodes) == 0 {
+		t.Fatalf("child slabs %d, owner slabs %d, nodes %d", len(lanes.slabs), len(owner.slabs), len(lanes.Nodes))
+	}
+	owner.initBuild(nil, guard)
+	owner.reserveNodes(len(lanes.Nodes))
+	if err := owner.mergePorts(lanes, guard); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.mergeNonPorts(lanes, guard); err != nil {
+		t.Fatal(err)
+	}
+	next := owner.newSlabNode(0, 0)
+	for _, n := range lanes.Nodes {
+		if n == next || n.Point == next.Point {
+			t.Fatal("owner overwrote a hierarchy node")
+		}
+	}
+}

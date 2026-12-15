@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/codestyle"
 	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
@@ -58,12 +59,38 @@ func (r *markdownRenderer) layout(markdown, fontName string, fontSize int, strik
 	return r.layoutWithFont(markdown, fontFamily, r.monoFontFamily, fontSize, strike)
 }
 
-func (r *markdownRenderer) layoutWithFont(markdown string, fontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, strike *d2target.MarkdownStrikeTransition) (*textmeasure.MarkdownLayout, error) {
+func (r *markdownRenderer) connectionLayout(c *d2target.Connection) (*textmeasure.MarkdownLayout, *d2target.SequenceBadge, error) {
+	var layout *textmeasure.MarkdownLayout
+	if c.Language == "markdown" {
+		var err error
+		layout, err = r.layout(c.Label, c.FontFamily, c.FontSize, c.MarkdownStrike)
+		if err != nil {
+			return nil, nil, err
+		}
+	} else {
+		if err := r.ensureRuler(); err != nil {
+			return nil, nil, err
+		}
+		layout = textmeasure.LayoutCodeBlock(c.Label, c.Language, c.LabelWidth-c.SequenceNumberWidth, c.FontSize, r.monoFontFamily, r.ruler)
+		r.corpus.WriteString(layout.Corpus)
+	}
+	var badge *d2target.SequenceBadge
+	if codestyle.IsMessageLabel(c) {
+		badge = codestyle.StyleMessage(c, layout, r.monoFontFamily, r.ruler)
+	}
+	return layout, badge, nil
+}
+
+func (r *markdownRenderer) ensureRuler() error {
 	if r.ruler == nil && r.rulerErr == nil {
 		r.ruler, r.rulerErr = textmeasure.NewRuler()
 	}
-	if r.rulerErr != nil {
-		return nil, r.rulerErr
+	return r.rulerErr
+}
+
+func (r *markdownRenderer) layoutWithFont(markdown string, fontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, strike *d2target.MarkdownStrikeTransition) (*textmeasure.MarkdownLayout, error) {
+	if err := r.ensureRuler(); err != nil {
+		return nil, err
 	}
 	var layout *textmeasure.MarkdownLayout
 	var err error
@@ -113,6 +140,9 @@ func (r *markdownRenderer) render(
 
 	foreground = paintInBox(&out, r.defined, foreground, 0, 0, width, height)
 	rolePaint := map[textmeasure.MarkdownColorRole]textmeasure.MarkdownSVGPaint{
+		codestyle.MessageInk:                      r.fillPaint(color.N1),
+		codestyle.MessageAccent:                   r.fillPaint(color.B1),
+		codestyle.MessageBorder:                   r.strokePaint(color.N4),
 		textmeasure.MarkdownColorForeground:       r.fillPaint(foreground),
 		textmeasure.MarkdownColorForegroundStroke: r.strokePaint(foreground),
 		textmeasure.MarkdownColorMuted:            r.fillPaint(color.N2),

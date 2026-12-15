@@ -23,7 +23,7 @@ type seedSketch struct {
 
 func sketchSeed(r seedResult, seed int64) seedSketch {
 	s := seedSketch{
-		seed: seed, score: r.score, staggered: r.staggeredHerd,
+		seed: seed, score: r.score, staggered: r.has(seedStaggeredHerd),
 		crossings: r.metrics.InteriorCrossings, labels: r.metrics.TextOcclusions,
 		hidden: r.metrics.HiddenTerminals,
 	}
@@ -103,21 +103,26 @@ func seedTrialsAllowed(src *d2graph.Graph, g *layoutgraph.Graph) bool {
 }
 
 func runLayoutSeeds(ctx context.Context, src *d2graph.Graph, input seedInput, seeds []int64, concurrency int) (seedResult, seedSketch, error) {
-	if len(seeds) < 2 || !seedTrialsAllowed(src, input.graph) || layoutgraph.HasTransactionWorkGuard(ctx) {
+	allowTrials := len(seeds) >= 2 && seedTrialsAllowed(src, input.graph) && !layoutgraph.HasTransactionWorkGuard(ctx)
+	screen := newSeedScreen(ctx, input.graph, len(seeds))
+	if !allowTrials && screen == nil {
 		best, err := runLocalSeeds(ctx, input, seeds, concurrency)
 		return best, seedSketch{}, err
 	}
 	// Each worker writes to its own slot. Scan in configured order only after
 	// all attempts have returned, independent of worker completion order.
-	sketches := make([]seedSketch, len(seeds))
+	var sketches []seedSketch
+	if allowTrials {
+		sketches = make([]seedSketch, len(seeds))
+	}
 	best, err := coordinateLocalSeeds(ctx, seeds, concurrency, func(i int, seed int64) localSeedAttempt {
-		a := runLocalSeedOptions(ctx, input, i, seed, true)
-		if a.err == nil && a.result.staggeredHerd {
+		a := screen.run(ctx, input, i, seed)
+		if allowTrials && a.err == nil && a.result.has(seedStaggeredHerd) {
 			sketches[i] = sketchSeed(a.result, seed)
 		}
 		return a
 	})
-	if err != nil || best.metrics.InteriorCrossings == 0 {
+	if err != nil || !allowTrials || best.metrics.InteriorCrossings == 0 {
 		return best, seedSketch{}, err
 	}
 	reserve := reserveSeed(sketchSeed(best, best.seed), sketches)
@@ -140,7 +145,7 @@ func finishWithReserve(ctx context.Context, src *d2graph.Graph, input seedInput,
 	var err error
 	runParallelTasks(2, func(i int) {
 		if i == 0 {
-			err = finishLayout(ctx, src, input, best)
+			err = finishLayout(context.WithValue(ctx, trialWorkersKey{}, concurrency-1), src, input, best)
 			return
 		}
 		// The replay shares the placement memo, but must not trigger
@@ -162,7 +167,7 @@ func considerReservedSeed(ctx context.Context, src *d2graph.Graph, input seedInp
 	return refineSeedResult(ctx, best, func() (seedResult, error) {
 		// Several spacing passes retain the earlier diagnostic snapshot.
 		baseline := best
-		baseline.hasMetrics = false
+		baseline.flags &^= seedHasMetrics
 		b, err := measureAlternative(ctx, baseline)
 		if err != nil || b.InteriorCrossings == 0 {
 			return best, err
@@ -189,10 +194,10 @@ func considerReservedSeed(ctx context.Context, src *d2graph.Graph, input seedInp
 		} else {
 			err = finishPasses(ctx, src, input, &trial)
 			if err == nil {
-				if trial.elasticTightGaps {
+				if trial.has(seedElasticTightGaps) {
 					ctx = placement.WithTightGaps(ctx)
 				}
-				if trial.elasticHerdRows {
+				if trial.has(seedElasticHerdRows) {
 					ctx = placement.WithHerdRows(ctx)
 				}
 				trial, err = considerElasticStretch(ctx, src, input, trial)

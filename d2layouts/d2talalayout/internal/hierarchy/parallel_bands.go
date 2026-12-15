@@ -9,6 +9,7 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 )
 
@@ -203,7 +204,19 @@ func PlaceParallelBands(ctx context.Context, g *layoutgraph.Graph, grow bool) (b
 			minTop = min(minTop, top)
 			maxBottom = max(maxBottom, top+h)
 		}
-		set(frames[i], minTop-leadingPadding, maxBottom-minTop+leadingPadding+trailingPadding)
+		start := minTop - leadingPadding
+		extent := maxBottom - minTop + leadingPadding + trailingPadding
+		if f := frames[i]; f.Label != nil && !f.Label.Position.IsOutside() {
+			minExtent := f.Label.Width + 4*label.PADDING
+			if horizontal {
+				minExtent = f.Label.Height + 4*label.PADDING
+			}
+			if minExtent > extent {
+				start -= math.Round((minExtent - extent) / 2)
+				extent = minExtent
+			}
+		}
+		set(frames[i], start, extent)
 	}
 	return !grow || grew, guard.Finish()
 }

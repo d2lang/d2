@@ -323,9 +323,7 @@ func TestNewRulerConcurrentWithFontRegistration(t *testing.T) {
 
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			select {
 			case <-stop:
@@ -337,7 +335,7 @@ func TestNewRulerConcurrentWithFontRegistration(t *testing.T) {
 				}
 			}
 		}
-	}()
+	})
 
 	for range 10 {
 		r, err := textmeasure.NewRuler()

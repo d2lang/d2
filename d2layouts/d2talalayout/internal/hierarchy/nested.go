@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -28,7 +29,7 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 	if err != nil {
 		return false, false, err
 	}
-	p := nestedPlacement{g: g, guard: guard, random: rand.New(rand.NewSource(0)), order: order, headers: headers, align: align}
+	p := nestedPlacement{g: g, guard: guard, random: lazyrand.New(0), order: order, headers: headers, align: align}
 	// Rebuild an outer hierarchy when all its siblings already belong to it,
 	// or when the scope is forced. A separately forced nested scope can be
 	// laid out in place if its revised contents fit the established frame.
@@ -410,6 +411,7 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 	proxy := layoutgraph.NewGraph()
 	proxy.Directions[nil] = dir
 
+	keepIDs := len(junctionSpans(ctx)) > 0
 	for _, child := range children {
 		if err := p.guard.Step(); err != nil {
 			return false, err
@@ -421,6 +423,9 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 			}
 		}
 		n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+		if keepIDs {
+			n.D2ID = child.D2ID
+		}
 		// The proxy keeps the room of the child's own loops, so the ranks and
 		// the frame keep clear of them.
 		n.LoopOffsets = maps.Clone(child.LoopOffsets)
