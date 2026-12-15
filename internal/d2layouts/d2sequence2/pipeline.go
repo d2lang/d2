@@ -11,6 +11,7 @@ import (
 // Check neighboring parts of an upload or a sequence of immediate
 // replies. Only move the lanes, never the times of the endpoints.
 func (d *diagram) clearFlights(pass int) (bool, error) {
+	moved := d.positionOvertakes()
 	adjusted, err := d.clearDuringFlight(pass)
 	if err != nil {
 		return false, err
@@ -75,7 +76,7 @@ func (d *diagram) clearFlights(pass int) (bool, error) {
 		d.laneGaps = append(d.laneGaps, laneConstraint{i, j, width + float64(extra)})
 		adjusted = true
 	}
-	return adjusted, nil
+	return adjusted || moved, nil
 }
 
 // Test wider lanes on copies so the search cannot move any actual
@@ -153,8 +154,8 @@ func packTurn(prev, it *item, upper, lower d2target.Connection) bool {
 	return true
 }
 
-// Ordered straight segments are closest at one end. Leave room for
-// both tips and test each caption only against the segment under it.
+// Same-direction messages must separate at dispatch and leave room for
+// both arrowheads at receipt, in either delivery order.
 func clearFlightTips(upper, lower *d2target.Connection) bool {
 	a, b := upper.Route[0], upper.Route[1]
 	c, d := lower.Route[0], lower.Route[1]
@@ -167,7 +168,7 @@ func clearFlightTips(upper, lower *d2target.Connection) bool {
 	gap := (upper.StrokeWidth + lower.StrokeWidth) / 2
 	tipHeight := func(wire *d2target.Connection) float64 {
 		tip := wire.DstArrow
-		if wire.Route[0].Y > wire.Route[1].Y {
+		if wire.Route[0].Y > wire.Route[1].Y || wire.Route[0].Y == wire.Route[1].Y && wire.SrcArrow != d2target.NoArrowhead {
 			tip = wire.SrcArrow
 		}
 		_, h := tip.Dimensions(wire.StrokeWidth)
@@ -176,7 +177,7 @@ func clearFlightTips(upper, lower *d2target.Connection) bool {
 	// The vertical section of a stroke grows with the slope. Both
 	// heads need clearance, including a heavier first message.
 	scale := math.Hypot(1, max(math.Abs((b.Y-a.Y)/(b.X-a.X)), math.Abs((d.Y-c.Y)/(d.X-c.X))))
-	return c.Y-a.Y > gap*scale && d.Y-b.Y > ((tipHeight(upper)+tipHeight(lower))/2+gap)*scale
+	return c.Y-a.Y > gap*scale && math.Abs(d.Y-b.Y) > ((tipHeight(upper)+tipHeight(lower))/2+gap)*scale
 }
 
 func separated(upper, lower *d2target.Connection, turn bool) bool {

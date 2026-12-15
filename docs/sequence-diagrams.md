@@ -257,10 +257,29 @@ Store -> App: Saved {style.stroke-dash: 3}
 ![Three overlapping diagonal messages from App to Store, followed by a single Saved reply](examples/sequence-v2/pipeline.svg)
 
 Use the same sender and receiver for every part, down to the activation
-name. Parts must leave and arrive in order, with no ties or overtaking.
-D2 can widen the space between actors to keep captions clear. If the
-parts are still too close together, move the gap closer to zero or
-shorten the captions.
+name. Give each part a distinct send time and a distinct arrival time.
+
+### Out-of-order delivery
+
+A later message can arrive first on the same route. In this
+[example](examples/sequence-v2/overtaking.d2), Part B leaves 60 pixels
+after Part A (`160 - 100`). It travels 40 pixels, so it arrives at 100,
+60 pixels ahead of Part A. Store waits for both before replying.
+
+```d2
+shape: sequence-diagram
+horizontal-gap: 192
+App -> Store: Part A {height: 160; vertical-gap: -100}
+App -> Store: Part B {height: 40; style.stroke: "#008363"}
+Store -> App: Both received {style.stroke-dash: 3}
+```
+
+![Part B crosses Part A and reaches Store first. The reply follows both arrivals.](examples/sequence-v2/overtaking.svg)
+
+Leave off Part B's `height` for an immediate delivery. Numbers still
+follow send order. D2 can move automatic captions or widen the space
+between actors to keep the crossing clear. If the arrowheads touch,
+increase the time between arrivals.
 
 ### Events during delivery
 

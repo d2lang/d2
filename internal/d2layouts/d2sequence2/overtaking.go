@@ -1,0 +1,164 @@
+package sequencediagram
+
+import (
+	"math"
+
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/label"
+)
+
+// Once receipt order changes, each caption has to clear both the
+// preceding and following wires. Keep the ordinary ordered pipeline
+// on its neighbor-only fast path.
+func (d *diagram) linkOvertake(a, b *item) {
+	link := func(first, second *item) {
+		d.duringFlight = append(d.duringFlight, flightPair{first, second})
+		first.flightPeers = append(first.flightPeers, second)
+		second.flightPeers = append(second.flightPeers, first)
+	}
+	for _, it := range []*item{a, b} {
+		for it.previous != nil {
+			prev := it.previous
+			link(prev, it)
+			it.previous = nil
+			it = prev
+		}
+	}
+	link(a, b)
+}
+
+// Try the center, then the available space near dispatch and receipt.
+// Keep the label and any icon together, and respect an explicit anchor.
+func (d *diagram) positionOvertakes() bool {
+	if len(d.duringFlight) == 0 {
+		return false
+	}
+	var marks []captionObstacle
+	adjusted := false
+	for _, it := range d.timeline {
+		e := it.edge
+		others := it.flightPeers
+		if len(others) == 0 || it.betweenTurns || it.turnFrom != nil || e.Label.Value == "" && e.SequenceNumber == 0 {
+			continue
+		}
+		marks = marks[:0]
+		for _, other := range others {
+			var c d2target.Connection
+			d.exportMessage(&c, other.edge)
+			marks = flightObstacles(marks, &c)
+		}
+		var c d2target.Connection
+		d.exportMessage(&c, e)
+		if !placeOvertakeCaption(it, &c, marks) {
+			continue
+		}
+		if e.Attributes.LabelPosition == nil {
+			pos, fraction := c.LabelPosition, c.LabelPercentage
+			e.LabelPosition, e.LabelPercentage = &pos, &fraction
+		}
+		e.SequenceLabelOffsetY = c.SequenceLabelOffsetY
+		// The new caption can extend past either end of the message.
+		var parts [2]captionObstacle
+		for _, part := range messageCaptionObstacles(parts[:0], &c, 0) {
+			if it.y-part.minY > it.above || part.maxY-it.y > it.below {
+				it.above = max(it.above, math.Ceil(it.y-part.minY))
+				it.below = max(it.below, math.Ceil(part.maxY-it.y))
+				adjusted = true
+			}
+		}
+	}
+	if adjusted {
+		d.reserveRunTop()
+	}
+	return adjusted
+}
+
+func placeOvertakeCaption(it *item, c *d2target.Connection, marks []captionObstacle) bool {
+	var a [2]captionObstacle
+	clear := func() bool {
+		for _, part := range messageCaptionObstacles(a[:0], c, 0) {
+			for _, m := range marks {
+				if part.minX >= m.maxX || m.minX >= part.maxX {
+					continue
+				}
+				if b := m.at(part.bounds); part.minY <= b.maxY && b.minY <= part.maxY {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if clear() {
+		return false
+	}
+	if it.edge.Attributes.LabelPosition != nil {
+		// Keep the authored side and horizontal position. Only move an
+		// outside caption far enough to clear the other diagonal.
+		pos := it.labelPosition()
+		if !pos.IsOutside() {
+			return false
+		}
+		for _, part := range messageCaptionObstacles(a[:0], c, 0) {
+			for _, m := range marks {
+				b := m.at(part.bounds)
+				if !part.overlaps(b) {
+					continue
+				}
+				if bottomMessageLabel(pos) {
+					c.SequenceLabelOffsetY = max(c.SequenceLabelOffsetY, math.Ceil(b.maxY+label.PADDING-part.minY))
+				} else {
+					c.SequenceLabelOffsetY = min(c.SequenceLabelOffsetY, math.Floor(b.minY-label.PADDING-part.maxY))
+				}
+			}
+		}
+		// If the label would float too far from its own wire, let
+		// the next pass widen the lanes and try a gentler slope.
+		return math.Abs(c.SequenceLabelOffsetY) <= float64(c.LabelHeight) && clear()
+	}
+	u, v := c.Route[0].X, c.Route[1].X
+	width := math.Abs(v - u)
+	free := max(0, width-messageLabelRun(it.edge, u > v, 0, 0)) / 2
+	icon := 0.
+	if size := messageIconSize(it.edge); size > 0 {
+		icon = (size + d2target.CONNECTION_ICON_LABEL_GAP) / 2
+	}
+	if (v < u) != it.reversed() {
+		free = -free
+	}
+	// Match the exporter's fraction precision before rounding the mask.
+	fraction := func(offset float64) float64 { return float64(float32(0.5 + (offset+icon)/(v-u))) }
+	for _, below := range []bool{false, true} {
+		pos := label.UnlockedTop
+		if below != (u > v) {
+			pos = label.UnlockedBottom
+		}
+		c.LabelPosition = pos.String()
+		for _, offset := range []float64{0, -free, free, -free / 2, free / 2} {
+			c.LabelPercentage = fraction(offset)
+			if clear() {
+				return true
+			}
+		}
+	}
+	// An inner message may have wires on both sides. An inline mask
+	// is safe only when it clears every other line and arrowhead.
+	if icon == 0 && free != 0 {
+		c.LabelPosition = label.UnlockedMiddle.String()
+		for _, offset := range []float64{-free, free} {
+			c.LabelPercentage = fraction(offset)
+			// Unlocked middle captions normally sit at mid-height on
+			// a turn. Center the mask on this wire at the chosen column.
+			c.SequenceLabelOffsetY = 0
+			y := c.Route[0].Y + c.LabelPercentage*(c.Route[1].Y-c.Route[0].Y)
+			center := y - c.GetLabelTopLeft().Y - float64(c.LabelHeight)/2
+			pad := min(float64(label.PADDING), float64(c.LabelHeight)/4)
+			for _, dy := range []float64{0, pad, -pad} {
+				c.SequenceLabelOffsetY = center + dy
+				if clear() {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

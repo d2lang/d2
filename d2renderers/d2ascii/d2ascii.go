@@ -124,6 +124,7 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 type routeDrawer struct {
 	a                *ASCIIartist
 	xOffset, yOffset int
+	skipHeaders      bool
 }
 
 func (r routeDrawer) GetCanvas() *asciicanvas.Canvas { return r.a.canvas }
@@ -134,6 +135,11 @@ func (r routeDrawer) GetFontHeight() float64         { return r.a.fh }
 func (r routeDrawer) GetScale() float64              { return r.a.scale }
 func (r routeDrawer) GetContext() context.Context    { return r.a.ctx }
 func (r routeDrawer) GetBoundaryForShape(s d2target.Shape) (asciiroute.Point, asciiroute.Point) {
+	// Crossed steps meet the lifeline. A bend aligned with a header
+	// edge several rows above it must not become a T-junction.
+	if r.skipHeaders && s.SequenceRole == "actor" {
+		return asciiroute.Point{}, asciiroute.Point{}
+	}
 	if s.PortMarker != "" {
 		return r.a.portBounds(s, r.xOffset, r.yOffset)
 	}
@@ -635,7 +641,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 					}
 				}
 			}
-			drawer := routeDrawer{a: a}
+			drawer := routeDrawer{a: a, skipHeaders: bends[i].track != 0}
 			src, dst := portCenters[conn.Src], portCenters[conn.Dst]
 			if len(route) >= 2 && (src != nil || dst != nil) {
 				// Clip at the terminal marker's grid boundary, even if the
@@ -783,6 +789,11 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			below = !above
 		}
 		if bend, ok := bends[i]; ok {
+			// A stepped wire has no diagonal on which to place a floating
+			// caption. Keep it with its send, even if the tips arrive in reverse.
+			if bend.track != 0 && label.FromString(c.LabelPosition).IsUnlocked() {
+				above, below = true, false
+			}
 			mid := (c.Route[0].X+c.Route[1].X)/2 - bend.caption
 			at.X = mid - float64(c.LabelWidth)/2
 			x, _ = a.sequenceCaptionCell(c.Text, caption, at, xOffset, yOffset)
