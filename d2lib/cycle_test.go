@@ -12,6 +12,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
+	"github.com/d2lang/d2/d2renderers/d2ascii"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -816,5 +817,70 @@ dc.bus -> agg: aggregate`, nil)
 				t.Fatalf("callers and spokes collide at %v and %v", a, b)
 			}
 		}
+	}
+}
+
+func TestCycleTextRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		tips         int
+	}{
+		{"ring", `layout: cycle
+A -> B -> C -> D -> E -> F -> A
+*.shape: circle`, 6},
+		{"spokes", `layout: cycle {center: Bus}
+Billing; Search; Warehouse; Shipping; Analytics; Backup
+Bus -> *`, 6},
+		{"opposite arcs", `layout: cycle {start: left}
+Primary -> Standby: replicate
+Standby -> Primary: confirm`, 2},
+		{"parallel", `layout: cycle
+West -> Central -> East -> West: copy
+West <- Central <- East <- West: reply`, 6},
+		{"mesh", `layout: cycle {center: Core}
+SFO; ORD; IAD; FRA; SIN; SYD; GRU
+Core <-> *
+SFO <-> ORD <-> IAD <-> FRA <-> SIN <-> SYD <-> GRU <-> SFO
+SFO <-> IAD <-> SIN <-> GRU <-> ORD <-> FRA <-> SYD <-> SFO
+SFO <-> FRA <-> GRU <-> IAD <-> SYD <-> ORD <-> SIN <-> SFO
+*.shape: circle
+*.width: 78`, 56},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _ := compileContinuity(t, tc.source, nil)
+			for _, charset := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
+				output, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: charset})
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := string(output)
+				arrows := "▲▶▼◀"
+				if charset == d2ascii.ASCII {
+					arrows = "^>v<"
+				}
+				got := 0
+				for _, r := range arrows {
+					got += strings.Count(text, string(r))
+				}
+				if got != tc.tips {
+					t.Errorf("got %d tips, want %d\n%s", got, tc.tips, text)
+				}
+				for _, s := range d.Shapes {
+					if !strings.Contains(text, s.Label) {
+						t.Errorf("lost node label %q\n%s", s.Label, text)
+					}
+				}
+				if tc.name == "parallel" && (strings.Count(text, "reply") != 3 || strings.Count(text, "copy") != 3) {
+					t.Errorf("overlapping captions\n%s", text)
+				}
+				if tc.name == "opposite arcs" {
+					for _, label := range []string{"replicate", "confirm"} {
+						if !strings.Contains(text, label) {
+							t.Errorf("lost %q on semicircle\n%s", label, text)
+						}
+					}
+				}
+			}
+		})
 	}
 }
