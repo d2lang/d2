@@ -183,15 +183,28 @@ func BranchDeclarationOrder(f *Field) ([]uint64, int) {
 	return declarationOrder(f, (*FieldReference).Primary)
 }
 
-// TimelineItemOrder keeps a leading dotted style from scheduling the
-// item. A dotted shape or label can still establish its row.
+// TimelineItemOrder prefers the item or a key that names or shapes it.
+// Other properties, such as a tooltip, do not place it on the timeline.
 func TimelineItemOrder(f *Field) ([]uint64, int) {
 	return declarationOrder(f, func(ref *FieldReference) bool {
 		if ref.KeyPath == nil {
 			return false
 		}
+		path := ref.KeyPath.Path
 		j := ref.KeyPathIndex() + 1
-		return j == len(ref.KeyPath.Path) || d2ast.Keyword(ref.KeyPath.Path[j].Unbox()) != "style"
+		if j == len(path) {
+			return true
+		}
+		switch d2ast.Keyword(path[j].Unbox()) {
+		case "":
+			return true
+		case "class", "shape", "label":
+			// Both label.near and label: {near: ...} only set options.
+			key := ref.Context().Key
+			return j+1 == len(path) && key != nil && (key.Value.Map == nil || key.Primary.Unbox() != nil)
+		default:
+			return false
+		}
 	})
 }
 

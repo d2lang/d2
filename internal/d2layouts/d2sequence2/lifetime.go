@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
@@ -34,12 +35,21 @@ func (d *diagram) registerBoundary(o *d2graph.Object) {
 
 // Each boundary shares its message row. Reserve its painted height even
 // when the arrow has no caption, or another call shares the row.
-func (it *item) reserveBoundary(o *d2graph.Object) {
+func (it *item) reserveBoundary(o *d2graph.Object, fromRight bool) {
 	var above, below float64
 	switch o.SequenceLifetimeEvent() {
 	case "create":
-		b := objectBounds(o.Parent)
-		above, below = o.Parent.Center().Y-b.minY, b.maxY-o.Parent.Center().Y
+		actor := o.Parent
+		// Keep the incoming arrowhead clear of automatic corner
+		// badges. Authored caption and icon positions take priority.
+		if badgeWidth(actor) > 0 && actor.Attributes.LabelPosition == nil && actor.Attributes.IconPosition == nil {
+			switch actor.Shape.Value {
+			case "", d2target.ShapeRectangle, d2target.ShapeSquare:
+				actor.SequenceAppendixLeft = fromRight
+			}
+		}
+		b := objectBounds(actor)
+		above, below = actor.Center().Y-b.minY, b.maxY-actor.Center().Y
 	case "delete":
 		above, below = deleteSize/2, deleteSize/2
 	default:
