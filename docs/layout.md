@@ -144,11 +144,6 @@ Use `shape: circle` on a child to draw it as a circle. Use a separate scope
 for grid placement. A cycle cannot also set `grid-map`, `grid-rows` or
 `grid-columns`, and its direct children cannot set `top`, `left` or `near`.
 
-The shorthand `shape: cycle` also works on a board or a rectangular
-container. Write its options under `shape`, as in `shape: cycle {center: H}`.
-Use `layout: cycle` to keep the container’s own shape. Choose one spelling
-per container.
-
 [See the rendered token ring, peer network, event bus and edge distribution examples](examples/cycle/README.md).
 
 ## Sequence options

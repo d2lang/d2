@@ -1095,7 +1095,7 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 	if !ok {
 		return false, nil
 	}
-	if !remove && property+1 == len(path) && parts[property] == "shape" && (obj.Sequence != nil || obj.Port != nil || obj.Shape.Value == d2target.ShapeCycle) &&
+	if !remove && property+1 == len(path) && parts[property] == "shape" && (obj.Sequence != nil || obj.Port != nil) &&
 		mk.Value.Unbox() != nil && d2target.CanonicalShape(mk.Value.ScalarBox().ScalarString()) != d2target.CanonicalShape(obj.Shape.Value) {
 		return replaceAttributeWithOptions(board, boardPath, baseAST, mk)
 	}
@@ -1162,9 +1162,6 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 				}
 				active = obj.Port.Marker != def
 			}
-			reset = &d2ast.Null{}
-		case obj.Cycle != nil:
-			active = option.Name == "center" && obj.Cycle.Center != "" || option.Name == "start" && obj.Cycle.Start != "" && obj.Cycle.Start != option.Values.Default
 			reset = &d2ast.Null{}
 		case option.Name == "numbered" && obj.IsSequenceDiagramV2():
 			active = obj.Sequence != nil && obj.Sequence.NumberStyle != option.Values.Default
@@ -1306,9 +1303,6 @@ func editCycleCenter(board *d2graph.Graph, boardPath []string, baseAST *d2ast.Ma
 		return nil
 	}
 	name := "layout.center"
-	if owner.Shape.Value == d2target.ShapeCycle {
-		name = "shape.center"
-	}
 	if owner.Parent != nil {
 		name = owner.AbsID() + "." + name
 	}

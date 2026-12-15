@@ -12,9 +12,6 @@ import (
 // Keep references in the same group as the direct child declaration.
 func (s *Server) cycleCenterOccurrence(doc document, m *d2ir.Map, lines map[string][]string) (occurrence, bool) {
 	key, inherited := idOptionField(m, "layout", d2target.LayoutCycle, "center")
-	if key == nil {
-		key, inherited = idOptionField(m, "shape", d2target.ShapeCycle, "center")
-	}
 	if key == nil || key.Primary() == nil {
 		return occurrence{}, false
 	}

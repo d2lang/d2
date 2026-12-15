@@ -67,7 +67,7 @@ func cycleFace(v *d2graph.Object) cycleOutline {
 	switch v.Shape.Value {
 	case d2target.ShapeCircle, d2target.ShapeOval:
 		b.oval = true
-	case "", d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeHierarchy, d2target.ShapeCycle:
+	case "", d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeHierarchy:
 		if v.Style.BorderRadius != nil {
 			b.corner, _ = strconv.ParseFloat(v.Style.BorderRadius.Value, 64)
 		} else if v.Graph.Theme == nil || !v.Graph.Theme.SpecialRules.NoCornerRadius {

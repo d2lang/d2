@@ -1084,7 +1084,7 @@ func (s *Shape) paintedEffectOffset() (dx, dy int) {
 	if s.ThreeDee {
 		switch s.Type {
 		case "", ShapeRectangle, ShapeSquare, ShapeSequenceDiagram, ShapeSequenceDiagramV2,
-			ShapeSequenceDiagramEdgeGroup, ShapeSequenceDiagramActorGroup, ShapeSequenceDiagramActor, ShapeHierarchy, ShapeCycle:
+			ShapeSequenceDiagramEdgeGroup, ShapeSequenceDiagramActorGroup, ShapeSequenceDiagramActor, ShapeHierarchy:
 			return THREE_DEE_OFFSET, THREE_DEE_OFFSET
 		case ShapeHexagon:
 			return THREE_DEE_OFFSET, THREE_DEE_OFFSET / 2
@@ -1281,7 +1281,7 @@ func (s *Shape) SetType(t string) {
 	// They should only have one representation in the final export
 	if strings.EqualFold(t, ShapeCircle) {
 		t = ShapeOval
-	} else if strings.EqualFold(t, ShapeSquare) || strings.EqualFold(t, ShapeHierarchy) || strings.EqualFold(t, ShapeCycle) {
+	} else if strings.EqualFold(t, ShapeSquare) || strings.EqualFold(t, ShapeHierarchy) {
 		t = ShapeRectangle
 	}
 	s.Type = strings.ToLower(t)
@@ -1903,7 +1903,6 @@ const (
 	ShapeSequenceDiagramEdgeGroup  = "edge-group"
 	ShapeSequenceDiagramCheckpoint = "sequence-diagram-checkpoint"
 	ShapeHierarchy                 = "hierarchy"
-	ShapeCycle                     = "cycle"
 )
 
 // AllShapes returns a fresh copy of the canonical D2 shape names.
@@ -1945,7 +1944,6 @@ var Shapes = []string{
 	ShapeSequenceDiagramActorGroup,
 	ShapeSequenceDiagramActor,
 	ShapeHierarchy,
-	ShapeCycle,
 }
 
 // deprecatedShapeNames maps the underscore spellings of shapes to their
@@ -2048,7 +2046,6 @@ var DSL_SHAPE_TO_SHAPE_TYPE = map[string]string{
 	ShapeSequenceDiagramActorGroup: shape.SQUARE_TYPE,
 	ShapeSequenceDiagramActor:      shape.SQUARE_TYPE,
 	ShapeHierarchy:                 shape.SQUARE_TYPE,
-	ShapeCycle:                     shape.SQUARE_TYPE,
 }
 
 var SHAPE_TYPE_TO_DSL_SHAPE map[string]string

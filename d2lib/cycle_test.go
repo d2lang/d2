@@ -379,15 +379,6 @@ func TestCycleContainerInteriors(t *testing.T) {
 	}
 }
 
-func TestCycleShorthand(t *testing.T) {
-	const source = `ring: {shape: cycle {center: H; start: left}; A -> B -> C -> A; H -> *}`
-	d, _ := compileContinuity(t, source, nil)
-	checkCycle(t, d, math.Pi, "ring.H", "ring.A", "ring.B", "ring.C")
-	if len(d.Connections) != 6 {
-		t.Fatal("lost ring or spokes")
-	}
-}
-
 func TestCycleObstructions(t *testing.T) {
 	d, _ := compileContinuity(t, `layout: cycle {center: Hub; start: top}
 A; B; C; D; E; F

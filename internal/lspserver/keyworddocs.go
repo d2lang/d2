@@ -52,8 +52,8 @@ var keywordDocs = map[string]keywordDoc{
 	"text-transform":       {"style", "`none`, `uppercase`, `lowercase` or `capitalize`."},
 	"shadow":               {"style", "Drop shadow. `true` or `false`. Shapes only."},
 	"multiple":             {"style", "Draws the shape as a stack. `true` or `false`. Shapes only."},
-	"double-border":        {"style", "`true` or `false`. Rectangles and ovals. `shape: hierarchy` and `shape: cycle` count as rectangles."},
-	"3d":                   {"style", "`true` or `false`. Rectangles, squares and hexagons. `shape: hierarchy` and `shape: cycle` count as rectangles."},
+	"double-border":        {"style", "`true` or `false`. Rectangles and ovals. `shape: hierarchy` counts as a rectangle."},
+	"3d":                   {"style", "`true` or `false`. Rectangles, squares and hexagons. `shape: hierarchy` counts as a rectangle."},
 	"animated":             {"style", "`style.animated: true` makes a shape float or animates the dashes on a connection. Use `icon.style.animated: true` to loop one icon, `2/s` to launch two per second, `0/s` to stop launching, or `200ms` to loop one icon every 200 milliseconds."},
 	"filled":               {"style", "Fills the arrowhead. `true` or `false`. Arrowheads only."},
 }
@@ -66,8 +66,6 @@ var layoutGapDocs = map[string]string{
 }
 
 var shapeOptionDocs = map[string]keywordDoc{
-	"center":      {"shape option", "For `shape: cycle`, name a direct child by ID to place it at the center. Only authored connections are drawn."},
-	"start":       {"shape option", "Pin the first rim member to the `top`, `right`, `bottom` or `left`. With `auto` (default), TALA can rotate the ring toward callers."},
 	"orthogonal":  {"shape option", "Route hierarchy connections at right angles. For D2 1.0, move this setting to `layout: hierarchical {orthogonal: true}`."},
 	"side":        {"shape option", "Place a port on its parent's `left`, `right`, `top` or `bottom` side. With `auto` (default), inputs face upstream and outputs face downstream."},
 	"marker":      {"shape option", "Draw a port as a `square` (default) or a labeled `tab` across the border. Use `none` to show only the label. An explicitly empty label defaults to `none`."},

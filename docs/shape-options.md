@@ -36,8 +36,6 @@ ordered list of columns, such as `shape.primary-key: [tenant_id; project_id]`.
 See the [image sizing example](examples/image-shape-options/diagram.d2) and
 the [composite primary key example](examples/composite-primary-keys.d2).
 
-For `shape: cycle`, see [cycles and hubs](layout.md#cycles-and-hubs).
-
 ## Named ports
 
 [Explore the examples](examples/ports/README.md) covering a nested API, a synthesizer patch, a switch fabric, a live broadcast and a stereo camera processor.

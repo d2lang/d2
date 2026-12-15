@@ -365,7 +365,7 @@ func (b *builder) buildOrdinaryShapeOutline(targetShape d2target.Shape, fill d2s
 			Fill:    fill,
 			Stroke:  stroke,
 		}))
-	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, d2target.ShapeCycle, "":
+	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
 		if targetShape.DrawingOutline() {
 			radius := clampBorderRadius(float64(targetShape.BorderRadius), box.Width, box.Height)
 			nodes = append(nodes, d2scene.NewNode(d2scene.Rect{Box: box, RadiusX: radius, RadiusY: radius, Fill: fill}))

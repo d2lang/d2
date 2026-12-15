@@ -46,7 +46,7 @@ func TestCycleLayoutScope(t *testing.T) {
 classes.ring: {layout: cycle {center: H; start: right}}
 a: {class: ring; shape: package; A; B; H; layout.start: left}
 b: {class: ring; layout: grid {columns: 2}; A; B}
-c: {shape: cycle {center: X}; X -> Y}
+c: {shape: cylinder; layout: cycle {center: X}; X -> Y}
 d: {layout: grid {columns: 2}; layout: cycle; A -> B}
 scenarios: {
   peers: {a.layout.center: null; a.layout.start: null}
@@ -100,8 +100,8 @@ func TestCycleChildOrder(t *testing.T) {
 
 func TestCycleErrors(t *testing.T) {
 	for _, tc := range []struct{ src, want string }{
-		{"shape: cycle; layout: grid", "cannot be set alongside"},
-		{"layout: cycle; shape: cycle", "cannot be set alongside"},
+		{"shape: cycle; A -> B", "unknown shape"},
+		{"ring: {shape: cycle; A -> B}", "unknown shape"},
 		{"board: {layout: sequence; A: {layout: cycle}; A -> B}", "inside a sequence diagram"},
 		{"layout: cycle {center: C}; A -> B", "must name a direct child"},
 		{"layout: cycle {center: C}; A.C", "must name a direct child"},

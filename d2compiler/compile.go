@@ -723,19 +723,6 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		obj.Hierarchy = &d2graph.HierarchyOptions{Orthogonal: true}
 	}
 	switch obj.Shape.Value {
-	case d2target.ShapeCycle:
-		// The shorthand has exactly the same options and engine selection
-		// as layout: cycle. A separate layout would be ambiguous.
-		if obj.Layout != nil {
-			c.errorf(obj.Layout.MapKey, "layout cannot be set alongside shape %q. Use layout: cycle on its own", obj.Shape.Value)
-			return
-		}
-		if obj.OuterSequenceDiagram() != nil {
-			c.errorf(obj.Shape.MapKey, "cycle layout cannot be used inside a sequence diagram")
-			return
-		}
-		obj.Layout = &d2graph.Scalar{Value: d2target.LayoutCycle, MapKey: obj.Shape.MapKey}
-		layoutOptions, shapeOptions = shapeOptions, nil
 	case d2target.ShapePort:
 		c.compilePort(obj, m, shapeOptions)
 		shapeOptions = nil
@@ -758,7 +745,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		c.compileShapeOptions(obj, options)
 	}
 	if obj.Layout != nil {
-		if obj.Layout.Value == d2target.LayoutCycle {
+		if obj.IsCycle() {
 			obj.Cycle = &d2graph.CycleOptions{}
 		}
 		c.compileLayoutOptions(obj, layoutOptions)
@@ -2141,10 +2128,11 @@ func (c *compiler) removeStructuredMembers(obj *d2graph.Object) {
 	}
 }
 
-// Layout shapes draw an ordinary rectangle when nested and have no
-// visible boundary when applied to the board itself.
+// styleShape returns the shape whose styles obj takes. shape: hierarchy only
+// switches on layered layout: a shape with it is drawn as a rectangle, and the
+// diagram as the board, which has no shape.
 func styleShape(obj *d2graph.Object) string {
-	if !strings.EqualFold(obj.Shape.Value, d2target.ShapeHierarchy) && obj.Shape.Value != d2target.ShapeCycle {
+	if !strings.EqualFold(obj.Shape.Value, d2target.ShapeHierarchy) {
 		return obj.Shape.Value
 	}
 	if obj.Parent == nil {

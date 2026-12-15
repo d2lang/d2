@@ -301,9 +301,6 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 				// This is the outside of a measured cycle. Only its
 				// inner scope should request circular placement.
 				o.Layout, o.Cycle = nil, nil
-				if o.Shape.Value == d2target.ShapeCycle {
-					o.Shape.Value = d2target.ShapeRectangle
-				}
 			}
 			o.Box = &geo.Box{Width: child.Width, Height: child.Height}
 			o.Graph, o.Parent = part, parent

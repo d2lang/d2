@@ -168,7 +168,7 @@ func (b *builder) buildSketchOrdinaryShape(targetShape d2target.Shape, idPrefix 
 			object, idPrefix, fillRaw, strokeRaw, strokeWidth, dashes, dashOffset,
 			drawable, d2scene.Translate(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), targetShape,
 		)
-	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, d2target.ShapeCycle, "":
+	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
 		drawable := d2sketch.Rectangle(newSketchGenerator(), float64(targetShape.Width), float64(targetShape.Height), targetShape.BorderRadius, options)
 		nodes, err = b.compileSketchShapeDrawable(
 			object, idPrefix, fillRaw, strokeRaw, strokeWidth, dashes, dashOffset,
@@ -197,7 +197,7 @@ func (b *builder) buildSketchOrdinaryShape(targetShape d2target.Shape, idPrefix 
 			RadiusX: float64(targetShape.Width) / 2,
 			RadiusY: float64(targetShape.Height) / 2,
 		})
-	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, d2target.ShapeCycle, "":
+	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
 		overlayPrimitives = append(overlayPrimitives, sketchOverlayRect(targetShape))
 	default:
 		for _, node := range roughNodes {
@@ -628,7 +628,7 @@ func (b *builder) buildSketchOutlineOnly(targetShape d2target.Shape, idPrefix st
 			),
 			d2scene.Translate(float64(targetShape.Pos.X), float64(targetShape.Pos.Y)), targetShape,
 		)
-	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, d2target.ShapeCycle, "":
+	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup, d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeHierarchy, "":
 		return b.compileSketchShapeDrawable(
 			object, idPrefix, fillRaw, strokeRaw, strokeWidth, dashes, dashOffset,
 			d2sketch.Rectangle(newSketchGenerator(), float64(targetShape.Width), float64(targetShape.Height), targetShape.BorderRadius, options),

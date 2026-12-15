@@ -52,12 +52,6 @@ var shapeOptionSchemas = map[string][]ShapeOption{
 		{Name: "branched", Detail: "Divide an edge-group into named branches", Values: &boolShapeOption},
 		{Name: "numbered", Detail: "Number alternatives from the same step in a branched edge-group", Values: &boolShapeOption},
 	},
-	ShapeCycle: {
-		{Name: "center", Detail: "Place this direct child at the center of the cycle", Values: &ShapeOptionValues{Type: "child ID"}},
-		{Name: "start", Detail: "Position the first clockwise child, or let TALA choose", Values: &ShapeOptionValues{
-			Type: "cycle start", Allowed: []string{"auto", "top", "right", "bottom", "left"}, Default: "auto",
-		}},
-	},
 	ShapeHierarchy: {
 		{Name: "orthogonal", Detail: "Route hierarchy connections orthogonally", Values: &defaultTrueBoolShapeOption},
 	},
@@ -67,7 +61,7 @@ var shapeOptionSchemas = map[string][]ShapeOption{
 // The compiler separately checks the enclosing scope (board, sequence, etc.).
 func CanHavePorts(shape string) bool {
 	switch CanonicalShape(shape) {
-	case "", ShapeRectangle, ShapeSquare, ShapeDiamond, ShapeHierarchy, ShapeCycle:
+	case "", ShapeRectangle, ShapeSquare, ShapeDiamond, ShapeHierarchy:
 		return true
 	}
 	return false

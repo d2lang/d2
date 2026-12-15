@@ -14,6 +14,13 @@ const (
 
 var Layouts = []string{LayoutAuto, LayoutHierarchical, LayoutOrthogonal, LayoutGrid, LayoutCycle, LayoutSequence}
 
+var cycleLayoutOptions = []ShapeOption{
+	{Name: "center", Detail: "Place this direct child at the center of the cycle", Values: &ShapeOptionValues{Type: "child ID"}},
+	{Name: "start", Detail: "Position the first clockwise child, or let TALA choose", Values: &ShapeOptionValues{
+		Type: "cycle start", Allowed: []string{"auto", "top", "right", "bottom", "left"}, Default: "auto",
+	}},
+}
+
 var gridInteger = ShapeOptionValues{Type: "integer"}
 var gridLayoutOptions = []ShapeOption{
 	{Name: "map", Detail: "Place cells by name, repeating names for spans and using _ for empty cells", Values: &ShapeOptionValues{Type: "block"}},
@@ -48,7 +55,7 @@ func DeprecatedLayoutShape(shape string) (string, bool) {
 func LayoutOptions(layout string) []ShapeOption {
 	switch strings.ToLower(layout) {
 	case LayoutCycle:
-		return ShapeOptions(ShapeCycle)
+		return cycleLayoutOptions
 	case LayoutGrid:
 		return gridLayoutOptions
 	case LayoutHierarchical:

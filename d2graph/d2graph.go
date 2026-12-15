@@ -289,7 +289,7 @@ type CycleOptions struct {
 }
 
 func (obj *Object) IsCycle() bool {
-	return obj != nil && (obj.Shape.Value == d2target.ShapeCycle || obj.Layout != nil && obj.Layout.Value == d2target.LayoutCycle)
+	return obj != nil && obj.Layout != nil && obj.Layout.Value == d2target.LayoutCycle
 }
 
 // HasCycles reports whether the board asks for circular placement.
@@ -840,7 +840,7 @@ func (obj *Object) GetFill() string {
 		return color.N7
 	}
 
-	if shape == "" || strings.EqualFold(shape, d2target.ShapeSquare) || strings.EqualFold(shape, d2target.ShapeCircle) || strings.EqualFold(shape, d2target.ShapeOval) || strings.EqualFold(shape, d2target.ShapeRectangle) || strings.EqualFold(shape, d2target.ShapeHierarchy) || strings.EqualFold(shape, d2target.ShapeCycle) {
+	if shape == "" || strings.EqualFold(shape, d2target.ShapeSquare) || strings.EqualFold(shape, d2target.ShapeCircle) || strings.EqualFold(shape, d2target.ShapeOval) || strings.EqualFold(shape, d2target.ShapeRectangle) || strings.EqualFold(shape, d2target.ShapeHierarchy) {
 		if level == 1 {
 			if !obj.IsContainer() {
 				return color.B6

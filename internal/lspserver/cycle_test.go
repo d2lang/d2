@@ -12,8 +12,8 @@ func TestRenameCycleCenter(t *testing.T) {
 	const uri = "untitled:cycle"
 	for _, input := range []string{
 		`ring: {layout: cycle {center: bu¦s}; bus -> A; B}`,
-		`ring: {shape: cycle; bu¦s -> A; B}
-ring.shape.center: bus`,
+		`ring: {shape: package; layout: cycle; bu¦s -> A; B}
+ring.layout.center: bus`,
 		`layout: cycle {center: bus}
 bu¦s -> x`,
 		`classes.ring.layout: cycle

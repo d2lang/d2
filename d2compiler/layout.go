@@ -129,7 +129,9 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 			name := f.Name.ScalarString()
 			spec := d2target.FindLayoutOption(mode, name)
 			if spec == nil {
-				if f.Implicit() && (d2target.FindLayoutOption(d2target.LayoutGrid, name) != nil || d2target.FindLayoutOption(d2target.LayoutHierarchical, name) != nil || d2target.FindLayoutOption(d2target.LayoutSequence, name) != nil || d2target.FindLayoutOption(d2target.LayoutCycle, name) != nil) {
+				if f.Implicit() && slices.ContainsFunc(d2target.Layouts, func(other string) bool {
+					return d2target.FindLayoutOption(other, name) != nil
+				}) {
 					continue
 				}
 				c.errorf(f.LastRef().AST(), "unknown %s layout option %q", mode, name)

@@ -105,7 +105,7 @@ Inside a container, `_` is the parent.
 ## Named ports
 
 Declare a child with `shape: port` to connect to a specific point on a rectangle,
-square, diamond, hierarchy or cycle shape. Use its full path outside the parent.
+square, diamond or hierarchy. Use its full path outside the parent.
 
 ```d2
 direction: right
