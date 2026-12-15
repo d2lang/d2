@@ -149,6 +149,8 @@ enabled.shape: sequence-diagram {numbered: true}
 paired.shape: sequence-diagram {numbered: paired}
 disabled.shape: sequence-diagram {numbered: false}
 custom.shape: sequence-diagram {numbered: filled}
+paths.shape: edge-group {branched: true; numbered: true}
+sequential.shape: edge-group {branched: true}
 ordinary.shape: rectangle
 legacy.shape: sequence_diagram
 plain -> ordinary
@@ -176,6 +178,9 @@ legacy -> ordinary
 		{"enabled.style.fill", "red"},
 		{"paired.style.fill", "red"},
 		{"custom.style.fill", "blue"},
+		{"paths.style.fill", ""},
+		{"paths.shape.mirrored", "true"},
+		{"sequential.tooltip", "unnumbered"},
 		{"custom.shape.mirrored", ""},
 		{"disabled.shape.mirrored", ""},
 		{"enabled.tooltip", ""},

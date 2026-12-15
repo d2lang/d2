@@ -1055,7 +1055,7 @@ func editSequenceProperty(board *d2graph.Graph, boardPath []string, baseAST *d2a
 		if option == nil {
 			return false, nil
 		}
-		if option.Name == "numbered" {
+		if option.Name == "numbered" && obj.IsSequenceDiagramV2() {
 			active = obj.Sequence != nil && obj.Sequence.NumberStyle != option.Values.Default
 			reset = d2ast.FlatUnquotedString(option.Values.Default)
 		} else if option.Values.Type == "boolean" {

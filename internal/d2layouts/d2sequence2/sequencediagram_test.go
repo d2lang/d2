@@ -301,7 +301,9 @@ team.db -> audit: Second`)
 	y := obj(t, g, "team.db.phase").Center().Y
 	for id, original := range map[string]string{"team.a.phase1": "team.a", "team.db.phase": "team.db", "audit.phase": "audit"} {
 		header, actor := obj(t, g, id), obj(t, g, original)
-		if header.Parent != actor || header.Center().X != actor.Center().X || header.Center().Y != y ||
+		margin, _ := header.Spacing()
+		visibleCenter := header.Center().Y + (margin.Bottom-margin.Top)/2
+		if header.Parent != actor || header.Center().X != actor.Center().X || visibleCenter != y ||
 			header.Width != actor.Width || header.Height != actor.Height {
 			t.Fatalf("checkpoint repeat %s does not match original actor at shared row", id)
 		}
@@ -507,7 +509,8 @@ a -> b: on shaft {label.near: center-center}`)
 		}
 	}
 	bar := obj(t, g, "b.work")
-	if bar.Width != 10 || bar.LabelPosition == nil || *bar.LabelPosition != label.OutsideRightMiddle.String() {
+	// The right side would cross the vertical leg of the self-call.
+	if bar.Width != 10 || bar.LabelPosition == nil || *bar.LabelPosition != label.OutsideLeftMiddle.String() {
 		t.Fatalf("default labeled activation is %v wide, position %v", bar.Width, bar.LabelPosition)
 	}
 }

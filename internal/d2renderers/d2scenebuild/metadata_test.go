@@ -337,3 +337,100 @@ func TestLinkRegionBoxesRemainFiniteAtLargeValidCoordinates(t *testing.T) {
 		t.Fatalf("non-finite large link box: %+v", box)
 	}
 }
+
+func TestSequenceNoteAndMessageLinks(t *testing.T) {
+	d := metadataDiagram()
+	d.Shapes = d.Shapes[:1]
+	d.Shapes[0].SequenceRole = "note"
+	c := &d.Connections[0]
+	c.SequenceRole, c.Color = "message", "#ffecb8"
+	for _, opacity := range []float64{0, .4, 1} {
+		d.Shapes[0].Opacity = opacity
+		doc, err := Build(context.Background(), d, Options{LinkBudget: LinkBudget{MaxRegions: 2, MaxStringBytes: 1000}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 1
+		if opacity != 0 {
+			n++
+		}
+		if len(doc.Links) != n || doc.Links[n-1].URL != c.Link {
+			t.Fatalf("opacity %g, links = %#v", opacity, doc.Links)
+		}
+		run := findMetadataSceneNode(doc.Root, "edge:label:0").Primitive.(d2scene.TextRun)
+		if !run.Underline || run.Fill != (d2scene.SolidPaint{Color: color.NRGBA{R: 255, G: 236, B: 184, A: 255}}) {
+			t.Fatalf("linked message should keep its own color and underline, got %#v", run)
+		}
+	}
+}
+
+func TestHiddenSequenceRegions(t *testing.T) {
+	d := metadataDiagram()
+	d.Shapes[0].SequenceRole, d.Shapes[0].Opacity = "event", 0
+	d.Connections[0].SequenceRole, d.Connections[0].Opacity = "message", 0
+	opts := Options{LinkBudget: LinkBudget{MaxRegions: 2, MaxStringBytes: 1000}}
+	doc, err := Build(context.Background(), d, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Links) != 2 || doc.Links[0].Target != "root.layers.next" || doc.Links[1].Tooltip != "hover only" {
+		t.Fatalf("invisible items claimed link regions: %+v", doc.Links)
+	}
+	d.Connections[0].Link = "javascript:alert(1)"
+	if _, err := Build(context.Background(), d, opts); err == nil || !strings.Contains(err.Error(), "unsafe URL scheme") {
+		t.Fatalf("hidden link validation: %v", err)
+	}
+}
+
+func TestUncaptionedSequenceTargets(t *testing.T) {
+	for _, mark := range []string{"icon", "wait", "arrow", "reverse", "self"} {
+		t.Run(mark, func(t *testing.T) {
+			c := metadataConnection()
+			c.SequenceRole, c.Label, c.LabelWidth, c.LabelHeight = "message", "", 0, 0
+			switch mark {
+			case "icon":
+				c.IconShape, c.IconPosition = d2target.ShapeDiamond, "INSIDE_MIDDLE_CENTER"
+			case "arrow":
+				c.DstArrow = d2target.TriangleArrowhead
+				c.Route[1].Y += 90
+			case "reverse":
+				c.SrcArrow = d2target.TriangleArrowhead
+				c.Route[0].Y += 90
+			case "self":
+				c.DstArrow = d2target.TriangleArrowhead
+				c.Route = append(c.Route, &geo.Point{X: 300, Y: 250}, &geo.Point{X: 100, Y: 250})
+			}
+			d := d2target.NewDiagram()
+			d.Shapes = []d2target.Shape{metadataShape("a", 0, "", "")}
+			d.Connections = []d2target.Connection{c}
+			opts := Options{LinkBudget: LinkBudget{MaxRegions: 1, MaxStringBytes: 128}}
+			doc, err := Build(t.Context(), d, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(doc.Links) != 1 || doc.Links[0].URL != c.Link || doc.Links[0].Tooltip != c.Tooltip {
+				t.Fatalf("lost message metadata: %+v", doc.Links)
+			}
+			box := doc.Links[0].Box
+			switch mark {
+			case "icon":
+				at, size := c.GetIconPosition(), float64(c.IconSize())
+				if box != (d2scene.Box{X: at.X, Y: at.Y, Width: size, Height: size}) {
+					t.Fatalf("target misses icon: %+v", box)
+				}
+			case "wait":
+				if box.X != 100 || box.Width != 200 || box.Height != c.StrokeWidth || box.Y+box.Height/2 != 125 {
+					t.Fatalf("target misses wait: %+v", box)
+				}
+			default:
+				tip := c.Route[len(c.Route)-1]
+				if mark == "reverse" {
+					tip = c.Route[0]
+				}
+				if box.Width > 30 || box.Height > 30 || tip.X < box.X || tip.X > box.X+box.Width || tip.Y < box.Y || tip.Y > box.Y+box.Height {
+					t.Fatalf("target %+v should cover only the arrowhead at %+v", box, tip)
+				}
+			}
+		})
+	}
+}

@@ -405,6 +405,9 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		repeated.Width, repeated.Height = int(obj.Width), int(obj.Height)
 		repeated.ZIndex, repeated.Level = obj.ZIndex, int(obj.Level())
 		repeated.SequenceRole = "repeat"
+		if repeated.Tooltip != "" || repeated.Link != "" {
+			repeated.SequenceRepeatOf = actor.AbsID()
+		}
 		return repeated
 	}
 	if sequence != nil && obj.IsSequenceDiagramActor() && len(obj.ChildrenArray) > 0 {
@@ -425,6 +428,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	if obj.IsSequenceDiagramV2() {
 		shape.SequenceRole = "container"
 	} else if sequence != nil {
+		shape.SequenceAppendixLeft = obj.SequenceAppendixLeft
 		switch {
 		case obj.IsSequenceDiagramBranch():
 			shape.SetType(d2target.ShapeText)
@@ -446,6 +450,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			shape.BorderRadius = 2
 		case obj.IsSequenceDiagramNote():
 			shape.SequenceRole = "note"
+			shape.WrappedLabel = obj.WrappedLabel
 		default:
 			shape.SequenceRole = "event"
 		}
@@ -639,12 +644,16 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 			connection.SequenceRole = "lifeline"
 		case edge.Dst.SequenceTimelineOwner() == scope:
 			connection.SequenceRole = "message"
+			connection.SequenceLost = edge.IsLostSequenceMessage()
 		}
 	}
 	connection.SequenceNumber = edge.SequenceNumber
+	connection.SequenceNumberText = edge.SequenceNumberText
 	connection.SequenceNumberStyle = edge.SequenceNumberStyle
 	connection.WrappedLabel = edge.WrappedLabel
 	connection.SequenceNumberWidth = edge.SequenceNumberWidth
+	connection.SequenceEndpointSide = edge.SequenceEndpointSide
+	connection.SequenceLabelOffsetY = edge.SequenceLabelOffsetY
 	connection.ID = edge.AbsID()
 	connection.Classes = edge.Classes
 	connection.ZIndex = edge.ZIndex
@@ -744,8 +753,10 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 	if edge.LabelPosition != nil {
 		connection.LabelPosition = *edge.LabelPosition
-		// With no text, a wait's automatic position belongs to its icon.
-		if edge.IconPosition == nil && edge.Attributes.LabelPosition == nil && !connection.HasLabel() && connection.HasStaticIcon() && edge.IsSequenceSeparator() {
+		// The layout can move a standalone icon along a wait or crossing
+		// message to clear a bar. Preserve the default inline icon elsewhere.
+		if edge.IconPosition == nil && edge.Attributes.LabelPosition == nil && !connection.HasLabel() && connection.HasStaticIcon() &&
+			(edge.IsSequenceSeparator() || connection.SequenceRole == "message" && *edge.LabelPosition == label.UnlockedMiddle.String()) {
 			connection.IconPosition = *edge.LabelPosition
 		}
 	}

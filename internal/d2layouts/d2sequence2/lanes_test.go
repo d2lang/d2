@@ -123,3 +123,22 @@ c.note: Check the account {shape: page}
 		calls = append(calls[1:], calls[0])
 	}
 }
+
+func TestLongMessagesBalanceOnlyAutomaticGaps(t *testing.T) {
+	for _, request := range []string{"Bank -> App", "App -> Bank"} {
+		const actors = "App; Shop; Bank\n"
+		src := actors + "App -> Shop: Pay\nShop -> Bank: Hold\n" + request + ": Confirm that the card belongs to you"
+		for _, setting := range []string{"", "horizontal-gap: 20", "grid-gap: 20"} {
+			g := compile(t, src+"\n"+setting)
+			app, shop, bank := obj(t, g, "App"), obj(t, g, "Shop"), obj(t, g, "Bank")
+			a, b := shop.Center().X-app.Center().X, bank.Center().X-shop.Center().X
+			if setting == "" && (a-b > 1 || b-a > 1) {
+				t.Fatalf("unbalanced lanes %g and %g", a, b)
+			}
+			if setting != "" && a >= b {
+				t.Fatalf("overrode %s: gaps %g and %g", setting, a, b)
+			}
+			finiteBounds(t, g)
+		}
+	}
+}
