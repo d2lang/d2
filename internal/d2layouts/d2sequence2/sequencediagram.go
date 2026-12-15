@@ -55,7 +55,8 @@ type item struct {
 	captionBelow bool // Automatic placement below a turn or the final part of a pipeline.
 	key          *d2ast.Key
 	previous     *item   // Prior delivery on the same endpoints, still in flight at dispatch.
-	flightPeers  []*item // Overlapping deliveries on this route when receipt order changes.
+	overtaking   bool    // This message belongs to a run with out-of-order arrivals.
+	flightPeers  []*item // Other messages on the route within caption range.
 	spanMinimums []spanMinimum
 	repeats      []*d2graph.Object
 	captionGap   float64
@@ -112,6 +113,7 @@ type diagram struct {
 	spanStart, spanEnd                                map[*d2graph.Object]int
 	timeline                                          []*item
 	duringFlight                                      []flightPair
+	hasOvertakes                                      bool
 	emptySpans                                        map[*d2graph.Object]float64
 	frameTop, frameBottom                             map[*d2graph.Object]float64
 	frameTitleGap                                     map[*d2graph.Object]float64
@@ -579,6 +581,9 @@ func (d *diagram) buildTimeline(trial *widthTrial) error {
 			}
 		}
 	}
+	if d.hasOvertakes {
+		d.collectFlightPeers(arrivals[:0], maxCaption)
+	}
 	d.reserveSpanExtents()
 	d.reserveRunTop()
 	return nil
@@ -695,7 +700,7 @@ func (d *diagram) reserveSpanExtents() {
 		below[end] = math.Max(below[end], endOffset+bottom)
 		// Source order still bounds the span's contents. Its bottom,
 		// however, follows the last receipt, even if it was sent first.
-		if it := d.timeline[end]; len(it.flightPeers) != 0 {
+		if it := d.timeline[end]; it.overtaking {
 			_, to := it.edge.SequenceEndpoints()
 			if to.IsDescendantOf(s) {
 				for _, other := range it.flightPeers {
@@ -1934,7 +1939,7 @@ func (d *diagram) exportMessage(dst *d2target.Connection, e *d2graph.Edge) {
 func (d *diagram) positionMessageLabel(it *item) {
 	e := it.edge
 	position := it.labelPosition()
-	if len(it.flightPeers) != 0 && it.turnFrom == nil && !it.betweenTurns {
+	if it.overtaking && it.turnFrom == nil && !it.betweenTurns {
 		e.SequenceLabelOffsetY = 0
 	}
 	if len(e.Route) == 2 && e.Attributes.LabelPosition == nil && it.waitRadius == 0 && it.captionShift == 0 {

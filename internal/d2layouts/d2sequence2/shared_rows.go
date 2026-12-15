@@ -69,15 +69,17 @@ func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 			it.captionBelow = it.edge.Attributes.LabelPosition == nil
 		}
 		if pending.remaining > 0 && start == from && to == turn {
-			if it.drop < pending.remaining || len(pending.part.flightPeers) != 0 || len(it.flightPeers) != 0 {
-				d.linkOvertake(pending.part, it)
-				if it.drop > 0 && it.drop < pending.remaining && hasEndpointLabels(it.edge) {
+			it.previous = pending.part
+			if it.drop < pending.remaining {
+				d.hasOvertakes = true
+				it.overtaking, pending.part.overtaking = true, true
+				if it.drop > 0 && hasEndpointLabels(it.edge) {
 					// The open side switches at the crossing. Dock the sender's
 					// label below the wire and the earlier receipt's above it.
 					it.edge.SequenceEndpointSide = "split"
 				}
-			} else {
-				it.previous = pending.part
+			} else if pending.part.overtaking {
+				it.overtaking = true
 			}
 		}
 		// A horizontal call only changes automatic reply placement.

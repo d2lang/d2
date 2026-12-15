@@ -107,6 +107,21 @@ App -> Store: Part C {height: 130}`, [][2]int{{0, 230}, {55, 145}, {145, 275}}},
 		{`App -> Store: Part A {height: 150; vertical-gap: -90}
 App -> Store: Part B {height: 150; vertical-gap: -100}
 Store <- App: Part C {height: 70}`, [][2]int{{0, 150}, {60, 210}, {110, 180}}},
+		// B is already delivered, but C's caption can still cover it.
+		{`Store; App
+App.io -> Store.in: PartA {height: 191; vertical-gap: -134}
+Store.in <- App.io: PartB {vertical-gap: 14}
+Store.in <- App.io: PartC {height: 20}`, [][2]int{{0, 191}, {57, 57}, {71, 91}}},
+		// C passes B just after A arrives. A is outside the active pair.
+		{`Store; App
+App -> Store: PartA {height: 100; vertical-gap: -31}
+App -> Store: PartB {height: 210; vertical-gap: -169}
+Store <- App: PartC {height: 20}`, [][2]int{{0, 100}, {69, 279}, {110, 130}}},
+		// C's caption moves below its wire. Leave space for D's above it.
+		{`App -> Store: PartA {height: 297; vertical-gap: -211}
+App -> Store: PartB {height: 20; vertical-gap: 14}
+Store <- App: PartC {height: 20; vertical-gap: 42}
+App -> Store: PartD {height: 40}`, [][2]int{{0, 297}, {86, 106}, {120, 140}, {182, 222}}},
 	} {
 		g := compile(t, tc.source+"\nStore -> App: Saved")
 		checkDeliveryRun(t, g, tc.times)

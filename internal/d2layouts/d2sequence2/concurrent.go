@@ -137,7 +137,7 @@ func crossingSpacing(first, second d2target.Connection, sameRoute bool, limit in
 // Coupled deliveries choose their caption sides together in clearFlights.
 func (d *diagram) canFlipFlight(pair flightPair) bool {
 	it := pair.flight
-	if it.edge.Attributes.LabelPosition != nil || it.captionBelow || it.betweenTurns || it.previous != nil || len(it.flightPeers) != 0 {
+	if it.edge.Attributes.LabelPosition != nil || it.captionBelow || it.betweenTurns || it.previous != nil || it.overtaking {
 		return false
 	}
 	for _, p := range d.duringFlight {

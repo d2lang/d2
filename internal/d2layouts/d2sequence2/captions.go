@@ -879,7 +879,7 @@ func (d *diagram) clearShortCaptions() bool {
 	for i, it := range d.timeline {
 		e := it.edge
 		if i == 0 || !it.fixedGap || e == nil || it.captionBelow || it.betweenTurns ||
-			it.previous != nil || len(it.flightPeers) != 0 || e.Attributes.LabelPosition != nil || e.IsSequenceSeparator() ||
+			it.previous != nil || it.overtaking || e.Attributes.LabelPosition != nil || e.IsSequenceSeparator() ||
 			(e.Label.Value == "" && e.SequenceNumber == 0) {
 			continue
 		}

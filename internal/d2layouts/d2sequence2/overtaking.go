@@ -7,30 +7,50 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
-// Once receipt order changes, each caption has to clear both the
-// preceding and following wires. Keep the ordinary ordered pipeline
-// on its neighbor-only fast path.
-func (d *diagram) linkOvertake(a, b *item) {
-	link := func(first, second *item) {
-		d.duringFlight = append(d.duringFlight, flightPair{first, second})
-		first.flightPeers = append(first.flightPeers, second)
-		second.flightPeers = append(second.flightPeers, first)
-	}
-	for _, it := range []*item{a, b} {
-		for it.previous != nil {
-			prev := it.previous
-			link(prev, it)
+// A late part can turn an ordered pipeline into a crossing. Mark the
+// earlier parts before choosing which captions can move, keeping ordinary
+// pipelines on their neighbor-only fast path.
+func (d *diagram) collectFlightPeers(arrivals []pendingArrival, maxCaption float64) {
+	for i := len(d.timeline) - 1; i >= 0; i-- {
+		it := d.timeline[i]
+		if it.overtaking && it.previous != nil {
+			it.previous.overtaking = true
 			it.previous = nil
-			it = prev
 		}
 	}
-	link(a, b)
+	// One caption can move below its wire while the next sits above.
+	// Keep recently completed deliveries within reach of both captions,
+	// even when another message is still on its way.
+	for i := 1; i < len(d.timeline); i++ {
+		it := d.timeline[i]
+		arrivals = advanceArrivals(arrivals, d.timeline[i-1], it, 2*maxCaption)
+		if it.edge == nil || it.edge.SrcArrow == it.edge.DstArrow || it.edge.IsLostSequenceMessage() {
+			continue
+		}
+		from, to := it.edge.SequenceEndpoints()
+		for _, a := range arrivals {
+			prev := a.part
+			if !it.overtaking && !prev.overtaking {
+				continue
+			}
+			if start, end := prev.edge.SequenceEndpoints(); from != start || to != end {
+				continue
+			}
+			d.duringFlight = append(d.duringFlight, flightPair{prev, it})
+			if it.overtaking {
+				it.flightPeers = append(it.flightPeers, prev)
+			}
+			if prev.overtaking {
+				prev.flightPeers = append(prev.flightPeers, it)
+			}
+		}
+	}
 }
 
 // Try the center, then the available space near dispatch and receipt.
 // Keep the label and any icon together, and respect an explicit anchor.
 func (d *diagram) positionOvertakes() bool {
-	if len(d.duringFlight) == 0 {
+	if !d.hasOvertakes {
 		return false
 	}
 	var marks []captionObstacle
@@ -38,7 +58,7 @@ func (d *diagram) positionOvertakes() bool {
 	for _, it := range d.timeline {
 		e := it.edge
 		others := it.flightPeers
-		if len(others) == 0 || it.betweenTurns || it.turnFrom != nil || e.Label.Value == "" && e.SequenceNumber == 0 {
+		if !it.overtaking || it.betweenTurns || it.turnFrom != nil || e.Label.Value == "" && e.SequenceNumber == 0 {
 			continue
 		}
 		marks = marks[:0]
