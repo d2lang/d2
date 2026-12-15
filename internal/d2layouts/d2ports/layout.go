@@ -56,6 +56,8 @@ type plan struct {
 	wires    []*d2graph.Edge
 	branches []*d2graph.Edge
 	guide    BranchGuide
+	refine   bool // TALA can adjust the port placement and try direct routes.
+	solePeer map[*d2graph.Object]*d2graph.Object
 }
 
 func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph) error {
@@ -96,9 +98,16 @@ func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 	p.collect(g)
 	p.project(g.Root, 0)
 	p.sanitizeNearKeys(g)
-	p.connect(g, strings.EqualFold(engine, "tala") && p.fixedPortBoard(g))
+	tala := strings.EqualFold(engine, "tala")
+	p.connect(g, tala && p.fixedPortBoard(g))
+	p.refine = tala && p.canRefine(g)
 	for i := len(p.scopes) - 1; i >= 0; i-- {
 		s := p.scopes[i]
+		var stages []*host
+		var face string
+		if p.refine && i == 0 {
+			stages, face = p.pipeline(g, s.graph)
+		}
 		var grids []*d2graph.Object
 		var overhangs [][4]float64
 		for _, o := range s.graph.Objects {
@@ -117,6 +126,9 @@ func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 					overhangs[idx][3] = max(overhangs[idx][3], h.tabProtrusion("bottom"))
 				}
 			}
+		}
+		if len(stages) > 0 {
+			p.placePipeline(s.graph, stages, face)
 		}
 		for idx, grid := range grids {
 			ov := overhangs[idx]

@@ -1,0 +1,91 @@
+# A multibeam echo sounder on a survey vessel.
+# The same cable path carries commands and measurements in opposite directions.
+vars.d2-config: {layout-engine: tala; pad: 34}
+style.fill: "#F5F7FA"
+
+classes: {
+  panel: {style: {fill: "#FFFFFF"; stroke: "#A9B9CF"; font-color: "#1A2F46"; font-size: 23; border-radius: 13; bold: true}}
+  pin: {shape: port; style: {font: mono; font-size: 16; bold: true; border-radius: 3}}
+  path: {style: {stroke-width: 2.5; border-radius: 7; font: mono; font-size: 15}}
+  wave.style: {stroke: "#0A7768"; font-color: "#0A7768"; fill: "#0A7768"}
+  clock.style: {stroke: "#915A12"; font-color: "#915A12"; fill: "#915A12"}
+  ctl.style: {stroke: "#994874"; font-color: "#994874"; fill: "#994874"}
+  pos.style: {stroke: "#335EC0"; font-color: "#335EC0"; fill: "#335EC0"}
+}
+
+head: "01   Wet end" {
+  class: panel
+  width: 236
+  a: "Port array" {class: [pin; wave]; shape.side: right}
+  b: "Starboard" {class: [pin; wave]; shape.side: right}
+  depth: "Depth" {class: [pin; pos]; shape.side: right}
+  temp: "Temperature" {class: [pin; pos]; shape.side: right}
+  pps: "Pulse" {class: [pin; clock]; shape.side: right}
+  fire: "Transmit" {class: [pin; ctl]; shape.side: right}
+  gain: "Gain" {class: [pin; ctl]; shape.side: right}
+}
+
+receiver: "02   Receiver" {
+  class: panel
+  width: 386
+  a: "RX-A" {class: [pin; wave]; shape.side: left}
+  b: "RX-B" {class: [pin; wave]; shape.side: left}
+  depth: "Pressure" {class: [pin; pos]; shape.side: left}
+  temp: "Thermistor" {class: [pin; pos]; shape.side: left}
+  pps: "PPS out" {class: [pin; clock]; shape.side: left}
+  fire: "TX gate" {class: [pin; ctl]; shape.side: left}
+  gain: "VGA" {class: [pin; ctl]; shape.side: left}
+  raw: "Samples" {class: [pin; wave]; shape.side: right}
+  iq: "Phase" {class: [pin; wave]; shape.side: right}
+  svp: "Sound speed" {class: [pin; pos]; shape.side: right}
+  z: "Draft" {class: [pin; pos]; shape.side: right}
+  clock: "10 MHz" {class: [pin; clock]; shape.side: right}
+  ctl: "Ping plan" {class: [pin; ctl]; shape.side: right}
+}
+
+beam: "03   Beamformer" {
+  class: panel
+  width: 380
+  raw: "Amplitude" {class: [pin; wave]; shape.side: left}
+  iq: "Phase" {class: [pin; wave]; shape.side: left}
+  svp: "Profile" {class: [pin; pos]; shape.side: left}
+  z: "Depth" {class: [pin; pos]; shape.side: left}
+  clock: "Ref out" {class: [pin; clock]; shape.side: left}
+  ctl: "Trigger" {class: [pin; ctl]; shape.side: left}
+  time: "Travel time" {class: [pin; wave]; shape.side: right}
+  angle: "Beam angle" {class: [pin; wave]; shape.side: right}
+  bs: "Backscatter" {class: [pin; pos]; shape.side: right}
+  t: "Timestamp" {class: [pin; clock]; shape.side: right}
+  sector: "Sector" {class: [pin; ctl]; shape.side: right}
+}
+
+nav: "04   Survey console" {
+  class: panel
+  width: 292
+  t: "Two-way time" {class: [pin; wave]; shape.side: left}
+  a: "Direction" {class: [pin; wave]; shape.side: left}
+  bs: "Intensity" {class: [pin; pos]; shape.side: left}
+  clock: "UTC" {class: [pin; clock]; shape.side: left}
+  sector: "Swath control" {class: [pin; ctl]; shape.side: left}
+}
+
+head.a -> receiver.a: {class: [path; wave]}
+head.b -> receiver.b: {class: [path; wave]}
+head.depth -> receiver.depth: {class: [path; pos]}
+head.temp -> receiver.temp: {class: [path; pos]}
+receiver.pps -> head.pps: {class: [path; clock]}
+receiver.fire -> head.fire: {class: [path; ctl]}
+receiver.gain -> head.gain: {class: [path; ctl]}
+
+receiver.raw -> beam.raw: {class: [path; wave]}
+receiver.iq -> beam.iq: {class: [path; wave]}
+receiver.svp -> beam.svp: {class: [path; pos]}
+receiver.z -> beam.z: {class: [path; pos]}
+beam.clock -> receiver.clock: {class: [path; clock]}
+beam.ctl -> receiver.ctl: {class: [path; ctl]}
+
+beam.time -> nav.t: {class: [path; wave]}
+beam.angle -> nav.a: {class: [path; wave]}
+beam.bs -> nav.bs: {class: [path; pos]}
+beam.t -> nav.clock: {class: [path; clock]}
+nav.sector -> beam.sector: {class: [path; ctl]}

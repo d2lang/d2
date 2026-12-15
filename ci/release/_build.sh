@@ -122,7 +122,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Aligning connection transitions, folding attached tools and routing
 # between parallel runs bring macOS/amd64 to 49,030,928 bytes (+50,400
 # over f2c0b02). Keep roughly the same margin for release metadata.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49050000}
+# Aligning opposing ports, spacing cable runs and placing their captions
+# bring the local macOS/amd64 binary to 49,076,288 bytes (+45,360).
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49095000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
