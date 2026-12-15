@@ -23,6 +23,7 @@ func timelineError(key *d2ast.Key, message string) error {
 type pendingArrival struct {
 	part      *item
 	remaining float64
+	crowded   bool
 }
 
 // With a short explicit gap, the next caption can still reach above
@@ -38,19 +39,22 @@ func advanceArrivals(arrivals []pendingArrival, prev, next *item, maxCaption flo
 	gap := signedGap(prev.afterGap, 0)
 	active := arrivals[:0]
 	for _, a := range arrivals {
+		// A send after delivery can already occupy the reply side.
+		a.crowded = a.crowded || a.remaining <= 0
 		a.remaining -= prev.drop + gap
 		if a.remaining >= -maxCaption-(a.part.below-a.part.drop) {
 			active = append(active, a)
 		}
 	}
 	if e := prev.edge; e != nil && e.SrcArrow != e.DstArrow && gap <= maxCaption+prev.below-prev.drop && !e.IsLostSequenceMessage() {
-		active = append(active, pendingArrival{prev, -gap})
+		// Earlier arrivals can already occupy the space above this send.
+		active = append(active, pendingArrival{prev, -gap, len(arrivals) != 0})
 	}
 	return active
 }
 
-// Follow a transmission to the exact activation. Scanning in send order
-// leaves the closest preceding part when several are still in flight.
+// Follow a transmission to the exact activation. A shorter flight can
+// cross more than one earlier part before it reaches the receiver.
 func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 	start, to := it.edge.SequenceEndpoints()
 	closest := math.Inf(-1)
@@ -64,15 +68,36 @@ func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 			d.duringFlight = append(d.duringFlight, flightPair{pending.part, it})
 			it.captionBelow = it.edge.Attributes.LabelPosition == nil
 		}
-		if pending.remaining > 0 && it.drop > 0 && start == from && to == turn {
+		if pending.remaining > 0 && start == from && to == turn {
 			it.previous = pending.part
+			if it.drop < pending.remaining {
+				d.hasOvertakes = true
+				it.overtaking, pending.part.overtaking = true, true
+				if it.drop > 0 && hasEndpointLabels(it.edge) {
+					// The open side switches at the crossing. Dock the sender's
+					// label below the wire and the earlier receipt's above it.
+					it.edge.SequenceEndpointSide = "split"
+				}
+			} else if pending.part.overtaking {
+				it.overtaking = true
+			}
 		}
 		// A horizontal call only changes automatic reply placement.
 		if pending.part.drop == 0 && it.edge.Attributes.LabelPosition != nil {
 			continue
 		}
-		if pending.remaining > 0 || start != turn || pending.remaining < closest {
+		if pending.remaining > 0 || pending.remaining < closest {
 			continue
+		}
+		// A reply on a different activation of the same lifeline can
+		// cross the endpoint label. Share only the clearance, and only
+		// when both outer caption positions are free. A tight chain of
+		// turns still requires the exact activation.
+		if start != turn {
+			if d.owner[start] != d.owner[turn] || !hasEndpointLabels(pending.part.edge) ||
+				pending.crowded || signedGap(it.afterGap, math.Inf(1)) < 2*replyClearance(it.edge) {
+				continue
+			}
 		}
 		if pending.remaining < 0 && -pending.remaining >= replyClearance(it.edge)+pending.part.below-pending.part.drop {
 			continue
@@ -92,6 +117,11 @@ func (d *diagram) connectFlights(it *item, arrivals []pendingArrival) {
 	// A middle leg has no free outside edge. Keep its caption on
 	// the wire and dock each endpoint away from the turn it shares.
 	prev.betweenTurns = prev.turnFrom != nil
+	if prev.betweenTurns {
+		// The preceding send need not be adjacent: another activation
+		// on the same participant can receive a message in the meantime.
+		prev.turnFrom.tightReply = true
+	}
 	if hasEndpointLabels(prev.edge) {
 		if prev.betweenTurns {
 			prev.edge.SequenceEndpointSide = "split"

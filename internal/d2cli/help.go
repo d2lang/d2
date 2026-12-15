@@ -29,6 +29,7 @@ Usage:
 
 %[1]s compiles and renders file.d2 to file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt
 It defaults to file.svg if an output path is not provided.
+The second path is the output, even with --watch. D2 rejects output paths ending in .d2.
 
 Use - to have d2 read from stdin or write to stdout.
 

@@ -174,16 +174,41 @@ func edgeRefsWithin(refs []*EdgeReference, site *fieldOrder) []*EdgeReference {
 // Multiple endpoints of the same key use
 // their literal position as a tiebreaker. Later style overrides do not move them.
 func DeclarationOrder(n Node) ([]uint64, int) {
-	return declarationOrder(n, false)
+	return declarationOrder(n, nil)
 }
 
 // BranchDeclarationOrder prefers the branch declaration over property
 // references so an early style cannot move an empty branch on the timeline.
 func BranchDeclarationOrder(f *Field) ([]uint64, int) {
-	return declarationOrder(f, true)
+	return declarationOrder(f, (*FieldReference).Primary)
 }
 
-func declarationOrder(n Node, branch bool) ([]uint64, int) {
+// TimelineItemOrder prefers the item or a key that names or shapes it.
+// Other properties, such as a tooltip, do not place it on the timeline.
+func TimelineItemOrder(f *Field) ([]uint64, int) {
+	return declarationOrder(f, func(ref *FieldReference) bool {
+		if ref.KeyPath == nil {
+			return false
+		}
+		path := ref.KeyPath.Path
+		j := ref.KeyPathIndex() + 1
+		if j == len(path) {
+			return true
+		}
+		switch d2ast.Keyword(path[j].Unbox()) {
+		case "":
+			return true
+		case "class", "shape", "label":
+			// Both label.near and label: {near: ...} only set options.
+			key := ref.Context().Key
+			return j+1 == len(path) && key != nil && (key.Value.Map == nil || key.Primary.Unbox() != nil)
+		default:
+			return false
+		}
+	})
+}
+
+func declarationOrder(n Node, prefer func(*FieldReference) bool) ([]uint64, int) {
 	best := make([]uint64, 0, 4)
 	var pos d2ast.Position
 	priority, index := -1, 0
@@ -210,7 +235,7 @@ func declarationOrder(n Node, branch bool) ([]uint64, int) {
 	switch n := n.(type) {
 	case *Field:
 		for i, ref := range n.References {
-			consider(i, ref, ref.order, branch && ref.Primary())
+			consider(i, ref, ref.order, prefer != nil && prefer(ref))
 		}
 	case *Edge:
 		for i, ref := range n.References {

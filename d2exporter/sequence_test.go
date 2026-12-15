@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
@@ -592,4 +593,53 @@ func TestSequenceMessageIDsAddressRenderedConnections(t *testing.T) {
 		}
 	}
 	require.Equal(t, map[string]string{"One": "seq.f.ok.(a -> b)[0]", "Two": "seq.f.ok.(a -> b)[1]", "Root": "seq.(a -> b)[0]"}, ids)
+}
+
+func TestExportIntoReusesOnlyOutputStorage(t *testing.T) {
+	r, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	var dst d2target.Diagram
+	for i, source := range []string{
+		"shape: sequence-diagram {mirrored: true}\nA -> B.job: Start\nB.job -> A: Done",
+		"shape: sequence-diagram\nA -> B: Retry",
+		"shape: sequence-diagram\nA",
+		"shape: sequence-diagram {numbered: inline}\nA -> B: 1\nB -> A: 2",
+	} {
+		_, g, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{Ruler: r, LayoutFunc: d2talalayout.DefaultLayout})
+		require.NoError(t, err)
+		want, err := d2exporter.Export(t.Context(), g, nil, nil)
+		require.NoError(t, err)
+		dst.Name = "stale"
+		dst.Legend = &d2target.Legend{Label: "stale"}
+		prevShapes, prevEdges := dst.Shapes, dst.Connections
+		require.NoError(t, d2exporter.ExportInto(t.Context(), &dst, g, nil, nil))
+		require.Equal(t, want, &dst)
+		if i == 1 {
+			require.Same(t, &prevShapes[0], &dst.Shapes[0])
+			require.Same(t, &prevEdges[0], &dst.Connections[0])
+			for j := len(dst.Connections); j < len(prevEdges); j++ {
+				require.Zero(t, prevEdges[j])
+			}
+		}
+	}
+}
+
+func TestSequenceLayoutConnectionMatchesExport(t *testing.T) {
+	r, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	const source = `shape: sequence-diagram {numbered: paired}
+A -> B.job: Start {height: 24; target-arrowhead: id}
+B.job -> A: Done`
+	_, g, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{Ruler: r, LayoutFunc: d2talalayout.DefaultLayout})
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(g.Edges), 2)
+	var trial d2target.Connection
+	for _, e := range g.Edges {
+		want := d2exporter.ToConnection(e, g.Theme)
+		require.NotEmpty(t, want.ID)
+		want.ID, want.Src, want.Dst = "", "", ""
+		trial.ID = "stale"
+		d2exporter.ExportConnectionForLayout(&trial, e, g.Theme)
+		require.Equal(t, want, trial)
+	}
 }

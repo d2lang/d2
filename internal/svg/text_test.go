@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+func TestEscapeTextMatchesXML(t *testing.T) {
+	for i := 0; i < 256; i++ {
+		value := "Reply" + string([]byte{byte(i)}) + "received"
+		var want strings.Builder
+		if err := xml.EscapeText(&want, []byte(value)); err != nil {
+			t.Fatal(err)
+		}
+		if got := EscapeText(value); got != want.String() {
+			t.Fatalf("EscapeText(%q) = %q, want %q", value, got, want.String())
+		}
+	}
+}
+
 func TestEscapeAttribute(t *testing.T) {
 	t.Parallel()
 

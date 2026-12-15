@@ -105,8 +105,18 @@ func (d *diagram) lostMessageWidth(it *item, from, to *geo.Point) float64 {
 	return best
 }
 
-// Width fitting can run the layout many times. Only the final route tells
-// us whether the requested length both fits the caption and stops in time.
+// Report only the selected layout. A width trial can introduce
+// temporary conflicts or shorten a lost message before it is discarded.
+func (d *diagram) warnConstraints(ctx context.Context) {
+	if key := d.labelConflict; key != nil {
+		d2compiler.ReportWarning(ctx, d2ast.Error{
+			Code: "sequence-label-overlap", Range: key.Range,
+			Message: "timed message labels may overlap. Increase vertical-gap or change label.near on one message",
+		})
+	}
+	warnLostMessageWidths(ctx, d.graph)
+}
+
 func warnLostMessageWidths(ctx context.Context, g *d2graph.Graph) {
 	for _, e := range g.Edges {
 		if !e.IsLostSequenceMessage() || len(e.Route) != 2 || e.WidthAttr.MapKey == nil {

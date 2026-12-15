@@ -415,6 +415,9 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 			if inputPath != "-" && sameInputAndOutput(inputPath, outputPath) {
 				return xmain.UsageErrorf("input and output refer to the same file: %s", ms.HumanPath(inputPath))
 			}
+			if strings.EqualFold(filepath.Ext(outputPath), ".d2") {
+				return xmain.UsageErrorf("cannot use .d2 as an output extension. Omit the second argument or use a path such as diagram.svg")
+			}
 		}
 	}
 

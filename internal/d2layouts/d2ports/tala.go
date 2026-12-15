@@ -1,6 +1,7 @@
 package d2ports
 
 import (
+	"context"
 	"math"
 	"strconv"
 
@@ -77,15 +78,51 @@ func (a axis) size(b *geo.Box) float64 {
 
 func (a axis) center(b *geo.Box) float64 { return a.get(b.TopLeft) + a.size(b)/2 }
 
+// Each free terminal belongs to exactly one branch.
+type pipelineTaps map[*d2graph.Object]*d2graph.Edge
+
+// LayoutTappedPipeline tries a flat port pipeline with a free leaf at the
+// other end of each branch. TALA checks the completed drawing and restores
+// the ordinary placement if any wire has to turn or cross another.
+func LayoutTappedPipeline(ctx context.Context, g *d2graph.Graph, layout d2graph.LayoutGraph, guide BranchGuide) error {
+	taps := make(pipelineTaps)
+	for _, e := range g.Edges {
+		if !e.IsBranch() {
+			if e.Src.Port == nil || e.Dst.Port == nil {
+				return ErrBranchDetour
+			}
+			continue
+		}
+		leaf := e.Dst
+		if e.DstEdge != nil {
+			if e.SrcEdge != nil {
+				return ErrBranchDetour
+			}
+			leaf = e.Src
+		}
+		if taps[leaf] != nil || leaf.Port != nil || !plainTerminal(leaf) || leaf.HasIcon() ||
+			leaf.Attributes.LabelPosition != nil || leaf.Top != nil || leaf.Left != nil || leaf.NearKey != nil {
+			return ErrBranchDetour
+		}
+		taps[leaf] = e
+	}
+	return layoutWithBranches(ctx, g, "tala", layout, func(branches []*d2graph.Edge, route BranchRouter) error {
+		return route(branches, guide)
+	}, taps)
+}
+
 // A single chain of opposing, explicit ports determines the stage order
 // even with undirected links and return signals. Honor the requested axis,
 // authored coordinates and other placement constraints.
-func (p *plan) pipeline(g, part *d2graph.Graph) ([]*host, string) {
+func (p *plan) pipeline(g, part *d2graph.Graph, taps pipelineTaps) ([]*host, string) {
 	if !g.IsWholeLayout() || g.Root.IsGridDiagram() || g.Root.Shape.Value != "" ||
-		g.Root.WidthAttr != nil || g.Root.HeightAttr != nil || len(g.Edges) != len(p.wires) || len(part.Edges)+1 != len(part.Objects) {
+		g.Root.WidthAttr != nil || g.Root.HeightAttr != nil || len(g.Edges) != len(p.wires)+len(taps) || len(part.Edges)+1 != len(part.Objects) {
 		return nil, ""
 	}
 	for _, o := range g.Root.ChildrenArray {
+		if taps[o] != nil {
+			continue
+		}
 		h := p.owners[o]
 		if h == nil || h.body != nil || o.Shape.Value == d2target.ShapeDiamond ||
 			o.Top != nil || o.Left != nil || o.IsGridDiagram() || o.HasIcon() || o.Attributes.LabelPosition != nil {
@@ -119,7 +156,7 @@ func (p *plan) pipeline(g, part *d2graph.Graph) ([]*host, string) {
 	}
 	// Following the head must reach every stage, ruling out disconnected cycles.
 	for _, o := range g.Root.ChildrenArray {
-		if prev[p.owners[o]] != nil {
+		if taps[o] != nil || prev[p.owners[o]] != nil {
 			continue
 		}
 		stages := make([]*host, 0, len(part.Objects))
@@ -144,7 +181,7 @@ func (p *plan) pipeline(g, part *d2graph.Graph) ([]*host, string) {
 			}
 			stages = append(stages, stage)
 		}
-		if len(stages) == len(part.Objects) {
+		if len(stages)+len(taps) == len(part.Objects) {
 			for _, h := range stages {
 				h.sharedSpan = make(map[string]float64, 2)
 			}
@@ -157,8 +194,15 @@ func (p *plan) pipeline(g, part *d2graph.Graph) ([]*host, string) {
 
 // Pin the temporary proxies on a common centerline. Each gap includes
 // the protruding markers, one routing channel and the widest caption.
-func (p *plan) placePipeline(part *d2graph.Graph, stages []*host, face string) {
+func (p *plan) placePipeline(part *d2graph.Graph, stages []*host, face string, taps pipelineTaps) {
 	normal, along := axes(face)
+	pinBox := func(box *d2graph.Object, x, y float64) {
+		var pos geo.Point
+		normal.set(&pos, x)
+		along.set(&pos, y)
+		box.Left = &d2graph.Scalar{Value: strconv.Itoa(int(math.Round(pos.X)))}
+		box.Top = &d2graph.Scalar{Value: strconv.Itoa(int(math.Round(pos.Y)))}
+	}
 
 	// Center the usable part of each face. A title above one row should
 	// not offset every connection coming out of it.
@@ -168,13 +212,52 @@ func (p *plan) placePipeline(part *d2graph.Graph, stages []*host, face string) {
 		header = max(header, h.header)
 		span = max(span, usable(h))
 	}
+	// A tap on the first wire can leave above the row (left of a column).
+	// A tap on the last wire leaves on the opposite side. Reserve space for
+	// the branch label without changing the pitch of the facing sockets.
+	var margin float64
+	type tap struct {
+		box    *d2graph.Object
+		across float64
+	}
+	var gaps map[*host][]tap
+	if len(taps) > 0 {
+		gaps = make(map[*host][]tap)
+	}
+	for leaf, e := range taps {
+		wire := e.SrcEdge
+		if wire == nil {
+			wire = e.DstEdge
+		}
+		a := p.pins[wire.Src]
+		if a.side != face {
+			a = p.pins[wire.Dst]
+		}
+		h := p.owners[a.node.Parent]
+		caption := e.LabelDimensions.Height
+		if !lateral(face) {
+			caption = e.LabelDimensions.Width
+		}
+		room := max(84, float64(caption)+56)
+		box := p.proxy[leaf]
+		// Unconnected sockets do not obstruct a branch.
+		first := true
+		for _, pin := range h.sides[face][:a.index] {
+			if len(pin.outside) > 0 {
+				first = false
+				break
+			}
+		}
+		across := header + span + room
+		if first {
+			across = -room - along.size(box.Box)
+			margin = max(margin, -across)
+		}
+		gaps[h] = append(gaps[h], tap{box, across})
+	}
 	for i, h := range stages {
 		box := p.proxy[h.node]
-		var pos geo.Point
-		normal.set(&pos, offset)
-		along.set(&pos, header-h.header+(span-usable(h))/2)
-		box.Left = &d2graph.Scalar{Value: strconv.Itoa(int(math.Round(pos.X)))}
-		box.Top = &d2graph.Scalar{Value: strconv.Itoa(int(math.Round(pos.Y)))}
+		pinBox(box, offset, margin+header-h.header+(span-usable(h))/2)
 		if i+1 == len(stages) {
 			break
 		}
@@ -213,7 +296,11 @@ func (p *plan) placePipeline(part *d2graph.Graph, stages []*host, face string) {
 				gap = max(gap, 2*(a.labelW+16))
 			}
 		}
-		offset += normal.size(box.Box) + gap + max(5, h.tabProtrusion(face)) + max(5, next.tabProtrusion(back))
+		offset += normal.size(box.Box) + max(5, h.tabProtrusion(face))
+		for _, t := range gaps[h] {
+			pinBox(t.box, offset+(gap-normal.size(t.box.Box))/2, margin+t.across)
+		}
+		offset += gap + max(5, next.tabProtrusion(back))
 	}
 	// As on a fixed port board, these proxy edges no longer constrain
 	// placement. The real wires remain in p.wires for routing.

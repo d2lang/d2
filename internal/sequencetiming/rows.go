@@ -2,6 +2,7 @@
 package sequencetiming
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -19,10 +20,14 @@ func VariableLoop(e *d2graph.Edge) bool {
 
 // Check reports conflicting row assignments. A nil measure defers only
 // the checks that depend on the height of a variable self-call.
-func Check(timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measure func(*d2graph.Edge) float64, report func(*d2ast.Key, string)) {
+func Check(ctx context.Context, timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measure func(*d2graph.Edge) float64, report func(*d2ast.Key, string)) error {
 	var row []interval
 	var after *d2graph.Scalar
 	for i, it := range timeline {
+		// Many concurrent deliveries can keep the entire prefix active.
+		if i%64 == 0 && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		// A shared page advances the timeline only after its last lane.
 		if it.Gap != nil || it.Object == nil || !it.Object.SequenceNoteContinuation {
 			after = it.Gap
@@ -54,7 +59,7 @@ func Check(timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measu
 				current.departure = from
 				current.flat, current.lost = height == 0, e.IsLostSequenceMessage()
 				current.sender = left
-				if height > 0 && !current.lost {
+				if !current.lost {
 					current.arrival = to
 				}
 			}
@@ -75,14 +80,11 @@ func Check(timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measu
 			current.left, current.right = lane, lane
 			current.event = it.Object.IsSequenceDiagramEvent()
 		}
-		// Check the newest send first. Part C may leave when A arrives
-		// if B is still travelling. With no pending part, a zero gap
-		// keeps the usual rule that a reply must start at the recipient.
-		pipeline := false
+		// A new part may leave at a receipt only while another part is
+		// still in flight. That part can be older or newer than the receipt.
 		for j := len(row) - 1; j >= 0; j-- {
 			other := row[j]
-			if (other.remaining > 0 || pipeline) && current.follows(other) {
-				pipeline = true
+			if current.follows(other) && (other.remaining > 0 || current.inFlight(row)) {
 				continue
 			}
 			if !current.collides(other) {
@@ -138,6 +140,7 @@ func Check(timeline []d2graph.SequenceItem, lanes map[*d2graph.Object]int, measu
 			row = advance(row, float64(height)+float64(gap))
 		}
 	}
+	return ctx.Err()
 }
 
 // A row includes wires that are still in flight from an earlier dispatch.
@@ -167,11 +170,20 @@ func advance(row []interval, elapsed float64) []interval {
 	return active
 }
 
-// Strict order at both ends guarantees the two diagonals cannot cross.
-// The endpoints include the activation, not just the participant.
+// Sends and receipts must each be distinct. A later send can arrive
+// first, including a horizontal message between the same activations.
 func (cur interval) follows(other interval) bool {
-	return other.started && cur.remaining > other.remaining && cur.arrival != nil &&
+	return other.started && cur.remaining != other.remaining && cur.arrival != nil &&
 		cur.arrival == other.arrival && cur.departure == other.departure
+}
+
+func (cur interval) inFlight(row []interval) bool {
+	for _, other := range row {
+		if other.remaining > 0 && cur.follows(other) {
+			return true
+		}
+	}
+	return false
 }
 
 func (cur interval) collides(other interval) bool {
@@ -192,7 +204,7 @@ func (cur interval) collides(other interval) bool {
 	}
 	// A flat or descending reply may leave the exact endpoint that
 	// received a diagonal, but only once it has arrived.
-	if other.remaining == 0 && cur.departure != nil && cur.departure == other.arrival {
+	if other.started && other.remaining == 0 && cur.departure != nil && cur.departure == other.arrival {
 		return false
 	}
 	left, right := max(cur.left, other.left), min(cur.right, other.right)

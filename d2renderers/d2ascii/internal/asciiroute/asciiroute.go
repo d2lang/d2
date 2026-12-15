@@ -82,13 +82,6 @@ func DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 	}
 
 	corners, arrows := getCharacterMaps(rd)
-	if conn.SequenceLost {
-		// Both text modes use X for a cross. Keep the actual route end
-		// in transit, even though the connection still names a recipient.
-		for direction := range arrows {
-			arrows[direction] = "X"
-		}
-	}
 
 	log.Debug(ctx, "drawing segments", slog.Int("count", len(routes)-1))
 	for i := 1; i < len(routes); i++ {

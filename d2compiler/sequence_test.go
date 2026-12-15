@@ -239,6 +239,7 @@ func TestSequenceV2Invalid(t *testing.T) {
 		{`shape: sequence-diagram; a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "connections and arrowheads cannot declare object shape options"},
 		{`shape: sequence-diagram; a -> b: hi {label.near: border-left-top}`, "sequence message label.near"},
 		{`shape: sequence-diagram; a.note.shape: page; a.note -> b`, "can only connect actors or spans"},
+		{`shape: sequence-diagram; **.shape: oval; App -> Bank; Legend: {near: top-right; Red -> Blue}`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; a.event.shape: diamond; a.event -> b`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; a.again.shape: actor; a.again -> b`, "can only connect actors or spans"},
 		{`shape: sequence-diagram; group.shape: edge-group; group -> b`, "can only connect actors or spans"},

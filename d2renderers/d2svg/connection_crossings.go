@@ -37,6 +37,21 @@ type crossingViewport struct {
 // or immediately if a masked shaft or its board will animate.
 const staticCrossingMaskElements = 48
 
+func needsLabelMask(diagram *d2target.Diagram) bool {
+	for i := range diagram.Shapes {
+		if hasBorderLabel(&diagram.Shapes[i]) {
+			return true
+		}
+	}
+	for i := range diagram.Connections {
+		c := &diagram.Connections[i]
+		if c.HasLabel() || c.HasStaticIcon() {
+			return true
+		}
+	}
+	return false
+}
+
 func (v crossingViewport) planCrossings(boardID string, crossings [][]d2target.ConnectionGap, diagram *d2target.Diagram, frame bool, labelGaps map[int][]d2target.SequenceLabelGap) map[int]crossingEffect {
 	elements := 0
 	animated := frame
@@ -53,8 +68,7 @@ func (v crossingViewport) planCrossings(boardID string, crossings [][]d2target.C
 	useClips := defaultStyles && (animated || elements > staticCrossingMaskElements)
 	// Each crossing effect covers exactly the board. Keep a separate label
 	// mask only if a caption, icon or border label could cut the shaft.
-	emptyMask := defaultStyles && !slices.ContainsFunc(diagram.Shapes, hasBorderLabel) &&
-		!slices.ContainsFunc(diagram.Connections, func(c d2target.Connection) bool { return c.HasLabel() || c.HasStaticIcon() })
+	emptyMask := defaultStyles && !needsLabelMask(diagram)
 
 	effects := make(map[int]crossingEffect)
 	for i, gaps := range crossings {
@@ -85,23 +99,9 @@ func (v crossingViewport) writeCrossings(buf *bytes.Buffer, effects map[int]cros
 		}
 		if effect.mask {
 			if bounds == nil {
-				bounds = []svg.Attribute{svg.IntAttr("x", v.left), svg.IntAttr("y", v.top), svg.IntAttr("width", v.width), svg.IntAttr("height", v.height)}
-				backdrop = svg.EmptyElement("rect", append(bounds, svg.Attr("fill", "white"))...)
+				bounds, backdrop = v.maskBounds()
 			}
-			attrs := []svg.Attribute{svg.Attr("id", effect.id), svg.Attr("maskUnits", "userSpaceOnUse")}
-			buf.WriteString(svg.OpenElement("mask", append(attrs, bounds...)...))
-			buf.WriteString(backdrop)
-			for _, g := range gaps {
-				buf.WriteString(svg.EmptyElement("circle", svg.FloatAttr("cx", g.Center.X), svg.FloatAttr("cy", g.Center.Y), svg.FloatAttr("r", g.Radius), svg.Attr("fill", "black")))
-			}
-			for _, g := range effect.labelGaps {
-				attrs := []svg.Attribute{svg.FloatAttr("x", g.TopLeft.X), svg.FloatAttr("y", g.TopLeft.Y), svg.FloatAttr("width", g.Width), svg.FloatAttr("height", g.Height), svg.Attr("fill", "black")}
-				if g.Opacity != 1 {
-					attrs = append(attrs, svg.FloatAttr("opacity", g.Opacity))
-				}
-				buf.WriteString(svg.EmptyElement("rect", attrs...))
-			}
-			buf.WriteString(svg.CloseElement("mask"))
+			writeStrokeMask(buf, bounds, backdrop, effect.id, gaps, effect.labelGaps)
 			continue
 		}
 		if shell == "" {
@@ -110,6 +110,28 @@ func (v crossingViewport) writeCrossings(buf *bytes.Buffer, effects map[int]cros
 		}
 		writeCrossingClip(buf, effect.id, shell, gaps)
 	}
+}
+
+func (v crossingViewport) maskBounds() ([]svg.Attribute, string) {
+	bounds := []svg.Attribute{svg.IntAttr("x", v.left), svg.IntAttr("y", v.top), svg.IntAttr("width", v.width), svg.IntAttr("height", v.height)}
+	return bounds, svg.EmptyElement("rect", append(bounds, svg.Attr("fill", "white"))...)
+}
+
+func writeStrokeMask(buf *bytes.Buffer, bounds []svg.Attribute, backdrop, id string, gaps []d2target.ConnectionGap, labelGaps []d2target.SequenceLabelGap) {
+	attrs := []svg.Attribute{svg.Attr("id", id), svg.Attr("maskUnits", "userSpaceOnUse")}
+	buf.WriteString(svg.OpenElement("mask", append(attrs, bounds...)...))
+	buf.WriteString(backdrop)
+	for _, g := range gaps {
+		buf.WriteString(svg.EmptyElement("circle", svg.FloatAttr("cx", g.Center.X), svg.FloatAttr("cy", g.Center.Y), svg.FloatAttr("r", g.Radius), svg.Attr("fill", "black")))
+	}
+	for _, g := range labelGaps {
+		attrs := []svg.Attribute{svg.FloatAttr("x", g.TopLeft.X), svg.FloatAttr("y", g.TopLeft.Y), svg.FloatAttr("width", g.Width), svg.FloatAttr("height", g.Height), svg.Attr("fill", "black")}
+		if g.Opacity != 1 {
+			attrs = append(attrs, svg.FloatAttr("opacity", g.Opacity))
+		}
+		buf.WriteString(svg.EmptyElement("rect", attrs...))
+	}
+	buf.WriteString(svg.CloseElement("mask"))
 }
 
 // The rectangle and the circular holes wind in opposite directions. Clipping

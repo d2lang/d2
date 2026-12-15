@@ -30,38 +30,49 @@ func (c *compiler) inheritedSequenceNote(base *d2graph.Graph, note *d2graph.Obje
 	return sequenceNoteSource{}
 }
 
+// A note can inherit many style fields. Share the scalar copy across
+// all of them instead of inlining it for every individual property.
+//
+//go:noinline
+func inheritNoteScalar(local **d2graph.Scalar, from *d2graph.Scalar) {
+	if *local == nil && from != nil {
+		v := *from
+		*local = &v
+	}
+}
+
 // Keep the surviving page's identity, references, order and local overrides.
 // Copy the paint values so later theme and layout edits stay on this board.
 func (c *compiler) inheritSequenceNote(dst, src *d2graph.Object) {
 	if !c.hasExplicitLabel(&dst.Attributes) {
 		dst.Label, dst.Language = src.Label, src.Language
 	}
-	inherit := func(local **d2graph.Scalar, from *d2graph.Scalar) {
-		if *local == nil && from != nil {
-			v := *from
-			*local = &v
-		}
-	}
-	if src.Link != nil || src.Tooltip != nil {
-		var noLink, noTooltip bool
+	if src.Link != nil || src.Tooltip != nil || src.Icon != nil {
+		var noLink, noTooltip, noIcon bool
 		if fields := c.sequenceNoteClears[dst]; fields != nil {
 			var err error
-			noLink, noTooltip, err = fields.ClearedSequenceInteractions(c.ctx)
+			noLink, noTooltip, noIcon, err = fields.ClearedSequenceNoteFields(c.ctx)
 			if err != nil {
 				c.fatalErr = err
 				return
 			}
 		}
 		if !noLink && dst.Link == nil && src.Link != nil {
-			inherit(&dst.Link, src.Link)
+			inheritNoteScalar(&dst.Link, src.Link)
 			c.markImplicitScalar(dst.Link, c.isImplicitScalar(src.Link))
 			if source, ok := c.boardLinkSources[src.Link]; ok {
 				c.boardLinkSources[dst.Link] = source
 			}
 		}
+		if !noIcon && dst.Icon == nil && src.Icon != nil {
+			icon := *src.Icon
+			dst.Icon = &icon
+			inheritNoteScalar(&dst.Attributes.IconPosition, src.Attributes.IconPosition)
+			inheritNoteScalar(&dst.IconStyle.BorderRadius, src.IconStyle.BorderRadius)
+		}
 		if !noTooltip {
-			inherit(&dst.Tooltip, src.Tooltip)
-			inherit(&dst.TooltipPosition, src.TooltipPosition)
+			inheritNoteScalar(&dst.Tooltip, src.Tooltip)
+			inheritNoteScalar(&dst.TooltipPosition, src.TooltipPosition)
 		}
 	}
 	// A local override can combine a URL label or tooltip with a link
@@ -69,29 +80,29 @@ func (c *compiler) inheritSequenceNote(dst, src *d2graph.Object) {
 	if dst.Link != nil {
 		c.validateLinkText(&dst.Attributes, dst.Link.MapKey)
 	}
-	inherit(&dst.WidthAttr, src.WidthAttr)
-	inherit(&dst.HeightAttr, src.HeightAttr)
-	inherit(&dst.Attributes.LabelPosition, src.Attributes.LabelPosition)
-	inherit(&dst.VerticalGap, src.VerticalGap)
-	inherit(&dst.Style.Opacity, src.Style.Opacity)
-	inherit(&dst.Style.Stroke, src.Style.Stroke)
-	inherit(&dst.Style.Fill, src.Style.Fill)
-	inherit(&dst.Style.FillPattern, src.Style.FillPattern)
-	inherit(&dst.Style.FillPatternColor, src.Style.FillPatternColor)
-	inherit(&dst.Style.StrokeWidth, src.Style.StrokeWidth)
-	inherit(&dst.Style.StrokeDash, src.Style.StrokeDash)
-	inherit(&dst.Style.BorderRadius, src.Style.BorderRadius)
-	inherit(&dst.Style.Shadow, src.Style.Shadow)
-	inherit(&dst.Style.ThreeDee, src.Style.ThreeDee)
-	inherit(&dst.Style.Multiple, src.Style.Multiple)
-	inherit(&dst.Style.Font, src.Style.Font)
-	inherit(&dst.Style.FontSize, src.Style.FontSize)
-	inherit(&dst.Style.FontColor, src.Style.FontColor)
-	inherit(&dst.Style.Animated, src.Style.Animated)
-	inherit(&dst.Style.Bold, src.Style.Bold)
-	inherit(&dst.Style.Italic, src.Style.Italic)
-	inherit(&dst.Style.Underline, src.Style.Underline)
-	inherit(&dst.Style.Filled, src.Style.Filled)
-	inherit(&dst.Style.DoubleBorder, src.Style.DoubleBorder)
-	inherit(&dst.Style.TextTransform, src.Style.TextTransform)
+	inheritNoteScalar(&dst.WidthAttr, src.WidthAttr)
+	inheritNoteScalar(&dst.HeightAttr, src.HeightAttr)
+	inheritNoteScalar(&dst.Attributes.LabelPosition, src.Attributes.LabelPosition)
+	inheritNoteScalar(&dst.VerticalGap, src.VerticalGap)
+	inheritNoteScalar(&dst.Style.Opacity, src.Style.Opacity)
+	inheritNoteScalar(&dst.Style.Stroke, src.Style.Stroke)
+	inheritNoteScalar(&dst.Style.Fill, src.Style.Fill)
+	inheritNoteScalar(&dst.Style.FillPattern, src.Style.FillPattern)
+	inheritNoteScalar(&dst.Style.FillPatternColor, src.Style.FillPatternColor)
+	inheritNoteScalar(&dst.Style.StrokeWidth, src.Style.StrokeWidth)
+	inheritNoteScalar(&dst.Style.StrokeDash, src.Style.StrokeDash)
+	inheritNoteScalar(&dst.Style.BorderRadius, src.Style.BorderRadius)
+	inheritNoteScalar(&dst.Style.Shadow, src.Style.Shadow)
+	inheritNoteScalar(&dst.Style.ThreeDee, src.Style.ThreeDee)
+	inheritNoteScalar(&dst.Style.Multiple, src.Style.Multiple)
+	inheritNoteScalar(&dst.Style.Font, src.Style.Font)
+	inheritNoteScalar(&dst.Style.FontSize, src.Style.FontSize)
+	inheritNoteScalar(&dst.Style.FontColor, src.Style.FontColor)
+	inheritNoteScalar(&dst.Style.Animated, src.Style.Animated)
+	inheritNoteScalar(&dst.Style.Bold, src.Style.Bold)
+	inheritNoteScalar(&dst.Style.Italic, src.Style.Italic)
+	inheritNoteScalar(&dst.Style.Underline, src.Style.Underline)
+	inheritNoteScalar(&dst.Style.Filled, src.Style.Filled)
+	inheritNoteScalar(&dst.Style.DoubleBorder, src.Style.DoubleBorder)
+	inheritNoteScalar(&dst.Style.TextTransform, src.Style.TextTransform)
 }

@@ -680,7 +680,7 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	b.connectionMask = connectionMask
 	paintVisible := svgtheme.PaintVisibleIn(b.theme)
 	crossings := d2target.ConnectionCrossings(b.diagram.Connections, b.idToShape, b.options.Sketch, paintVisible)
-	lifelineGaps := b.diagram.SequenceLifelineLabelGaps(b.options.Sketch, paintVisible)
+	lifelineGaps, activationGaps := b.diagram.SequenceLabelGaps(b.options.Sketch, paintVisible)
 	sharedShafts, sharedBorders := b.sharedStrokes(crossings, lifelineGaps)
 
 	objects := make([]diagramObject, 0, len(b.diagram.Shapes)+len(b.diagram.Connections))
@@ -753,6 +753,12 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 			return nil, err
 		}
 		node = b.placeMotionNode(node, clip, shape)
+		if shape != nil && len(activationGaps[shape.ID]) > 0 {
+			masked := d2scene.NewNode(nil)
+			masked.Mask = connectionStrokeMask(viewBox, nil, activationGaps[shape.ID])
+			masked.Children = []*d2scene.Node{node}
+			node = masked
+		}
 		if sharedCommands != nil && b.connectionMask != nil {
 			// As for one ordinary connection, composite its shafts and
 			// markers before applying the shared label mask. Applying the

@@ -57,6 +57,11 @@ func RenderAttributes(attributes ...Attribute) string {
 	}
 
 	var out strings.Builder
+	size := 0
+	for _, a := range attributes {
+		size += len(a.name) + len(a.value) + 4 // space, equals and quotes
+	}
+	out.Grow(size)
 	seen := make(map[string]struct{}, len(attributes))
 	for _, attribute := range attributes {
 		if !validAttributeName(attribute.name) {

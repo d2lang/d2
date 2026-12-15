@@ -71,6 +71,13 @@ to
 It defaults to
 .Ar file.svg
 if no output path is passed.
+The second path names the output, even with
+.Fl -watch .
+To protect source files,
+.Nm
+rejects output paths ending in
+.Pa .d2
+regardless of case.
 .Pp
 Pass - to have
 .Nm
