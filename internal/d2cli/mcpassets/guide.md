@@ -192,12 +192,21 @@ orders_db: "Orders DB" {class: store}
 orders -> orders_db
 ```
 
-To restyle a connection that already exists, refer to it by index:
+## Connecting to connections
+
+Use a zero-based index to select a connection in declaration order. You can
+style it or use it as either end of another connection. Here the log records
+requests as they travel from the client to the API.
 
 ```d2
-a -> b
-(a -> b)[0].style.stroke: red
+client -> api: Request
+(client -> api)[0].style.stroke: teal
+(client -> api)[0] -> log: Record request
 ```
+
+Use a numeric index for each endpoint, even for a single match. The referenced
+connection must join shapes or ports on the same board. A branch cannot attach
+to another branch, a sequence message or a legend entry.
 
 ## Layout
 
@@ -259,7 +268,15 @@ db -> api: "ok"
 api -> client: "201 Created"
 ```
 
-Place `checkpoint: {shape: sequence-diagram-checkpoint}` between messages to repeat every participant header on one row.
+Arrows are numbered in send order by default. Use `shape.numbered: false`
+to hide numbers or `shape.numbered: inline` for text prefixes. A wait such as
+`client -- api: 2 seconds` skips the counter. Use `style.stroke-dash: 3` for
+a dashed reply with an open arrowhead.
+
+Send to `worker.create` to start a lifeline or `worker.delete` to end it.
+Quote the last key, as in `worker."create"`, to use that name for an ordinary
+activation. Place `checkpoint: {shape: sequence-diagram-checkpoint}` between
+messages to repeat the headers of the participants still present.
 
 For a folded note that occupies a row on the API lifeline, write
 `api.memo: Cache hit {shape: page}`. For a comment that follows a specific
