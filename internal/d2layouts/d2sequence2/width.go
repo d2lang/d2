@@ -186,6 +186,10 @@ func (fit *widthTrial) fitOnce(ctx context.Context, g *d2graph.Graph, opts FitOp
 	// Measure the original labels once. A trial may resize a note or add
 	// synthetic objects, but must never use those as input to the next one.
 	var labels []sequenceLines
+	// Adjacent messages often share phrases. Keep measurements local to
+	// this fit so edits, different fonts and premeasured callers never mix.
+	metrics := make(map[runStyle]map[string]d2target.TextDimensions)
+	remaining := 32768 // Limit cached fragments across all sizes and styles.
 	upper := 0
 	add := func(text *d2target.MText, font *d2graph.Scalar, e *d2graph.Edge, note *d2graph.Object) {
 		if text.Language != "" || text.Text == "" {
@@ -200,6 +204,14 @@ func (fit *widthTrial) fitOnce(ctx context.Context, g *d2graph.Graph, opts FitOp
 		}
 		if splittable {
 			m.font = g.LabelFont(font, opts.FontFamily, opts.MonoFontFamily)
+			style := runStyle{size: text.FontSize, bold: text.IsBold, italic: text.IsItalic}
+			if m.font != nil {
+				style.font = *m.font
+			}
+			if metrics[style] == nil {
+				metrics[style] = make(map[string]d2target.TextDimensions)
+			}
+			m.metrics, m.remaining = metrics[style], &remaining
 			upper = max(upper, text.Dimensions.Width)
 			labels = append(labels, m)
 		}
@@ -226,22 +238,38 @@ func (fit *widthTrial) fitOnce(ctx context.Context, g *d2graph.Graph, opts FitOp
 			return err
 		}
 	}
-	var lastLimit int
-	var lastFinish bool
+	// Many adjacent limits select identical line breaks. Only reroute
+	// when the measured input changes, and never reuse a failed trial.
+	valid := false
 	trial := func(limit int, finish bool) (int64, error) {
-		lastLimit, lastFinish = limit, finish
-		reset()
+		changed := !valid
 		for i := range labels {
 			if err := ctx.Err(); err != nil {
 				return 0, err
 			}
-			labels[i].wrap(limit, finish)
+			m := &labels[i]
+			wrapped := m.wrap(limit, finish)
+			changed = changed || wrapped != m.wrapped
+			m.wrapped = wrapped
 		}
-		return layout()
+		if !changed {
+			return fit.width, nil
+		}
+		reset()
+		for i := range labels {
+			labels[i].apply()
+		}
+		width, err := layout()
+		valid = err == nil
+		return width, err
 	}
 
 	fit.restore = func() error {
-		_, err := trial(lastLimit, lastFinish)
+		reset()
+		for i := range labels {
+			labels[i].apply()
+		}
+		_, err := layout()
 		return err
 	}
 
@@ -376,6 +404,12 @@ func beforeLayout(g *d2graph.Graph) func() {
 	}
 }
 
+type runStyle struct {
+	font         d2fonts.FontFamily
+	size         int
+	bold, italic bool
+}
+
 type sequenceLines struct {
 	text      d2target.MText
 	note      *d2graph.Object
@@ -385,7 +419,10 @@ type sequenceLines struct {
 	opts      *FitOptions
 	font      *d2fonts.FontFamily
 	room      int
-	runWidths map[[3]int]int
+	wrapped   string
+	metrics   map[string]d2target.TextDimensions
+	remaining *int
+	lo, hi    int
 }
 
 func notePadding(o *d2graph.Object) (float64, float64) {
@@ -400,41 +437,60 @@ func (m *sequenceLines) measure(s string, first bool) d2target.TextDimensions {
 	if e := m.edge; e != nil && first && !d2target.IsSequenceBadge(e.SequenceNumberStyle) {
 		t.Text = d2target.SequenceCaption(e.SequenceOrdinal(), s)
 	}
-	return *d2graph.GetTextDimensions(m.opts.MeasuredTexts, m.opts.Ruler, &t, m.font)
+	if dims, ok := m.metrics[t.Text]; ok {
+		return dims
+	}
+	dims := *d2graph.GetTextDimensions(m.opts.MeasuredTexts, m.opts.Ruler, &t, m.font)
+	if *m.remaining > 0 && len(t.Text) <= 512 {
+		*m.remaining--
+		m.metrics[t.Text] = dims
+	}
+	return dims
 }
 
-func (m *sequenceLines) wrap(limit int, finish bool) {
+func (m *sequenceLines) wrap(limit int, finish bool) string {
 	if finish {
 		limit = max(limit, m.room)
 	}
 	if m.text.Dimensions.Width <= limit {
-		return
+		m.lo, m.hi = 0, 0
+		return ""
 	}
 	// A badge occupies its own column alongside every line. Inline
 	// numbers consume text width only on the first line.
 	if m.edge != nil {
 		limit -= m.edge.SequenceNumberWidth
 	}
+	// Split compares a run to the limit before considering a break.
+	// If no comparison can change, even a different limit must choose
+	// the same lines. This also covers the greedy long-paragraph path.
+	if limit >= m.lo && limit < m.hi {
+		return m.wrapped
+	}
+	m.lo, m.hi = math.MinInt, math.MaxInt
 	var result []string
 	for i, line := range m.lines {
 		result = append(result, sequencewrap.Split(line, m.words[i], limit, func(start, end int) int {
-			if len(m.words[i]) > sequencewrap.MaxBalancedWords {
-				return m.runWidth(i, start, end)
-			}
-			if m.runWidths == nil {
-				m.runWidths = make(map[[3]int]int)
-			}
-			key := [3]int{i, start, end}
-			w, ok := m.runWidths[key]
-			if !ok {
-				w = m.runWidth(i, start, end)
-				m.runWidths[key] = w
+			s := strings.TrimRight(line[start:end], " \t")
+			w := m.measure(s, i == 0 && start == 0).Width
+			if w <= limit {
+				m.lo = max(m.lo, w)
+			} else {
+				m.hi = min(m.hi, w)
 			}
 			return w
 		})...)
 	}
 	s := strings.Join(result, "\n")
 	if s == m.text.Text {
+		return ""
+	}
+	return s
+}
+
+func (m *sequenceLines) apply() {
+	s := m.wrapped
+	if s == "" {
 		return
 	}
 	dims := m.measure(s, true)
@@ -451,9 +507,4 @@ func (m *sequenceLines) wrap(limit int, finish bool) {
 		e.LabelDimensions.Width += e.SequenceNumberWidth
 		e.LabelDimensions.Height = max(e.LabelDimensions.Height, height)
 	}
-}
-
-func (m *sequenceLines) runWidth(i, start, end int) int {
-	s := strings.TrimRight(m.lines[i][start:end], " \t")
-	return m.measure(s, i == 0 && start == 0).Width
 }

@@ -13,6 +13,24 @@ import (
 // Breakpoints uses Unicode line boundaries for CJK and keeps URLs, paths, hyphenated
 // identifiers, non-breaking spaces, and grapheme clusters intact.
 func Breakpoints(line string) []int {
+	// For a line of ASCII letters, digits and spaces, the only legal
+	// breaks are after a run of spaces. Keep all punctuation and
+	// non-ASCII text on the Unicode path below.
+	var ends []int
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if c == ' ' {
+			if i+1 < len(line) && line[i+1] != ' ' {
+				ends = append(ends, i+1)
+			}
+		} else if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return unicodeBreakpoints(line)
+		}
+	}
+	return append(ends, len(line))
+}
+
+func unicodeBreakpoints(line string) []int {
 	var ends []int
 	const identifierPunctuation = "/\\-_@"
 	checkTokens := strings.ContainsAny(line, identifierPunctuation)
@@ -74,7 +92,7 @@ func Split(line string, ends []int, limit int, width func(start, end int) int) [
 		rows, next int
 		squares    float64
 	}
-	best := make([]cost, len(ends)+1)
+	var best [MaxBalancedWords + 1]cost
 	for j := len(ends) - 1; j >= 0; j-- {
 		start := 0
 		if j > 0 {
@@ -92,7 +110,7 @@ func Split(line string, ends []int, limit int, width func(start, end int) int) [
 			}
 		}
 	}
-	var result []string
+	result := make([]string, 0, best[0].rows)
 	for j, start := 0, 0; j < len(ends); {
 		j = best[j].next
 		end := ends[j-1]

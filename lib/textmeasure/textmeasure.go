@@ -708,13 +708,13 @@ func (txt *Ruler) controlRune(r rune, dot *geo.Point, font d2fonts.Font) (newDot
 }
 
 func (txt *Ruler) drawBuf(font d2fonts.Font) {
-	if !utf8.FullRune(txt.buf) {
-		return
-	}
-
-	for utf8.FullRune(txt.buf) {
-		r, l := utf8.DecodeRune(txt.buf)
-		txt.buf = txt.buf[l:]
+	// A width fit measures many short runs with the same font. Look up
+	// the atlas once per run and reuse the buffer for the next one.
+	a := txt.atlases[font]
+	rest := txt.buf
+	for utf8.FullRune(rest) {
+		r, l := utf8.DecodeRune(rest)
+		rest = rest[l:]
 
 		var control bool
 		txt.Dot, control = txt.controlRune(r, txt.Dot, font)
@@ -722,7 +722,7 @@ func (txt *Ruler) drawBuf(font d2fonts.Font) {
 			continue
 		}
 
-		_, bounds, _ := txt.atlases[font].measureRune(txt.prevR, r, txt.Dot)
+		_, bounds, _ := a.measureRune(txt.prevR, r, txt.Dot)
 		txt.prevR = r
 
 		if txt.boundsWithDot {
@@ -739,6 +739,8 @@ func (txt *Ruler) drawBuf(font d2fonts.Font) {
 		txt.bounds.br.X = math.Max(txt.bounds.br.X, bounds.br.X)
 		txt.bounds.br.Y = math.Max(txt.bounds.br.Y, bounds.br.Y)
 	}
+	// Keep an incomplete final rune for a subsequent write.
+	txt.buf = txt.buf[:copy(txt.buf, rest)]
 }
 
 func (ruler *Ruler) spaceWidth(font d2fonts.Font) float64 {
