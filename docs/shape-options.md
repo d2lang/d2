@@ -90,7 +90,7 @@ Use `shape: circle` on a child to draw it as a circle. Use a separate scope
 for grid placement. A cycle cannot also set `grid-map`, `grid-rows` or
 `grid-columns`, and its direct children cannot set `top`, `left` or `near`.
 
-[See the rendered token ring, event bus and edge distribution examples](examples/cycle/README.md).
+[See the rendered token ring, peer network, event bus and edge distribution examples](examples/cycle/README.md).
 
 ## Named ports
 

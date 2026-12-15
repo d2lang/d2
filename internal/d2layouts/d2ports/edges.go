@@ -136,7 +136,7 @@ func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*g
 	return pt, side
 }
 
-func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
+func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) error {
 	if p.refine {
 		for _, h := range p.owners {
 			p.planLanes(h.sides["right"], g.Objects)
@@ -307,7 +307,7 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 				end.X = max(e.Dst.TopLeft.X+pad, min(e.Dst.TopLeft.X+e.Dst.Width-pad, end.X+off))
 			}
 		}
-		if p.curves != nil {
+		if cycles {
 			a, b := e.Arrowheads()
 			if e.SrcTableColumnIndex == nil {
 				p.clearCycleContact(e.Src, e.Dst, start, from, a, e.StrokeWidth(), routed)
@@ -320,10 +320,13 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 		// at a free endpoint rather than drawing a subpixel dogleg.
 		if from == opposite(to) && e.SrcTableColumnIndex == nil && e.DstTableColumnIndex == nil {
 			fixed, free := start, end
-			if e.Dst.Port != nil {
+			// The two ends of a cycle entry can also be off by half a
+			// pixel when an odd-width node faces an even-width caller.
+			freePair := cycles && e.Src.Port == nil && e.Dst.Port == nil
+			if e.Dst.Port != nil || freePair && e.Dst.Parent.IsCycle() {
 				fixed, free = end, start
 			}
-			if (e.Src.Port == nil) != (e.Dst.Port == nil) {
+			if freePair || (e.Src.Port == nil) != (e.Dst.Port == nil) {
 				if lateral(from) && math.Abs(fixed.Y-free.Y) <= 1 {
 					free.Y = fixed.Y
 				}

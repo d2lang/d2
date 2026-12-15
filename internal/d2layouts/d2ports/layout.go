@@ -218,7 +218,7 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 	for _, e := range p.branches {
 		e.Route = nil
 	}
-	if err := p.routeEdges(ctx, g); err != nil {
+	if err := p.routeEdges(ctx, g, cycles != nil); err != nil {
 		return err
 	}
 	if len(p.branches) != 0 {

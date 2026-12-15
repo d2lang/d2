@@ -11,6 +11,10 @@ import (
 const talaShortHelp = "TALA is D2's native layout and edge-routing engine."
 const talaLongHelp = `TALA is D2's native layout and edge-routing engine for software architecture diagrams.
 
+Use "shape: cycle" on the board or a container to arrange its children clockwise.
+Set "shape.center: hub" to put the child named hub in the middle. Set "shape.start: left"
+to keep the first peer on the left, or let TALA rotate the ring toward its callers.
+
 Diagram data under tala-seeds takes precedence over the command-line flag.
 `
 

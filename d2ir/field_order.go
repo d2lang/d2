@@ -182,7 +182,7 @@ func DeclarationOrder(n Node) ([]uint64, int) {
 // reference from a caller. Import and spread sites remain significant.
 func CycleChildOrder(f *Field) []uint64 {
 	priority := func(ref *FieldReference) uint64 {
-		if ref.DueToGlob() || ref.KeyPath == nil || ref.Context().Key.EdgeIndex != nil {
+		if ref.DueToGlob() || ref.KeyPath == nil || ref.Context().Key == nil || ref.Context().Key.EdgeIndex != nil {
 			return 3
 		}
 		if ref.Primary() && !ref.InEdge() {

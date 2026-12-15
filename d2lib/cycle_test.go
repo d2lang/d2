@@ -535,7 +535,7 @@ Users -> cluster.A: writes`
 }
 
 func TestCycleExamples(t *testing.T) {
-	for _, name := range []string{"token-ring", "fanout", "distribution"} {
+	for _, name := range []string{"token-ring", "ensemble", "fanout", "distribution"} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join("../docs/examples/cycle", name+".d2"))
 			if err != nil {
@@ -555,6 +555,15 @@ func TestCycleExamples(t *testing.T) {
 			}
 			if err := d2target.ValidateRenderTarget(d); err != nil {
 				t.Fatal(err)
+			}
+			if name == "ensemble" {
+				checkCycle(t, d, math.Pi, "", "ensemble.A", "ensemble.B", "ensemble.C", "ensemble.D", "ensemble.E")
+				if len(d.Connections) != 11 {
+					t.Fatal("five voting peers need ten links and a client connection")
+				}
+				if wire := continuityWire(t, d, "Client", "ensemble.A"); len(wire.Route) != 2 || wire.Route[0].Y != wire.Route[1].Y {
+					t.Fatal("unexpected dogleg at the client entry point")
+				}
 			}
 			junctions := 0
 			if name == "distribution" {

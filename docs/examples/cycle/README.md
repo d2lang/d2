@@ -8,6 +8,12 @@ In [token-ring.d2](token-ring.d2), the arrows on the rim show token order. Two c
 
 ![Two clients facing opposite members of a six-node token ring](token-ring.svg)
 
+## Show every link in a five-member ensemble
+
+In [ensemble.d2](ensemble.d2), the first chain connects five neighbors. The second adds the other five pairs. Together they show all ten peer links. The gaps where the diagonals cross distinguish them from junctions. The client reaches A directly.
+
+![A client connected to one of five ZooKeeper peers with links between every pair](ensemble.svg)
+
 ## Fan out events to independent consumers
 
 In [fanout.d2](fanout.d2), `center: bus` places the event bus at the center and `bus -> *` supplies the six spokes. Try removing the connection. The seven shapes stay in the same arrangement, with no implied connections between subscribers.
