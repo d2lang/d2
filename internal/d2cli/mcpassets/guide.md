@@ -105,7 +105,7 @@ Inside a container, `_` is the parent.
 ## Named ports
 
 Declare a child with `shape: port` to connect to a specific point on a rectangle,
-square, diamond or hierarchy. Use its full path outside the parent.
+square, diamond, hierarchy or cycle. Use its full path outside the parent.
 
 ```d2
 direction: right
@@ -245,6 +245,20 @@ regions: "Regions" {
   eu: "eu-west-1"
   ap: "ap-south-1"
 }
+```
+
+Use `shape: cycle` on a board or container for a clockwise ring. Select TALA.
+Add `center` with a direct child ID for a hub. Declare connections explicitly.
+Omit `start` to let TALA rotate the ring toward outside callers.
+
+```d2
+vars.d2-config.layout-engine: tala
+shape: cycle {center: bus; start: top}
+Orders
+Shipping
+Search
+Billing
+bus -> *
 ```
 
 Use `grid-map` to place objects explicitly. Each line is a row. Repeat a name to span a rectangle and use `_` for an empty cell. The map declares its children and determines both dimensions. Omit `grid-rows` and `grid-columns`. D2 sizes the cells from their contents.

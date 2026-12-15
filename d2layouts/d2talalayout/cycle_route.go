@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -77,7 +78,20 @@ func (r *cycleRing) route(ctx context.Context) error {
 		if a != k[0] {
 			sign = -1
 		}
-		p, ok := r.connection(a, b, offset, sign, idx, group.size)
+		var p cyclePath
+		var ok bool
+		if a == b {
+			angle := a.angle
+			if a == r.hub {
+				angle = cycleTop
+				if len(r.rim) > 0 {
+					angle = r.rim[0].angle + a.loopAngle
+				}
+			}
+			p, ok = group.loop(boundary(a), angle, idx)
+		} else {
+			p, ok = r.connection(a, b, offset, sign, idx, group.size)
+		}
 		if !ok {
 			continue
 		}
@@ -126,21 +140,27 @@ func (r *cycleRing) route(ctx context.Context) error {
 	return nil
 }
 
-func (r *cycleRing) connection(a, b *cycleMember, offset, sign float64, index, count int) (cyclePath, bool) {
-	if a == b {
-		// A loop starts and finishes inside its owner and grows outward.
-		angle := a.angle
-		if a == r.hub {
-			angle = cycleTop
-			if len(r.rim) > 0 {
-				angle = r.rim[0].angle + r.step/2
-			}
-		}
-		radius := .6*a.extent + 24 + float64(index)*20
-		sn, cs := math.Sincos(angle)
-		center := cycleShift(*a.node.Center(), geo.Point{X: cs, Y: sn}, radius)
-		return cycleArc(center, radius, angle+math.Pi, 2*math.Pi), true
+func (g *cycleBundle) loopRadius(index int) float64 {
+	return max(24, g.gap*.75) + float64(index)*g.gap
+}
+
+// Attach a small loop to the outward face. Locating that face first
+// keeps a wide service box from producing a service-sized loop.
+func (g *cycleBundle) loop(body *cycleOutline, angle float64, index int) (cyclePath, bool) {
+	sn, cs := math.Sincos(angle)
+	dir := geo.Point{X: cs, Y: sn}
+	ray := cycleLine(body.center, cycleShift(body.center, dir, 2*math.Hypot(body.rx, body.ry)+48), 0)
+	edge, ok := ray.trim(body, false, d2target.NoArrowhead, 0, 0)
+	if !ok {
+		return cyclePath{}, false
 	}
+	radius := g.loopRadius(index)
+	inset := min(edge, 4+float64(index)*2)
+	center := cycleShift(body.center, dir, edge+radius-inset)
+	return cycleArc(center, radius, angle+math.Pi, 2*math.Pi), true
+}
+
+func (r *cycleRing) connection(a, b *cycleMember, offset, sign float64, index, count int) (cyclePath, bool) {
 	n := len(r.rim)
 	if a != r.hub && b != r.hub {
 		delta := (b.index - a.index + n) % n

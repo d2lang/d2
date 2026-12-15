@@ -54,6 +54,7 @@ type plan struct {
 	owners   map[*d2graph.Object]*host
 	pins     map[*d2graph.Object]*pin
 	wires    []*d2graph.Edge
+	curves   map[*d2graph.Edge][]*geo.Point
 	branches []*d2graph.Edge
 	guide    BranchGuide
 	refine   bool // TALA can adjust the port placement and try direct routes.
@@ -210,6 +211,9 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 			return err
 		}
 		p.wires = slices.DeleteFunc(p.wires, func(e *d2graph.Edge) bool { return len(e.Route) != 0 })
+		if len(p.wires) > 0 {
+			p.measureCurves(g)
+		}
 	}
 	for _, e := range p.branches {
 		e.Route = nil

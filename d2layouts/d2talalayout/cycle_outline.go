@@ -26,6 +26,33 @@ type cycleOutline struct {
 func newCycleOutline(o *d2graph.Object) cycleOutline {
 	v := *o
 	v.Box = geo.NewBox(geo.NewPoint(math.Trunc(o.TopLeft.X), math.Trunc(o.TopLeft.Y)), math.Trunc(o.Width), math.Trunc(o.Height))
+	dx, dy := v.GetModifierElementAdjustments()
+	b := cycleFace(&v)
+	if v.Is3D() {
+		// The 3D border has straight beveled corners. The SVG and scene
+		// renderers truncate the hexagon's fractional coordinates.
+		x, y, w, h := v.TopLeft.X, v.TopLeft.Y, v.Width, v.Height
+		at := func(u, t float64) geo.Point { return geo.Point{X: x + u, Y: y + t} }
+		if v.Shape.Value == d2target.ShapeHexagon {
+			l, r, m := math.Trunc(w/4), math.Trunc(3*w/4), math.Trunc(h*(43.6/87.3))
+			b.path = []geo.Point{at(l, 0), at(l+dx, -dy), at(r+dx, -dy), at(w+dx, m-dy), at(r+dx, h-dy), at(r, h), at(l, h), at(0, m)}
+		} else {
+			b.path = []geo.Point{at(0, 0), at(dx, -dy), at(w+dx, -dy), at(w+dx, h-dy), at(w, h), at(0, h)}
+		}
+	} else if v.IsMultiple() {
+		v.TopLeft.X += dx
+		v.TopLeft.Y -= dy
+		back := cycleFace(&v)
+		last := &b
+		for last.extra != nil {
+			last = last.extra
+		}
+		last.extra = &back
+	}
+	return b
+}
+
+func cycleFace(v *d2graph.Object) cycleOutline {
 	b := cycleOutline{center: *v.Center(), rx: v.Width / 2, ry: v.Height / 2}
 	switch v.Shape.Value {
 	case d2target.ShapeCircle, d2target.ShapeOval:
@@ -47,7 +74,7 @@ func newCycleOutline(o *d2graph.Object) cycleOutline {
 		}
 		// A cylinder's second path is decoration, but a C4 person's
 		// head contributes to the silhouette just as its body does.
-		if o.Shape.Value == d2target.ShapeC4Person && len(paths) > 1 {
+		if v.Shape.Value == d2target.ShapeC4Person && len(paths) > 1 {
 			b.extra = &cycleOutline{}
 			b.extra.trace(paths[1])
 		}
@@ -61,7 +88,7 @@ func (b *cycleOutline) trace(commands []geo.PathCommand) {
 		case geo.PathCommandMove, geo.PathCommandLine:
 			b.path = append(b.path, cmd.End)
 		case geo.PathCommandCubic:
-			b.flatten(b.path[len(b.path)-1], cmd.Control1, cmd.Control2, cmd.End)
+			b.flatten(b.path[len(b.path)-1], cmd.Control1, cmd.Control2, cmd.End, 0)
 		}
 	}
 }
@@ -70,17 +97,17 @@ func cycleMidpoint(a, b geo.Point) geo.Point {
 	return geo.Point{X: (a.X + b.X) / 2, Y: (a.Y + b.Y) / 2}
 }
 
-func (b *cycleOutline) flatten(p, a, c, q geo.Point) {
+func (b *cycleOutline) flatten(p, a, c, q geo.Point, depth int) {
 	// A cubic lies in the convex hull of its four control points.
-	if cycleDistance2(p, a, q) <= .05*.05 && cycleDistance2(p, c, q) <= .05*.05 {
+	if depth >= 14 || cycleDistance2(p, a, q) <= .05*.05 && cycleDistance2(p, c, q) <= .05*.05 {
 		b.path = append(b.path, q)
 		return
 	}
 	u, v, w := cycleMidpoint(p, a), cycleMidpoint(a, c), cycleMidpoint(c, q)
 	j, k := cycleMidpoint(u, v), cycleMidpoint(v, w)
 	m := cycleMidpoint(j, k)
-	b.flatten(p, u, j, m)
-	b.flatten(m, k, w, q)
+	b.flatten(p, u, j, m, depth+1)
+	b.flatten(m, k, w, q, depth+1)
 }
 
 func cycleNearest(a, p, b geo.Point) geo.Point {

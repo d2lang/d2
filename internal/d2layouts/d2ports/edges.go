@@ -284,7 +284,7 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 					continue
 				}
 			}
-			existing = append(existing, other.Route)
+			existing = append(existing, p.track(other))
 		}
 		from, to := p.face(e.Src, e.Dst), p.face(e.Dst, e.Src)
 		start, from := p.attachment(e.Src, e.Dst, from, e.SrcTableColumnIndex)

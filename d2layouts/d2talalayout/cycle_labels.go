@@ -154,13 +154,34 @@ func (s *cycleClearance) moveCaption(o *d2graph.Object) (bool, error) {
 	return best > 0, nil
 }
 
+// LabelPercentage measures distance along the control polygon. Only at
+// cubic joins do the polygon and the painted arc share a point and tangent.
+// Try those joins from the middle out, including any endpoint extensions
+// in the length used by the renderer.
+func cycleCaptionFractions(c *d2target.Connection) []float64 {
+	if !c.IsCurve || len(c.Route) < 7 {
+		return []float64{.5, .35, .65, .25, .75, .15, .85}
+	}
+	route := geo.Route(c.Route)
+	length, n := route.Length(), (len(route)-1)/3
+	fractions := make([]float64, 0, n-1)
+	for i := 0; i < n-1; i++ {
+		joint := (n + 1 + i) / 2
+		if i%2 != 0 {
+			joint = (n - i) / 2
+		}
+		fractions = append(fractions, route[:3*joint+1].Length()/length)
+	}
+	return fractions
+}
+
 func (s *cycleClearance) placeCaption(e *d2graph.Edge) error {
 	var c d2target.Connection
 	d2exporter.ExportConnectionForLayout(&c, e, e.Src.Graph.Theme)
 	best := math.MaxInt
 	var chosen *geo.Box
 search:
-	for _, f := range [...]float64{.5, .35, .65, .25, .75, .15, .85} {
+	for _, f := range cycleCaptionFractions(&c) {
 		for _, pos := range [...]label.Position{label.UnlockedMiddle, label.UnlockedTop, label.UnlockedBottom} {
 			c.LabelPosition, c.LabelPercentage = pos.String(), float64(float32(f))
 			pt := c.GetLabelTopLeft()

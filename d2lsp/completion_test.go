@@ -18,6 +18,16 @@ func TestGetCompletionItems(t *testing.T) {
 		wantErr bool
 	}{
 		{
+			name: "cycle options",
+			text: "ring.shape: cycle\nring.shape.",
+			line: 1, column: len("ring.shape."), want: getShapeOptionCompletions("cycle"),
+		},
+		{
+			name: "cycle rotation",
+			text: "ring.shape: cycle\nring.shape.start: ",
+			line: 1, column: len("ring.shape.start: "), want: getShapeOptionValues(&d2target.ShapeOptionValues{Type: "cycle start", Allowed: []string{"auto", "top", "right", "bottom", "left"}}),
+		},
+		{
 			name: "sequence options across reopened maps",
 			text: "a.shape: sequence-diagram\na: {\n  shape.\n}",
 			line: 2, column: len("  shape."), want: getShapeOptionCompletions("sequence-diagram"),

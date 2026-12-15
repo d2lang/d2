@@ -79,6 +79,7 @@ func TestCycleErrors(t *testing.T) {
 		{"shape: cycle {radius: 40}; A", "unknown cycle shape option"},
 		{"shape: cycle {A -> B}", "cannot contain connections"},
 		{"shape: cycle; grid-columns: 2; A; B", "cannot also be a grid"},
+		{"shape: cycle; grid-map: | A B |", "cannot also be a grid"},
 		{"shape: cycle; A: {top: 10; left: 5}", "position keywords"},
 		{"shape: cycle; A.near: top-left", "near cannot be used"},
 	} {

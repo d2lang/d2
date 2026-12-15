@@ -33,6 +33,65 @@ ordered list of columns, such as `shape.primary-key: [tenant_id; project_id]`.
 See the [image sizing example](examples/image-shape-options/diagram.d2) and
 the [composite primary key example](examples/composite-primary-keys.d2).
 
+## Cycles and hubs
+
+With TALA, `shape: cycle` places direct children clockwise on a circle.
+Use it on the board or on a single container. The children stay upright
+and keep their own shapes. Only connections you write are drawn.
+
+```d2
+vars.d2-config.layout-engine: tala
+
+cluster: {
+  shape: cycle
+  A -> B -> C -> D -> A
+}
+Client -> cluster.B
+```
+
+A center is optional. Name a direct child by ID to put it at the center.
+The ID can be declared later in the same scope. A port, a grandchild or
+a display label cannot stand in for the child ID.
+
+```d2
+vars.d2-config.layout-engine: tala
+shape: cycle {center: bus; start: top}
+bus: Event bus
+Billing
+Search
+Warehouse
+Archive
+bus -> *
+```
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `shape.center` | One direct child ID | No center |
+| `shape.start` | `auto`, `top`, `right`, `bottom`, `left` | `auto` |
+
+Explicit declarations set the order. Children introduced only by
+connections follow in order of first local use. An earlier outside
+reference cannot move a locally declared child to the front. The hub
+and named ports take no slots on the rim.
+
+With `auto`, TALA starts at the top when there are no outside callers.
+Otherwise it can rotate the whole ring so callers face their entry points
+or reach the hub through a gap. Set `shape.start: left` to keep the first
+rim member on the left. Routing preserves clockwise order in both cases.
+
+Neighboring connections follow the rim, including the link between the last
+and first children. Two peers can use opposite semicircles for reciprocal
+connections. A spoke goes directly to the hub when possible. Other links
+can cross the circle. A named port keeps its specified side. TALA reserves
+space for arrows on a busy hub. If a fixed size leaves too little perimeter,
+the incoming tips can stop short of the border to stay separated.
+
+Use `shape: circle` on a child to draw it as a circle. Use a separate scope
+for grid placement. A cycle cannot also set `grid-map`, `grid-rows` or
+`grid-columns`, and its direct children cannot set `top`, `left` or `near`.
+
+[See the rendered token ring, event bus and edge distribution examples](examples/cycle/README.md).
+
 ## Named ports
 
 [Explore the examples](examples/ports/README.md) covering a nested API, a synthesizer patch, a switch fabric, a live broadcast and a stereo camera processor.

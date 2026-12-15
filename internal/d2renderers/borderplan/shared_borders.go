@@ -404,7 +404,7 @@ func residualBorder(pieces []borderPiece, closed bool) []svg.PathCommand {
 
 func borderPaths(s *d2target.Shape) ([][]svg.PathCommand, bool) {
 	switch s.Type {
-	case "", d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeHierarchy, d2target.ShapeClass, d2target.ShapeSQLTable:
+	case "", d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeSequenceDiagram, d2target.ShapeHierarchy, d2target.ShapeCycle, d2target.ShapeClass, d2target.ShapeSQLTable:
 		r := float64(s.BorderRadius)
 		if r > float64(min(s.Width, s.Height))/2 || r < 0 {
 			return nil, true

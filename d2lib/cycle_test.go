@@ -1,14 +1,20 @@
 package d2lib
 
 import (
+	"context"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 func cycleCenter(s d2target.Shape) geo.Point {
@@ -204,6 +210,37 @@ A <-> E
 	checkBranchSVG(t, d, 0)
 }
 
+func TestCycleCaptionOnPaintedArc(t *testing.T) {
+	for _, op := range []string{"->", "<-", "<->", "--"} {
+		d, _ := compileContinuity(t, `shape: cycle
+A: {width: 360; height: 75}
+B: {shape: circle; width: 140}
+A `+op+` B: replicate {style.stroke-width: 7}
+B `+op+` A: refresh`, nil)
+		shapes := map[string]d2target.Shape{}
+		for _, s := range d.Shapes {
+			shapes[s.ID] = s
+		}
+		for _, c := range d.Connections {
+			from, to := c.ArrowheadAdjustments(shapes)
+			cmds := slices.Collect(c.PathCommands(from, to))
+			if !c.IsCurve || len(cmds) < 3 || len(cmds)%2 != 1 {
+				t.Fatalf("%s: no join at the middle of the arc", c.ID)
+			}
+			mid := cmds[len(cmds)/2].End
+			if c.LabelPosition != label.UnlockedMiddle.String() {
+				t.Fatalf("unexpected caption position: %s", c.LabelPosition)
+			}
+			caption := c.GetLabelTopLeft()
+			x, y := caption.X+float64(c.LabelWidth)/2, caption.Y+float64(c.LabelHeight)/2
+			// The exporter rounds each caption coordinate to the nearest pixel.
+			if err := math.Hypot(x-mid.X, y-mid.Y); !(err < .72) {
+				t.Errorf("%s: caption misses the arc by %.2fpx", c.ID, err)
+			}
+		}
+	}
+}
+
 func TestCycleHubAndBranch(t *testing.T) {
 	const src = `edge: {
   shape: cycle {center: Origin}
@@ -253,4 +290,222 @@ scenarios: {
 	checkCycle(t, d.Scenarios[1], 0, "H", "A", "B", "C", "D")
 	checkCycle(t, d.Scenarios[2], -math.Pi/2, "A", "B", "C", "D", "H")
 	checkCycle(t, d.Scenarios[3], -math.Pi/2, "", "A", "B", "C", "D", "H")
+}
+
+func TestCycleSmallAndParallel(t *testing.T) {
+	for _, src := range []string{"shape: cycle", "shape: cycle; Solo", "shape: cycle {center: H}; H", "shape: cycle; Solo -> Solo: retry"} {
+		d, _ := compileContinuity(t, src, nil)
+		if err := d2target.ValidateRenderTarget(d); err != nil {
+			t.Fatal(src, err)
+		}
+		if strings.Contains(src, "retry") && !d.Connections[0].IsCurve {
+			t.Fatal("lost self-loop")
+		}
+	}
+	d, _ := compileContinuity(t, "shape: cycle; primary -> standby -> primary", nil)
+	center := checkCycle(t, d, -math.Pi/2, "", "primary", "standby")
+	for i, c := range d.Connections {
+		if !c.IsCurve {
+			t.Fatalf("%s should follow a half circle", c.ID)
+		}
+		x := c.Route[len(c.Route)/2].X - center.X
+		if (i == 0 && x <= 0) || (i == 1 && x >= 0) {
+			t.Fatal("reciprocal arrows share a half-circle")
+		}
+	}
+	d, _ = compileContinuity(t, `shape: cycle {center: H; start: left}
+A; B; C; D
+H -> *: send
+H <- *: reply
+A -> B -> C -> D -> A
+A <- B <- C <- D <- A`, nil)
+	checkCycle(t, d, math.Pi, "H", "A", "B", "C", "D")
+	if len(d.Connections) != 16 {
+		t.Fatal("lost a parallel lane")
+	}
+	for _, pair := range [][2]int{{0, 4}, {8, 12}} {
+		a, b := d.Connections[pair[0]], d.Connections[pair[1]]
+		if math.Hypot(a.Route[0].X-b.Route[0].X, a.Route[0].Y-b.Route[0].Y) < 8 {
+			t.Fatalf("coincident attachments for %s and %s", a.ID, b.ID)
+		}
+	}
+}
+
+func TestCycleNestedScopes(t *testing.T) {
+	const src = `system: {
+  shape: cycle {center: queue}
+  East: {shape: cycle; a -> b -> c -> a}
+  West: {grid-columns: 2; x; y; z}
+  Core: {ingress -> processor}
+  queue: {broker -> log}
+  East -> West -> Core -> East
+  queue -> *
+}`
+	d, _ := compileContinuity(t, src, nil)
+	again, _ := compileContinuity(t, src, nil)
+	assertExactDiagramAndSVG(t, d, again)
+	checkCycle(t, d, -math.Pi/2, "system.queue", "system.East", "system.West", "system.Core")
+	checkCycle(t, d, -math.Pi/2, "", "system.East.a", "system.East.b", "system.East.c")
+	for _, s := range d.Shapes {
+		if i := strings.LastIndex(s.ID, "."); i > 0 && !continuityRect(t, d, s.ID).In(continuityRect(t, d, s.ID[:i])) {
+			t.Errorf("%s escaped parent", s.ID)
+		}
+	}
+	if !continuityWire(t, d, "system.East.c", "system.East.a").IsCurve || len(d.Connections) != 11 {
+		t.Fatal("lost nested geometry")
+	}
+}
+
+func TestCycleObstructions(t *testing.T) {
+	d, _ := compileContinuity(t, `shape: cycle {center: Hub; start: top}
+A; B; C; D; E; F
+Hub -> *
+A -> B -> C -> D -> E -> F -> A
+A -> D: failover`, nil)
+	h := shapeByID(t, d, "Hub")
+	c := continuityWire(t, d, "A", "D")
+	for _, p := range c.EndpointMotionPath(1.5, 1.5).Points {
+		if p.X >= float64(h.Pos.X)-4 && p.X <= float64(h.Pos.X+h.Width)+4 && p.Y >= float64(h.Pos.Y)-4 && p.Y <= float64(h.Pos.Y+h.Height)+4 {
+			t.Fatal("chord intersects the hub")
+		}
+	}
+	d, _ = compileContinuity(t, `shape: cycle {center: Hub; start: top}
+A; B; C; D
+Hub.tx: "" {shape: port {side: right; marker: square}}
+Hub -> *
+Hub.tx -> C`, nil)
+	pin := portOnSide(t, d, "Hub", "tx", "right")
+	p := continuityWire(t, d, "Hub", "B").Route[0]
+	if math.Abs(p.Y-cycleCenter(pin).Y) < float64(pin.Height)/2+1 {
+		t.Fatal("ordinary spoke shares an explicitly named socket")
+	}
+}
+
+func TestCycleFixedHubDensity(t *testing.T) {
+	src := "shape: cycle {center: hub}\n"
+	for i := 0; i < 16; i++ {
+		src += fmt.Sprintf("n%d\n", i)
+	}
+	src += `hub: {width: 58; height: 61}
+* -> hub: {style.stroke-width: 8; target-arrowhead: {shape: triangle; style.filled: false}}`
+	d, _ := compileContinuity(t, src, nil)
+	h := shapeByID(t, d, "hub")
+	if h.Width != 58 || h.Height != 61 || len(d.Connections) != 16 {
+		t.Fatal("changed explicit size or dropped spokes")
+	}
+	var shoulders []geo.Point
+	for _, c := range d.Connections {
+		adj1, adj2 := c.ArrowheadAdjustmentsForWidths(shapeByID(t, d, c.Src).StrokeWidth, h.StrokeWidth)
+		cmds := slices.Collect(c.PathCommands(adj1, adj2))
+		first, last := cmds[0].End, cmds[len(cmds)-1].End
+		dx, dy := first.X-last.X, first.Y-last.Y
+		n := math.Hypot(dx, dy)
+		w, height := c.DstArrow.Dimensions(c.StrokeWidth)
+		pt := geo.Point{X: last.X + (w-2*c.StrokeWidth)*dx/n, Y: last.Y + (w-2*c.StrokeWidth)*dy/n}
+		for _, other := range shoulders {
+			if math.Hypot(pt.X-other.X, pt.Y-other.Y) < height {
+				t.Fatal("crowded arrowheads share a shoulder")
+			}
+		}
+		shoulders = append(shoulders, pt)
+	}
+}
+
+func TestCycleBoundaryPorts(t *testing.T) {
+	d, _ := compileContinuity(t, `ring: {
+  shape: cycle
+  A -> B -> C -> D -> A
+  in.shape: port {side: left}
+  out.shape: port {side: right}
+  in -> A
+  C -> out
+}
+Producer -> ring.in
+ring.out -> Consumer`, nil)
+	checkCycle(t, d, math.Pi, "", "ring.A", "ring.B", "ring.C", "ring.D")
+	portOnSide(t, d, "ring", "in", "left")
+	portOnSide(t, d, "ring", "out", "right")
+}
+
+func TestCycleRaisedFaces(t *testing.T) {
+	for _, tc := range []struct {
+		style  string
+		offset int
+	}{
+		{"3d", d2target.THREE_DEE_OFFSET},
+		{"multiple", d2target.MULTIPLE_OFFSET},
+	} {
+		d, _ := compileContinuity(t, "shape: cycle {center: H}\nA; B; C; D\nH <-> *\n*.style."+tc.style+": true", nil)
+		h := shapeByID(t, d, "H")
+		up := continuityWire(t, d, "H", "A")
+		right := continuityWire(t, d, "H", "B")
+		if up.Route[0].Y > float64(h.Pos.Y-tc.offset) || right.Route[0].X < float64(h.Pos.X+h.Width+tc.offset) {
+			t.Errorf("%s: arrow points into the raised face", tc.style)
+		}
+	}
+}
+
+func TestCycleEntryGap(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		src := `edge: {shape: cycle {center: H}; A; B; C; D; E; F; H -> *; A -> B -> C -> D -> E -> F}
+Deploy -> edge.H`
+		if closed {
+			src += "\nedge.F -> edge.A"
+		}
+		d, _ := compileContinuity(t, src, nil)
+		shapes := make(map[string]d2target.Shape)
+		for _, s := range d.Shapes {
+			shapes[s.ID] = s
+		}
+		count := 0
+		for _, gaps := range d2target.ConnectionCrossings(d.Connections, shapes, false, nil) {
+			count += len(gaps)
+		}
+		if !closed && count != 0 || closed && count != 1 {
+			t.Fatalf("closed=%t: got %d crossings", closed, count)
+		}
+	}
+}
+
+func TestCycleExamples(t *testing.T) {
+	for _, name := range []string{"token-ring", "fanout", "distribution"} {
+		t.Run(name, func(t *testing.T) {
+			src, err := os.ReadFile(filepath.Join("../docs/examples/cycle", name+".d2"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, _, err := Compile(t.Context(), string(src), &CompileOptions{
+				Ruler: layoutReuseTestRuler,
+				LayoutResolver: func(engine string) (d2graph.LayoutGraph, error) {
+					if engine != "tala" {
+						t.Fatalf("example selected %q", engine)
+					}
+					return d2talalayout.DefaultLayout, nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := d2target.ValidateRenderTarget(d); err != nil {
+				t.Fatal(err)
+			}
+			junctions := 0
+			if name == "distribution" {
+				junctions = 1
+			}
+			checkBranchSVG(t, d, junctions)
+		})
+	}
+}
+
+func TestCycleOtherEngines(t *testing.T) {
+	for _, engine := range []string{"dagre", "elk"} {
+		_, _, err := Compile(t.Context(), "shape: cycle\nA -> B", &CompileOptions{
+			Ruler: layoutReuseTestRuler, Layout: &engine,
+			LayoutFunc: func(context.Context, *d2graph.Graph) error { t.Fatal("unsupported layout invoked"); return nil },
+		})
+		if err == nil || !strings.Contains(err.Error(), "--layout=tala") {
+			t.Errorf("layout %q got %v", engine, err)
+		}
+	}
 }

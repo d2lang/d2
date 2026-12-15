@@ -42,6 +42,8 @@ type cycleMember struct {
 	spokeWidth  float64
 	shoulder    float64
 	minTip      float64
+	loopSpace   float64
+	loopAngle   float64
 }
 
 type cycleCall struct {
@@ -108,7 +110,18 @@ func newCycleLayout(ctx context.Context, g *d2graph.Graph) (*cycleLayout, error)
 		if a == peer {
 			return
 		}
-		for child := end; child != a && child.Parent != a; child = child.Parent {
+		for child := end; child != a; child = child.Parent {
+			if child.Parent == a {
+				// A port on the enclosing cycle is a fixed entry point
+				// even though both endpoints share the same scope.
+				if peer.Port == nil || peer.Parent != a {
+					break
+				}
+				side = peer.Port.Side
+				if _, fixed := cycleBearing(side); !fixed {
+					break
+				}
+			}
 			if r := l.rings[child.Parent]; r != nil {
 				r.calls = append(r.calls, cycleCall{child, outside, side})
 				contacts++
@@ -198,7 +211,7 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 	n := len(r.rim)
 	r.step = 2 * math.Pi / float64(max(n, 1))
 	r.lanes = make(map[[2]*cycleMember]*cycleBundle)
-	gap, spoke, extra := 56., 72., 0.
+	gap, spoke, arcSpace := 56., 72., 0.
 	for _, e := range r.links {
 		a, b := r.byNode[e.Src], r.byNode[e.Dst]
 		key := r.pair(e)
@@ -215,7 +228,7 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 			group.gap = max(group.gap, min(44, math.Hypot(float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))/2+11))
 		}
 		if a == b {
-			extra = max(extra, 72+float64(e.LabelDimensions.Height)+float64(group.size-1)*44)
+			a.loopSpace = max(a.loopSpace, 2*group.loopRadius(group.size-1)+math.Hypot(float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))/2+8)
 			continue
 		}
 		length := cycleEdgeSpace(e)
@@ -243,6 +256,7 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 			m.spokeWidth = max(m.spokeWidth, h, e.StrokeWidth())
 		} else {
 			gap = max(gap, length)
+			arcSpace = max(arcSpace, math.Hypot(float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))/2+8)
 			if (a.index+1)%n == b.index {
 				a.linkedNext = true
 			} else if (b.index+1)%n == a.index {
@@ -261,6 +275,8 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 		pair[1].grow(span + 20)
 		if pair[0] == r.hub {
 			pair[1].spokeWidth += span
+		} else {
+			arcSpace = max(arcSpace, span/2+8)
 		}
 	}
 	largest := 0.
@@ -287,8 +303,32 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 		if first != prev {
 			r.reserveSpokes(prev, first)
 		}
+		if loops := r.lanes[[2]*cycleMember{r.hub, r.hub}]; loops != nil {
+			// Fit a hub loop between consecutive spokes. An unconstrained
+			// hub can grow to keep the loop inside the widest free sector.
+			widest, previous := 0, -1
+			if first != nil {
+				previous = first.index
+			}
+			for i := 1; i <= n && first != nil; i++ {
+				j := first.index + i
+				if r.rim[j%n].spokeWidth == 0 {
+					continue
+				}
+				if j-previous > widest {
+					widest = j - previous
+					r.hub.loopAngle = float64(j+previous) * r.step / 2
+				}
+				previous = j
+			}
+			if widest > 0 && widest*2 < n {
+				pitch := math.Sin(float64(widest) * r.step / 2)
+				radius := loops.loopRadius(loops.size - 1)
+				r.hub.grow(2 * ((radius+6)/pitch - radius + 8))
+			}
+		}
 		r.hub.measure()
-		r.hub.extent = max(r.hub.extent, r.hub.minTip)
+		r.hub.extent = max(r.hub.extent, r.hub.minTip) + r.hub.loopSpace
 	}
 	if n > 1 {
 		chord := 2 * math.Sin(r.step/2)
@@ -301,15 +341,48 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 		r.radius = max(r.radius, largest+r.hub.extent+spoke)
 	}
 	r.radius = math.Ceil(r.radius)
-	half := math.Ceil(r.radius + largest + extra)
-	if r.hub != nil {
-		half = max(half, math.Ceil(r.hub.extent+extra))
-	}
-	if 2*half > limits.MaxGraphSize {
+	body := r.bounds(arcSpace)
+	if max(body.Width, body.Height) > limits.MaxGraphSize {
 		return nil, fmt.Errorf("cycle %q exceeds TALA's maximum layout size of %d", owner.AbsID(), limits.MaxGraphSize)
 	}
-	r.center = geo.Point{X: half, Y: half}
-	return geo.NewBox(geo.NewPoint(0, 0), 2*half, 2*half), nil
+	return body, nil
+}
+
+// With no outside constraints the orientation is already known. Bound
+// the upright boxes at their real offsets instead of reserving the
+// largest member's diagonal on all four sides.
+func (r *cycleRing) bounds(arcSpace float64) *geo.Box {
+	start, fixed := cycleTop, false
+	if r.owner.Cycle != nil {
+		if angle, pinned := cycleBearing(r.owner.Cycle.Start); pinned {
+			start, fixed = angle, true
+		}
+	}
+	extent := 0.
+	if arcSpace != 0 {
+		extent = r.radius + arcSpace
+	}
+	if r.hub != nil {
+		extent = max(extent, r.hub.extent)
+	}
+	left, top, right, bottom := extent, extent, extent, extent
+	for i, m := range r.rim {
+		x, y := 0., 0.
+		w, h := m.extent+r.radius, m.extent+r.radius
+		if fixed || len(r.calls) == 0 {
+			sn, cs := math.Sincos(start + float64(i)*r.step)
+			x, y = cs*r.radius, sn*r.radius
+			pad := m.proxy.GetMargin()
+			w = m.proxy.Width/2 + max(pad.Left, pad.Right) + m.proxy.StrokeWidth()/2
+			h = m.proxy.Height/2 + max(pad.Top, pad.Bottom) + m.proxy.StrokeWidth()/2
+		}
+		w += m.loopSpace
+		h += m.loopSpace
+		left, right = max(left, w-x), max(right, x+w)
+		top, bottom = max(top, h-y), max(bottom, y+h)
+	}
+	r.center = geo.Point{X: math.Ceil(left), Y: math.Ceil(top)}
+	return geo.NewBox(geo.NewPoint(0, 0), r.center.X+math.Ceil(right), r.center.Y+math.Ceil(bottom))
 }
 
 func (r *cycleRing) reserveSpokes(a, b *cycleMember) {
@@ -428,11 +501,11 @@ func (r *cycleRing) orientation(opts *d2graph.CycleOptions) float64 {
 			return angle
 		}
 	}
-	// Each rim contact votes for a rotation. The direction of the
-	// resultant vector minimizes the sum of squared chord distances.
-	// Opposing votes cancel, with the first child at twelve on ties.
+	// The cross-scope router approaches from the four cardinal faces.
+	// Sum rim votes as unit vectors, minimizing total squared chord
+	// distance without introducing a tilt for an off-center caller.
 	var x, y float64
-	var hubs []float64
+	var hubs [4]int
 	for _, c := range r.calls {
 		m := r.byNode[c.child]
 		if m == nil {
@@ -446,32 +519,60 @@ func (r *cycleRing) orientation(opts *d2graph.CycleOptions) float64 {
 			pt := c.peer.Center()
 			angle = math.Atan2(pt.Y-r.center.Y, pt.X-r.center.X)
 		}
+		side := (int(math.Round(angle/(math.Pi/2))) + 4) % 4
 		if m == r.hub {
-			hubs = append(hubs, angle)
-			continue
+			hubs[side]++
+		} else {
+			sn, cs := math.Sincos(float64(side)*math.Pi/2 - float64(m.index)*r.step)
+			x += cs
+			y += sn
 		}
-		sn, cs := math.Sincos(angle - float64(m.index)*r.step)
-		x += cs
-		y += sn
 	}
-	start := cycleTop
+	preferred := cycleTop
 	if math.Hypot(x, y) > 1e-8 {
-		start = math.Atan2(y, x)
+		preferred = math.Atan2(y, x)
 	}
-	// Aim the best available gap at a connection to the hub. Leave
-	// the rim in declaration order even when there is no open gap.
-	if len(hubs) > 0 {
-		best := math.Inf(1)
-		preferred := start
-		for i, m := range r.rim {
-			angle := hubs[0] - (float64(i)+.5)*r.step
-			cost := 1 - math.Cos(angle-preferred)
-			if m.linkedNext {
-				cost += 3
+	if hubs == [4]int{} {
+		return preferred
+	}
+
+	// Check every gap against all hub approaches, not just the first
+	// caller. Eight samples per slot include all four exact axis
+	// alignments and the midpoints between competing alignments.
+	// Work stays linear even with many callers sharing a face.
+	n := len(r.rim)
+	best := math.Inf(1)
+	start := preferred
+	for i := -1; i < 8*n; i++ {
+		angle := preferred
+		if i >= 0 {
+			angle = cycleTop + float64(i)*r.step/8
+		}
+		cost := 1 - math.Cos(angle-preferred)
+		for side, count := range hubs {
+			if count == 0 {
+				continue
 			}
-			if cost < best-1e-8 {
-				best, start = cost, angle
+			phase := (float64(side)*math.Pi/2 - angle) / r.step
+			gap := math.Floor(phase)
+			k := (int(gap)%n + n) % n
+			// Prefer crossing open space, then an unobstructed link,
+			// and only as a last resort a detour around a member.
+			f := phase - gap
+			penalty := math.Abs(f - .5)
+			if r.rim[k].linkedNext {
+				penalty += 3
 			}
+			for j := range 2 {
+				separation := math.Abs(f-float64(j)) * r.step
+				if separation < math.Pi/2 && r.radius*math.Sin(separation) < r.rim[(k+j)%n].extent+6 {
+					penalty += 6
+				}
+			}
+			cost += float64(count) * penalty
+		}
+		if cost < best-1e-8 {
+			start, best = angle, cost
 		}
 	}
 	return start

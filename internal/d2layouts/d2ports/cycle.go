@@ -1,6 +1,11 @@
 package d2ports
 
-import "github.com/d2lang/d2/d2graph"
+import (
+	"github.com/d2lang/d2/d2exporter"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+)
 
 // A lone, uncaptioned socket needs no separate header or bank of slots.
 // Keep a rim node (or a caller facing it) at its measured leaf size.
@@ -45,4 +50,31 @@ func orientCycleContact(g *d2graph.Graph, projected, wire *d2graph.Edge) {
 	if lateral(dir) == lateral(side) {
 		projected.SrcArrow, projected.DstArrow = dir != side, dir == side
 	}
+}
+
+// Price crossings and place captions against the painted arc. The
+// polygon of Bézier handles can be well outside that arc. Flatten once
+// per curve, regardless of the number of wires crossing this scope.
+func (p *plan) measureCurves(g *d2graph.Graph) {
+	p.curves = make(map[*d2graph.Edge][]*geo.Point)
+	for _, e := range g.Edges {
+		if !e.IsCurve || len(e.Route) < 4 {
+			continue
+		}
+		var c d2target.Connection
+		d2exporter.ExportConnectionForLayout(&c, e, g.Theme)
+		path := c.EndpointMotionPath(e.EndpointStrokeWidths())
+		points := make([]*geo.Point, len(path.Points))
+		for i := range path.Points {
+			points[i] = &path.Points[i]
+		}
+		p.curves[e] = points
+	}
+}
+
+func (p *plan) track(e *d2graph.Edge) []*geo.Point {
+	if line := p.curves[e]; len(line) > 1 {
+		return line
+	}
+	return e.Route
 }

@@ -108,6 +108,22 @@ Inputs face upstream and outputs face downstream. Set `shape.side` to `left`, `r
 
 The index selects a connection in declaration order, starting at zero. D2 chooses where to attach the branch. You can connect two distinct lines with `(a -> b)[0] -> (c -> d)[0]`. The recursive connection glob `(** -> **)[*]` skips branches. To style all branches from the selected line to Audit, use `((orders.created -> Fulfillment)[0] -> Audit)[*].style.stroke: navy`.
 
+### Cycles and hubs
+
+Use `shape: cycle` on a board or container for a clockwise ring. Select TALA.
+Add `center` with a direct child ID for a hub. Declare connections explicitly.
+Omit `start` to let TALA rotate the ring toward outside callers.
+
+```d2
+vars.d2-config.layout-engine: tala
+shape: cycle {center: bus; start: top}
+Orders
+Shipping
+Search
+Billing
+bus -> *
+```
+
 ---
 
 ## 3. Grids & Legends

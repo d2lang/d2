@@ -335,6 +335,8 @@ func TestShapeOptionHover(t *testing.T) {
 		{"block_position", "x: {shape: image {pos¦ition: center}}", "**shape.position** (shape option)", "center"},
 		{"dotted_primary_key", "t: {shape: sql_table; a: uuid; b: uuid}\nt.shape.pri¦mary-key: [a; b]", "**shape.primary-key** (shape option)", "Composite primary key"},
 		{"block_primary_key", "t: {shape: sql_table {pri¦mary-key: [a; b]}; a: uuid; b: uuid}", "**shape.primary-key** (shape option)", "at least two column names"},
+		{"cycle_center", "ring: {shape: cycle {cen¦ter: H}; A; H}", "**shape.center** (shape option)", "direct child"},
+		{"cycle_start", "ring.shape: cycle\nring.shape.st¦art: left", "**shape.start** (shape option)", "first rim"},
 		{"port_side", "svc.api.shape: port {si¦de: left}", "**shape.side** (shape option)", "upstream"},
 		{"port_marker", "svc.api.shape: port\nsvc.api.shape.mar¦ker: tab", "**shape.marker** (shape option)", "empty label"},
 		{"sequence_numbered", "shape: sequence-diagram {num¦bered: true}", "**shape.numbered** (shape option)", "sequence-diagram"},

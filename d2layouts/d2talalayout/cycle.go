@@ -66,8 +66,8 @@ func layoutCycles(ctx context.Context, g *d2graph.Graph, opts *Options) error {
 	if err := validateD2Objects(ctx, visits, true); err != nil {
 		return err
 	}
-	for _, o := range g.Objects[len(nodes):] {
-		objects[o] = struct{}{}
+	for i := len(nodes); i < len(g.Objects); i++ {
+		objects[g.Objects[i]] = struct{}{}
 	}
 	if err := validateD2Edges(ctx, g.Edges, objects); err != nil {
 		return err

@@ -135,6 +135,11 @@ func (p cyclePath) route(e *d2graph.Edge, src, dst *cycleOutline) bool {
 	theta := (last - first) / p.radius
 	// At most 30 degrees per cubic bounds the radial error to < 4e-7 R.
 	n := int(math.Ceil(theta / (math.Pi / 6)))
+	if e.Label.Value != "" {
+		// Keep a join at the midpoint and at least two on either side
+		// so cycleCaptionFractions can try alternatives near crossings.
+		n = max(6, n+n%2)
+	}
 	handle := 4 * p.radius / 3 * math.Tan(theta/(4*float64(n)))
 	e.Route = make([]*geo.Point, 3*n+1)
 	e.Route[0] = &startRoute

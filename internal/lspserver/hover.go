@@ -192,7 +192,7 @@ func (s *Server) symbolHover(doc document, snap *snapshot, pos lspPosition) *hov
 			if shape := m.GetField(d2ast.FlatUnquotedString("shape")); shape != nil && shape.Primary() != nil {
 				kind := shape.Primary().Value.ScalarString()
 				lines = append(lines, "shape: "+kind)
-				if strings.EqualFold(kind, d2target.ShapePort) && shape.Map() != nil {
+				if (strings.EqualFold(kind, d2target.ShapePort) || strings.EqualFold(kind, d2target.ShapeCycle)) && shape.Map() != nil {
 					for _, option := range d2target.ShapeOptions(kind) {
 						if f := shape.Map().GetField(d2ast.FlatUnquotedString(option.Name)); f != nil && f.Primary() != nil {
 							lines = append(lines, "shape."+option.Name+": "+f.Primary().Value.ScalarString())

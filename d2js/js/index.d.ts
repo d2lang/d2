@@ -652,6 +652,8 @@ export interface Edge {
 }
 
 export interface Attributes {
+  /** Ordered circular placement in TALA. Center names one direct child by ID. */
+  cycle?: { center?: string; start?: "auto" | "top" | "right" | "bottom" | "left" };
   /** Declared port options including defaults. An automatically placed port retains "auto". */
   port?: { side: PortSide; marker: PortMarker };
   sequence?: {

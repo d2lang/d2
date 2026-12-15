@@ -7,7 +7,7 @@ type keywordDoc struct {
 
 var keywordDocs = map[string]keywordDoc{
 	"label":                {"attribute", "Text shown on the shape or connection. Also holds `label.near` to position it."},
-	"shape":                {"attribute", "What the node looks like, such as `cylinder`, `person`, `queue`, `image`, `sql-table`, `class` or `sequence-diagram`. The deprecated `sequence_diagram` selects legacy sequence rules until D2 1.0. Default `rectangle`. Some shapes accept nested options: `image` accepts `shape.src`, `shape.fit`, and `shape.position`; `sql-table` accepts `shape.primary-key`; `sequence-diagram` accepts `shape.numbered` and `shape.mirrored`; `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.marker`."},
+	"shape":                {"attribute", "What the node looks like, such as `cylinder`, `person`, `queue`, `image`, `sql-table`, `class` or `sequence-diagram`. The deprecated `sequence_diagram` selects legacy sequence rules until D2 1.0. Default `rectangle`. Some shapes accept nested options: `image` accepts `shape.src`, `shape.fit`, and `shape.position`; `sql-table` accepts `shape.primary-key`; `sequence-diagram` accepts `shape.numbered` and `shape.mirrored`; `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.marker`. Use `shape: cycle` with TALA to place children clockwise with an optional hub."},
 	"icon":                 {"attribute", "URL or local path of an image on a shape or connection. Use `icon.near` to position it. On a connection, `icon.shape` accepts `circle`, `square`, `triangle`, or `diamond`. Use `icon.style.animated` to send icons along its route."},
 	"style":                {"attribute", "Holds style keywords such as `fill`, `stroke`, `opacity` and `font-size`."},
 	"class":                {"attribute", "Name of a class from `classes` to apply, or an array of names."},
@@ -51,13 +51,15 @@ var keywordDocs = map[string]keywordDoc{
 	"text-transform":       {"style", "`none`, `uppercase`, `lowercase` or `capitalize`."},
 	"shadow":               {"style", "Drop shadow. `true` or `false`. Shapes only."},
 	"multiple":             {"style", "Draws the shape as a stack. `true` or `false`. Shapes only."},
-	"double-border":        {"style", "`true` or `false`. Rectangles and ovals. `shape: hierarchy` counts as a rectangle."},
-	"3d":                   {"style", "`true` or `false`. Rectangles, squares and hexagons. `shape: hierarchy` counts as a rectangle."},
+	"double-border":        {"style", "`true` or `false`. Rectangles and ovals. `shape: hierarchy` and `shape: cycle` count as rectangles."},
+	"3d":                   {"style", "`true` or `false`. Rectangles, squares and hexagons. `shape: hierarchy` and `shape: cycle` count as rectangles."},
 	"animated":             {"style", "`style.animated: true` makes a shape float or animates the dashes on a connection. Use `icon.style.animated: true` to loop one icon, `2/s` to launch two per second, `0/s` to stop launching, or `200ms` to loop one icon every 200 milliseconds."},
 	"filled":               {"style", "Fills the arrowhead. `true` or `false`. Arrowheads only."},
 }
 
 var shapeOptionDocs = map[string]keywordDoc{
+	"center":      {"shape option", "For `shape: cycle`, name a direct child by ID to place it at the center. Only authored connections are drawn."},
+	"start":       {"shape option", "Pin the first rim member to the `top`, `right`, `bottom` or `left`. With `auto` (default), TALA can rotate the ring toward callers."},
 	"side":        {"shape option", "Place a port on its parent's `left`, `right`, `top` or `bottom` side. With `auto` (default), inputs face upstream and outputs face downstream."},
 	"marker":      {"shape option", "Draw a port as a `square` (default) or a labeled `tab` across the border. Use `none` to show only the label. An explicitly empty label defaults to `none`."},
 	"src":         {"shape option", "Image URL or file path for `shape: image`. Takes precedence over `icon`."},
