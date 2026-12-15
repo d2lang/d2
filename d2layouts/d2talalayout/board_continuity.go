@@ -11,6 +11,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -26,7 +27,7 @@ func ContinueBoard(ctx context.Context, previous, current *d2graph.Graph) (bool,
 		return false, err
 	}
 	if previous == nil || current == nil || previous.Root == nil || current.Root == nil || previous.Root == current.Root ||
-		previous.Root.Direction.Value != current.Root.Direction.Value ||
+		previous.Root.Direction.Value != current.Root.Direction.Value || !sameBoardLayout(previous.Root, current.Root) ||
 		!reflect.DeepEqual(previous.Data["tala-seeds"], current.Data["tala-seeds"]) ||
 		!boardCanAlign(previous) || !boardCanAlign(current) {
 		return false, nil
@@ -35,6 +36,12 @@ func ContinueBoard(ctx context.Context, previous, current *d2graph.Graph) (bool,
 		return ok, err
 	}
 	return alignBoard(ctx, previous, current)
+}
+
+// Treat an omitted layout and explicit auto identically across boards.
+func sameBoardLayout(a, b *d2graph.Object) bool {
+	return a.IsHierarchical() == b.IsHierarchical() && a.IsOrthogonal() == b.IsOrthogonal() &&
+		a.IsNonOrthogonalHierarchy() == b.IsNonOrthogonalHierarchy()
 }
 
 func continueBoardLeaf(ctx context.Context, previous, current *d2graph.Graph) (bool, error) {
@@ -166,7 +173,7 @@ func continuityEdges(g *d2graph.Graph) map[string]*d2graph.Edge {
 
 func boardLeafSupported(g *d2graph.Graph) bool {
 	r := g.Root
-	if r.Shape.Value != "" && r.Shape.Value != d2target.ShapeRectangle || len(r.Children) != len(g.Objects) {
+	if r.IsHierarchical() || r.Shape.Value != "" && r.Shape.Value != d2target.ShapeRectangle || len(r.Children) != len(g.Objects) {
 		return false
 	}
 	for _, n := range g.Objects {
@@ -176,8 +183,8 @@ func boardLeafSupported(g *d2graph.Graph) bool {
 			float64(n.LabelDimensions.Width) > n.Width || float64(n.LabelDimensions.Height) > n.Height {
 			return false
 		}
-		if unpaintedBody(n, g) {
-			_, alpha := paintAlphaRange(n.Style.FontColor)
+		if talapaint.UnpaintedBody(n, g) {
+			_, alpha := talapaint.AlphaRange(n.Style.FontColor)
 			if alpha == 0 || strings.TrimSpace(n.Label.Value) == "" {
 				return false
 			}
@@ -191,7 +198,7 @@ func boardLeafSupported(g *d2graph.Graph) bool {
 		if e.Style.StrokeWidth != nil && e.Style.StrokeWidth.TweenOffset != 0 {
 			return false
 		}
-		if _, alpha := paintAlphaRange(e.Style.Stroke); alpha == 0 {
+		if _, alpha := talapaint.AlphaRange(e.Style.Stroke); alpha == 0 {
 			return false
 		}
 	}

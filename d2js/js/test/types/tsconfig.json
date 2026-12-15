@@ -7,5 +7,5 @@
     "noEmit": true,
     "types": []
   },
-  "files": ["compile.ts", "async-dispose.mts"]
+  "files": ["compile.ts"]
 }

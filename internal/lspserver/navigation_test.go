@@ -28,6 +28,7 @@ func TestDefinitions(t *testing.T) {
 		want         lspRange
 	}{
 		{"L46_Shape", "x\ny\nx¦ -> y", lineRange(0, 0, 1)},
+		{"Port", "svc: {api.shape: port}\nclient -> svc.a¦pi", lineRange(0, 6, 9)},
 		{"L47_Nested", "a: {b}\na.b¦ -> c", lineRange(0, 4, 5)},
 		{"L48_Parent", "y\na: {x -> _.y¦}", lineRange(0, 0, 1)},
 		{"L51_Class", "classes: {service: {shape: page}}\nx.class: serv¦ice", lineRange(0, 10, 17)},
@@ -95,6 +96,7 @@ func TestReferences(t *testing.T) {
 		declaration  bool
 		want         []lspRange
 	}{
+		{"Port", "svc.api.shape: port\na -> svc.a¦pi\nsvc.api -> b", true, []lspRange{lineRange(0, 4, 7), lineRange(1, 9, 12), lineRange(2, 4, 7)}},
 		{"L55_DistinctScopes", "x¦\nx.a\na.x\nx -> y", true, []lspRange{lineRange(0, 0, 1), lineRange(1, 0, 1), lineRange(3, 0, 1)}},
 		{"L56_OmitDeclaration", "x¦\nx.a\na.x\nx -> y", false, []lspRange{lineRange(1, 0, 1), lineRange(3, 0, 1)}},
 		{"L57_Case", "API -> db\na¦pi.shape: hexagon", true, []lspRange{lineRange(0, 0, 3), lineRange(1, 0, 3)}},
@@ -144,6 +146,12 @@ func TestL62_BrokenFileNavigation(t *testing.T) {
 
 func TestDeclaredSymbolHover(t *testing.T) {
 	for _, tc := range []struct{ source, heading, value string }{
+		{"svc.api.shape: port {side: left; marker: tab}\nx -> svc.a¦pi", "**svc.api** (shape)", "shape.side: left\nshape.marker: tab"},
+		{"box: {shape: package; layout: sequence {mirrored: true}; a -> b}\nx -> bo¦x", "**box** (shape)", "layout: sequence\nshape: package"},
+		{"box: {layout: grid {columns: 2}; a; b}\nx -> bo¦x", "**box** (shape)", "layout: grid"},
+		{"vars: {lay¦out: prod}", "(variable)", "value: prod"},
+		{"classes.lay¦out: {shape: page}", "(class)", "layout"},
+		{"layers.lay¦out: {x}", "(board)", "layout"},
 		{"vars: {e¦nv: prod}", "(variable)", "value: prod"},
 		{"classes: {s¦vc: {shape: page}}", "(class)", "svc"},
 		{"layers: {det¦ail: {a}}", "(board)", "detail"},

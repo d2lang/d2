@@ -146,8 +146,59 @@ func BenchmarkCaptureRouteMutations(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		guard.used = 0
-		if _, err := captureRouteMutations(g, nil, guard); err != nil {
+		snapshot, err := captureRouteMutations(g, nil, guard)
+		if err != nil {
 			b.Fatal(err)
 		}
+		snapshot.release()
+	}
+}
+
+func TestRouteSnapshotStorage(t *testing.T) {
+	g, a, b := crosshatchMutationGraph()
+	guard, err := newRouteWorkGuard(t.Context(), "test", maxEdgeRoutingStageWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := a.Points[0]
+	saved := *first
+	s, err := captureRouteMutations(g, nil, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges, points, queue := s.edgeStates, s.points, s.queue
+	if len(edges) == 0 || len(points) == 0 || len(queue) == 0 {
+		t.Fatal("empty snapshot")
+	}
+	first.X++
+	a.Points = b.Points
+	s.restore()
+	if !s.reset() {
+		t.Fatal("small snapshot discarded")
+	}
+	if a.Points[0] != first || *first != saved {
+		t.Fatal("restored route changed on release")
+	}
+	if s.graph != nil || len(s.nodes)+len(s.edges)+len(s.points)+len(s.queue)+len(s.edgeStates) != 0 {
+		t.Fatal("retained graph")
+	}
+	for _, edge := range edges {
+		if edge.value.From != nil || edge.pointValues != nil {
+			t.Fatal("retained edge")
+		}
+	}
+	for _, p := range points {
+		if p.pointer != nil {
+			t.Fatal("retained point")
+		}
+	}
+	for _, n := range queue {
+		if n != nil {
+			t.Fatal("retained node")
+		}
+	}
+	s.edgeStates = make([]edgeSnapshot, 0, 257)
+	if s.reset() {
+		t.Fatal("retained oversized snapshot")
 	}
 }

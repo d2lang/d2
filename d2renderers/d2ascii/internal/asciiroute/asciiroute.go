@@ -23,8 +23,9 @@ type Point struct {
 }
 
 type Boundary struct {
-	TL Point
-	BR Point
+	TL   Point
+	BR   Point
+	port bool
 }
 
 func (b *Boundary) Contains(x int, y int) bool {

@@ -112,7 +112,7 @@ func improveBoardGroups(ctx context.Context, previous, current *d2graph.Graph, a
 	}
 	// Try plans that keep more unchanged landmarks fixed before plans that
 	// displace familiar siblings to resolve a growing neighbor container.
-	xsort.StableFunc(ranked, func(a, b rankedBoardPlan) int {
+	xsort.SharedStableFunc(ranked, func(a, b rankedBoardPlan) int {
 		if a.fixed != b.fixed {
 			return b.fixed - a.fixed
 		}
@@ -212,7 +212,7 @@ func (p *boardPlacement) group(root *d2graph.Object) boardGroup {
 	if len(established) == 0 {
 		established, added = added, nil
 	}
-	xsort.StableFunc(established, func(a, b boardGroup) int { return b.retained - a.retained })
+	xsort.SharedStableFunc(established, func(a, b boardGroup) int { return b.retained - a.retained })
 	var occupied []image.Rectangle
 	var content image.Rectangle
 	for _, child := range established {
@@ -453,12 +453,12 @@ func containersStackedSideBySide(a, b *geo.Box, dir geo.Orientation) bool {
 
 func groupBoardSupported(g *d2graph.Graph) bool {
 	if len(g.Objects) > 40 || len(g.Edges) > 48 || !supportsRefinementStyles(g) ||
-		g.Root.Shape.Value != "" && g.Root.Shape.Value != d2target.ShapeRectangle {
+		g.Root.IsHierarchical() || g.Root.Shape.Value != "" && g.Root.Shape.Value != d2target.ShapeRectangle {
 		return false
 	}
 	for _, n := range g.Objects {
 		if n.Shape.Value != "" && n.Shape.Value != d2target.ShapeRectangle && n.Shape.Value != d2target.ShapeSquare ||
-			n.Direction.Value != "" || n.Language != "" || n.ZIndex != 0 || continuityHidden(n.Style) ||
+			n.IsHierarchical() || n.IsOrthogonal() || n.Direction.Value != "" || n.Language != "" || n.ZIndex != 0 || continuityHidden(n.Style) ||
 			n.IsContainer() && (n.WidthAttr != nil || n.HeightAttr != nil || n.Shape.Value == d2target.ShapeSquare) ||
 			n.LabelDimensions.Width > int(n.Width) || n.LabelDimensions.Height > int(n.Height) {
 			return false

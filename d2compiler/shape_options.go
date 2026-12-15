@@ -55,8 +55,34 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			c.errorf(f.LastRef().AST(), "unknown %s shape option %q (available: %s)", owner, f.Name.ScalarString(), strings.Join(names, ", "))
 			continue
 		}
-		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, f.Primary().Value.ScalarString()) {
-			c.errorf(f.LastRef().AST(), "%s shape.%s must be %s", owner, spec.Name, strings.Join(spec.Values.Allowed, " or "))
+		var value string
+		if f.Primary() != nil {
+			value = f.Primary().Value.ScalarString()
+			if obj.Shape.Value == d2target.ShapePort {
+				value = strings.ToLower(value)
+			}
+		}
+		if f.Primary() == nil || f.Composite != nil || !slices.Contains(spec.Values.Allowed, value) {
+			// A glob that sets a diagram style can also reach its frames.
+			// Keep ignoring that style on shapes that do not support it.
+			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && spec.Name == "numbered" && isImplicitShapeOption(entry, f) {
+				continue
+			}
+			values := spec.Values.Allowed
+			c.errorf(f.LastRef().AST(), "%s shape.%s must be %s or %s", owner, spec.Name, strings.Join(values[:len(values)-1], ", "), values[len(values)-1])
+			continue
+		}
+		if spec.Name == "numbered" && obj.IsSequenceDiagramV2() {
+			setSequenceNumbering(obj, value)
+			continue
+		}
+		if obj.Shape.Value == d2target.ShapePort {
+			switch spec.Name {
+			case "side":
+				obj.Port.Side = value
+			case "marker":
+				obj.Port.Marker = value
+			}
 			continue
 		}
 		flag := obj.ShapeOptionFlag(spec.Name)
@@ -64,6 +90,15 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			c.errorf(f.LastRef().AST(), "unsupported %s shape option %q", owner, spec.Name)
 			continue
 		}
-		*flag = f.Primary().Value.ScalarString() == "true"
+		*flag = value == "true"
+	}
+}
+
+func setSequenceNumbering(obj *d2graph.Object, value string) {
+	style := d2target.CanonicalSequenceNumbering(value)
+	obj.Sequence.Numbered = style != "false"
+	obj.Sequence.NumberStyle = ""
+	if obj.Sequence.Numbered {
+		obj.Sequence.NumberStyle = style
 	}
 }

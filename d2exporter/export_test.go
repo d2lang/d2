@@ -99,7 +99,7 @@ y: {shape: square}
 `,
 			assertions: func(t *testing.T, d *d2target.Diagram) {
 				tassert.Equal(t, "hey.group", d.Shapes[3].ID)
-				tassert.Equal(t, "INSIDE_TOP_LEFT", d.Shapes[3].LabelPosition)
+				tassert.Equal(t, "BORDER_TOP_CENTER", d.Shapes[3].LabelPosition)
 			},
 		},
 	}

@@ -184,6 +184,13 @@ func runSessionTrials(t *testing.T, name string, g *layoutgraph.Graph, options E
 			moved = moved[:0]
 		}
 		want, wantCrossings := plainEdgeLength(t, g, options)
+		// A swap trial can check crossings first. Include repeated,
+		// rolled back and rebased geometries in both call orders.
+		if step%2 == 0 {
+			if got, err := session.GraphEdgeCrossings(ctx); err != nil || got != wantCrossings {
+				t.Fatalf("%s step %d: crossings before score %d, want %d, err %v", name, step, got, wantCrossings, err)
+			}
+		}
 		var got float64
 		var err error
 		if random.Intn(4) == 0 {

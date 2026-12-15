@@ -18,7 +18,7 @@ import (
 //
 // It is active only when WallBounds.Active is set during an interface-anchored
 // Pass-2 placement trial.
-func boundaryWallCost(node *layoutgraph.Node, includeSizes bool, graphTurnCost func() float64) float64 {
+func boundaryWallCost(node *layoutgraph.Node, includeSizes bool, graphTurnCost func() float64, scratch *corridorScratch) float64 {
 	if node == nil || node.TopLeft == nil || node.Graph == nil || !node.Graph.WallBounds.Active {
 		return 0
 	}
@@ -29,7 +29,7 @@ func boundaryWallCost(node *layoutgraph.Node, includeSizes bool, graphTurnCost f
 
 	cost := 0.0
 	if node.BoundaryWalls != 0 {
-		cost += selfBoundaryWallCost(node, siblings, includeSizes, graphTurnCost)
+		cost += selfBoundaryWallCost(node, siblings, includeSizes, graphTurnCost, scratch)
 	}
 	if includeSizes {
 		// Penalize node if its position blocks any wall-anchored sibling's corridor
@@ -40,13 +40,13 @@ func boundaryWallCost(node *layoutgraph.Node, includeSizes bool, graphTurnCost f
 			if other == nil || other == node || other.BoundaryWalls == 0 || other.TopLeft == nil || other.IsInvisible {
 				continue
 			}
-			cost += siblingCorridorPenalty(other, siblings, tc)
+			cost += siblingCorridorPenalty(other, siblings, tc, scratch)
 		}
 	}
 	return cost
 }
 
-func selfBoundaryWallCost(node *layoutgraph.Node, siblings []*layoutgraph.Node, includeSizes bool, graphTurnCost func() float64) float64 {
+func selfBoundaryWallCost(node *layoutgraph.Node, siblings []*layoutgraph.Node, includeSizes bool, graphTurnCost func() float64, scratch *corridorScratch) float64 {
 	mask := node.BoundaryWalls
 	otherMinX, otherMinY := math.Inf(1), math.Inf(1)
 	otherMaxX, otherMaxY := math.Inf(-1), math.Inf(-1)
@@ -179,11 +179,17 @@ func selfBoundaryWallCost(node *layoutgraph.Node, siblings []*layoutgraph.Node, 
 		addWallPull(geo.Right, otherMaxX-nx1, nx1-otherMaxX)
 	}
 
-	cost += siblingCorridorPenalty(node, siblings, tc)
+	cost += siblingCorridorPenalty(node, siblings, tc, scratch)
 	return cost
 }
 
-func siblingCorridorPenalty(node *layoutgraph.Node, siblings []*layoutgraph.Node, tc float64) float64 {
+type corridorInterval struct{ a, b float64 }
+
+// Each edge scorer visits many positions. Reuse the common case and
+// let any overflow go at the end of the face that needed it.
+type corridorScratch [16]corridorInterval
+
+func siblingCorridorPenalty(node *layoutgraph.Node, siblings []*layoutgraph.Node, tc float64, scratch *corridorScratch) float64 {
 	mask := node.BoundaryWalls
 	if mask == 0 || node.TopLeft == nil {
 		return 0
@@ -193,7 +199,10 @@ func siblingCorridorPenalty(node *layoutgraph.Node, siblings []*layoutgraph.Node
 	cx, cy := (nx0+nx1)/2, (ny0+ny1)/2
 	cost := 0.0
 
-	checkWall := func(wall layoutgraph.WallMask) {
+	for _, wall := range [...]layoutgraph.WallMask{layoutgraph.WallTop, layoutgraph.WallBottom, layoutgraph.WallLeft, layoutgraph.WallRight} {
+		if !mask.Has(wall) {
+			continue
+		}
 		horizontalFace := wall == layoutgraph.WallTop || wall == layoutgraph.WallBottom
 		var faceStart, faceEnd float64
 		if horizontalFace {
@@ -203,11 +212,9 @@ func siblingCorridorPenalty(node *layoutgraph.Node, siblings []*layoutgraph.Node
 		}
 		faceLen := faceEnd - faceStart
 		if faceLen <= 1 {
-			return
+			continue
 		}
-		type iv struct{ a, b float64 }
-		var blockedBuf [16]iv
-		blocked := blockedBuf[:0]
+		blocked := scratch[:0]
 		for _, s := range siblings {
 			if s == nil || s == node || s.TopLeft == nil || s.IsInvisible {
 				continue
@@ -239,10 +246,10 @@ func siblingCorridorPenalty(node *layoutgraph.Node, siblings []*layoutgraph.Node
 			if hi > faceEnd {
 				hi = faceEnd
 			}
-			blocked = append(blocked, iv{lo, hi})
+			blocked = append(blocked, corridorInterval{lo, hi})
 		}
 		if len(blocked) > 0 {
-			if len(blocked) <= 16 {
+			if len(blocked) <= len(scratch) {
 				for i := 1; i < len(blocked); i++ {
 					v := blocked[i]
 					j := i - 1
@@ -253,7 +260,7 @@ func siblingCorridorPenalty(node *layoutgraph.Node, siblings []*layoutgraph.Node
 					blocked[j+1] = v
 				}
 			} else {
-				xsort.Func(blocked, func(x, y iv) int { return cmp.Compare(x.a, y.a) })
+				xsort.Func(blocked, func(x, y corridorInterval) int { return cmp.Compare(x.a, y.a) })
 			}
 			maxOpen := 0.0
 			cur := faceStart
@@ -321,17 +328,5 @@ func siblingCorridorPenalty(node *layoutgraph.Node, siblings []*layoutgraph.Node
 		}
 	}
 
-	if mask.Has(layoutgraph.WallTop) {
-		checkWall(layoutgraph.WallTop)
-	}
-	if mask.Has(layoutgraph.WallBottom) {
-		checkWall(layoutgraph.WallBottom)
-	}
-	if mask.Has(layoutgraph.WallLeft) {
-		checkWall(layoutgraph.WallLeft)
-	}
-	if mask.Has(layoutgraph.WallRight) {
-		checkWall(layoutgraph.WallRight)
-	}
 	return cost
 }

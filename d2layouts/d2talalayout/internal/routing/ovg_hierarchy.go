@@ -131,6 +131,10 @@ func keepHierarchyLanes(h *layoutgraph.Hierarchy, container *layoutgraph.Node, e
 }
 
 func newOVGForHierarchy(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, guard *ovgBuildGuard) (*OVG, error) {
+	return new(OVG).buildHierarchyLanes(g, h, guard)
+}
+
+func (ovg *OVG) buildHierarchyLanes(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, guard *ovgBuildGuard) (*OVG, error) {
 	if err := guard.check(); err != nil {
 		return nil, err
 	}
@@ -166,7 +170,7 @@ func newOVGForHierarchy(g *layoutgraph.Graph, h *layoutgraph.Hierarchy, guard *o
 		return nil, err
 	}
 
-	ovg := newBuildOVG(nodes, guard)
+	ovg.initBuild(nodes, guard)
 	if err := ovg.addPorts(g, guard); err != nil {
 		return nil, err
 	}

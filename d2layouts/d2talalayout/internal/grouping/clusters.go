@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -521,7 +522,7 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 		if err := guard.Step(); err != nil {
 			return err
 		}
-		rng := rand.New(rand.NewSource(randomSeed))
+		rng := lazyrand.New(randomSeed)
 		children := graph.Containers[container]
 		for _, node := range children {
 			if err := guard.Step(); err != nil {

@@ -1,0 +1,11 @@
+layout: sequence
+Origin
+App
+CDN
+
+App -> Origin: Fetch {vertical-gap: 0}
+App -> CDN: Fetch
+Origin -> App: Fresh data {height: 160; vertical-gap: -100}
+CDN -> App: Cached copy {height: 40; vertical-gap: 0}
+App -> CDN: ACK {style.stroke-dash: 3}
+App -> Origin: ACK {style.stroke-dash: 3}

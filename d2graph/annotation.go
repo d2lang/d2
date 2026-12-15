@@ -24,7 +24,7 @@ func (g *Graph) setAnnotationDimensions(mtexts []*d2target.MText, ruler *textmea
 		if a == nil || a.Markdown() == "" {
 			return nil
 		}
-		dims, err := getMarkdownDimensions(mtexts, ruler, a.MText(fontSize), fontFamily, monoFontFamily)
+		dims, err := getMarkdownDimensions(mtexts, ruler, a.MText(fontSize), fontFamily, monoFontFamily, false)
 		if err != nil && ruler != nil {
 			return err
 		}

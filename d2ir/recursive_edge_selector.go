@@ -165,7 +165,7 @@ func (m *Map) selectRecursiveEdges(id *EdgeID, ref *RefContext, glob *globContex
 				}
 			}
 		}
-		xsort.StableFunc(candidates, func(a, b match) int {
+		xsort.SharedStableFunc(candidates, func(a, b match) int {
 			return cmp.Or(cmp.Compare(order[a.src], order[b.src]), cmp.Compare(order[a.dst], order[b.dst]))
 		})
 	}

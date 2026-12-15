@@ -10,21 +10,137 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
+
+// LayoutCache stores up to four recent TALA layouts for a single-board
+// editing session, including geometry for quick undo and redo. Its zero
+// value is ready for use. Discard it when the layout settings change.
+// It is safe for concurrent use and must not be copied after first use.
+type LayoutCache struct {
+	last atomic.Pointer[layoutHistory]
+}
+
+// Every published history is immutable. Only the small array of pointers
+// is copied on insertion or undo. Replaying the first entry writes nothing.
+type layoutHistory [4]*editorLayout
+
+type editorLayout struct {
+	*layoutGeometry
+	// TALA may fuse step transitions, retaining a subsequence of the
+	// input edges in order. Save only indices into the measured input.
+	kept []int
+}
+
+func (entry *editorLayout) replay(g *d2graph.Graph, sig layoutInputSignature) bool {
+	if entry == nil || entry.signature != sig {
+		return false
+	}
+	if entry.kept == nil {
+		return entry.apply(g, sig, "")
+	}
+	// The exact signature includes the number, order and IDs of all edges
+	// before fusion. Always take edges from this revision to preserve its
+	// styling and references back into the current source.
+	all := g.Edges
+	var retained []*d2graph.Edge
+	for _, i := range entry.kept {
+		retained = append(retained, all[i])
+	}
+	g.Edges = retained
+	if entry.apply(g, sig, "") {
+		return true
+	}
+	g.Edges = all
+	return false
+}
+
+func (cache *LayoutCache) remember(g *d2graph.Graph, sig layoutInputSignature, input []*d2graph.Edge) {
+	geometry := new(editorLayout)
+	if len(input) != len(g.Edges) {
+		geometry.kept = make([]int, 0, len(g.Edges))
+		j := 0
+		for i, edge := range input {
+			if j < len(g.Edges) && edge == g.Edges[j] {
+				geometry.kept = append(geometry.kept, i)
+				j++
+			}
+		}
+		if j != len(g.Edges) {
+			return
+		}
+	}
+	geometry.layoutGeometry = captureLayoutGeometry(g, sig, false, nil)
+	next := &layoutHistory{geometry}
+	for {
+		prev := cache.last.Load()
+		if prev != nil {
+			for _, entry := range prev {
+				if entry != nil && entry.signature == geometry.signature {
+					return
+				}
+			}
+			copy(next[1:], prev[:])
+		}
+		if cache.last.CompareAndSwap(prev, next) {
+			return
+		}
+	}
+}
+
+// Except for port boards, cache only the core layout. LayoutNested still positions
+// detached near objects on each edit. Other nested layouts use extra
+// constraints that are not represented in the measured graph.
+func (cache *LayoutCache) wrap(root *d2graph.Graph, layout d2graph.LayoutGraph) d2graph.LayoutGraph {
+	return func(ctx context.Context, g *d2graph.Graph) error {
+		hints := nestedhints.LayoutHintsFromContext(ctx, g)
+		if g != root || ctx.Err() != nil || (hints != nil && !hints.OnlyDetachedNears) || (!g.IsWholeLayout() && hints == nil) {
+			return layout(ctx, g)
+		}
+		sig, ok, err := layoutSignature(g, "tala", false, true)
+		if err != nil || !ok {
+			return layout(ctx, g)
+		}
+		if recent := cache.last.Load(); recent != nil {
+			for i, entry := range recent {
+				if entry.replay(g, sig) {
+					// Keep the layout the editor just returned to. Never
+					// replace a newer history published by a concurrent edit.
+					if i > 0 && ctx.Err() == nil {
+						next := *recent
+						copy(next[1:i+1], recent[:i])
+						next[0] = entry
+						cache.last.CompareAndSwap(recent, &next)
+					}
+					return ctx.Err()
+				}
+			}
+		}
+		inputEdges := g.Edges
+		if err := layout(ctx, g); err != nil {
+			return err
+		}
+		if ctx.Err() == nil {
+			cache.remember(g, sig, inputEdges)
+		}
+		return ctx.Err()
+	}
+}
 
 // layoutInputSignature is an exact, length-delimited encoding of the graph
 // fields consumed by D2's layout pipeline. It is captured after theme and text
 // dimensions have been applied, but before layout mutates geometry.
 //
-// Deliberately omitted fields are render-only metadata (colors, opacity,
-// tooltips, links, classes, and AST references). Text styling is represented by
-// the resulting label dimensions. The two visual modifiers that affect routing
-// bounds, 3d and multiple, are included explicitly.
+// Measured dimensions capture most text styling. Render-only metadata
+// stays out of the key unless a layout uses it, as TALA does when deciding
+// whether an edge may cross a transparent shape.
 type layoutInputSignature string
 
 type layoutSignatureBuilder struct {
@@ -37,6 +153,7 @@ type talaSignatureFlags struct {
 	noEdges     bool
 	anyPinned   bool
 	hasSelfLoop bool
+	visibility  *talapaint.Visibility // non-nil for edits on an unprojected core graph
 }
 
 func talaEdgeStyleKey(s d2graph.Style) string {
@@ -63,11 +180,22 @@ func talaEdgeStyleKey(s d2graph.Style) string {
 }
 
 func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels bool) (layoutInputSignature, bool, error) {
+	return layoutSignature(g, engine, ignoreEndpointLabels, false)
+}
+
+func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revision bool) (layoutInputSignature, bool, error) {
 	engine = strings.ToLower(engine)
-	if !supportsLayoutReuse(g, engine) {
+	reusable, hasPorts := layoutReuseSupport(g, engine, revision)
+	if !reusable {
 		return "", false, nil
 	}
 
+	// The port router lays wires in graph order and only keeps the first
+	// constraint between two owners. A union signature sorts edges and
+	// ignores endpoint labels, so use exact signatures only on these boards.
+	if hasPorts && ignoreEndpointLabels {
+		return "", false, nil
+	}
 	talaFlags := talaSignatureFlags{
 		enabled: engine == "tala",
 		noEdges: len(g.Edges) == 0,
@@ -91,6 +219,16 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 	b.writeString(engine)
 	b.writeBool(ignoreEndpointLabels)
 	b.writeInt(g.RootLevel)
+	if revision {
+		b.writeBool(g.IsPartialLayout)
+		_, hasSeeds := g.Data["tala-seeds"]
+		b.writeBool(hasSeeds)
+		// A port board is measured before projection. Use the same
+		// body and ancestor checks as exact board replay in that case.
+		if !hasPorts {
+			talaFlags.visibility = talapaint.New(g)
+		}
+	}
 	if talaFlags.enabled {
 		if err := b.writeJSON(g.Data["tala-seeds"]); err != nil {
 			return "", false, err
@@ -130,8 +268,21 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 	if talaFlags.enabled && len(edges) > 0 {
 		edgeStyleClasses = make(map[string]int, 4)
 	}
+	// To keep a self-loop label off the bends, ELK inspects the rounded
+	// paths of the loop and all neighboring wires.
+	elkLoop := engine == "elk" && slices.ContainsFunc(edges, func(e *d2graph.Edge) bool {
+		return e.Src == e.Dst && e.Label.Value != ""
+	})
+	b.writeBool(elkLoop)
 	b.writeInt(len(edges))
 	for _, edge := range edges {
+		// Equal-size captions can change which TALA tracks are shared.
+		if revision {
+			b.writeString(edge.Label.Value)
+			b.writeBool(edge.Annotation != nil)
+			b.writeBool(edge.Style == (d2graph.Style{}))
+			b.writeBool(edge.Style == (d2graph.Style{StrokeWidth: edge.Style.StrokeWidth}))
+		}
 		styleClass := 0
 		if edgeStyleClasses != nil {
 			key := talaEdgeStyleKey(edge.Style)
@@ -141,6 +292,14 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 				edgeStyleClasses[key] = styleClass
 			}
 		}
+		// Port captions account for the stroke of every routed edge, even
+		// when the placement engine itself ignores it.
+		if (hasPorts || elkLoop) && !talaFlags.enabled {
+			b.writeFloat(edge.StrokeWidth())
+		}
+		if elkLoop {
+			b.writeOptionalScalar(edge.Style.BorderRadius)
+		}
 		if err := b.writeEdge(edge, talaFlags, ignoreEndpointLabels, styleClass); err != nil {
 			return "", false, err
 		}
@@ -148,35 +307,38 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 	return layoutInputSignature(b.String()), true, nil
 }
 
-// Sequence, grid, constant-near, and TALA sequence-step layouts can synthesize
-// or temporarily restructure graph topology. Geometry-only replay is
-// intentionally disabled for those graph types until their generated topology
-// can be snapshotted too.
-func supportsLayoutReuse(g *d2graph.Graph, engine string) bool {
+// Sequence diagrams, grids and constant-near layouts can rewrite graph
+// topology. Only editor revisions also record which step transitions were
+// fused and can replay those changes.
+func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusable, hasPorts bool) {
 	// The built-in Dagre, ELK, and TALA adapters consume the geometry inputs
 	// encoded below. Custom layout functions receive the whole graph and may
 	// choose to make render-only styling affect geometry, so they remain
 	// opt-out by default until the layout API exposes an explicit capability.
-	tala := false
-	switch strings.ToLower(engine) {
+	var tala, hasSteps bool
+	switch engine {
 	case "dagre", "elk":
 	case "tala":
 		tala = true
 	default:
-		return false
+		return false, false
 	}
 	objects := make([]*d2graph.Object, 0, len(g.Objects)+1)
 	objects = append(objects, g.Root)
 	objects = append(objects, g.Objects...)
 	for _, obj := range objects {
+		hasPorts = hasPorts || obj.Port != nil
 		if obj.IsSequenceDiagram() || obj.IsGridDiagram() || obj.IsConstantNear() {
-			return false
+			return false, false
 		}
-		if tala && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep) {
-			return false
-		}
+		hasSteps = hasSteps || (tala && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep))
 	}
-	return true
+	// Only the core layout can replay fusion of step transitions. Port
+	// projection creates temporary edges inside a different graph.
+	if hasSteps && (!revision || hasPorts) {
+		return false, false
+	}
+	return true, hasPorts
 }
 
 func isZeroOpacityScalar(s *d2graph.Scalar) bool {
@@ -226,7 +388,13 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSigna
 	b.writeBool(obj.Is3D())
 	b.writeBool(obj.IsMultiple())
 
-	if tala.enabled {
+	// Ports are removed before placement. The shared pass uses their
+	// measured captions and options, independently of paint and engine.
+	b.writeBool(obj.Port != nil)
+	if obj.Port != nil {
+		b.writeString(obj.Port.Side)
+		b.writeString(obj.Port.Marker)
+	} else if tala.enabled {
 		b.writeInt(obj.ZIndex)
 		b.writeBool(obj.Style.FontSize == nil || obj.HasLayoutFontSize())
 		b.writeInt(obj.Text().FontSize)
@@ -244,11 +412,24 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSigna
 		b.writeOptionalScalar(obj.Style.Shadow)
 		b.writeBool(isZeroOpacityScalar(obj.Style.Opacity))
 		b.writeBool(isDefaultOpacityOne(obj.Style.Opacity))
-		if obj.Label.Value == "" && obj.Icon == nil {
-			b.writeOptionalScalar(obj.Style.Fill)
-			b.writeOptionalScalar(obj.Style.Stroke)
-			b.writeOptionalScalar(obj.Style.Opacity)
-			b.writeOptionalScalar(obj.Style.FillPattern)
+		// Use the adapter's actual decisions. An empty caption can
+		// denote a spacer, and a transparent step may keep its edge.
+		// Recoloring a visible body need not invalidate either.
+		if v := tala.visibility; v != nil {
+			b.writeBool(obj.Annotation != nil)
+			b.writeBool(obj.LabelFill != nil)
+			b.writeBool(obj.Style == (d2graph.Style{FontSize: obj.Style.FontSize, Fill: obj.Style.Fill, Opacity: obj.Style.Opacity}))
+			b.writeBool(obj.Style.Opacity != nil && obj.Style.Opacity.TweenOffset != 0)
+			b.writeBool(v.Spacer(obj))
+			step := strings.EqualFold(obj.Shape.Value, d2target.ShapeStep)
+			b.writeBool(step)
+			if step {
+				covers, unpainted := v.Step(obj)
+				b.writeBool(covers)
+				b.writeBool(unpainted)
+			}
+		} else {
+			b.writeTALABody(obj)
 		}
 		if tala.noEdges || tala.anyPinned || tala.hasSelfLoop {
 			b.writeBool(obj.Style == (d2graph.Style{FontSize: obj.Style.FontSize}))
@@ -266,6 +447,37 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSigna
 	}
 	b.writeAttributes(&obj.Attributes)
 	return nil
+}
+
+// TALA can route through an unpainted shape or one camouflaged against
+// its background. Port projection can turn containers into leaves, omit
+// connections and shorten the ancestor chain, so record the matching
+// ancestor and pattern inputs before projection rather than assuming which
+// shapes are spacers. Ordinary palette changes keep the same signature.
+func (b *layoutSignatureBuilder) writeTALABody(obj *d2graph.Object) {
+	var clear bool
+	var background *d2graph.Object
+	if obj.Parent != nil && talapaint.BodyOnly(obj) {
+		_, high := talapaint.AlphaRange(obj.Style.Fill)
+		clear = high == 0 && talapaint.InvisibleOutline(obj)
+		background = talapaint.MatchingBackground(obj)
+	}
+	b.writeBool(clear)
+	b.writeBool(background != nil)
+	if clear || background != nil {
+		b.writeOptionalScalar(obj.Style.FillPattern)
+	}
+	if background != nil {
+		b.writeInt(int(obj.Level() - background.Level()))
+		b.writeOptionalScalar(obj.Style.Opacity)
+		b.writeOptionalScalar(background.Style.Opacity)
+		for p := obj.Parent; ; p = p.Parent {
+			b.writeOptionalScalar(p.Style.FillPattern)
+			if p == background {
+				break
+			}
+		}
+	}
 }
 
 func (b *layoutSignatureBuilder) writeEdge(edge *d2graph.Edge, tala talaSignatureFlags, ignoreEndpointLabels bool, styleClass int) error {
@@ -304,6 +516,10 @@ func (b *layoutSignatureBuilder) writeEdge(edge *d2graph.Edge, tala talaSignatur
 	if tala.enabled {
 		b.writeInt(edge.ZIndex)
 		b.writeInt(styleClass)
+		// Hierarchy tracks compare captions, even at equal text widths.
+		// Route cleanup also treats animated edges differently.
+		b.writeString(edge.Label.Value)
+		b.writeBool(edge.Style.Animated != nil)
 		b.writeBool(edge.Tooltip != nil)
 		b.writeBool(edge.Link != nil)
 		b.writeBool(len(edge.Classes) > 0)
@@ -347,6 +563,7 @@ func (b *layoutSignatureBuilder) writeAttributes(attrs *d2graph.Attributes) {
 	b.writeInt(attrs.LabelDimensions.Width)
 	b.writeInt(attrs.LabelDimensions.Height)
 	b.writeString(attrs.Shape.Value)
+	b.writeOptionalScalar(attrs.Layout)
 	b.writeBool(attrs.Hierarchy != nil && !attrs.Hierarchy.Orthogonal)
 	b.writeString(attrs.Direction.Value)
 	b.writeStrings(attrs.Constraint)
@@ -357,6 +574,7 @@ func (b *layoutSignatureBuilder) writeAttributes(attrs *d2graph.Attributes) {
 	b.writeOptionalScalar(attrs.Left)
 	b.writeOptionalScalar(attrs.GridRows)
 	b.writeOptionalScalar(attrs.GridColumns)
+	b.writeBool(attrs.GridRowsFirst != nil && *attrs.GridRowsFirst)
 	b.writeOptionalScalar(attrs.GridGap)
 	b.writeOptionalScalar(attrs.VerticalGap)
 	b.writeOptionalScalar(attrs.HorizontalGap)
@@ -499,6 +717,8 @@ type objectGeometry struct {
 }
 
 type edgeGeometry struct {
+	srcEdgePosition float64
+	dstEdgePosition float64
 	route           []*geo.Point
 	labelPosition   *string
 	labelPercentage *float64
@@ -546,6 +766,8 @@ func captureObjectGeometry(obj *d2graph.Object) objectGeometry {
 
 func captureEdgeGeometry(edge *d2graph.Edge) edgeGeometry {
 	return edgeGeometry{
+		srcEdgePosition: edge.SrcEdgePosition,
+		dstEdgePosition: edge.DstEdgePosition,
 		route:           copyPoints(edge.Route),
 		labelPosition:   copyString(edge.LabelPosition),
 		labelPercentage: copyFloat(edge.LabelPercentage),
@@ -617,6 +839,8 @@ func applyObjectGeometry(obj *d2graph.Object, geometry objectGeometry) {
 }
 
 func applyEdgeGeometry(edge *d2graph.Edge, geometry edgeGeometry) {
+	edge.SrcEdgePosition = geometry.srcEdgePosition
+	edge.DstEdgePosition = geometry.dstEdgePosition
 	edge.Route = copyPoints(geometry.route)
 	edge.LabelPosition = copyString(geometry.labelPosition)
 	edge.LabelPercentage = copyFloat(geometry.labelPercentage)

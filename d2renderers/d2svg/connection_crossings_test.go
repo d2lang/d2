@@ -3,6 +3,8 @@ package d2svg_test
 import (
 	"bytes"
 	"io"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -309,5 +311,76 @@ func TestTransparentSequenceCaptionLeavesWireVisible(t *testing.T) {
 	}
 	if doc.Find("mask rect").Length() > 1 || !strings.Contains(doc.Find("text").Text(), "Unseen") {
 		t.Fatal("transparent caption must retain its text without cutting the wire")
+	}
+}
+
+// Compare each section with the original board mask, including labels that
+// cross a seam or belong to a connection that still uses the full mask.
+func TestTallSequenceLabelMasks(t *testing.T) {
+	d := d2target.NewDiagram()
+	for i := range 80 {
+		c := *d2target.BaseConnection()
+		c.ID, c.Stroke, c.SequenceRole = strconv.Itoa(i), "black", "message"
+		c.DstArrow = d2target.TriangleArrowhead
+		y := float64(i*96-3800) + 0.25
+		c.Route = []*geo.Point{{X: -100, Y: y}, {X: 400, Y: y}}
+		c.Text = d2target.Text{Label: c.ID, FontSize: 16, LabelWidth: 60, LabelHeight: 20}
+		c.LabelPosition = "OUTSIDE_TOP_CENTER"
+		switch i % 10 {
+		case 0:
+			c.Opacity = 0
+		case 1:
+			c.FillOpacity = 0.5
+			c.Fill = "blue"
+		case 2:
+			c.LabelPosition = "INSIDE_MIDDLE_CENTER"
+		case 3:
+			c.Route[1].Y += 15
+		}
+		d.Connections = append(d.Connections, c)
+	}
+	// With no shapes, the padding determines the entire viewBox.
+	padding := int64(4057)
+	opts := &d2svg.RenderOpts{Pad: &padding}
+	doc := renderCrossingSVG(t, d, opts)
+	masks := doc.Find("mask")
+	board := masks.First()
+	root := board.AttrOr("id", "")
+	if board.Children().Length() != 73 || masks.Length() != 9 {
+		t.Fatalf("got %d board children and %d masks", board.Children().Length(), masks.Length())
+	}
+	num := func(s *goquery.Selection, attr string) int {
+		t.Helper()
+		n, err := strconv.Atoi(s.AttrOr(attr, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	masks.Slice(1, goquery.ToEnd).Each(func(_ int, part *goquery.Selection) {
+		top := num(part, "y")
+		bottom := top + num(part, "height")
+		var want, got []string
+		board.Children().Slice(1, goquery.ToEnd).Each(func(_ int, r *goquery.Selection) {
+			y := num(r, "y")
+			if y <= bottom+1 && y+num(r, "height") >= top-1 {
+				rect, _ := goquery.OuterHtml(r)
+				want = append(want, rect)
+			}
+		})
+		part.Children().Slice(1, goquery.ToEnd).Each(func(_ int, r *goquery.Selection) {
+			rect, _ := goquery.OuterHtml(r)
+			got = append(got, rect)
+		})
+		if len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("section at %d: got %v, want %v", top, got, want)
+		}
+	})
+	if n := doc.Find("path.connection[mask=\"url(#" + root + ")\"]").Length(); n != 8 {
+		t.Errorf("got %d paths with board mask, want only the 8 slanted messages", n)
+	}
+	opts.MasterID = "master"
+	if renderCrossingSVG(t, d, opts).Find("mask").Length() != 1 {
+		t.Fatal("animation frames must use the board mask")
 	}
 }

@@ -37,6 +37,45 @@ func TestEdgeIndex(t *testing.T) {
 	}
 }
 
+func TestMissingEdgeIndex(t *testing.T) {
+	for _, tc := range []struct{ source, span, hint string }{
+		{"(a -> b).style.stroke: red", "style.stroke", "a -> b: {style.stroke: red}"},
+		{"box.(a -- b -- c).label", "label", "connection properties"},
+		{"(* -> *).style: {stroke: blue}", "style", "connection properties"},
+		{"(a -> b).label: null", "label", "connection properties"},
+		{"a -> b: null", "null", "Quote"},
+		{"a <- b: suspend", "suspend", "Quote"},
+		{"(a <-> b): unsuspend", "unsuspend", "Quote"},
+		{"a -> b -> c: NULL {style.stroke: red}", "NULL", "Quote"},
+		{"box.(a -- b): suspend {style.stroke: red}", "suspend", "Quote"},
+		{"(a -> b)[0] -> c: unsuspend", "unsuspend", "Quote"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			tree, err := d2parser.Parse("input.d2", strings.NewReader(tc.source+"; next"), nil)
+			var pe *d2parser.ParseError
+			if !errors.As(err, &pe) || len(pe.Errors) != 1 {
+				t.Fatalf("want one missing index diagnostic, got %v", err)
+			}
+			got := pe.Errors[0]
+			start := strings.Index(tc.source, tc.span)
+			if got.Range.Start.Byte != start || got.Range.End.Byte != start+len(tc.span) {
+				t.Errorf("want diagnostic on %q, got %+v", tc.span, got.Range)
+			}
+			for _, hint := range []string{"[0]", "[*]", tc.hint} {
+				if !strings.Contains(got.Message, hint) {
+					t.Errorf("missing %q in %q", hint, got.Message)
+				}
+			}
+			if len(tree.Nodes) != 2 || len(tree.Nodes[0].MapKey.Edges) == 0 || tree.Nodes[1].MapKey.Key.StringIDA()[0] != "next" {
+				t.Fatal("lost the connection or the following entry during recovery")
+			}
+			if _, err := d2parser.ParseMapKey(tc.source); err == nil {
+				t.Fatal("standalone parser accepted the same unindexed edit")
+			}
+		})
+	}
+}
+
 func TestInvalidEdgeIndex(t *testing.T) {
 	overflow := strconv.FormatUint(uint64(math.MaxInt)+1, 10)
 	for _, token := range []string{"", "1 2", "1\t2", "١", "1２", "+0", "-0", "1x2", "* 1", "1 *", overflow} {

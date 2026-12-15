@@ -1,0 +1,13 @@
+vars.d2-config.title: Card check
+layout: sequence
+Shop -> Bank: Authorize $40
+Shop -- Bank: 2 seconds
+result: Result {
+  shape: edge-group {branched: true}
+  ok: Approved {
+    Bank -> Shop: Hold H7 {style.stroke-dash: 3}
+  }
+  no: Declined {
+    Bank -> Shop: Try again {style.stroke-dash: 3}
+  }
+}

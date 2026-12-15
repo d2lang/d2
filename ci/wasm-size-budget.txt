@@ -100,5 +100,55 @@
 # measured 13,050,143 raw and 4,417,294 Brotli bytes in PR #3315 CI, merged
 # with master at 6d9c575. Allow ~1%. Removing dagre and ELK for 1.0 should
 # win this room back.
-raw 13180000
-brotli 4460000
+# Since that measurement, TALA layout changes through #3339 and sequence
+# layout, wrapping, lifetime validation and rich labels in #3342 brought
+# CI to 13,289,791 raw / 4,482,943 Brotli at 34f13fb. The sequence wrapper
+# now scans only grapheme and line breaks so the unused Unicode word and
+# sentence tables stay out of the module. Keep less than 1% over that build.
+# Named ports add boundary placement, routing and completion to the module.
+# CI at 41f9b8b measured 13,306,133 raw / 4,501,177 Brotli bytes, up
+# 51,847 / 19,882 from the scheduled build of 77bbbb5. Only the compressed
+# module exceeds its budget. Allow 10 KB for it and the final clearance fixes.
+# Indexed connection endpoints add resolution, layout, rendering and editor
+# support. CI at 889baaa measured 13,309,210 raw / 4,521,251 Brotli bytes.
+# Keep the raw limit and allow 25 KB more compressed for the feature,
+# including scoped references and the final editor and indexing fixes.
+# With the port fixes at f2c0b02, pinned local builds already measure
+# 13,371,089 raw and 4,541,956 Brotli. TALA's aligned transitions, folded
+# fans and direct routing add 19,492 raw and 8,335 compressed bytes.
+# This buys straight, unobstructed routes without a general layout search
+# for compatible chains. Paired totals are 13,390,581 and 4,550,291.
+# With matching version strings, TALA's port alignment, turn lanes and
+# caption placement add 15,916 raw and 3,654 compressed bytes. The paired
+# local builds measured 13,390,581 / 4,550,239 and 13,406,497 / 4,553,893.
+# Leave room for the embedded revision in the release build.
+# Paired TinyGo d2.3 builds before and after integrating the sequence
+# stack with 642e801 measured 13,407,456 / 4,554,171 and 13,579,896 /
+# 4,581,243. Layout, compiler and renderer changes add 210,514 bytes
+# of code. The data section shrinks by 38,991 bytes.
+# Sequence tooltip clearance, printed references, shared note icons
+# and accessible endpoint labels add 2,305 bytes of code and 72 bytes
+# of data. Paired TinyGo d2.3 builds with the same version string measured
+# 13,588,471 / 4,585,267 and 13,590,850 / 4,586,974. Keep about the same
+# headroom for the embedded revision after compression.
+# Grid-map parsing, formatting and layout add 16,629 bytes of code
+# and 1,572 bytes of data. Paired TinyGo d2.3 builds with the same
+# version string on 0b6dafe measured 13,582,025 / 4,581,451 before
+# and 13,600,253 / 4,591,498 after. Leave room for version metadata.
+# With grid-map and the glob changes on master at 827eb2f, CI measured
+# 13,609,907 raw and 4,595,844 Brotli bytes on the merge build 1d88bf5.
+# Allow 20 KB raw over the pre-grid-map budget for the measured 18,228
+# byte increase. The compressed build still fits.
+# Per-scope layout modes add 11,675 bytes of code and 1,914 bytes of
+# data. Paired TinyGo d2.3 builds with identical version strings measured
+# 13,609,907 / 4,595,709 on ee50725 and 13,623,514 / 4,599,232 with
+# layout. Keep room for the embedded revision.
+# Including sequence layout and shaped timelines, the total change
+# over 2128f8a is 18,456 bytes of code and 2,272 bytes of data.
+# With the same version string the two TinyGo d2.3 builds measure
+# 13,612,606 / 4,595,981 and 13,633,373 / 4,602,588 bytes.
+# Integrating grid caption clearance and alignment from a5b251d adds
+# 8,112 bytes of code and 82 bytes of data. TinyGo d2.3 measures
+# 13,641,577 / 4,606,659 bytes with both changes.
+raw 13646000
+brotli 4610000

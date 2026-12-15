@@ -390,10 +390,11 @@ func normalizeGaps(ctx context.Context, graph *layoutgraph.Graph, replayNoops bo
 	if err != nil {
 		return false, err
 	}
-	txn, err := graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
+	txn, err := graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true, StableStructure: true})
 	if err != nil {
 		return false, err
 	}
+	defer txn.Release()
 	rollback := normalizeGapsRollback{
 		graph:        graph,
 		txn:          txn,
@@ -468,13 +469,14 @@ func Align(ctx context.Context, graph *layoutgraph.Graph) error {
 	if graph.CellSize == 0 {
 		graph.ComputeCellSize()
 	}
-	txn, err := graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true})
+	txn, err := graph.NewRequestTransaction(ctx, layoutgraph.TransactionOptions{AffectContainers: true, StableStructure: true})
 	if err != nil {
 		return err
 	}
 	defer txn.Release()
+	var groups alignmentGroups
 	for range 100 {
-		changed, err := alignAxes(ctx, graph, txn)
+		changed, err := alignAxes(ctx, graph, txn, &groups)
 		if err != nil {
 			return err
 		}

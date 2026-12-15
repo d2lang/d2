@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
+	"strings"
 	"sync"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -78,37 +79,46 @@ func (m *placementMemo) store(key string, entry *placementMemoEntry) {
 	m.mu.Unlock()
 }
 
+// Build directly into the immutable key. These writes occur at many
+// sites in the graph traversal. Keep a single copy of each grow path.
 type memoKeyWriter struct {
-	buf []byte
+	buf strings.Builder
 }
 
+//go:noinline
 func (w *memoKeyWriter) u8(v uint8) {
-	w.buf = append(w.buf, v)
+	w.buf.WriteByte(v)
 }
 
 func (w *memoKeyWriter) b(v bool) {
 	if v {
-		w.buf = append(w.buf, 1)
+		w.u8(1)
 	} else {
-		w.buf = append(w.buf, 0)
+		w.u8(0)
 	}
 }
 
+//go:noinline
 func (w *memoKeyWriter) u32(v uint32) {
-	w.buf = binary.LittleEndian.AppendUint32(w.buf, v)
+	var b [4]byte
+	binary.LittleEndian.PutUint32(b[:], v)
+	w.buf.Write(b[:])
 }
 
+//go:noinline
 func (w *memoKeyWriter) u64(v uint64) {
-	w.buf = binary.LittleEndian.AppendUint64(w.buf, v)
+	var b [8]byte
+	binary.LittleEndian.PutUint64(b[:], v)
+	w.buf.Write(b[:])
 }
 
 func (w *memoKeyWriter) f64(v float64) {
-	w.buf = binary.LittleEndian.AppendUint64(w.buf, math.Float64bits(v))
+	w.u64(math.Float64bits(v))
 }
 
 func (w *memoKeyWriter) str(s string) {
 	w.u32(uint32(len(s)))
-	w.buf = append(w.buf, s...)
+	w.buf.WriteString(s)
 }
 
 func (w *memoKeyWriter) pt(p *geo.Point) {
@@ -394,11 +404,13 @@ func buildPlacementMemoKey(
 		}
 	}
 
-	w := memoKeyWriter{buf: make([]byte, 0, 256+len(subgraph.Nodes)*96+len(subgraph.Edges)*48)}
+	var w memoKeyWriter
+	w.buf.Grow(256 + len(subgraph.Nodes)*96 + len(subgraph.Edges)*48)
 	w.u64(uint64(seed[0]))
 	w.b(skipIdlePasses)
 	w.f64(subgraph.CellSize)
 	w.b(subgraph.IsRootHierarchy)
+	w.b(subgraph.IsRootOrthogonal)
 	w.b(subgraph.WallBounds.Active)
 	w.b(subgraph.WallBounds.Valid)
 	w.f64(subgraph.WallBounds.Top)
@@ -436,6 +448,7 @@ func buildPlacementMemoKey(
 		w.b(subgraph.Sequences[n] != nil)
 		w.b(n.IsInvisible)
 		w.b(n.ForceHierarchy)
+		w.b(n.ForceOrthogonal)
 		w.b(n.Hierarchy != nil)
 		w.u8(uint8(n.BoundaryWalls))
 		w.u32(uint32(subgraph.Direction(n)))
@@ -521,7 +534,7 @@ func buildPlacementMemoKey(
 	}
 
 	w.edgeAbductions(edgeAbductions)
-	return string(w.buf), true
+	return w.buf.String(), true
 }
 
 func capturePlacementMemoEntry(
@@ -581,7 +594,7 @@ func applyPlacementMemoEntry(
 					return err
 				}
 				defer sized.release()
-				if _, err := sized.lineUpHerds(ctx); err != nil {
+				if err := sized.settleHerds(ctx); err != nil {
 					return err
 				}
 			}

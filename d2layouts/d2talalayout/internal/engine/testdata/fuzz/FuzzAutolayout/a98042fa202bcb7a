@@ -1,0 +1,8 @@
+go test fuzz v1
+int64(-214)
+byte('\x0c')
+byte('\x03')
+byte('\x11')
+byte('G')
+byte('\x1e')
+byte('2')

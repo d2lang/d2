@@ -301,7 +301,9 @@ team.db -> audit: Second`)
 	y := obj(t, g, "team.db.phase").Center().Y
 	for id, original := range map[string]string{"team.a.phase1": "team.a", "team.db.phase": "team.db", "audit.phase": "audit"} {
 		header, actor := obj(t, g, id), obj(t, g, original)
-		if header.Parent != actor || header.Center().X != actor.Center().X || header.Center().Y != y ||
+		margin, _ := header.Spacing()
+		visibleCenter := header.Center().Y + (margin.Bottom-margin.Top)/2
+		if header.Parent != actor || header.Center().X != actor.Center().X || visibleCenter != y ||
 			header.Width != actor.Width || header.Height != actor.Height {
 			t.Fatalf("checkpoint repeat %s does not match original actor at shared row", id)
 		}
@@ -356,6 +358,48 @@ func TestCancelledContext(t *testing.T) {
 	cancel()
 	if err := sequencediagram.Layout(ctx, d2graph.NewGraph()); err != context.Canceled {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// Cancel on a later poll so the edit becomes stale during layout. Using a
+// timer here would depend on the runner being slower than the compiler.
+type cancelDuringLayout struct {
+	context.Context
+	cancel context.CancelFunc
+	checks int
+}
+
+func (c *cancelDuringLayout) Err() error {
+	c.checks++
+	if c.checks == 3 {
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestCancelDuringTimeline(t *testing.T) {
+	src := "shape: sequence-diagram\n" + strings.Repeat("A -> B: upload {height: 80; vertical-gap: -40}\n", 256) + "A -> B: end {height: 80}"
+	g, _, err := d2compiler.Compile("edit.d2", strings.NewReader(src), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := sequencediagram.Layout(&cancelDuringLayout{Context: ctx, cancel: cancel}, g); err != context.Canceled {
+		t.Fatalf("expected to stop a stale edit, got %v", err)
+	}
+	if len(g.Edges[0].Route) != 0 {
+		t.Fatal("routed messages after cancellation")
+	}
+	if err := sequencediagram.Layout(t.Context(), g); err != nil {
+		t.Fatalf("fresh layout after cancellation: %v", err)
 	}
 }
 
@@ -507,7 +551,8 @@ a -> b: on shaft {label.near: center-center}`)
 		}
 	}
 	bar := obj(t, g, "b.work")
-	if bar.Width != 10 || bar.LabelPosition == nil || *bar.LabelPosition != label.OutsideRightMiddle.String() {
+	// The right side would cross the vertical leg of the self-call.
+	if bar.Width != 10 || bar.LabelPosition == nil || *bar.LabelPosition != label.OutsideLeftMiddle.String() {
 		t.Fatalf("default labeled activation is %v wide, position %v", bar.Width, bar.LabelPosition)
 	}
 }

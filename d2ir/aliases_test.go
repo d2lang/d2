@@ -25,6 +25,7 @@ seq_new: {shape: sequence-diagram}
 *: {&shape: sql-table; style.fill: blue}
 *: {&shape: stored_data; style.stroke: green}
 *: {&shape: sequence-diagram; style.opacity: 0.5}
+*: {!&shape: hierarchy; style.italic: true}
 t_old.*: {&constraint: primary-key; label: pk}
 t_new.*: {&constraint: primary_key; label: pk}
 t_cap.*: {&constraint: foreign-key; label: fk}
@@ -33,10 +34,13 @@ t_cap.*: {&constraint: foreign-key; label: fk}
 	if err != nil {
 		t.Fatal(err)
 	}
-	var depCodes []string
+	var depCodes, layouts []string
 	m, _, err := d2ir.Compile(ast, &d2ir.CompileOptions{
-		ReportDeprecation: func(code string, _ d2ast.Range, _ string) {
+		ReportDeprecation: func(code string, _ d2ast.Range, message string) {
 			depCodes = append(depCodes, code)
+			if code == "deprecated-layout-shape" {
+				layouts = append(layouts, message)
+			}
 		},
 	})
 	if err != nil {
@@ -73,6 +77,14 @@ t_cap.*: {&constraint: foreign-key; label: fk}
 	check("pk", "t_new", "id", "label")
 	check("fk", "t_cap", "id", "label")
 
+	for _, message := range []string{
+		`shape "sequence-diagram" is deprecated and will be removed in D2 1.0. Use "layout: sequence" instead.`,
+		`shape "hierarchy" is deprecated and will be removed in D2 1.0. Use "layout: hierarchical" instead.`,
+	} {
+		if !slices.Contains(layouts, message) {
+			t.Errorf("missing deprecation %q, got %v", message, layouts)
+		}
+	}
 	if !slices.Contains(depCodes, "deprecated-shape-name") || !slices.Contains(depCodes, "deprecated-constraint-name") {
 		t.Errorf("expected deprecation callbacks for filter aliases, got %v", depCodes)
 	}
@@ -84,6 +96,7 @@ func TestContradictoryGlobFilterAliases(t *testing.T) {
 	for _, tc := range []struct {
 		name, src string
 	}{
+		{"layout", "a.layout: sequence\n*: {&layout.numbered: true; !&layout.numbered: PAIRED; style.fill: gold}"},
 		{"shape", "a.shape: sql-table\n*: {&shape: sql_table; !&shape: sql-table; style.fill: gold}"},
 		{"constraint", "t: {shape: sql-table; id: int {constraint: primary-key}}\nt.*: {&constraint: primary_key; !&constraint: primary-key; style.bold: true}"},
 	} {
@@ -113,7 +126,7 @@ func TestParentShapeCanonicalizesAlias(t *testing.T) {
 
 	for _, shape := range []string{"sql-table", "sql_table", "SQL_TABLE"} {
 		t.Run(shape, func(t *testing.T) {
-			src := "box: {shape: " + shape + "; id: int}\n*.generated: value\n"
+			src := "box: {shape: " + shape + "; id: int}\n*: {generated: value}\n"
 			ast, err := d2parser.Parse("in.d2", strings.NewReader(src), nil)
 			if err != nil {
 				t.Fatal(err)

@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
-	imagecolor "image/color"
+
 	"math"
 	"slices"
 	"strconv"
@@ -19,8 +19,9 @@ import (
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -96,7 +97,7 @@ func allocateD2EntityIDs[T comparable](
 		}
 		ambiguous = append(ambiguous, identity)
 	}
-	xsort.Func(ambiguous, func(a, b hashedD2EntityIdentity[T]) int {
+	xsort.SharedFunc(ambiguous, func(a, b hashedD2EntityIdentity[T]) int {
 		if order := cmp.Compare(a.hash, b.hash); order != 0 {
 			return order
 		}
@@ -170,11 +171,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	if err != nil {
 		return bindings, err
 	}
-	hasEdges := make(map[*d2graph.Object]bool, len(g.Edges)*2)
-	for _, edge := range g.Edges {
-		hasEdges[edge.Src] = true
-		hasEdges[edge.Dst] = true
-	}
+	visibility := talapaint.New(g)
 
 	// LayoutNested clears a detached panel's near while laying it out,
 	// but the synthetic root retains the original placement attribute.
@@ -192,10 +189,11 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	if g.Root.Direction.Value != "" {
 		talaGraph.Directions[nil] = parseDirection(g.Root.Direction.Value)
 	}
-	if strings.EqualFold(g.Root.Shape.Value, d2target.ShapeHierarchy) {
+	if g.Root.IsHierarchical() {
 		talaGraph.IsRootHierarchy = true
 		talaGraph.RootHierarchyKeyword = true
 	}
+	talaGraph.IsRootOrthogonal = g.Root.IsOrthogonal()
 	talaGraph.RootKeepsDirection = talaGraph.RootHierarchyKeyword || g.Root.Direction.Value != ""
 
 	for _, visit := range visits {
@@ -227,12 +225,11 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			}
 		}
 
+		n.ForceHierarchy = obj.IsHierarchical()
+		n.HierarchyKeyword = n.ForceHierarchy
+		n.ForceOrthogonal = obj.IsOrthogonal()
 		if d2target.IsShape(obj.Shape.Value) {
 			dslShape := strings.ToLower(obj.Shape.Value)
-			if dslShape == d2target.ShapeHierarchy {
-				n.ForceHierarchy = true
-				n.HierarchyKeyword = true
-			}
 			if shapeType, ok := d2target.DSL_SHAPE_TO_SHAPE_TYPE[dslShape]; ok {
 				n.SetShape(shapeType)
 			}
@@ -285,7 +282,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 				n.IsInvisible = true
 			}
 		}
-		if !n.IsInvisible && invisibleLabel(obj) && !hasNonBodyVisuals(obj) && (unpaintedBody(obj, g) || camouflagedSpacer(obj, g, hasEdges)) {
+		if !n.IsInvisible && visibility.Spacer(obj) {
 			n.IsInvisible = true
 		}
 
@@ -305,16 +302,9 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			return bindings, err
 		}
 		if n := toNode[obj]; n.IsSequenceStep() {
-			low, high := paintAlphaRange(obj.Style.Fill)
-			opacity := 1.
-			if obj.Style.Opacity != nil {
-				opacity, _ = strconv.ParseFloat(obj.Style.Opacity.Value, 64)
-			}
-			// Even black and white underneath this fill can differ by at most
-			// three sRGB channel levels, including a 99% opaque face.
-			covers := 255-float64(low)*opacity <= 3
+			covers, unpainted := visibility.Step(obj)
 			n.StepPaint = &layoutgraph.StepPaint{Order: i + 1, ZIndex: obj.ZIndex, Opaque: covers}
-			unpaintedSteps[obj] = high == 0 && invisibleOutline(obj) && !hasFillPattern(obj, g)
+			unpaintedSteps[obj] = unpainted
 		}
 		if obj.NearKey != nil {
 			if len(obj.NearKey.Path) > maxInputTreeDepth {
@@ -601,173 +591,6 @@ func toLayoutNestedAnchor(anchor nestedhints.EndpointAnchor) layoutgraph.NestedA
 	}
 }
 
-// Unspecified and theme paints take their opaque defaults. A gradient with
-// clear stops throughout paints no body; the least opaque stop limits how
-// much of the whole face can cover for a neighboring annotation.
-func paintAlphaRange(paint *d2graph.Scalar) (uint8, uint8) {
-	if paint == nil {
-		return 255, 255
-	}
-	alpha := func(value string) uint8 {
-		if c, ok := color.ParseRGBA(value); ok {
-			return c.A
-		}
-		return 255
-	}
-	if color.IsGradient(paint.Value) {
-		g, err := color.ParseGradient(paint.Value)
-		if err != nil {
-			return 0, 255
-		}
-		low, high := uint8(255), uint8(0)
-		for _, stop := range g.ColorStops {
-			a := alpha(stop.Color)
-			low, high = min(low, a), max(high, a)
-		}
-		return low, high
-	}
-	a := alpha(paint.Value)
-	return a, a
-}
-
-func invisibleOutline(obj *d2graph.Object) bool {
-	if obj.Style.StrokeWidth != nil {
-		width, err := strconv.ParseFloat(obj.Style.StrokeWidth.Value, 64)
-		if err == nil && width+obj.Style.StrokeWidth.TweenOffset <= 0 {
-			return true
-		}
-	}
-	_, high := paintAlphaRange(obj.Style.Stroke)
-	return high == 0
-}
-
-func hasFillPattern(obj *d2graph.Object, g *d2graph.Graph) bool {
-	if pattern := obj.Style.FillPattern; pattern != nil {
-		return pattern.Value != "" && !strings.EqualFold(pattern.Value, "none")
-	}
-	if theme := g.Theme; theme != nil {
-		if theme.SpecialRules.ContainerDots {
-			return len(obj.ChildrenArray) != 0
-		}
-		return theme.SpecialRules.AllPaper
-	}
-	return false
-}
-
-func invisibleLabel(obj *d2graph.Object) bool {
-	if obj.Label.Value == "" {
-		return true
-	}
-	if obj.Language != "" || obj.SQLTable != nil || obj.Class != nil || obj.LabelFill != nil {
-		return false
-	}
-	_, high := paintAlphaRange(obj.Style.FontColor)
-	return high == 0
-}
-
-func hasNonBodyVisuals(obj *d2graph.Object) bool {
-	if obj.Icon != nil || obj.Annotation != nil || obj.LabelFill != nil {
-		return true
-	}
-	if obj.Link != nil && obj.Link.Value != "" {
-		return true
-	}
-	if obj.Tooltip != nil && obj.Tooltip.Value != "" {
-		return true
-	}
-	if obj.SQLTable != nil || obj.Class != nil || obj.Language != "" {
-		return true
-	}
-	switch strings.ToLower(obj.Shape.Value) {
-	case d2target.ShapeImage, d2target.ShapeClass, d2target.ShapeSQLTable, d2target.ShapeCode:
-		return true
-	}
-	return false
-}
-
-func isTrueScalar(scalar *d2graph.Scalar) bool {
-	if scalar == nil {
-		return false
-	}
-	v, err := strconv.ParseBool(scalar.Value)
-	return err == nil && v
-}
-
-func solidOpaqueRGBA(paint *d2graph.Scalar) (imagecolor.NRGBA, bool) {
-	if paint == nil || color.IsGradient(paint.Value) {
-		return imagecolor.NRGBA{}, false
-	}
-	rgba, ok := color.ParseRGBA(paint.Value)
-	if !ok || rgba.A != 255 {
-		return imagecolor.NRGBA{}, false
-	}
-	return rgba, true
-}
-
-// camouflagedSpacer reports whether an edgeless, unlabelled leaf has an opaque
-// fill and outline indistinguishable from its enclosing painted background.
-// Grid diagrams frequently insert such cells as layout spacers between columns;
-// treating them as invisible prevents orthogonal routing from detouring around
-// the entire container perimeter.
-func camouflagedSpacer(obj *d2graph.Object, g *d2graph.Graph, hasEdges map[*d2graph.Object]bool) bool {
-	if obj.IsContainer() || hasEdges[obj] {
-		return false
-	}
-	if obj.NearKey != nil || obj.OuterSequenceDiagram() != nil || obj.IsSequenceDiagram() {
-		return false
-	}
-	if hasFillPattern(obj, g) || obj.Is3D() || obj.IsMultiple() || isTrueScalar(obj.Style.Shadow) || isTrueScalar(obj.Style.DoubleBorder) {
-		return false
-	}
-	if obj.Style.Opacity != nil {
-		f, err := strconv.ParseFloat(obj.Style.Opacity.Value, 64)
-		if err != nil || !(f >= 1) {
-			return false
-		}
-	}
-	fillRGBA, ok := solidOpaqueRGBA(obj.Style.Fill)
-	if !ok {
-		return false
-	}
-	bg := obj.Parent
-	for bg != nil {
-		if bg.ZIndex != 0 {
-			return false
-		}
-		if bg.Style.Fill != nil {
-			_, high := paintAlphaRange(bg.Style.Fill)
-			if high == 0 && !hasFillPattern(bg, g) {
-				bg = bg.Parent
-				continue
-			}
-		}
-		break
-	}
-	if bg == nil || hasFillPattern(bg, g) || obj.ZIndex != 0 {
-		return false
-	}
-	if bg.Style.Opacity != nil {
-		f, err := strconv.ParseFloat(bg.Style.Opacity.Value, 64)
-		if err != nil || !(f >= 1) {
-			return false
-		}
-	}
-	bgRGBA, ok := solidOpaqueRGBA(bg.Style.Fill)
-	if !ok || fillRGBA != bgRGBA {
-		return false
-	}
-	if invisibleOutline(obj) {
-		return true
-	}
-	strokeRGBA, ok := solidOpaqueRGBA(obj.Style.Stroke)
-	return ok && strokeRGBA == bgRGBA
-}
-
-func unpaintedBody(obj *d2graph.Object, g *d2graph.Graph) bool {
-	_, high := paintAlphaRange(obj.Style.Fill)
-	return high == 0 && invisibleOutline(obj) && !hasFillPattern(obj, g)
-}
-
 func cloneStyle(style d2graph.Style) layoutgraph.EdgeStyle {
 	cloneScalar := func(scalar *d2graph.Scalar) *layoutgraph.StyleScalar {
 		if scalar == nil {
@@ -839,6 +662,7 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		talaEdgeByID[edge.ID] = edge
 	}
 	talaEdges := make([]*layoutgraph.Edge, 0, len(edges))
+	var fixed []*layoutgraph.Edge
 	for _, e := range edges {
 		if e == nil {
 			return fmt.Errorf("cannot route a nil D2 edge")
@@ -847,6 +671,17 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		talaEdge, found := talaEdgeByID[talaEdgeID]
 		if !bound || !found {
 			return fmt.Errorf("could not find edge %#v in graph", e.AbsID())
+		}
+		// Keep the grid's straight bar attachments in the graph as fixed
+		// routes, so the remaining edges can route around them.
+		if path := d2grid.BarRoute(ctx, e); path != nil {
+			talaEdge.Points = path
+			if talaEdge.ReversedForLayout {
+				slices.Reverse(talaEdge.Points)
+			}
+			talaEdge.IsCurve = false
+			fixed = append(fixed, talaEdge)
+			continue
 		}
 		talaEdges = append(talaEdges, talaEdge)
 	}
@@ -868,7 +703,7 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		}
 	}
 
-	patch, err := buildRoutePatch(workCtx, g, bindings, talaEdges)
+	patch, err := buildRoutePatch(workCtx, g, bindings, append(talaEdges, fixed...))
 	if err != nil {
 		return preferContextError(ctx, "edge routing", err)
 	}

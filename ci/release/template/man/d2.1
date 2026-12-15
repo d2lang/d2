@@ -9,6 +9,7 @@
 .Op Fl -watch Ar false
 .Op Fl -theme Ar theme
 .Op Fl -salt Ar string
+.Op Fl -sequence-width Ar pixels
 .Ar file.d2
 .Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.mp4 | file.webm | file.txt
 .Nm d2
@@ -70,6 +71,13 @@ to
 It defaults to
 .Ar file.svg
 if no output path is passed.
+The second path names the output, even with
+.Fl -watch .
+To protect source files,
+.Nm
+rejects output paths ending in
+.Pa .d2
+regardless of case.
 .Pp
 Pass - to have
 .Nm
@@ -165,9 +173,22 @@ Path to .ttf file to use for the monospace italic font. If none provided, Source
 .It Fl -font-mono-semibold
 Path to .ttf file to use for the monospace semibold font. If none provided, Source Code Pro Semibold is used
 .Ns .
-.It Fl -pad Ar 100
-Pixels padded around the rendered diagram
-.Ns .
+.It Fl -pad Ar pixels
+Set the padding around the rendered diagram.
+The default is 24 pixels for a standalone
+.Li sequence-diagram
+and 100 pixels otherwise.
+.It Fl -sequence-width Ar pixels
+Wrap plain messages and auto-sized page notes in a standalone
+.Li sequence-diagram
+to fit a positive width, including padding, before scaling.
+Selecting a single sequence board with
+.Fl -target
+also enables width fitting and the default 24-pixel margin.
+Subtree and multi-board exports retain the shared canvas.
+By default messages and notes use their natural widths.
+Notes with an explicit width, height, icon or label position keep their original line breaks.
+If the diagram cannot fit, D2 warns and uses the wider layout.
 .It Fl -animate-interval Ar 0
 Set the minimum time each board is displayed in an animated SVG, GIF, MP4, or WebM. The flag takes milliseconds.
 Set the same interval in D2 source with
@@ -533,6 +554,8 @@ See -t[heme] flag.
 See --dark-theme flag.
 .It Ev D2_PAD
 See --pad flag.
+.It Ev D2_SEQUENCE_WIDTH
+See --sequence-width flag.
 .It Ev D2_CENTER
 See --center flag.
 .It Ev D2_SKETCH

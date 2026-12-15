@@ -145,8 +145,47 @@ func (c *testClient) rename(pos textDocumentPositionParams, name string) map[str
 	return decode[workspaceEdit](c.t, c.request("textDocument/rename", renameParams{pos, name})).Changes
 }
 
+func TestGridCellRename(t *testing.T) {
+	const uri = "untitled:grid"
+	for _, layout := range []string{
+		"layout: grid {map: | a A b |}",
+		"layout: grid\nlayout.map: | a A b |",
+		"grid-map: | a A b |",
+	} {
+		c := newTestClient(t)
+		source := "a: Alpha\nb: Beta\n" + layout
+		c.open(uri, source)
+		edits := c.rename(posParams(uri, 0, 0), "new name")[uri]
+		got := applyEdits(t, source, edits)
+		assert.Equal(t, "new name: Alpha\nb: Beta\n"+strings.Replace(layout, "a A", `"new name" "new name"`, 1), got)
+		_, _, err := d2compiler.Compile("", strings.NewReader(got), nil)
+		assert.Success(t, err)
+	}
+	t.Run("FromQuotedCell", func(t *testing.T) {
+		c := newTestClient(t)
+		const source = "layout: grid {map: |\n  \"😀\" \"a b\" 'a b'\n  x _ y\n|}\na b: Alpha"
+		c.open(uri, source)
+		edits := c.rename(posParams(uri, 1, 15), "c")[uri]
+		assert.Equal(t, "layout: grid {map: |\n  \"😀\" c c\n  x _ y\n|}\nc: Alpha", applyEdits(t, source, edits))
+	})
+	t.Run("Computed", func(t *testing.T) {
+		c := newTestClient(t)
+		c.open(uri, "abcdefghijk: Alpha\nvars: {cell: abcdefghijk}\nlayout: grid {map: | ${cell} |}")
+		err := c.requestError("textDocument/rename", renameParams{posParams(uri, 0, 0), "new"})
+		assert.Equal(t, -32803, err.Code)
+		assert.True(t, strings.Contains(err.Message, "computed grid map"))
+	})
+}
+
 func TestRename(t *testing.T) {
 	const uri = "untitled:rename"
+	t.Run("Port", func(t *testing.T) {
+		c := newTestClient(t)
+		const source = "svc: {api.shape: port; api -> worker}\nclient -> svc.api\nother.api"
+		c.open(uri, source)
+		edits := c.rename(posParams(uri, 1, 15), "submit")[uri]
+		assert.Equal(t, "svc: {submit.shape: port; submit -> worker}\nclient -> svc.submit\nother.api", applyEdits(t, source, edits))
+	})
 	t.Run("L65_AllMentions", func(t *testing.T) {
 		c := newTestClient(t)
 		source := "x\nx.a\nx -> z"
@@ -157,7 +196,7 @@ func TestRename(t *testing.T) {
 		assert.Equal(t, "y2\ny2.a\ny2 -> z", applyEdits(t, source, changes[uri]))
 	})
 	for _, tc := range []struct{ test, name string }{
-		{"L66_Spaces", "my service"}, {"L67_Dot", "main.go"}, {"L68_Keyword", "style"}, {"LiteralParentMarker", "_"},
+		{"L66_Spaces", "my service"}, {"L67_Dot", "main.go"}, {"L68_Keyword", "style"}, {"LayoutKeyword", "layout"}, {"LiteralParentMarker", "_"},
 		{"Dollar", "$"}, {"SubstitutionSpelling", "${env}"}, {"NullSpelling", "NuLl"}, {"QuoteInName", "a.\"b\""},
 	} {
 		t.Run(tc.test, func(t *testing.T) {
@@ -166,7 +205,7 @@ func TestRename(t *testing.T) {
 			c.open(uri, source)
 			edits := c.rename(posParams(uri, 0, 0), tc.name)[uri]
 			assert.Equal(t, 3, len(edits))
-			if tc.name == "style" || tc.name == "NuLl" {
+			if tc.name == "style" || tc.name == "layout" || tc.name == "NuLl" {
 				assert.Equal(t, `"`+tc.name+`"`, edits[0].NewText)
 			}
 			text := applyEdits(t, source, edits)

@@ -677,13 +677,17 @@ func optimizerMedianToNeighborsInto(node *layoutgraph.Node, includeSizes bool, e
 }
 
 func optimizerDoesOverlap(node *layoutgraph.Node, point *geo.Point, exceptions []*layoutgraph.Node, guard *limits.OptimizationWorkGuard) (bool, error) {
+	return optimizerDoesOverlapWithGap(node, point, exceptions, guard, 0)
+}
+
+func optimizerDoesOverlapWithGap(node *layoutgraph.Node, point *geo.Point, exceptions []*layoutgraph.Node, guard *limits.OptimizationWorkGuard, gap float64) (bool, error) {
 	if node == nil || node.Graph == nil || point == nil {
 		return false, fmt.Errorf("TALA %s overlap check requires a node, graph, and point", guard.Location())
 	}
 	if len(node.Graph.Nodes) > limits.MaxEngineNodes || len(exceptions) > limits.MaxEngineNodes {
 		return false, fmt.Errorf("TALA %s overlap inputs exceed node limit %d", guard.Location(), limits.MaxEngineNodes)
 	}
-	overlaps, units, complete := optimizerScanOverlap(node, point, exceptions)
+	overlaps, units, complete := optimizerScanOverlap(node, point, exceptions, gap)
 	if !complete {
 		return optimizerDoesOverlapStepped(node, point, exceptions, guard)
 	}
@@ -708,11 +712,13 @@ func optimizerDoesOverlap(node *layoutgraph.Node, point *geo.Point, exceptions [
 // is false when the stepped scan would stop with an error or a panic (a nil
 // graph node or an invalid edge reached by DeltaTo); the caller then runs the
 // stepped scan itself so the same failure happens at the same point.
-func optimizerScanOverlap(node *layoutgraph.Node, point *geo.Point, exceptions []*layoutgraph.Node) (overlaps bool, units uint64, complete bool) {
+func optimizerScanOverlap(node *layoutgraph.Node, point *geo.Point, exceptions []*layoutgraph.Node, maxSafeDelta float64) (overlaps bool, units uint64, complete bool) {
 	right := point.X + node.Width
 	bottom := point.Y + node.Height
 	edgeUnits := uint64(len(node.Edges))
-	maxSafeDelta := node.Graph.MaxSafeDelta()
+	if maxSafeDelta == 0 {
+		maxSafeDelta = node.Graph.MaxSafeDelta()
+	}
 	for _, otherNode := range node.Graph.Nodes {
 		units++
 		if otherNode == nil {

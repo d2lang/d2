@@ -272,3 +272,28 @@ func TestRouteFlavorCountBoundsWholeOperation(t *testing.T) {
 		t.Fatalf("responses = %v, want nil", responses)
 	}
 }
+
+func TestRouteFlavorDedupRequiresSameOrderAndBudget(t *testing.T) {
+	a, b := new(layoutgraph.Edge), new(layoutgraph.Edge)
+	router := func(flavor RouteGenerationFlavor, used uint64, edges ...*layoutgraph.Edge) *ovgEdgeRouter {
+		guard, err := newRouteSearchWorkGuard(context.Background(), flavor, maxRouteSearchWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guard.used = used
+		return &ovgEdgeRouter{flavor: flavor, work: guard, edges: edges}
+	}
+	first := router(ShortestToLongest, 10, a, b)
+	reverse := router(LongestToShortest, 10, b, a)
+	moreBudget := router(Default, 9, a, b)
+	for _, trial := range []*ovgEdgeRouter{router(Default, 10, a, b), reverse, moreBudget} {
+		got, err := appendRouteFlavor([]*ovgEdgeRouter{first}, trial)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keep := trial == reverse || trial == moreBudget
+		if got[0] != first || (len(got) == 2) != keep {
+			t.Fatalf("flavor %s with %d units used: kept %d trials, keep both = %v", trial.flavor, trial.work.used, len(got), keep)
+		}
+	}
+}

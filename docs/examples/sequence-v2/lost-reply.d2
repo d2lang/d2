@@ -1,0 +1,10 @@
+layout: sequence
+Client -> Server: Place order
+Server -> Client: 201 {
+  style.stroke-dash: 3
+  target-arrowhead.shape: cross
+  width: 90
+}
+Client -- Client: Timeout
+Client -> Server: Retry
+Server -> Client: Already saved

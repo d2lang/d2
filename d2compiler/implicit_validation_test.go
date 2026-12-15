@@ -2,6 +2,7 @@ package d2compiler_test
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 
@@ -20,9 +21,7 @@ func compileImplicit(t *testing.T, src string, files map[string]string) *d2graph
 	var opts *d2compiler.CompileOptions
 	if len(files) > 0 {
 		all := map[string]string{"index.d2": src}
-		for k, v := range files {
-			all[k] = v
-		}
+		maps.Copy(all, files)
 		fs, err := mapfs.New(all)
 		require.NoError(t, err)
 		t.Cleanup(func() { fs.Close() })

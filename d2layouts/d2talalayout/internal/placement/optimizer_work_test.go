@@ -240,7 +240,22 @@ func TestOptimizerDoesOverlapMatchesStepped(t *testing.T) {
 		}
 		fastGuard, _ := limits.NewOptimizationWorkGuard(context.Background(), "LocalOptimize", limit)
 		steppedGuard, _ := limits.NewOptimizationWorkGuard(context.Background(), "LocalOptimize", limit)
-		fast, fastErr := optimizerDoesOverlap(node, point, exceptions, fastGuard)
+		optim := sizedOptimizer{g: node.Graph}
+		buildGuard, _ := limits.NewOptimizationWorkGuard(context.Background(), "LocalOptimize", math.MaxUint64)
+		if trial%3 == 0 && len(node.Edges) > 0 {
+			node.Edges[0].MinWidth = 1800
+		}
+		if err := optim.rebuildSpatialIndex(buildGuard); err != nil {
+			t.Fatal(err)
+		}
+		// The bound stays valid even if the coordinates have moved since indexing.
+		nodes[0].TopLeft.X += 800
+		fast, fastErr := optim.scanOverlap(node, point, exceptions, fastGuard)
+		plainGuard, _ := limits.NewOptimizationWorkGuard(context.Background(), "LocalOptimize", limit)
+		plain, plainErr := optimizerDoesOverlap(node, point, exceptions, plainGuard)
+		if plain != fast || fmt.Sprint(plainErr) != fmt.Sprint(fastErr) || plainGuard.Used() != fastGuard.Used() {
+			t.Fatalf("trial %d: reused bound changed the scan", trial)
+		}
 		stepped, steppedErr := optimizerDoesOverlapStepped(node, point, exceptions, steppedGuard)
 		if fast != stepped || fmt.Sprint(fastErr) != fmt.Sprint(steppedErr) || fastGuard.Used() != steppedGuard.Used() {
 			t.Fatalf("trial %d: got (%v, %v, %d), stepped (%v, %v, %d)", trial,

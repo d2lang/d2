@@ -9,12 +9,12 @@ import (
 )
 
 func considerCenteredBranches(ctx context.Context, graph *d2graph.Graph, input seedInput, incumbent seedResult) (seedResult, error) {
-	if graph.Root.WidthAttr != nil || graph.Root.HeightAttr != nil || graph.Root.GridRows != nil || graph.Root.GridColumns != nil ||
+	if graph.Root.WidthAttr != nil || graph.Root.HeightAttr != nil || graph.Root.IsGridDiagram() ||
 		len(graph.Objects) > 64 || len(graph.Edges) < len(graph.Objects) || !supportsRouteRefinements(graph) {
 		return incumbent, nil
 	}
 	for _, object := range graph.Objects {
-		if object.NearKey != nil || object.Top != nil || object.Left != nil || object.GridRows != nil || object.GridColumns != nil {
+		if object.NearKey != nil || object.Top != nil || object.Left != nil || object.IsGridDiagram() {
 			return incumbent, nil
 		}
 	}
@@ -36,7 +36,7 @@ func considerCenteredBranches(ctx context.Context, graph *d2graph.Graph, input s
 			return incumbent, err
 		}
 		candidate.seed = incumbent.seed
-		candidate.centeredBranches = true
+		candidate.flags |= seedCenteredBranches
 		return candidate, nil
 	})
 }

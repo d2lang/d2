@@ -1,6 +1,7 @@
 package d2ir_test
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -65,8 +66,8 @@ func TestBoardGlobs(t *testing.T) {
 			name: "star-map/dotted",
 			text: `scenarios: {w: {b}; v: {c}; *.a}`,
 			want: map[string]string{
-				"scenarios.w": "b a",
-				"scenarios.v": "c a",
+				"scenarios.w": "b",
+				"scenarios.v": "c",
 			},
 		},
 		{
@@ -107,8 +108,8 @@ func TestBoardGlobs(t *testing.T) {
 			text: `layers: {w: {b}; v: {c}}
 layers.*.a`,
 			want: map[string]string{
-				"layers.w": "b a",
-				"layers.v": "c a",
+				"layers.w": "b",
+				"layers.v": "c",
 			},
 		},
 		{
@@ -116,8 +117,8 @@ layers.*.a`,
 			text: `scenarios: {w: {b}; v: {c}}
 scenarios.*.a`,
 			want: map[string]string{
-				"scenarios.w": "b a",
-				"scenarios.v": "c a",
+				"scenarios.w": "b",
+				"scenarios.v": "c",
 			},
 		},
 		{
@@ -125,8 +126,8 @@ scenarios.*.a`,
 			text: `steps: {w: {b}; v: {c}}
 steps.*.a`,
 			want: map[string]string{
-				"steps.w": "b a",
-				"steps.v": "b c a",
+				"steps.w": "b",
+				"steps.v": "b c",
 			},
 		},
 		{
@@ -203,7 +204,7 @@ scenarios.*.x.style.fill: red`,
 		},
 		{
 			name: "outside-before/scenarios",
-			text: `scenarios.*.a
+			text: `scenarios.*: {a}
 scenarios: {w: {b}; v: {c}}`,
 			want: map[string]string{
 				"scenarios.w": "a b",
@@ -212,7 +213,7 @@ scenarios: {w: {b}; v: {c}}`,
 		},
 		{
 			name: "outside-before/layers",
-			text: `layers.*.a
+			text: `layers.*: {a}
 layers: {w: {b}; v: {c}}`,
 			want: map[string]string{
 				"layers.w": "a b",
@@ -221,7 +222,7 @@ layers: {w: {b}; v: {c}}`,
 		},
 		{
 			name: "outside-before/steps",
-			text: `steps.*.a
+			text: `steps.*: {a}
 steps: {w: {b}; v: {c}}`,
 			want: map[string]string{
 				"steps.w": "a b",
@@ -256,7 +257,7 @@ scenarios: {w: {b}; v: {b}}`,
 		{
 			name: "outside-reopened",
 			text: `scenarios: {w: {b}}
-scenarios.*.a
+scenarios.*: {a}
 scenarios: {v: {c}}`,
 			want: map[string]string{
 				"scenarios.w": "b a",
@@ -313,7 +314,7 @@ steps: {w; v: {c}; *: {a}}`,
 		{
 			name: "nested/outside",
 			text: `layers: {l: {layers: {w: {b}; v: {c}}}}
-layers.l.layers.*.x`,
+layers.l.layers.*: {x}`,
 			want: map[string]string{
 				"layers.l":          "",
 				"layers.l.layers.w": "b x",
@@ -323,7 +324,7 @@ layers.l.layers.*.x`,
 		{
 			name: "nested/outside-both",
 			text: `layers: {l: {layers: {w: {b}; v: {c}}}; m: {layers: {u: {d}}}}
-layers.*.layers.*.x`,
+layers.*.layers.*: {x}`,
 			want: map[string]string{
 				"layers.l":          "",
 				"layers.l.layers.w": "b x",
@@ -335,7 +336,7 @@ layers.*.layers.*.x`,
 		{
 			name: "nested/one-each",
 			text: `layers: {l: {layers: {w: {b}}}; m: {layers: {u: {d}}}}
-layers.*.layers.*.x`,
+layers.*.layers.*: {x}`,
 			want: map[string]string{
 				"layers.l":          "",
 				"layers.l.layers.w": "b x",
@@ -359,6 +360,26 @@ layers.*.layers.*.x`,
 				"scenarios.s":         "y",
 				"scenarios.s.steps.w": "y b x",
 				"scenarios.s.steps.v": "y b c x",
+			},
+		},
+		{
+			name: "double-glob/direct-and-nested-objects",
+			text: `layers: {QuestionBoard: {Question1; box.Question2}; other: {Question3}}
+layers.**.Question*.style.fill: red`,
+			want: map[string]string{
+				"layers.QuestionBoard": "Question1{style{fill:red}} box{Question2{style{fill:red}}}",
+				"layers.other":         "Question3{style{fill:red}}",
+			},
+		},
+		{
+			name: "triple-glob/literal-child",
+			text: `***.api.style.fill: red
+prod.api
+layers: {a: {foo.api}; b: {bar}}`,
+			want: map[string]string{
+				"":         "prod{api{style{fill:red}}}",
+				"layers.a": "foo{api{style{fill:red}}}",
+				"layers.b": "bar",
 			},
 		},
 		{
@@ -501,9 +522,17 @@ v: {c}`,
 			},
 		},
 		{
+			name: "imports/selector-before-value",
+			text: `*.api.style.fill: red
+prod: @service
+dev: @other`,
+			files: map[string]string{"service.d2": "api", "other.d2": "db"},
+			want:  map[string]string{"": "prod{api{style{fill:red}}} dev{db}"},
+		},
+		{
 			name: "imports/value",
 			text: `scenarios: @lib-boards
-scenarios.*.a`,
+scenarios.*: {a}`,
 			files: map[string]string{
 				"lib-boards.d2": `w: {b}
 v: {c}`,
@@ -527,7 +556,7 @@ v: {c}`,
 		{
 			name: "imports/layers-spread",
 			text: `...@lib-layers
-layers.*.a`,
+layers.*: {a}`,
 			files: map[string]string{
 				"lib-layers.d2": `layers: {w: {b}; v: {c}}`,
 			},
@@ -539,7 +568,7 @@ layers.*.a`,
 		{
 			name: "imports/layers-value",
 			text: `layers: @lib-boards
-layers.*.a`,
+layers.*: {a}`,
 			files: map[string]string{
 				"lib-boards.d2": `w: {b}
 v: {c}`,
@@ -594,12 +623,12 @@ scenarios.*.a -> scenarios.*.b`,
 			},
 		},
 		{
-			name: "cross-board-edges/new-objects",
+			name: "cross-board-edges/missing-objects",
 			text: `scenarios: {w: {b}; v: {c}}
 scenarios.*.x -> scenarios.*.y`,
 			want: map[string]string{
-				"scenarios.w": "b x y (x -> y)[0]",
-				"scenarios.v": "c x y (x -> y)[0]",
+				"scenarios.w": "b",
+				"scenarios.v": "c",
 			},
 		},
 		{
@@ -656,7 +685,7 @@ steps: {**: {k}; s1: {x: {y}}; s2: {z}}`,
 			// first.
 			name: "base/steps",
 			text: `x
-steps.*.a
+steps.*: {a}
 steps: {s1: {y}}`,
 			want: map[string]string{
 				"":         "x",
@@ -666,7 +695,7 @@ steps: {s1: {y}}`,
 		{
 			name: "base/scenarios",
 			text: `x
-scenarios.*.a
+scenarios.*: {a}
 scenarios: {w: {y}}`,
 			want: map[string]string{
 				"":            "x",
@@ -676,7 +705,7 @@ scenarios: {w: {y}}`,
 		{
 			name: "base/later-step",
 			text: `steps.*: {a -> b}
-steps.*.x: {c -> d}
+steps.*: {x: {c -> d}}
 steps: {s1: {y}}
 steps: {s2: {z}}`,
 			want: map[string]string{
@@ -688,7 +717,7 @@ steps: {s2: {z}}`,
 			name: "base/glob-after-board",
 			text: `x
 scenarios: {w; v}
-scenarios.*.a`,
+scenarios.*: {a}`,
 			want: map[string]string{
 				"":            "x",
 				"scenarios.w": "x a",
@@ -710,7 +739,7 @@ scenarios.w.*.style.fill: red`,
 			// board.
 			name: "step-applications/root",
 			text: `x
-*.a
+*: {a}
 steps: {s1: {y}}
 y`,
 			want: map[string]string{
@@ -721,7 +750,7 @@ y`,
 		{
 			name: "step-applications/scenario",
 			text: `x
-*.a
+*: {a}
 steps: {s1: {y}}
 scenarios: {w: {y}}`,
 			want: map[string]string{
@@ -735,7 +764,7 @@ scenarios: {w: {y}}`,
 			// with nothing applied.
 			name: "step-applications/compiled-again",
 			text: `steps: {s1: {x}; s2: {y}}
-*.k
+*: {k}
 steps: {*: {z}}`,
 			want: map[string]string{
 				"steps.s1": "x{k} z{k}",
@@ -914,7 +943,7 @@ steps.*: {c -> d}`,
 		{
 			// Boards made by dotted keys.
 			name:  "dotted-boards",
-			text:  "x\nscenarios.w.b\nscenarios.v.c\nscenarios.*.a",
+			text:  "x\nscenarios.w.b\nscenarios.v.c\nscenarios.*: {a}",
 			count: map[string]int{"scenarios.w.a": 1, "scenarios.v.a": 1},
 		},
 		{
@@ -1090,7 +1119,8 @@ steps.*: {a -> b}`,
 		},
 		{
 			name: "no-map/steps-connection",
-			text: `steps: {1; 2}
+			text: `x; y
+steps: {1; 2}
 steps.*.x -> steps.*.y`,
 			want: map[string]string{
 				"steps.1": "x y (x -> y)[0]",
@@ -1146,9 +1176,7 @@ x.z
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			files := map[string]string{"index.d2": tc.text}
-			for k, v := range tc.files {
-				files[k] = v
-			}
+			maps.Copy(files, tc.files)
 			ast, err := d2parser.Parse("index.d2", strings.NewReader(tc.text), nil)
 			assert.Success(t, err)
 			fs, err := mapfs.New(files)
@@ -1186,7 +1214,7 @@ x.z
 func boardShape(t *testing.T, m *d2ir.Map, path string) string {
 	t.Helper()
 	if path != "" {
-		for _, name := range strings.Split(path, ".") {
+		for name := range strings.SplitSeq(path, ".") {
 			if m == nil {
 				t.Fatalf("no board %q", path)
 			}

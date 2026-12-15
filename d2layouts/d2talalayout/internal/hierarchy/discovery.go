@@ -163,6 +163,12 @@ func (d *Discovery) assign(ctx context.Context, g *layoutgraph.Graph, root *layo
 		}
 	}
 
+	// A nested scope can request or discover ranks independently. Skip
+	// only this scope, after the recursive walk and before ranking.
+	if g.ForcesOrthogonal(root) {
+		return nil
+	}
+
 	// does not consider Nears when splitting the subgraph
 	subgraphs, splitOwnership, err := hierarchyGraph.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{}, nil)
 	if err != nil {

@@ -443,10 +443,10 @@ func TestIntersects(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := intersects(tt.p1, tt.q1, tt.p2, tt.q2); got != tt.intersects {
+			if got := intersects(*tt.p1, *tt.q1, *tt.p2, *tt.q2); got != tt.intersects {
 				t.Fatalf("intersects() = %v, want %v", got, tt.intersects)
 			}
-			if got := intersects(tt.p2, tt.q2, tt.p1, tt.q1); got != tt.intersects {
+			if got := intersects(*tt.p2, *tt.q2, *tt.p1, *tt.q1); got != tt.intersects {
 				t.Fatalf("intersects() with reversed segments = %v, want %v", got, tt.intersects)
 			}
 		})
@@ -967,5 +967,45 @@ func TestHasLeakyEdge(t *testing.T) {
 	}
 	if n2.HasLeakyEdge() {
 		t.Fatal("n2 doesn't has have a leaky edge")
+	}
+}
+
+func TestOverlapLineBounds(t *testing.T) {
+	n := Node{Box: geo.Box{TopLeft: &geo.Point{X: 10, Y: 20}, Width: 40, Height: 20}}
+	below := math.Nextafter(20, 0)
+	for _, c := range []struct {
+		name                  string
+		x1, y1, x2, y2, delta float64
+		want                  bool
+	}{
+		{"horizontal", 0, 29, 60, 29, 0, true},
+		{"collinear", 0, 20, 100, 20, 0, true},
+		{"just above", 0, below, 100, below, 0, false},
+		{"padding", 0, 14, 60, 14, 6, true},
+		{"right edge", 50, 0, 50, 80, 0, true},
+		{"beyond edge", 51, 5, 51, 80, 0, false},
+		{"corner", 0, 20, 10, 20, 0, true},
+		{"diagonal tangent", 0, 30, 20, 10, 0, true},
+		{"short", 9.9, 30, 10.1, 30, 0, true},
+		{"point", 11, 23, 11, 23, 0, true},
+		{"inset", 0, 21, 80, 21, -2, false},
+		{"vertical before", 30, 0, 30, 19, 0, false},
+		{"collapsed", 2, 30, 90, 30, -10, true},
+		{"extreme", -math.MaxFloat64 / 3, 20, math.MaxFloat64 / 3, 20, 0, true},
+	} {
+		a, b := geo.Point{X: c.x1, Y: c.y1}, geo.Point{X: c.x2, Y: c.y2}
+		if n.overlapsLine(&a, &b, c.delta) != c.want || n.overlapsLine(&b, &a, c.delta) != c.want {
+			t.Errorf("%s: expected overlap %v in both directions", c.name, c.want)
+		}
+	}
+}
+func BenchmarkOverlapLineBounds(b *testing.B) {
+	n := Node{Box: geo.Box{TopLeft: &geo.Point{Y: 20}, Width: 90, Height: 70}}
+	a, z := geo.Point{X: -20}, geo.Point{X: 140}
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		a.Y = float64(i % 130)
+		z.Y = a.Y
+		n.overlapsLine(&a, &z, 0)
 	}
 }

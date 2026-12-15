@@ -82,6 +82,7 @@ type SerializedNode struct {
 
 	StepPaint *layoutgraph.StepPaint `json:"stepPaint,omitempty"`
 
+	ForceOrthogonal  bool `json:"forceOrthogonal,omitempty"`
 	HierarchyKeyword bool `json:"hierarchyKeyword,omitempty"`
 }
 
@@ -171,6 +172,7 @@ type SerializedGraph struct {
 	Hierarchies     []SerializedHierarchy        `json:"hierarchies,omitempty"`
 	Directions      map[int64]string             `json:"directions,omitempty"`
 
+	IsRootOrthogonal     bool `json:"isRootOrthogonal,omitempty"`
 	RootHierarchyKeyword bool `json:"rootHierarchyKeyword,omitempty"`
 	RootKeepsDirection   bool `json:"rootKeepsDirection,omitempty"`
 

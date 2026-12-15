@@ -136,19 +136,19 @@ func TestMarkerHashNamespaces(t *testing.T) {
 	edge.DstArrow, edge.StrokeWidth, edge.Stroke = d2target.TriangleArrowhead, 2, "#aabbcc"
 	const plain = "mk-123-1k1sg7c_"
 	const gradient = "mk-123-1k1sg7c-16yag8t_"
-	if got := arrowheadMarkerID("d2-123", true, *edge, "", true); got != plain {
+	if got := arrowheadMarkerID("d2-123", true, edge, "", true); got != plain {
 		t.Fatalf("ordinary marker = %q, want %q", got, plain)
 	}
-	if got := arrowheadMarkerID("d2-123", true, *edge, "placement A", true); got != gradient {
+	if got := arrowheadMarkerID("d2-123", true, edge, "placement A", true); got != gradient {
 		t.Fatalf("gradient marker = %q, want %q", got, gradient)
 	}
 	if strings.Contains(gradient, plain) {
 		t.Fatal("an ordinary ID matches inside the gradient marker's ID")
 	}
-	if got := arrowheadMarkerID("legend-123", true, *edge, "", false); got != "mk-legend-123-3389112840" {
+	if got := arrowheadMarkerID("legend-123", true, edge, "", false); got != "mk-legend-123-3389112840" {
 		t.Fatalf("legend marker changed: %q", got)
 	}
-	if got := arrowheadMarkerID("d2-123", true, *edge, "placement A", false); got != "mk-d2-123-3389112840-2597173949" {
+	if got := arrowheadMarkerID("d2-123", true, edge, "placement A", false); got != "mk-d2-123-3389112840-2597173949" {
 		t.Fatalf("legacy marker changed: %q", got)
 	}
 }

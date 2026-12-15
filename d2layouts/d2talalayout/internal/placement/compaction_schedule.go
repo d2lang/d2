@@ -24,6 +24,7 @@ import (
 // its budgets. A compaction that changed the state, failed, or found a node
 // it cannot image is not recorded.
 type compactionSchedule struct {
+	scratch compactionScratch
 	entries [compactionScheduleEntries]compactionScheduleEntry
 	next    int
 	// before images the state before the compaction that is running.
@@ -60,6 +61,7 @@ var skipKnownNoOpCompactions = true
 // run is compaction(ctx, g, options) for the level g; options.edgeAbductions
 // must be nil or the same slice in every call of one schedule.
 func (schedule *compactionSchedule) run(ctx context.Context, g *layoutgraph.Graph, options compactionOptions) error {
+	options.scratch = &schedule.scratch
 	if !skipKnownNoOpCompactions {
 		return compaction(ctx, g, options)
 	}
@@ -124,4 +126,5 @@ func (schedule *compactionSchedule) release() {
 		schedule.entries[i].valid = false
 	}
 	schedule.before.release()
+	schedule.scratch = compactionScratch{}
 }

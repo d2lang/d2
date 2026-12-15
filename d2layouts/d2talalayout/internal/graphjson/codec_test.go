@@ -1220,3 +1220,20 @@ func TestStepPaintIsOwnedAcrossCodecAndClone(t *testing.T) {
 		t.Fatal("deserialization retained the input pointer")
 	}
 }
+
+func TestGraphJSONPreservesOrthogonalScopes(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.IsRootOrthogonal = true
+	g.AddNode(layoutgraph.NewNode(1, 200, 200)).ForceOrthogonal = true
+	data, err := Marshal(t.Context(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTrip layoutgraph.Graph
+	if err := Unmarshal(t.Context(), data, &roundTrip); err != nil {
+		t.Fatal(err)
+	}
+	if !roundTrip.ForcesOrthogonal(nil) || !roundTrip.ForcesOrthogonal(roundTrip.Nodes[0]) {
+		t.Fatal("lost orthogonal scope during fixture round trip")
+	}
+}
