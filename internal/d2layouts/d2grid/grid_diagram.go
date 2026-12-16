@@ -18,6 +18,7 @@ type gridDiagram struct {
 	// The natural amount of space assigned to proportional tracks, excluding
 	// fitted tracks and gutters. Used to round the final boundaries only once.
 	sharedWidth, sharedHeight float64
+	sharedGaps                SharedTracks // Set only if a matching panel needs a larger gap.
 
 	objects []*d2graph.Object
 	edges   []*d2graph.Edge

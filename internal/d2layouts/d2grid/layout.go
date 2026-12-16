@@ -321,7 +321,10 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 	if len(shared) != 0 {
 		for _, o := range gd.objects {
 			if minimum, ok := shared[o]; ok {
-				o.Width, o.Height = max(o.Width, minimum.Width), max(o.Height, minimum.Height)
+				o.Width, o.Height = max(o.Width, minimum.width), max(o.Height, minimum.height)
+				if minimum.dx > 0 || minimum.dy > 0 {
+					gd.sharedGaps = shared
+				}
 			}
 		}
 	}
