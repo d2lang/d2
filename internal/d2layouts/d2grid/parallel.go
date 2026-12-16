@@ -206,9 +206,14 @@ func (group parallelLinks) spaceBypass(a, b *d2graph.Object, along, across axisT
 	span := group.labelWidth
 	if horizontal {
 		span = group.labelHeight
-		if group.count > 2 {
-			// Two nested turns use ports one marker width apart.
-			along.widenRun(a, b, group.labelWidth+16+4*label.PADDING-(b.Center().X-a.Center().X))
+		if group.labelWidth > 0 {
+			// Even a single turn needs room for the whole caption on
+			// its middle run. Nested turns use ports one marker apart.
+			width := group.labelWidth + 4*label.PADDING
+			if group.count > 2 {
+				width += 16
+			}
+			along.widenRun(a, b, width-(b.Center().X-a.Center().X))
 		}
 	}
 	for i, lane := range [...]int{low, high} {

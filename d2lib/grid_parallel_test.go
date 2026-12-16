@@ -301,3 +301,165 @@ d -> f: `
 		})
 	}
 }
+
+func TestGridCaptionMarkers(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"one way", `layout: grid {columns: 2; gap: 0}
+web -> api: submit order`},
+		{"two ways", `layout: grid {columns: 2; gap: 4}
+web; api
+api <-> web: submit order`},
+		{"wider stroke", `layout: grid {columns: 2; gap: 0}
+api -> web: submit order {style.stroke-width: 6}`},
+		{"busy face", `layout: grid {gap: 8; map: |
+a b c
+d e f
+g h i
+|}
+a: Web
+b: Checkout
+c: Mobile
+d: Read API
+e: Orders
+f: Ledger
+g: SQL
+h: Events
+i: Reports
+b -> e: authorize
+e -> b: capture funds
+b -> e: payment status
+b -> i: batch
+a -> e: push
+d -> g: replicate`},
+		{"sealed lane", `layout: grid {gap: 0; map: |
+c g g l
+c f j l
+b b i i
+a e h k
+a d d k
+|}
+a: Reports {shape: queue}
+b: Logs
+c: Oregon {shape: cylinder}
+d: SQL {shape: cylinder}
+e: Logs
+f: Action handler {shape: cylinder}
+g: SQL
+h: Accounts
+i: Reports
+j: Inbox {shape: cylinder}
+k: Logs
+l: Accounts
+h -> j: check order
+j -> h
+j -> c: request new access token`},
+		{"trapped caption", `layout: grid {gap: 16; map: |
+i a a a
+i g e b
+i h f c
+i d d d
+|}
+a <- i: poll for changes
+f -> a: acknowledge payment
+f <-> c: fetch slots
+c -> f: return results`},
+		{"different route", `layout: grid {gap: 16; map: |
+q q q q q
+j p o n f
+j m l k f
+j i h g f
+e d c b a
+|}
+g <-> m
+j -> k: payment status`},
+		{"retry loop", `layout: grid {gap: 0; map: |
+a a a a
+b c d e
+b f g h
+b i j k
+|}
+a: API
+b: API
+c: API
+d: API
+e: API
+f: API
+g: API
+h: API
+i: API
+j: API
+k: API
+d <-> b
+d -> i: deliver invoices
+a -> f: acknowledge payment
+f -> f: retry`},
+		{"unbalanced bypass", `layout: grid {gap: 0; map: |
+a f f f q
+b g k n q
+c h l o q
+d i m p q
+e j j j q
+|}
+i <- p: record account activity
+p -> i
+l <- a`},
+		{"turn past a bar", `layout: grid {gap: 4; map: |
+a b b b
+a c f h
+a d g i
+a e e e
+|}
+a: API
+b: API
+c: API
+d: API
+e: API
+f: API
+g: API
+h: API
+i: API
+b <- g: acknowledge payment
+g -> b`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkTurnClearance(t, d, g)
+			if len(d.Connections) == 1 && len(d.Connections[0].Route) != 2 {
+				t.Fatal("facing cells should stay on a straight line")
+			}
+			for _, c := range d.Connections {
+				if c.Label == "" {
+					continue
+				}
+				p := c.GetLabelTopLeft()
+				x, y, w, h := c.LabelFillBounds(p.X, p.Y)
+				box := geo.NewBox(geo.NewPoint(x, y), w, h)
+				for _, other := range d.Connections {
+					// These grids use rectangular turns. Check the full width
+					// of each marker against the painted caption background.
+					check := func(head d2target.Arrowhead, tip, next *geo.Point) {
+						length, width := head.Dimensions(other.StrokeWidth)
+						if length == 0 {
+							return
+						}
+						var marker *geo.Box
+						switch {
+						case tip.X == next.X:
+							marker = geo.NewBox(geo.NewPoint(tip.X-width/2, tip.Y+min(0, math.Copysign(length, next.Y-tip.Y))), width, length)
+						case tip.Y == next.Y:
+							marker = geo.NewBox(geo.NewPoint(tip.X+min(0, math.Copysign(length, next.X-tip.X)), tip.Y-width/2), length, width)
+						default:
+							t.Fatalf("unexpected diagonal on %s", other.ID)
+						}
+						if box.Overlaps(*marker) {
+							t.Errorf("caption %q covers the arrow on %s", c.Label, other.ID)
+						}
+					}
+					r := other.Route
+					check(other.SrcArrow, r[0], r[1])
+					check(other.DstArrow, r[len(r)-1], r[len(r)-2])
+				}
+			}
+		})
+	}
+}

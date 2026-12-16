@@ -81,3 +81,24 @@ func (b RouteBounds) Edges(edges Edges, step func() error) (Edges, error) {
 	}
 	return near, nil
 }
+
+// MarkerBounds covers the tip and both wings along the terminal segment.
+// Leave a pixel along the shaft for the inset at the painted border.
+func (e *Edge) MarkerBounds(arrow Arrowhead, tip, next *geo.Point) RouteBounds {
+	box := NewRouteBounds()
+	length, height := e.MarkerSize(arrow)
+	if length == 0 {
+		return box
+	}
+	dx, dy := next.X-tip.X, next.Y-tip.Y
+	span := math.Hypot(dx, dy)
+	if span == 0 {
+		return box
+	}
+	dx, dy = dx/span, dy/span
+	x, y := tip.X+dx*(length+1), tip.Y+dy*(length+1)
+	box.Include(tip)
+	box.Include(&geo.Point{X: x - dy*height/2, Y: y + dx*height/2})
+	box.Include(&geo.Point{X: x + dy*height/2, Y: y - dx*height/2})
+	return box
+}

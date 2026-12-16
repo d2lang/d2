@@ -177,7 +177,8 @@ func (p *panelPlan) clear(e *layoutgraph.Edge, path []*geo.Point) bool {
 				if n != nil && (n == e.From.Container || n == e.To.Container || i == 1 && n == e.From || i == len(path)-1 && n == e.To) {
 					continue
 				}
-				if box.Overlaps(ob.box) {
+				// A diagonal can pass a box inside its bounding rectangle.
+				if box.Overlaps(ob.box) && (a.X == b.X || a.Y == b.Y || layoutgraph.BoxOverlapsLine(ob.box, a, b, fanMarkerPitch/2)) {
 					return false
 				}
 			}

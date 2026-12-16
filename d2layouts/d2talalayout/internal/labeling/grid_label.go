@@ -13,6 +13,7 @@ import (
 type edgeLabelObstacles struct {
 	nodes, labels     layoutgraph.Nodes
 	edges, otherEdges layoutgraph.Edges
+	markers           []layoutgraph.RouteBounds
 }
 
 // Build blocks once for the greedy pass. Only the last block of labels
@@ -20,6 +21,7 @@ type edgeLabelObstacles struct {
 // use fresh scans because an earlier box can move in those passes.
 type gridLabelIndex struct {
 	nodes, labels, edges labelBins
+	markerReach          float64
 }
 
 const labelBlockSize = 32
@@ -57,6 +59,14 @@ func newGridLabelIndex(g *layoutgraph.Graph, labels layoutgraph.Nodes, guard *la
 			block.Include(p)
 		}
 		index.edges.add(block)
+		// A thick arrow can reach into the window even when its
+		// centerline falls outside it. Expand only the edge query.
+		for _, head := range [...]layoutgraph.Arrowhead{e.SourceArrowhead, e.TargetArrowhead} {
+			length, height := e.MarkerSize(head)
+			if length > 0 {
+				index.markerReach = max(index.markerReach, length+1+height/2)
+			}
+		}
 	}
 	return index, nil
 }
@@ -128,6 +138,13 @@ func (all edgeLabelObstacles) nearRoute(edge *layoutgraph.Edge, index *gridLabel
 	}
 	if index == nil {
 		index = &gridLabelIndex{}
+		// Outside the indexed pass the full list is already available.
+		if err := guard.add(int64(len(all.markers))); err != nil {
+			return box, near, err
+		}
+		for _, b := range all.markers {
+			index.markerReach = max(index.markerReach, b.Right-b.Left, b.Bottom-b.Top)
+		}
 	}
 	near.nodes, err = nearBlocks(all.nodes, &index.nodes, box, box.Nodes, guard)
 	if err != nil {
@@ -137,7 +154,13 @@ func (all edgeLabelObstacles) nearRoute(edge *layoutgraph.Edge, index *gridLabel
 	if err != nil {
 		return box, near, err
 	}
-	near.edges, err = nearBlocks(all.edges, &index.edges, box, box.Edges, guard)
+	edges := box
+	if edge.From.GridCell && edge.To.GridCell {
+		pad := index.markerReach
+		edges.Left, edges.Right = edges.Left-pad, edges.Right+pad
+		edges.Top, edges.Bottom = edges.Top-pad, edges.Bottom+pad
+	}
+	near.edges, err = nearBlocks(all.edges, &index.edges, edges, edges.Edges, guard)
 	if err != nil {
 		return box, near, err
 	}
@@ -145,12 +168,26 @@ func (all edgeLabelObstacles) nearRoute(edge *layoutgraph.Edge, index *gridLabel
 	return box, near, err
 }
 
-// An on-edge caption may cover its own wire.
+// An on-edge caption may cover its own wire. The mask behind the text
+// must still clear its arrowheads, as well as those on nearby wires.
 func (obs *edgeLabelObstacles) excludeOwner(edge *layoutgraph.Edge, guard *labelPlacementWorkGuard) error {
 	obs.otherEdges = make(layoutgraph.Edges, 0, len(obs.edges))
+	grid := edge.From.GridCell && edge.To.GridCell
+	if grid {
+		obs.markers = make([]layoutgraph.RouteBounds, 0, len(obs.edges))
+	}
 	for _, e := range obs.edges {
 		if err := guard.step(); err != nil {
 			return err
+		}
+		if grid && e != nil && !e.IsInvisible && len(e.Points) > 1 {
+			if e.HasSourceArrow() {
+				obs.markers = append(obs.markers, e.MarkerBounds(e.SourceArrowhead, e.Points[0], e.Points[1]))
+			}
+			if e.HasTargetArrow() {
+				last := len(e.Points) - 1
+				obs.markers = append(obs.markers, e.MarkerBounds(e.TargetArrowhead, e.Points[last], e.Points[last-1]))
+			}
 		}
 		if e != edge {
 			obs.otherEdges = append(obs.otherEdges, e)

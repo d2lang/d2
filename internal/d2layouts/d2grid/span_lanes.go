@@ -114,7 +114,22 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 	}
 	if lane > 0 && lane < len(across.extra) {
 		across.reserveTurn(lane, crossGap, thickness, e)
+		// A bar can seal one side of a stack. When every link must
+		// turn on the same side, each lane needs half a caption plus
+		// room to turn. Allow an extra pitch for the two outer margins.
+		if !horizontal && across.sameTrack(a, b) {
+			group := gd.links[linkPair(a, b)]
+			if group.count >= 2 && group.count <= 4 && group.labels > 0 {
+				pitch := group.labelWidth/2 + 12
+				need = max(need, float64(group.count+1)*pitch)
+			}
+		}
 		across.makeRoom(lane, crossGap, need)
+	}
+	// The short leg ending at a spanning row can put a vertical
+	// caption right against its marker.
+	if !horizontal && e.Label.Value != "" {
+		need = max(need, minimumLinkGap(e, extent, false))
 	}
 	if left.track < lane && lane <= left.last {
 		along.makeRoom(start, gap, need)
