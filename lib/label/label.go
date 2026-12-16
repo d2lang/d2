@@ -670,14 +670,34 @@ func (labelPosition Position) GetPointOnBox(box *geo.Box, padding, width, height
 	return p
 }
 
+// RouteFraction resolves a named position on a wire to its side and
+// fractional distance from the source. Unlocked positions already carry
+// a fraction selected by the layout.
+func (pos Position) RouteFraction(fraction float64) (Position, float64) {
+	switch pos {
+	case InsideMiddleLeft, OutsideTopLeft, OutsideBottomLeft:
+		fraction = LEFT_LABEL_POSITION
+	case InsideMiddleCenter, OutsideTopCenter, OutsideBottomCenter:
+		fraction = CENTER_LABEL_POSITION
+	case InsideMiddleRight, OutsideTopRight, OutsideBottomRight:
+		fraction = RIGHT_LABEL_POSITION
+	}
+	switch pos {
+	case InsideMiddleLeft, InsideMiddleCenter, InsideMiddleRight:
+		pos = UnlockedMiddle
+	case OutsideTopLeft, OutsideTopCenter, OutsideTopRight:
+		pos = UnlockedTop
+	case OutsideBottomLeft, OutsideBottomCenter, OutsideBottomRight:
+		pos = UnlockedBottom
+	}
+	return pos, fraction
+}
+
 // return the top left point of a width x height label at the given label position on the route
 // also return the index of the route segment that point is on
 func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labelPercentage, width, height float64) (point *geo.Point, index int) {
-	totalLength := route.Length()
-	leftPosition := LEFT_LABEL_POSITION * totalLength
-	centerPosition := CENTER_LABEL_POSITION * totalLength
-	rightPosition := RIGHT_LABEL_POSITION * totalLength
-	unlockedPosition := labelPercentage * totalLength
+	side, fraction := labelPosition.RouteFraction(labelPercentage)
+	unlockedPosition := fraction * route.Length()
 
 	// outside labels have to be offset in the direction of the edge's normal Vector
 	// Note: we flip the normal for Top labels but keep it as is for Bottom labels since positive Y is below in SVG
@@ -719,34 +739,7 @@ func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labe
 	}
 
 	var labelCenter, basePoint *geo.Point
-	switch labelPosition {
-	case InsideMiddleLeft:
-		labelCenter, index = route.GetPointAtDistance(leftPosition)
-	case InsideMiddleCenter:
-		labelCenter, index = route.GetPointAtDistance(centerPosition)
-	case InsideMiddleRight:
-		labelCenter, index = route.GetPointAtDistance(rightPosition)
-
-	case OutsideTopLeft:
-		basePoint, index = route.GetPointAtDistance(leftPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], true)
-	case OutsideTopCenter:
-		basePoint, index = route.GetPointAtDistance(centerPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], true)
-	case OutsideTopRight:
-		basePoint, index = route.GetPointAtDistance(rightPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], true)
-
-	case OutsideBottomLeft:
-		basePoint, index = route.GetPointAtDistance(leftPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], false)
-	case OutsideBottomCenter:
-		basePoint, index = route.GetPointAtDistance(centerPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], false)
-	case OutsideBottomRight:
-		basePoint, index = route.GetPointAtDistance(rightPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], false)
-
+	switch side {
 	case UnlockedTop:
 		basePoint, index = route.GetPointAtDistance(unlockedPosition)
 		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], true)
