@@ -607,7 +607,9 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 
 		if connection.HasLabel() {
 			labelTL := connection.GetLabelTopLeft()
-			if diagram.HasCycleLayout && connection.Fill != "" && connection.Opacity != 0 {
+			// The background of a caption on an outer wire or loop can be
+			// the outermost ink, even when the label itself fits.
+			if connection.Fill != "" && connection.Opacity != 0 {
 				l, t, w, h := connection.LabelFillBounds(math.Round(labelTL.X), math.Round(labelTL.Y))
 				x1, y1 = min(x1, int(l)), min(y1, int(t))
 				x2, y2 = max(x2, int(l+w)), max(y2, int(t+h))
