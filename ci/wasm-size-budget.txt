@@ -174,5 +174,8 @@
 # Routing panel links and pruning caption obstacles take paired TinyGo
 # d2.3 builds with the same version string from 13,790,593 / 4,661,359
 # on 5980933 to 13,802,575 / 4,662,258 bytes. Keep the compressed limit.
-raw 13807000
-brotli 4664000
+# Checking grid obstacles, finding clear lanes and protecting both
+# markers take paired TinyGo d2.3 builds with the same version string
+# from 13,802,575 / 4,662,258 on 2fd272f to 13,819,570 / 4,671,385.
+raw 13823000
+brotli 4675000

@@ -716,6 +716,7 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 			resp.BlindFallbackCount++
 		}
 		err = router.addRoute(&Route{
+			blind:    usedBlindFallback,
 			GEdge:    edge,
 			OVGNodes: ovgNodes,
 			FromPort: *ovgNodes[1].Point,
@@ -1468,6 +1469,11 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		(directedScopeFlowDir(gSource) != geo.NONE || directedScopeFlowDir(gTarget) != geo.NONE)
 	edgeHasSourceArrow := gEdge.HasSourceArrow()
 	edgeHasTargetArrow := gEdge.HasTargetArrow()
+	var sourceLength, targetLength float64
+	if gSource.GridCell || gTarget.GridCell {
+		sourceLength, _ = gEdge.MarkerSize(gEdge.SourceArrowhead)
+		targetLength, _ = gEdge.MarkerSize(gEdge.TargetArrowhead)
+	}
 	edgeIsDirected := gEdge.IsDirected()
 	hasPositionedLabels := len(router.positionedLabels) > 0
 	hasSourceArrowLabel := gEdge.SourceArrowheadLabel != nil
@@ -2472,10 +2478,18 @@ retry:
 							closeToTarget = pointWithinBoxClearance(leastX, leastY, tgtX1, tgtY1, tgtX2, tgtY2, turnEndpointClearance)
 							closeToSource = pointWithinBoxClearance(leastX, leastY, srcX1, srcY1, srcX2, srcY2, turnEndpointClearance)
 						}
+						// Don't turn across a grid arrowhead. A port can have
+						// an unobstructed line with too little room for the marker.
 						if closeToTarget {
+							if gTarget.GridCell && edgeHasTargetArrow && turnsIntoGridArrow(leastX, leastY, tgtX1, tgtY1, tgtX2, tgtY2, targetLength, isHorizStep) {
+								continue
+							}
 							nextDistance += router.turnCost
 						}
 						if closeToSource {
+							if gSource.GridCell && edgeHasSourceArrow && turnsIntoGridArrow(leastX, leastY, srcX1, srcY1, srcX2, srcY2, sourceLength, isFromHorizontal) {
+								continue
+							}
 							nextDistance += router.turnCost
 						}
 					}
@@ -3169,4 +3183,13 @@ func (router *ovgEdgeRouter) markAdjacentColumnNodes(node *layoutgraph.Node, col
 		}
 	}
 	return nil
+}
+
+// Check only the projection of the face approached by the wire.
+// A turn passing around the corner on the other axis remains usable.
+func turnsIntoGridArrow(x, y, left, top, right, bottom, room float64, horizontal bool) bool {
+	if horizontal {
+		return y >= top && y <= bottom && x >= left-room && x <= right+room
+	}
+	return x >= left && x <= right && y >= top-room && y <= bottom+room
 }

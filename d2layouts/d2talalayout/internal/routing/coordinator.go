@@ -973,8 +973,10 @@ func routeAdditionalEdgesWithResourceLimits(
 	searchWorkLimit uint64,
 ) (*OVG, error) {
 	newEdges := make(map[*layoutgraph.Edge]struct{})
+	gridLinks := false
 	for _, e := range edges {
 		newEdges[e] = struct{}{}
+		gridLinks = gridLinks || e != nil && e.From != nil && e.To != nil && e.From.GridCell && e.To.GridCell
 	}
 
 	ovg, err := buildOVGFromGraphWithLimits(ctx, g, nil, limits)
@@ -1145,6 +1147,22 @@ func routeAdditionalEdgesWithResourceLimits(
 				leastDistance = response.Distance
 				bestRoutes = response.Routes
 				bestWork = response.work
+			}
+		}
+	}
+
+	// Repair only the chosen routes. Comparing a repaired partial layout
+	// to an ordinary one skews the crossing costs of the remaining edges.
+	if gridLinks {
+		for _, router := range routers {
+			if router.work == bestWork {
+				if err := router.repairGridRoutes(ctx, bestRoutes, newEdges); err != nil {
+					if chargeErr := bestWork.finish(); chargeErr != nil {
+						return ovg, chargeErr
+					}
+					return ovg, err
+				}
+				break
 			}
 		}
 	}
@@ -1504,7 +1522,17 @@ func routeLineBreakdownGuarded(
 				bounds.Include(&ports[i])
 			}
 		}
-		lineNodes, err = bounds.Nodes(g.Nodes, guard.step)
+		// A diagonal marker can extend beyond the port envelope.
+		nodeBounds := bounds
+		if edge.From.GridCell && edge.To.GridCell {
+			for _, head := range []layoutgraph.Arrowhead{edge.SourceArrowhead, edge.TargetArrowhead} {
+				length, height := edge.MarkerSize(head)
+				reach := length + height/2 + 1
+				nodeBounds.Left, nodeBounds.Top = min(nodeBounds.Left, bounds.Left-reach), min(nodeBounds.Top, bounds.Top-reach)
+				nodeBounds.Right, nodeBounds.Bottom = max(nodeBounds.Right, bounds.Right+reach), max(nodeBounds.Bottom, bounds.Bottom+reach)
+			}
+		}
+		lineNodes, err = nodeBounds.Nodes(g.Nodes, guard.step)
 		if err != nil {
 			return straightLineResult{}, straightLineResult{}, err
 		}
@@ -1697,6 +1725,15 @@ func routeLineBreakdownGuarded(
 			}
 			// get the best cost of these pairs
 			if cost < bestCost {
+				if !axisAligned && edge.From.GridCell && edge.To.GridCell {
+					clear, err := gridLineMarkersClear(edge, &fromPort, &toPort, lineNodes, guard)
+					if err != nil {
+						return straightLineResult{}, straightLineResult{}, err
+					}
+					if !clear {
+						continue
+					}
+				}
 				best = cand
 				bestCost = cost
 			}

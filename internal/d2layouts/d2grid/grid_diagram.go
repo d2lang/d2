@@ -12,6 +12,7 @@ import (
 
 type gridDiagram struct {
 	fitted          bool
+	titleGap        float64
 	slots           []slotBounds
 	frame           *gridFrame
 	widths, heights d2graph.GridTracks

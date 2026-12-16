@@ -215,37 +215,87 @@ func minimumTurnGap(e *d2graph.Edge) float64 {
 	return math.Ceil(2 * (max(left+a/2, right+b/2) + shaft))
 }
 
-// CrossLabel associates a nested connection with the two cells it crosses.
+// CrossLinks remembers which panels a connection joins before their
+// contents are extracted. Children holds the resulting local measurements.
+type CrossLinks struct {
+	links      []crossLink
+	Children   map[*d2graph.Graph]*Placement
+	approaches map[*d2graph.Object]float64
+}
+
+// crossLink associates a nested connection with the two cells it crosses.
 // The nested endpoints will be detached by the time we place these cells.
-type CrossLabel struct {
+type crossLink struct {
 	a, b *d2graph.Object
 	edge *d2graph.Edge
 	port bool
 }
 
-func CrossLabels(ctx context.Context, g *d2graph.Graph) []CrossLabel {
+func CollectCrossLinks(ctx context.Context, g *d2graph.Graph) CrossLinks {
 	cell := func(o *d2graph.Object) *d2graph.Object {
 		for o != nil && o.Parent != g.Root {
 			o = o.Parent
 		}
 		return o
 	}
-	var labels []CrossLabel
+	var links []crossLink
 	if ports := portLayout(ctx); ports != nil && len(ports.links) > 0 {
 		for _, cell := range g.Root.ChildrenArray {
-			labels = append(labels, ports.links[cell]...)
+			links = append(links, ports.links[cell]...)
 		}
 	}
 	for _, e := range g.Edges {
-		if e.Label.Value == "" || e.Src.Parent == g.Root && e.Dst.Parent == g.Root || e.IsBranch() {
+		if e.IsBranch() || e.Src.Parent == g.Root && e.Dst.Parent == g.Root {
 			continue
 		}
 		a, b := cell(e.Src), cell(e.Dst)
 		if a != nil && b != nil && a != b {
-			labels = append(labels, CrossLabel{a: a, b: b, edge: e})
+			links = append(links, crossLink{a: a, b: b, edge: e})
 		}
 	}
-	return labels
+	// Only connections from the same panel converge on the same face.
+	// A chain passing through a row has a neighbor on either side.
+	var approaches map[*d2graph.Object]float64
+	var first map[[2]*d2graph.Object]float64
+	for _, link := range links {
+		if link.port {
+			continue
+		}
+		for _, pair := range [2][2]*d2graph.Object{{link.edge.Src, link.b}, {link.edge.Dst, link.a}} {
+			n := pair[0]
+			if n.Parent == g.Root || !n.Parent.IsGridDiagram() || !n.Parent.HasLabel() {
+				continue
+			}
+			if first == nil {
+				first = make(map[[2]*d2graph.Object]float64)
+			}
+			gap := minimumTurnGap(link.edge) + 2*label.PADDING
+			if prev := first[pair]; prev > 0 {
+				if approaches == nil {
+					approaches = make(map[*d2graph.Object]float64)
+				}
+				approaches[n] = max(approaches[n], prev, gap)
+			} else {
+				first[pair] = gap
+			}
+		}
+	}
+	return CrossLinks{links: links, approaches: approaches}
+}
+
+// A group of links converging directly underneath a heading needs
+// space to turn onto the top face. The panel can still grow and
+// recenter its title, so check the row, not its initial x-coordinate.
+func (p *Placement) ReserveTitleGap(parent CrossLinks) {
+	if len(parent.approaches) == 0 {
+		return
+	}
+	gd := p.gd
+	for _, n := range gd.objects {
+		if gap := parent.approaches[n]; gap > n.TopLeft.Y {
+			gd.titleGap = max(gd.titleGap, gap-n.TopLeft.Y)
+		}
+	}
 }
 
 // Most grids have only short, unlabeled links. Skip indexing them entirely.
@@ -291,8 +341,25 @@ func (gd *gridDiagram) spaceDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y
 	c, cols := x.adjacent(a, b)
 	r, rows := y.adjacent(a, b)
 	w, h := e.LabelDimensions.Width, e.LabelDimensions.Height
+	// A long diagonal between flush panels can leave the destination
+	// completely surrounded. Open just its facing gutter for the caption.
+	alongRow := gd.mapped != nil || gd.rowDirected
+	if !rows && !cols && e.Label.Value != "" && gd.horizontalGap == 0 && gd.verticalGap == 0 {
+		axis, extent := x, w
+		if !alongRow {
+			axis, extent = y, h
+		}
+		i := axis.slots[b].track
+		if axis.slots[a].track > i {
+			i = axis.slots[b].last + 1
+		}
+		if i > 0 && i < len(axis.extra) {
+			axis.reserveTurn(i, 0, min(extent, h), e)
+		}
+		return
+	}
 	if rows && cols {
-		across := gd.mapped != nil || gd.rowDirected
+		across := alongRow
 		if (gd.horizontalGap == 0) != (gd.verticalGap == 0) {
 			across = gd.verticalGap > 0
 		}
@@ -323,6 +390,78 @@ func (t axisTracks) reserveTurn(i, gap, extent int, e *d2graph.Edge) {
 	t.extra[i] = max(t.extra[i], minimumTurnGap(e)-float64(gap))
 }
 
+// A link skipping a panel needs a lane beside the intervening row
+// or column. At the perimeter the router can use the open side.
+func (t axisTracks) skipPanel(a, b *d2graph.Object, gap, extent int, e *d2graph.Edge, horizontal bool) {
+	s, other := t.slots[a], t.slots[b]
+	i := s.track
+	if s.last != i || other.track != i || other.last != i || extent == 0 {
+		return
+	}
+	after := i+1 == len(t.extra) || i > 0 && t.gutters[i].turn > t.gutters[i+1].turn
+	// When both ends are nested, favor the side closest to the local
+	// endpoints. The router can then reach the caption without a U-turn.
+	if e.Src != a && e.Src != b && e.Dst != a && e.Dst != b && e.Src.Box != nil && e.Dst.Box != nil && e.Src.TopLeft != nil && e.Dst.TopLeft != nil {
+		p, q := e.Src.Center(), e.Dst.Center()
+		if horizontal {
+			if p.X+q.X != (a.Width+b.Width)/2 {
+				after = p.X+q.X > (a.Width+b.Width)/2
+			}
+		} else {
+			if p.Y+q.Y != (a.Height+b.Height)/2 {
+				after = p.Y+q.Y > (a.Height+b.Height)/2
+			}
+		}
+	}
+	if after {
+		i++
+	}
+	if i > 0 && i < len(t.extra) {
+		t.reserveTurn(i, gap, extent, e)
+	}
+}
+
+// A tightly packed child grid can leave no path from a service to
+// the outside. Open only the nearest gutter. Prefer the facing side
+// on ties. A free perimeter or existing padding may suffice already.
+func (gd *gridDiagram) reserveExit(x, y axisTracks, cell, peer, n *d2graph.Object, child *Placement, want float64) {
+	if n == cell || !child.CanFill() || n.Box == nil || n.TopLeft == nil || n.Graph == nil || n.Parent == nil || n.Parent.Box == nil || n.Parent != n.Graph.Root {
+		return
+	}
+	// The child still uses local coordinates. The parent may already
+	// have enlarged its frame. Fill distributes any surplus across the
+	// tracks, including space initially used to center a wide title.
+	f := child.gd.frame
+	l, t := n.TopLeft.X-f.extraWidth/2, n.TopLeft.Y-f.extraHeight/2
+	r, b := n.Parent.Width-n.TopLeft.X-n.Width-f.extraWidth/2, n.Parent.Height-n.TopLeft.Y-n.Height-f.extraHeight/2
+	c, q := x.slots[cell], x.slots[peer]
+	row, z := y.slots[cell], y.slots[peer]
+	type exit struct {
+		axis      axisTracks
+		slot, gap int
+		inset     float64
+		facing    bool
+	}
+	var best exit
+	for _, side := range [...]exit{
+		{x, c.track, gd.horizontalGap, l, c.track > q.last},
+		{x, c.last + 1, gd.horizontalGap, r, c.last < q.track},
+		{y, row.track, gd.verticalGap, t, row.track > z.last},
+		{y, row.last + 1, gd.verticalGap, b, row.last < z.track},
+	} {
+		if side.inset < -1 || side.inset >= want/2 {
+			continue
+		}
+		if best.axis.extra == nil || side.inset < best.inset || side.inset == best.inset && side.facing && !best.facing {
+			best = side
+		}
+	}
+	i := best.slot
+	if i > 0 && i < len(best.axis.extra) && best.inset+float64(best.gap) < want/2 {
+		best.axis.extra[i] = max(best.axis.extra[i], want-float64(best.gap)-best.inset)
+	}
+}
+
 // Allow at most two caption lanes per turning gutter. Extra links can
 // reuse them without making the diagram grow in proportion to edge count.
 func (t axisTracks) spaceTurns(gap int) {
@@ -342,9 +481,9 @@ func (t axisTracks) spaceTurns(gap int) {
 // Measure from the unmodified positions. A wider gap benefits every row or
 // column that crosses it. TALA and custom routers use the new positions but
 // keep their own paths. The fallback router also uses the reserved lanes.
-func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge, labels []CrossLabel) context.Context {
+func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge, links CrossLinks) context.Context {
 	ports := portLayout(ctx)
-	if gd.sharedGaps == nil && len(labels) == 0 && (ports == nil || len(ports.tabs) == 0) && !gd.needsClearance(edges) {
+	if gd.sharedGaps == nil && len(links.links) == 0 && (ports == nil || len(ports.tabs) == 0) && !gd.needsClearance(edges) {
 		return ctx
 	}
 	for _, o := range gd.objects {
@@ -448,13 +587,18 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 	// Route cross-panel links only after restoring both nested graphs.
 	// Reserve clearance now so spans and unrelated rows share the same
 	// boundaries. Skip detached near shapes. Ports already have their own clearances.
-	for _, link := range labels {
+	for _, link := range links.links {
 		a, b, e := link.a, link.b, link.edge
 		if _, ok := x.slots[a]; !ok {
 			continue
 		}
 		if _, ok := x.slots[b]; !ok {
 			continue
+		}
+		if !link.port && gd.rows > 0 && gd.columns > 0 {
+			want := minimumTurnGap(e)
+			gd.reserveExit(x, y, a, b, e.Src, links.Children[e.Src.Graph], want)
+			gd.reserveExit(x, y, b, a, e.Dst, links.Children[e.Dst.Graph], want)
 		}
 		axis, extent := x, e.LabelDimensions.Width
 		horizontal := y.overlap(a, b)
@@ -472,17 +616,35 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 		}
 		i := axis.slots[b].track
 		if axis.slots[a].last+1 != i && axis.slots[b].prev != a {
+			if e.Label.Value != "" && !link.port {
+				if horizontal {
+					y.skipPanel(a, b, gd.verticalGap, e.LabelDimensions.Height, e, false)
+				} else {
+					x.skipPanel(a, b, gd.horizontalGap, e.LabelDimensions.Width, e, true)
+				}
+			}
 			continue
 		}
 		gap := b.TopLeft.X - a.TopLeft.X - a.Width
 		if !horizontal {
 			gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
-			captions[a] = max(captions[a], float64(e.LabelDimensions.Width)/2+2*label.PADDING)
+			if e.Label.Value != "" {
+				captions[a] = max(captions[a], float64(e.LabelDimensions.Width)/2+2*label.PADDING)
+			}
 		}
-		if !link.port {
-			axis.gutters[i].facing(extent)
-		}
+		// A nested endpoint can turn immediately outside its panel.
+		// Preserve deliberately touching frames without a caption.
 		need := minimumLinkGap(e, extent, !horizontal || link.port)
+		if !link.port {
+			if e.Label.Value == "" {
+				if gap <= 0 {
+					continue
+				}
+				need = minimumTurnGap(e)
+			} else {
+				axis.gutters[i].facing(extent)
+			}
+		}
 		if link.port {
 			left, right := ports.tabs[a], ports.tabs[b]
 			if horizontal {

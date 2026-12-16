@@ -237,6 +237,26 @@ func (index *routeLabelBoxes) segmentLabelHitCount(first, second *geo.Point, gEd
 	if start >= len(index.boxes) {
 		return 0, nil
 	}
+	// A nested grid can have thousands of titles. Use the same spatial
+	// index as OVG steps for full-range queries on a chosen route. These
+	// temporary segments must not go into the OVG edge cache.
+	if start == 0 && len(index.blocks) > 0 {
+		var local [4]int32
+		hits, work := index.appendHits(local[:0], &OVGEdge{From: NewOVGNode(first), To: NewOVGNode(second)})
+		if guard != nil {
+			if err := guard.add(uint64(work + len(hits))); err != nil {
+				return 0, err
+			}
+		}
+		count := 0
+		for _, hit := range hits {
+			i := int(hit)
+			if (!includeContainerTitles || i >= index.edgeBoxStart || index.isContainerInsideTitle(i)) && index.appliesTo(i, gEdge) {
+				count++
+			}
+		}
+		return count, nil
+	}
 	minX, maxX := math.Min(first.X, second.X), math.Max(first.X, second.X)
 	minY, maxY := math.Min(first.Y, second.Y), math.Max(first.Y, second.Y)
 	hits := 0

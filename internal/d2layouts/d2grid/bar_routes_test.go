@@ -27,7 +27,7 @@ bar -> f
 	for _, gap := range []string{"40", "0"} {
 		t.Run("gap "+gap, func(t *testing.T) {
 			g := mapGraph(t, source+"vertical-gap: "+gap)
-			_, err := PlaceCells(t.Context(), g, nil, nil, func(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) error {
+			_, err := PlaceCells(t.Context(), g, nil, CrossLinks{}, func(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) error {
 				if len(edges) != len(g.Edges) {
 					t.Fatalf("custom router received %d of %d edges", len(edges), len(g.Edges))
 				}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 func TestCrossGraphGridRoutingOrthogonalAndFillerClear(t *testing.T) {
@@ -214,6 +215,13 @@ col1.API <-> col4.services.Store Front: {
 			}
 			seg := geo.Segment{Start: a, End: b}
 			for id, s := range shapes {
+				if isContainer[id] && s.Label != "" {
+					pos := label.FromString(s.LabelPosition)
+					title := geo.NewBox(s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry())), float64(s.LabelWidth), float64(s.LabelHeight))
+					if title.Intersects(seg, -1) || title.Contains(a) || title.Contains(b) {
+						t.Errorf("connection %s crosses heading %q at %v to %v", conn.ID, s.Label, a, b)
+					}
+				}
 				if isContainer[id] || id == conn.Src || id == conn.Dst {
 					continue
 				}

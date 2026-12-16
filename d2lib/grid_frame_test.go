@@ -104,6 +104,9 @@ Storage: %s {layout: grid {rows: 1}; Redis; DB; Kafka; %s}
 				}
 				checkGridRoutes(t, g)
 				route := g.Edges[0].Route
+				if tc.gateway == "Gateway" && pos == "" && len(route) > 3 {
+					t.Errorf("%s: a wide gateway can reach the side of DB in one bend, got %v", src, route)
+				}
 				for i := 1; i < len(route); i++ {
 					if title.Intersects(geo.Segment{Start: route[i-1], End: route[i]}, 3) {
 						t.Errorf("%s: route crosses title %v", src, title)

@@ -751,6 +751,7 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 // The route midpoint often falls inside one panel. For direct links
 // and short orthogonal detours, try the center of the widest gap crossed
 // by a straight segment. Measure from the source along the whole route.
+// A single diagonal has the same fraction on either projected axis.
 func gridGapFraction(edge *layoutgraph.Edge, fromCell, toCell *layoutgraph.Node) float64 {
 	if fromCell == nil || toCell == nil || fromCell.Container != toCell.Container ||
 		fromCell == edge.From && toCell == edge.To || edge.LabelPercentage != 0 || edge.IsCurve || len(edge.Points) > 6 {
@@ -768,13 +769,13 @@ func gridGapFraction(edge *layoutgraph.Edge, fromCell, toCell *layoutgraph.Node)
 		a, b := edge.Points[i-1], edge.Points[i]
 		first, last := fromCell, toCell
 		switch {
-		case a.Y == b.Y:
+		case a.Y == b.Y || len(edge.Points) == 2 && math.Abs(a.X-b.X) > math.Abs(a.Y-b.Y):
 			if a.X > b.X {
 				first, last = last, first
 			}
 			gap(a.X, b.X, first.TopLeft.X+first.Width, last.TopLeft.X, edge.Label.Width)
 			length += math.Abs(a.X - b.X)
-		case a.X == b.X:
+		case a.X == b.X || len(edge.Points) == 2:
 			if a.Y > b.Y {
 				first, last = last, first
 			}
@@ -1178,6 +1179,12 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		) + ahExtraScore
 
 		conflicts := ancestorOverlaps.exact + nodeOverlaps.exact + overlaps.exact + edgeExactConflicts + ahExactConflicts
+		// Several wires may share a grid lane. Treat that as one obstruction
+		// so that crossing a bundle cannot outweigh covering a cell. The
+		// overlap score still distinguishes the individual wires.
+		if edge.From.GridCell && edge.To.GridCell && edgeExactConflicts > 1 {
+			conflicts -= edgeExactConflicts - 1
+		}
 		beatsBest := conflicts < best.conflicts || (conflicts == best.conflicts && score < best.score)
 		wantAlt := alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+edgeExactConflicts+ahExactConflicts == 0 && overlaps.exact == alternatives.conflicts
 		if beatsBest || wantAlt {
