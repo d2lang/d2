@@ -1,46 +1,31 @@
-# A fixed 16-byte telemetry header. Each row contains one 32-bit word.
-header: Telemetry frame   /   16-byte header   /   big endian {
+header: Packet header {
+  width: 640
   layout: grid {
-    widths: fit 1 1 2 4
-    heights: fit 1 1 1 1
+    widths: 1 1 2 4
     gap: 0
-    padding: 22
+    padding: 16
     map: |
-      offset  low     high    field   tail
-      first   ver     kind    flags   len
-      second  stream  stream  stream  stream
-      third   seq     seq     seq     seq
-      fourth  crc     crc     crc     crc
+      ver  kind  flags  len
+      id   id    id     id
+      seq  seq   seq    seq
+      crc  crc   crc    crc
     |
   }
-  offset: Bytes {class: legend}
-  low: Bit 0–3 {class: legend}
-  high: Bit 4–7 {class: legend}
-  field: Bit 8–15 {class: legend}
-  tail: Bit 16–31 {class: legend}
-
-  first: 0–3 {class: gutter}
-  second: 4–7 {class: gutter}
-  third: 8–11 {class: gutter}
-  fourth: 12–15 {class: gutter}
-  ver: Version\n4 bits
+  ver: Ver\n4 bits
   kind: Type\n4 bits
   flags: Flags\n8 bits
-  len: Payload length in bytes\n16 bits
-  stream: Stream identifier   /   32 bits
-  seq: Sequence number   /   32 bits
-  crc: Payload CRC32C   /   32 bits
+  len: Length\n16 bits
+  id: Stream ID (32 bits)
+  seq: Sequence number (32 bits)
+  crc: Checksum (32 bits)
 }
 
-header.style: {fill: white; stroke: "#C1CCDC"; font-color: "#273C5D"; stroke-width: 1; border-radius: 12; font-size: 19; bold: true}
-header.*.style: {stroke-width: 1; stroke: "#FFFFFF"; font-size: 16; font-color: "#263E63"; fill: "#E6EFFF"; bold: true; border-radius: 0}
-header.ver.style.fill: "#DBE2FF"
-header.kind.style.fill: "#C5D1FF"
-header.flags.style.fill: "#D8F4ED"
+# Appearance
+header.style: {fill: "#F6F8FC"; stroke: "#B6C5DE"; stroke-width: 1; font-color: "#263E63"; bold: true; border-radius: 10}
+header.*.style: {stroke-width: 2; stroke: white; font-size: 16; font-color: "#263E63"; fill: "#E6EFFF"; bold: true; border-radius: 0}
+header.ver.style.fill: "#C8D2FF"
+header.kind.style.fill: "#AEBDF8"
+header.flags.style.fill: "#BCF3E3"
 header.len.style.fill: "#FFEDC7"
-header.seq.style.fill: "#DFEBFB"
-header.crc.style.fill: "#F3E7FF"
-classes: {
-  legend.style: {fill: "#243A59"; font-color: white; font: mono; font-size: 14}
-  gutter.style: {fill: "#EDF1F7"; font-color: "#435D80"; font: mono; font-size: 14}
-}
+header.seq.style.fill: "#D6E3FB"
+header.crc.style.fill: "#E7E2FF"

@@ -340,17 +340,54 @@ p: "" {
 	}
 }
 
+func TestGridWeightedSpansBothAxes(t *testing.T) {
+	d, _ := compileSizedGrid(t, `layout: grid {
+  widths: fit 2 4 3
+  heights: fit 1 2 1 2
+  gap: 0
+  map: |
+    _      a      b   c
+    one    small  _   _
+    two    tall   big big
+    three  tall   _   _
+    four   tall   _   _
+  |
+}`)
+	small := shapeByID(t, d, "small")
+	if absGrid(2*shapeByID(t, d, "big").Width-7*small.Width) > 7 {
+		t.Fatal("spanning columns with weights 4 and 3 should take seven shares")
+	}
+	if absGrid(shapeByID(t, d, "tall").Height-5*small.Height) > 5 {
+		t.Fatal("spanning rows with weights 2, 1 and 2 should take five shares")
+	}
+}
+
+func TestGridSharedRowsAcrossFourStages(t *testing.T) {
+	d, _ := compileSizedGrid(t, `layout: grid {widths: 2 3 2 2; gap: 32}
+*.layout: grid {columns: 1; gap: 10; padding: 14}
+sources.traces -> collect.traces -> storage.traces -> use.traces
+sources.metrics -> collect.metrics -> storage.metrics -> use.metrics
+sources.logs -> collect.logs -> storage.logs -> use.logs
+sources.events -> collect.events -> storage.events -> use.events
+collect.traces: Keep errors\nKeep slow traces\nSample the rest
+storage.logs: Seven days\nof logs
+`)
+	if len(d.Connections) != 12 {
+		t.Fatal("missing signal paths")
+	}
+	for _, e := range d.Connections {
+		if len(e.Route) != 2 || e.Route[0].Y != e.Route[1].Y {
+			t.Fatalf("misaligned signal %s", e.ID)
+		}
+	}
+}
+
 // Exercise the published sources and check the quantities encoded in their
 // geometry. These diagrams should remain accurate as text metrics change.
 func TestGridSizingExamples(t *testing.T) {
-	files, err := filepath.Glob("../docs/examples/grid-sizing/*.d2")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("missing grid examples: %v", err)
-	}
-	for _, file := range files {
-		name := filepath.Base(file)
+	for _, name := range []string{"platform", "retrieval", "envelope", "rollout"} {
 		t.Run(name, func(t *testing.T) {
-			source, err := os.ReadFile(file)
+			source, err := os.ReadFile(filepath.Join("..", "docs", "examples", "grid-sizing", name+".d2"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -360,33 +397,45 @@ func TestGridSizingExamples(t *testing.T) {
 			}
 			box := func(id string) d2target.Shape { return shapeByID(t, d, id) }
 			switch name {
-			case "retrieval.d2":
-				for _, id := range []string{"ingest.store", "query.search", "answer.rank"} {
+			case "platform":
+				logs, api, db := box("Logs"), box("API"), box("DB")
+				if logs.Pos.Y != api.Pos.Y || logs.Pos.Y+logs.Height != db.Pos.Y+db.Height {
+					t.Fatal("the shared service must span the API through the database")
+				}
+				if len(d.Connections) != 9 {
+					t.Fatal("missing connections to the shared service or its clients")
+				}
+				for _, e := range d.Connections {
+					if len(e.Route) != 2 {
+						t.Fatalf("unexpected bend in %s", e.ID)
+					}
+				}
+			case "retrieval":
+				frame := box("index")
+				for _, id := range []string{"index.Store", "query.search", "answer.Generate"} {
 					s := box(id)
-					if s.Pos.X+s.Width != box("ingest").Pos.X+box("ingest").Width-34 {
+					if s.Pos.X+s.Width != frame.Pos.X+frame.Width-12 {
 						t.Fatalf("%s did not reach the end of its row", id)
 					}
 				}
-			case "deployment.d2":
-				if absGrid(2*box("e2e").Width-7*box("fetch").Width) > 7 {
-					t.Fatal("a 7-minute suite should be 3.5 times a 2-minute checkout")
-				}
-			case "capacity.d2":
-				if absGrid(box("runner").Height-5*box("buffer").Height) > 5 {
-					t.Fatal("10 GiB and 2 GiB must be drawn to scale")
-				}
-			case "envelope.d2":
-				if box("header.len").Width*2 != box("header.stream").Width || box("header.ver").Width*4 != box("header.len").Width {
-					t.Fatal("the fields must line up with the bit positions")
-				}
-			case "signals.d2":
-				if len(d.Connections) != 12 {
-					t.Fatal("missing signal paths")
-				}
-				for _, e := range d.Connections {
-					if len(e.Route) != 2 || e.Route[0].Y != e.Route[1].Y {
-						t.Fatalf("misaligned signal %s", e.ID)
+			case "envelope":
+				row := box("header.id").Width
+				for _, field := range []struct {
+					id   string
+					bits int
+				}{{"ver", 4}, {"kind", 4}, {"flags", 8}, {"len", 16}} {
+					if absGrid(box("header."+field.id).Width*32-row*field.bits) > 32 {
+						t.Errorf("%s should occupy %d of 32 bits", field.id, field.bits)
 					}
+				}
+			case "rollout":
+				status, service, badge := box("release.Status"), box("release.Service"), box("release.tag1")
+				if absGrid(service.Width-2*status.Width) > 1 {
+					t.Fatal("service should get twice as much space as status")
+				}
+				if badge.Width >= status.Width || badge.Height >= status.Height ||
+					absGrid(2*badge.Pos.X+badge.Width-2*status.Pos.X-status.Width) > 1 {
+					t.Fatal("the live badge must fit its label and stay centered in the status column")
 				}
 			}
 		})

@@ -141,8 +141,8 @@ heights can differ by a pixel.
   frame. Setting a gap also sets the inset on that axis unless you supply
   `padding`. For space outside the whole diagram, use `--pad`.
 
-[Explore grid examples](examples/grid-sizing/) including a release timeline,
-an order processing system and a packet header.
+[Explore grid examples](examples/grid-sizing/) including a shared logging
+service, a retrieval pipeline, a packet header and a rollout table.
 
 ## Hierarchical options
 
