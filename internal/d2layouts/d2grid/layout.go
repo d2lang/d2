@@ -47,7 +47,7 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, labe
 		return nil, err
 	}
 	obj := g.Root
-	gd, err := layoutGrid(g, shared)
+	gd, err := layoutGrid(g, shared, portLayout(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +204,14 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 			}
 		}
 
+		// Port labels and markers share the frame's existing padding.
+		if gd.frame != nil {
+			m := gd.frame.insets
+			padding.Top = max(padding.Top, m.Top)
+			padding.Bottom = max(padding.Bottom, m.Bottom)
+			padding.Left = max(padding.Left, m.Left)
+			padding.Right = max(padding.Right, m.Right)
+		}
 		padding.Top = math.Max(padding.Top, float64(verticalPadding))
 		padding.Bottom = math.Max(padding.Bottom, float64(verticalPadding))
 		padding.Left = math.Max(padding.Left, float64(horizontalPadding))
@@ -256,7 +264,7 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 	}
 }
 
-func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
+func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*gridDiagram, error) {
 	obj := g.Root
 	gd, err := newGridDiagram(obj)
 	if err != nil {
@@ -265,6 +273,9 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
 
 	if g.RootLevel > 0 && obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid {
 		gd.frame = &gridFrame{}
+		if ports != nil && ports.Frame == obj {
+			gd.frame.insets = ports.Insets
+		}
 	}
 
 	// Position labels and icons before checking the outside margins.
@@ -325,6 +336,7 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
 	} else if gd.rows != 0 && gd.columns != 0 {
 		gd.layoutEvenly(g, obj)
 	} else {
+		ports.spaceStaggered(gd)
 		gd.layoutDynamic(g, obj)
 	}
 

@@ -29,7 +29,7 @@ layout: grid {
 		cells["a"].Width, cells["b"].Width = 20, 40
 		cells["fitbar"].Width = 100
 		cells["title"].Width = 420
-		gd, err := layoutGrid(g, nil)
+		gd, err := layoutGrid(g, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,7 @@ func TestGridSizingHolesAndColumnFlow(t *testing.T) {
   _ _ _
   c _ _
 |}`)
-	gd, err := layoutGrid(g, nil)
+	gd, err := layoutGrid(g, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestGridSizingHolesAndColumnFlow(t *testing.T) {
 	}
 	g = mapGraph(t, `layout: grid {flow: column; heights: 2 1; widths: 1 1 2; gap: 0}
 a; b; c; d; e`)
-	gd, err = layoutGrid(g, nil)
+	gd, err = layoutGrid(g, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,13 +88,13 @@ func TestGridSizingRejectsInvalidGraph(t *testing.T) {
 	} {
 		g := mapGraph(t, "layout: grid {columns: 2}; a; b")
 		g.Root.GridSizing = bad
-		if _, err := layoutGrid(g, nil); err == nil {
+		if _, err := layoutGrid(g, nil, nil); err == nil {
 			t.Fatalf("invalid grid sizing accepted: %+v", bad)
 		}
 	}
 	g := mapGraph(t, "grid-columns: 2; a; b")
 	g.Root.GridSizing = &d2graph.GridSizing{Widths: d2graph.GridTracks{1, 2}}
-	if _, err := layoutGrid(g, nil); err == nil {
+	if _, err := layoutGrid(g, nil, nil); err == nil {
 		t.Fatal("cannot size a serialized dynamic grid as a fixed grid")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -173,7 +173,7 @@ func TestGridTracksKeepContentAndRatios(t *testing.T) {
 func TestGridHugeSparseShares(t *testing.T) {
 	// Occupied storage should track the number of axes and actual children.
 	g := mapGraph(t, "layout: grid {rows: 100; widths: "+strings.Repeat("1 ", d2graph.MaxGridDimension)+"}; tiny")
-	gd, err := layoutGrid(g, nil)
+	gd, err := layoutGrid(g, nil, nil)
 	if err != nil || gd.width != 80*10000+DEFAULT_GAP*9999 {
 		t.Fatalf("largest legal sparse matrix: %v, %v", gd, err)
 	}

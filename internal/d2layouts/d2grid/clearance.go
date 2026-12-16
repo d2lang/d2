@@ -193,9 +193,10 @@ func minimumLinkGap(e *d2graph.Edge, caption int, centered bool) float64 {
 type CrossLabel struct {
 	a, b *d2graph.Object
 	edge *d2graph.Edge
+	port bool
 }
 
-func CrossLabels(g *d2graph.Graph) []CrossLabel {
+func CrossLabels(ctx context.Context, g *d2graph.Graph) []CrossLabel {
 	cell := func(o *d2graph.Object) *d2graph.Object {
 		for o != nil && o.Parent != g.Root {
 			o = o.Parent
@@ -203,13 +204,18 @@ func CrossLabels(g *d2graph.Graph) []CrossLabel {
 		return o
 	}
 	var labels []CrossLabel
+	if ports := portLayout(ctx); ports != nil && len(ports.links) > 0 {
+		for _, cell := range g.Root.ChildrenArray {
+			labels = append(labels, ports.links[cell]...)
+		}
+	}
 	for _, e := range g.Edges {
 		if e.Label.Value == "" || e.Src.Parent == g.Root && e.Dst.Parent == g.Root || e.IsBranch() {
 			continue
 		}
 		a, b := cell(e.Src), cell(e.Dst)
 		if a != nil && b != nil && a != b {
-			labels = append(labels, CrossLabel{a, b, e})
+			labels = append(labels, CrossLabel{a: a, b: b, edge: e})
 		}
 	}
 	return labels
@@ -240,7 +246,8 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 // column that crosses it. TALA and custom routers use the new positions but
 // keep their own paths. The fallback router also uses the reserved lanes.
 func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge, labels []CrossLabel) context.Context {
-	if len(labels) == 0 && !gd.needsClearance(edges) {
+	ports := portLayout(ctx)
+	if len(labels) == 0 && (ports == nil || len(ports.tabs) == 0) && !gd.needsClearance(edges) {
 		return ctx
 	}
 	for _, o := range gd.objects {
@@ -261,6 +268,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 	if x.slots == nil || y.slots == nil {
 		return ctx
 	}
+	ports.spaceTabs(gd, x, y)
 	count := make(map[cellPair]int, len(edges))
 	for _, e := range edges {
 		a, b := e.Src, e.Dst
@@ -361,7 +369,16 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
 			captions[a] = max(captions[a], float64(e.LabelDimensions.Width)/2+2*label.PADDING)
 		}
-		axis.extra[i] = max(axis.extra[i], minimumLinkGap(e, extent, !horizontal)-gap)
+		need := minimumLinkGap(e, extent, !horizontal || link.port)
+		if link.port {
+			left, right := ports.tabs[a], ports.tabs[b]
+			if horizontal {
+				need += math.Ceil(left.Right + right.Left)
+			} else {
+				need += math.Ceil(left.Bottom + right.Top)
+			}
+		}
+		axis.extra[i] = max(axis.extra[i], need-gap)
 	}
 	// Long captions centered on adjacent vertical links also need enough
 	// horizontal space between their centers.

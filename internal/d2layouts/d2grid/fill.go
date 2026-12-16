@@ -12,6 +12,7 @@ import (
 // top-down. Keep the original slots so that gutters added by routing,
 // outside labels and fitted shapes survive the second pass.
 type gridFrame struct {
+	insets                  geo.Spacing
 	cells                   []measuredCell
 	innerWidth, innerHeight float64
 	extraWidth, extraHeight float64
@@ -48,8 +49,16 @@ func (p *Placement) Fill(ctx context.Context, g *d2graph.Graph, container *d2gra
 	if !p.CanFill() {
 		return nil
 	}
+	if ports := portLayout(ctx); ports != nil && ports.Frame == container {
+		ports.placement = p
+		return nil
+	}
+	return p.fillFrame(ctx, g, container, 0, 0)
+}
+
+func (p *Placement) fillFrame(ctx context.Context, g *d2graph.Graph, container *d2graph.Object, dx, dy float64) error {
 	var changed changedRoutes
-	p.fill(container, 0, 0, &changed)
+	p.fill(container, dx, dy, &changed)
 	if len(changed.edges) == 0 {
 		return nil
 	}
