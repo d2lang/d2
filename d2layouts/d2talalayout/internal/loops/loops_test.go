@@ -77,3 +77,48 @@ func TestUpdateOffsetsAfterLastLoopIsReconnected(t *testing.T) {
 		t.Fatalf("after reconnect: offsets %v, position %v, route %v", host.LoopOffsets, host.TopLeft, loop.Points)
 	}
 }
+
+func TestGridLoopPreservesOccupiedCorners(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	n := layoutgraph.NewNode(1, 100, 60)
+	n.GridCell = true
+	n.TopLeft = geo.NewPoint(100, 100)
+	g.AddNewNodeToContainer(nil, n)
+	loop := func(id int) *layoutgraph.Edge {
+		e := g.Connect(n, n)
+		e.ID = layoutgraph.EntityID(id)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		return e
+	}
+	frozen := loop(1)
+	Route(n)
+	var keep []geo.Point
+	for _, p := range frozen.Points {
+		keep = append(keep, *p)
+	}
+	moving := make(map[*layoutgraph.Edge]struct{})
+	for i := 2; i <= 5; i++ {
+		moving[loop(i)] = struct{}{}
+	}
+	routed := RouteSelected(n, moving)
+	if len(routed) != 4 || len(frozen.Points) != len(keep) {
+		t.Fatal("unexpected number of routed loops or retained bends")
+	}
+	for i, p := range keep {
+		if p != *frozen.Points[i] {
+			t.Fatal("routing selected loops moved a frozen loop")
+		}
+	}
+	corners := map[geo.Point]bool{keep[2]: true}
+	ports := map[geo.Point]bool{keep[0]: true}
+	for _, e := range routed {
+		if len(e.Points) != 5 || corners[*e.Points[2]] {
+			t.Fatalf("lost a loop or duplicated an outside bend: %v", e.Points)
+		}
+		corners[*e.Points[2]] = true
+		ports[*e.Points[0]] = true
+	}
+	if len(ports) != 4 {
+		t.Fatalf("only %d of four corners used", len(ports))
+	}
+}

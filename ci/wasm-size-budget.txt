@@ -153,5 +153,34 @@
 # Cycle placement and routing, including marker clearance and text output.
 # Paired TinyGo d2.3 builds with the same version string measure
 # 13,641,577 / 4,606,844 on cee7911 and 13,723,944 / 4,637,492 here.
-raw 13728000
-brotli 4642000
+# Cycle contacts, socket clearance and endpoint label placement take paired
+# TinyGo d2.3 builds from 13,724,386 / 4,639,605 on 76e5cc0 to
+# 13,730,222 / 4,639,853 with the same version string.
+# Grid sizing, nested frame fill, diagnostics and completions. With the same
+# version string, paired TinyGo d2.3 builds measure 13,730,810 / 4,640,233
+# on 05c9667 and 13,748,515 / 4,641,752 here.
+# Grid validation, map overrides, route clearance and completions. With
+# the same version string, paired TinyGo d2.3 builds measure 13,748,515 /
+# 4,641,752 on 8b7cb52 and 13,766,394 / 4,649,921 here.
+# Grid panel alignment, nested labels, port frames and map overrides.
+# With the same version string, paired TinyGo d2.3 builds measure
+# 13,766,394 / 4,649,921 on b48c92b and 13,776,071 / 4,656,322 here.
+# TALA indexes obstacles to route large linked grids within its work
+# limits. Paired TinyGo d2.3 builds with the same version string measure
+# 13,775,925 / 4,655,075 on bf0492c and 13,784,919 / 4,657,882 here.
+# Grid turns and painted label bounds. Paired TinyGo d2.3 builds with
+# the same version string go from 13,787,547 / 4,658,593 on 8dd5c1f to
+# 13,790,593 / 4,661,359 bytes.
+# Routing panel links and pruning caption obstacles take paired TinyGo
+# d2.3 builds with the same version string from 13,790,593 / 4,661,359
+# on 5980933 to 13,802,575 / 4,662,258 bytes. Keep the compressed limit.
+# Checking grid obstacles, finding clear lanes and protecting both
+# markers take paired TinyGo d2.3 builds with the same version string
+# from 13,802,575 / 4,662,258 on 2fd272f to 13,819,570 / 4,671,385.
+# Span lanes, marker envelopes and label placement take paired d2.3
+# builds from 13,819,670 / 4,670,773 on 1d77f97 to 13,828,016 / 4,675,353.
+# Shorter grid routes, caption retries and stable crossing gaps take
+# paired TinyGo d2.3 builds with identical version strings from
+# 13,828,016 / 4,675,353 on 3c42085 to 13,835,701 / 4,679,234.
+raw 13840000
+brotli 4682000

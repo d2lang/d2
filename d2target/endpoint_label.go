@@ -13,7 +13,8 @@ import (
 // With no offset caption, horizontal routes default to the visual bottom.
 // Bent and vertical routes keep their route-relative side.
 func (c *Connection) EndpointLabelLane() (bottom, offsetCaption bool) {
-	return c.MovingIconFootprint().EndpointLabelLane(c)
+	bottom, offsetCaption = c.MovingIconFootprint().EndpointLabelLane(c)
+	return bottom != c.FlipEndpointLabels, offsetCaption
 }
 
 // EndpointLabelLane also serves layout, where the icon footprint is available

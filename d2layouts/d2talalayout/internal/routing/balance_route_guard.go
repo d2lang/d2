@@ -261,12 +261,15 @@ type balanceSegmentBounds struct {
 	floor, ceil  float64
 }
 
-func (bounds *balanceSegmentBounds) updateBound(target balanceBoundSegment, locked []balanceBoundSegment, known int, guard *routeWorkGuard) (float64, float64, error) {
+func (bounds *balanceSegmentBounds) updateBound(target balanceBoundSegment, locked []balanceBoundSegment, known int, blocks []layoutgraph.RouteBounds, guard *routeWorkGuard) (float64, float64, error) {
 	position := [2]geo.Point{*target.segment.Start, *target.segment.End}
 	if bounds.position != position || bounds.startBlocked != target.startBlocked || bounds.endBlocked != target.endBlocked {
 		known = 0
 	}
-	floor, ceil, err := balanceBoundSegmentBounds(target, locked[known:], segmentSpacingBuffer, guard)
+	if known > 0 {
+		blocks = nil
+	}
+	floor, ceil, err := balanceBoundSegmentBounds(target, locked[known:], segmentSpacingBuffer, blocks, guard)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -344,7 +347,7 @@ func makeBalanceBoundSegment(es *layoutgraph.EdgeSegment, isHorizontal bool) bal
 	}
 }
 
-func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBoundSegment, buffer float64, guard *routeWorkGuard) (float64, float64, error) {
+func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBoundSegment, buffer float64, blocks []layoutgraph.RouteBounds, guard *routeWorkGuard) (float64, float64, error) {
 	segment := *target.segment
 	ceil := math.Inf(1)
 	floor := math.Inf(-1)
@@ -352,7 +355,20 @@ func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBou
 		return floor, ceil, guard.step()
 	}
 	isHorizontal := segment.Start.X == segment.End.X
-	for _, other := range segments {
+	for i := 0; i < len(segments); i++ {
+		if i%gridBlockSize == 0 && i/gridBlockSize < len(blocks) {
+			if err := guard.step(); err != nil {
+				return 0, 0, err
+			}
+			b := &blocks[i/gridBlockSize]
+			if isHorizontal && (b.Bottom < segment.Start.Y-buffer || b.Top > segment.End.Y+buffer) ||
+				!isHorizontal && (b.Right < segment.Start.X-buffer || b.Left > segment.End.X+buffer) {
+				i += gridBlockSize - 1
+				continue
+			}
+		}
+		other := segments[i]
+
 		if err := guard.step(); err != nil {
 			return 0, 0, err
 		}

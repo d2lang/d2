@@ -1,0 +1,27 @@
+layout: grid {columns: 1}
+*.layout: grid {
+  rows: 1
+  gap: 30
+  padding: 12
+}
+
+index: Index documents {
+  Source -> Extract -> Chunk
+  Chunk -> Embed -> Store
+}
+query: Retrieve passages {
+  Ask -> search
+  search: Search permitted docs
+}
+answer: Cite sources {
+  Reply <- Verify <- Generate
+}
+index.Store -> query.search
+query.search -> answer.Generate
+
+# Appearance
+*.style: {fill: "#F6F8FC"; stroke: "#BDCBDF"; font-color: "#263B57"; font-size: 17; stroke-width: 1; bold: true; border-radius: 10}
+*.*.style: {font-size: 16; bold: true; border-radius: 7; stroke-width: 1}
+index.*.style: {fill: "#E4ECFF"; stroke: "#839BE0"; font-color: "#243F8A"}
+query.*.style: {fill: "#FFF1D4"; stroke: "#D6AA57"; font-color: "#784D0B"}
+answer.*.style: {fill: "#D9F6EE"; stroke: "#57AF96"; font-color: "#0C6050"}

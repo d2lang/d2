@@ -11,10 +11,11 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-// These two properties have no source key in the final graph. In particular,
+// These properties have no source key in the final graph. In particular,
 // compileIcon discards image styles when an icon field has no image URL.
 type objectWarningFields struct {
 	radius, constraint *d2graph.Scalar
+	widths, heights    *d2graph.Scalar
 }
 
 type gapSetting struct {
@@ -58,6 +59,56 @@ func (c *compiler) recordObjectWarningFields(obj *d2graph.Object, m *d2ir.Map) {
 	c.objectWarningFields[&obj.Attributes] = fields
 }
 
+// Record the actual list, even when an explicit count owns the dimension.
+func (c *compiler) recordGridLists(obj *d2graph.Object, widths, heights *d2ir.Field) {
+	if c.objectWarningFields == nil {
+		c.objectWarningFields = make(map[*d2graph.Attributes]objectWarningFields)
+	}
+	fields := c.objectWarningFields[&obj.Attributes]
+	if widths != nil {
+		fields.widths = &d2graph.Scalar{Value: widths.Primary().Value.ScalarString(), MapKey: widths.PrimarySourceKey()}
+	}
+	if heights != nil {
+		fields.heights = &d2graph.Scalar{Value: heights.Primary().Value.ScalarString(), MapKey: heights.PrimarySourceKey()}
+	}
+	c.objectWarningFields[&obj.Attributes] = fields
+}
+
+// Empty cells at the end of the last line are normal. Only flag a whole
+// weighted track left empty by automatic placement, never an explicit map.
+func emptyWeightedTrack(obj *d2graph.Object, fields objectWarningFields) (*d2graph.Scalar, string, string) {
+	if obj.GridSizing == nil || obj.GridMap != nil || fields.widths == nil && fields.heights == nil {
+		return nil, "", ""
+	}
+	list, tracks, across := fields.heights, obj.GridSizing.Heights, obj.GridColumns
+	axis, flow := "row", "column"
+	if obj.GridRowsFirst != nil && !*obj.GridRowsFirst {
+		list, tracks, across = fields.widths, obj.GridSizing.Widths, obj.GridRows
+		axis, flow = flow, axis
+	}
+	if list == nil || len(tracks) < 2 || tracks[len(tracks)-1] == 0 {
+		return nil, "", ""
+	}
+	cells := 0
+	for _, child := range obj.ChildrenArray {
+		if child.Port == nil && !child.IsConstantNear() {
+			cells++
+		}
+	}
+	if cells < len(tracks) {
+		// Changing flow alone could not fill all these tracks.
+		return nil, "", ""
+	}
+	line := (cells + len(tracks) - 1) / len(tracks)
+	if across != nil {
+		line, _ = strconv.Atoi(across.Value)
+	}
+	if cells <= (len(tracks)-1)*line {
+		return list, axis, flow
+	}
+	return nil, "", ""
+}
+
 // A step or scenario may use a setting that had no effect on its base board.
 // Track the source key so unrelated settings on the same ID stay independent.
 func (c *compiler) indexUsedSettings() {
@@ -77,6 +128,13 @@ func (c *compiler) indexUsedSettings() {
 			for _, gap := range objectGaps(obj) {
 				if gap.used {
 					mark(gap.value)
+				}
+			}
+			fields := c.objectWarningFields[&obj.Attributes]
+			empty, _, _ := emptyWeightedTrack(obj, fields)
+			for _, list := range []*d2graph.Scalar{fields.widths, fields.heights} {
+				if list != empty {
+					mark(list)
 				}
 			}
 			if obj.Icon != nil {
@@ -116,19 +174,22 @@ func (c *compiler) unusedObjectSetting(s *d2graph.Scalar) bool {
 }
 
 func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
-	checkGaps := func(obj *d2graph.Object) {
+	checkGrid := func(obj *d2graph.Object) {
+		if list, axis, flow := emptyWeightedTrack(obj, c.objectWarningFields[&obj.Attributes]); list != nil && !c.usedSettings[list.MapKey] && c.directLiteralSetting(list) != nil {
+			c.warnAt("empty-grid-track", list.MapKey.Range, fmt.Sprintf("The last weighted %s is empty. Use flow: %s to reach every %s, or place cells with a map.", axis, flow, axis))
+		}
 		for _, gap := range objectGaps(obj) {
 			if !gap.used && c.unusedObjectSetting(gap.value) {
 				c.warnAt("grid-gap-without-grid", gap.value.MapKey.Range, fmt.Sprintf("%s has no effect here. Set grid-columns, grid-rows or grid-map on this container, or remove %s.", gap.name, gap.name))
 			}
 		}
 	}
-	checkGaps(g.Root)
+	checkGrid(g.Root)
 	for _, obj := range g.Objects {
 		if c.stopped() {
 			return
 		}
-		checkGaps(obj)
+		checkGrid(obj)
 		if len(obj.References) > 1 && obj.Shape.Value != "" && obj.SequenceTimelineOwner() != nil && (obj.IsSequenceDiagramNote() || obj.IsSequenceDiagramEvent()) {
 			c.warnBranchItem(obj)
 		}

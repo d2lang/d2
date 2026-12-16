@@ -79,9 +79,86 @@ layout: grid {
 Web: Merchant dashboard
 ```
 
-The map determines both dimensions and fill order. Leave out `rows`,
-`columns` and `flow`. Put `map` directly on the container because it declares
-objects. A class can still supply the layout mode and gaps.
+Put `map` directly on the container because it declares objects. The map
+sets both dimensions and the fill order, so leave out `rows`, `columns` and
+`flow` on that container. A local map replaces those three settings inherited
+from a class or wildcard. Inherited gaps and sizing still apply.
+
+### Size columns and rows
+
+Start with the content. When a parent gives a named grid extra room, its
+columns and rows expand to fill the frame. You can stack single-row grids
+with different numbers of cells and their outer edges will line up.
+
+Use `widths` for columns and `heights` for rows. Both take the same values.
+
+```d2
+Services: {
+  layout: grid {
+    widths: fit 2 1
+    heights: equal
+    padding: 24
+    gap: 8
+    map: |
+      Env   Service   Status
+      Prod  Checkout  Healthy
+      Test  Search    Pending
+    |
+  }
+  Status: Release status
+  Checkout: Checkout\nAPI
+  Healthy: {width: fit; height: fit}
+  Pending: {width: fit; height: fit}
+}
+```
+
+| Setting | Effect |
+| --- | --- |
+| `widths: auto` (default) | Measure each column, then split extra space evenly among columns with flexible cells. |
+| `widths: equal` | Give every column the same final width, large enough for the widest content. |
+| `widths: fit` | Keep each column at its natural width. Center the group if space remains. |
+| `widths: 1 1 2 4` | Give the last column half of the usable width. `2 2 4 8` gives the same proportions. |
+| `widths: fit 2 1` | Fit the first column to its contents. Give the second twice the width of the third. |
+
+A list supplies its own count. Write one positive integer or `fit` per
+column or row, separated by spaces. Match any explicit count or map.
+A list fixes the length of that axis, so overflow can only add tracks
+on an axis without a list. For a single count, use `columns` or `rows`.
+
+With six cells and four row heights, use `flow: column` to put **job1** in
+the tall fourth row. Row flow would fill three rows of two cells and
+leave the fourth row empty.
+
+```d2
+layout: grid {
+  flow: column
+  heights: 1 1 1 4
+}
+api1; api2; api3
+job1; job2; job3
+```
+
+Proportions apply to the final sizes, excluding gaps and fitted tracks.
+The grid grows as needed to fit the measured content. A spanning cell
+includes its internal gaps. D2 rounds at track boundaries, so widths or
+heights can differ by a pixel. A row or column with an explicit hole
+and only spanning cells keeps at least 40 px under automatic sizing.
+
+- Set `width: fit` or `height: fit` on a cell to keep it at its measured
+  size and center it on that axis. Use classes or globs such as
+  `tag*.width: fit` to do this for several cells.
+- A numeric `width` or `height` sets the starting size of a cell or the
+  minimum size of a named grid. In `auto`, a column whose cells all have
+  a specified width does not take extra space. The same rule applies to rows.
+- Inside a named grid, the left and right insets follow `horizontal-gap`.
+  The top and bottom insets follow `vertical-gap`. Both gaps default to
+  40 px. Set `padding` to override all four insets, even when the value is
+  zero. D2 can widen a gap to fit an arrow or caption. Titles and shape
+  outlines can also increase the minimum padding.
+  For space outside the whole diagram, use `--pad`.
+
+[Explore grid examples](examples/grid-sizing/) including a shared logging
+service, a retrieval pipeline, a packet header and a rollout table.
 
 ## Hierarchical options
 

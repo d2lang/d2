@@ -716,6 +716,7 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 			resp.BlindFallbackCount++
 		}
 		err = router.addRoute(&Route{
+			blind:    usedBlindFallback,
 			GEdge:    edge,
 			OVGNodes: ovgNodes,
 			FromPort: *ovgNodes[1].Point,
@@ -1468,6 +1469,11 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		(directedScopeFlowDir(gSource) != geo.NONE || directedScopeFlowDir(gTarget) != geo.NONE)
 	edgeHasSourceArrow := gEdge.HasSourceArrow()
 	edgeHasTargetArrow := gEdge.HasTargetArrow()
+	var sourceLength, targetLength float64
+	if gSource.GridCell || gTarget.GridCell {
+		sourceLength, _ = gEdge.MarkerSize(gEdge.SourceArrowhead)
+		targetLength, _ = gEdge.MarkerSize(gEdge.TargetArrowhead)
+	}
 	edgeIsDirected := gEdge.IsDirected()
 	hasPositionedLabels := len(router.positionedLabels) > 0
 	hasSourceArrowLabel := gEdge.SourceArrowheadLabel != nil
@@ -2355,10 +2361,8 @@ retry:
 				}
 			}
 
-			// Check intersection with node label, outside-icon, and pre-existing
-			// edge-label boxes. Charge the full box scan when an OVG edge's hit list
-			// is computed for the first time, and the lookup plus hit iterations on
-			// cached lookups.
+			// Charge the actual obstacle comparisons or a cache lookup,
+			// plus the checks against this edge's endpoints.
 			if nodeLabelBoxCount > 0 {
 				var e *OVGEdge
 				if eSlot >= 0 {
@@ -2369,12 +2373,8 @@ retry:
 					}
 					e = leastDistanceNode.Edges[edgeCursor-edgeStart]
 				}
-				hits, computed := router.labelBoxes.hitsFor(e)
-				workUnits := 1 + len(hits)
-				if computed {
-					workUnits = len(router.labelBoxes.boxes) + len(hits)
-				}
-				if err := work.stepN(workUnits); err != nil {
+				hits, comparisons := router.labelBoxes.hitsFor(e)
+				if err := work.stepN(comparisons + len(hits)); err != nil {
 					return nil, 0, err
 				}
 				for _, hit := range hits {
@@ -2478,10 +2478,18 @@ retry:
 							closeToTarget = pointWithinBoxClearance(leastX, leastY, tgtX1, tgtY1, tgtX2, tgtY2, turnEndpointClearance)
 							closeToSource = pointWithinBoxClearance(leastX, leastY, srcX1, srcY1, srcX2, srcY2, turnEndpointClearance)
 						}
+						// Don't turn across a grid arrowhead. A port can have
+						// an unobstructed line with too little room for the marker.
 						if closeToTarget {
+							if gTarget.GridCell && edgeHasTargetArrow && turnsIntoGridArrow(leastX, leastY, tgtX1, tgtY1, tgtX2, tgtY2, targetLength, isHorizStep) {
+								continue
+							}
 							nextDistance += router.turnCost
 						}
 						if closeToSource {
+							if gSource.GridCell && edgeHasSourceArrow && turnsIntoGridArrow(leastX, leastY, srcX1, srcY1, srcX2, srcY2, sourceLength, isFromHorizontal) {
+								continue
+							}
 							nextDistance += router.turnCost
 						}
 					}
@@ -3175,4 +3183,13 @@ func (router *ovgEdgeRouter) markAdjacentColumnNodes(node *layoutgraph.Node, col
 		}
 	}
 	return nil
+}
+
+// Check only the projection of the face approached by the wire.
+// A turn passing around the corner on the other axis remains usable.
+func turnsIntoGridArrow(x, y, left, top, right, bottom, room float64, horizontal bool) bool {
+	if horizontal {
+		return y >= top && y <= bottom && x >= left-room && x <= right+room
+	}
+	return x >= left && x <= right && y >= top-room && y <= bottom+room
 }

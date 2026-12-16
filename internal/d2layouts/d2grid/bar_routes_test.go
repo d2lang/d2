@@ -9,10 +9,12 @@ import (
 
 func TestBarRouteSelection(t *testing.T) {
 	const source = `grid-map: |
+  lid lid lid lid lid lid
   bar bar bar bar bar bar
   a   b   c   d   e   f
   u   v   w   x   y   z
 |
+lid -> bar
 a -> bar
 b -> bar
 bar -> b: reply
@@ -27,16 +29,24 @@ bar -> f
 	for _, gap := range []string{"40", "0"} {
 		t.Run("gap "+gap, func(t *testing.T) {
 			g := mapGraph(t, source+"vertical-gap: "+gap)
-			_, err := PlaceCells(t.Context(), g, func(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) error {
+			_, err := PlaceCells(t.Context(), g, nil, CrossLinks{}, func(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) error {
 				if len(edges) != len(g.Edges) {
 					t.Fatalf("custom router received %d of %d edges", len(edges), len(g.Edges))
+				}
+				lid, bar, a := g.Root.Children["lid"], g.Root.Children["bar"], g.Root.Children["a"]
+				if gap == "0" && lid.TopLeft.Y+lid.Height != bar.TopLeft.Y {
+					t.Fatal("flush bars of equal width should remain joined")
+				}
+				if a.TopLeft.Y-bar.TopLeft.Y-bar.Height < minimumLinkGap(edges[1], 0, false) {
+					t.Fatal("links to the interior cells need room below the bar")
 				}
 				for _, e := range edges {
 					if len(e.Route) != 0 {
 						t.Errorf("%s was routed before the custom router ran", e.AbsID())
 					}
-					// Only a and f face the bar with an unobstructed, unshared connection.
-					want := gap != "0" && (e.Src.ID == "a" || e.Dst.ID == "f")
+					// A shared gap below the bar also lets the outer cells
+					// connect directly. Touching bars still need a detour.
+					want := e.Src.ID == "a" || e.Dst.ID == "f" || (e.Src.ID == "lid" && gap != "0")
 					if got := BarRoute(ctx, e) != nil; got != want {
 						t.Errorf("%s has direct route %t, want %t", e.AbsID(), got, want)
 					}
