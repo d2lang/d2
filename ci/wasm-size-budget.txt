@@ -182,5 +182,8 @@
 # Shorter grid routes, caption retries and stable crossing gaps take
 # paired TinyGo d2.3 builds with identical version strings from
 # 13,828,016 / 4,675,353 on 3c42085 to 13,835,701 / 4,679,234.
-raw 13840000
-brotli 4682000
+# Separate lanes keep request and response labels off neighboring cells
+# and wires. Paired TinyGo d2.3 builds of 9e8d6c7 and this change measure
+# 13,836,432 / 4,680,531 and 13,845,180 / 4,682,223 bytes respectively.
+raw 13850000
+brotli 4685000
