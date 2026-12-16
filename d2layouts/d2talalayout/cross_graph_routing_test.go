@@ -1,6 +1,7 @@
 package d2talalayout
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -291,6 +292,47 @@ col1.API <-> col4.services.Store Front: {
 			if (h1 && v2 && min(p1.X, p2.X)+eps < q1.X && q1.X < max(p1.X, p2.X)-eps && min(q1.Y, q2.Y)+eps < p1.Y && p1.Y < max(q1.Y, q2.Y)-eps) ||
 				(v1 && h2 && min(q1.X, q2.X)+eps < p1.X && p1.X < max(q1.X, q2.X)-eps && min(p1.Y, p2.Y)+eps < q1.Y && q1.Y < max(p1.Y, p2.Y)-eps) {
 				t.Errorf("col4 DB corridor edges unexpectedly crossed: oracleDB=%v salesDB=%v", oracleDB.Route, salesDB.Route)
+			}
+		}
+	}
+}
+
+// A chain across a 16 by 16 board used to exceed the visibility graph
+// construction budget before routing the first edge.
+func TestLargeGridChildConnections(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large grid")
+	}
+	const n = 256
+	var src strings.Builder
+	src.WriteString("layout: grid {columns: 16}\n")
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&src, "Rack%d: {layout: grid {columns: 2}; Orders; Cache; Auth; SQL}\n", i)
+		if i > 0 {
+			fmt.Fprintf(&src, "Rack%d.Orders -> Rack%d.Orders\n", i-1, i)
+		}
+	}
+	d := compileDiagramWithDefaultTALA(t, src.String())
+	if len(d.Shapes) != 5*n || len(d.Connections) != n-1 {
+		t.Fatalf("got %d shapes and %d links", len(d.Shapes), len(d.Connections))
+	}
+	for _, e := range d.Connections {
+		if len(e.Route) < 2 {
+			t.Fatalf("link %s not routed", e.ID)
+		}
+		for i, a := range e.Route[1:] {
+			b := e.Route[i]
+			if math.Abs(a.X-b.X) > 1 && math.Abs(a.Y-b.Y) > 1 {
+				t.Fatalf("diagonal on %s from %v to %v", e.ID, b, a)
+			}
+			for _, s := range d.Shapes {
+				if !strings.Contains(s.ID, ".") || s.ID == e.Src || s.ID == e.Dst {
+					continue
+				}
+				if math.Max(a.X, b.X) > float64(s.Pos.X)+1 && math.Min(a.X, b.X) < float64(s.Pos.X+s.Width)-1 &&
+					math.Max(a.Y, b.Y) > float64(s.Pos.Y)+1 && math.Min(a.Y, b.Y) < float64(s.Pos.Y+s.Height)-1 {
+					t.Fatalf("link %s crossed %s at %v to %v", e.ID, s.ID, b, a)
+				}
 			}
 		}
 	}

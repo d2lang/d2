@@ -583,13 +583,73 @@ func (scan *ovgNearScan) nearCounted(point *geo.Point) (bool, uint64) {
 	return false, units
 }
 
+// A small graph is cheaper to scan directly.
+const gridBoundaryIndexThreshold = 64
+
+// A box that misses a port's column or row cannot block a ray along it.
+// Keep possible blockers in graph order, including containers. A nil slice
+// means the caller must do the full scan, an empty slice rules out all boxes.
+type boundaryLines struct {
+	vertical, horizontal map[float64][]int
+}
+
+func gridBoundaryLines(nodes []*layoutgraph.Node, ports [][]*OVGNode, boxes []ovgSegmentBox, guard *ovgBuildGuard) (boundaryLines, error) {
+	var lines boundaryLines
+	if len(nodes) < gridBoundaryIndexThreshold || !slices.ContainsFunc(nodes, func(n *layoutgraph.Node) bool { return n.GridCell }) {
+		return lines, nil
+	}
+	lines.vertical = make(map[float64][]int)
+	lines.horizontal = make(map[float64][]int)
+	// Bound storage for irregular or highly overlapping diagrams. Build the
+	// index in graph order so the cutoff is independent of map iteration.
+	remaining := 32 * len(nodes)
+	for _, list := range ports {
+		if err := guard.step(); err != nil {
+			return lines, err
+		}
+		for _, port := range list {
+			if err := guard.step(); err != nil {
+				return lines, err
+			}
+			for axis, coord := range [2]float64{port.X, port.Y} {
+				index := lines.vertical
+				if axis == 1 {
+					index = lines.horizontal
+				}
+				if _, ok := index[coord]; ok {
+					continue
+				}
+				if err := guard.stepN(uint64(len(boxes))); err != nil {
+					return lines, err
+				}
+				ids := []int{}
+				for i, box := range boxes {
+					lo, hi := box.left, box.right
+					if axis == 1 {
+						lo, hi = box.top, box.bottom
+					}
+					if !box.never && lo <= coord && coord <= hi {
+						ids = append(ids, i)
+					}
+				}
+				remaining -= len(ids) + 1
+				if remaining < 0 {
+					return lines, nil
+				}
+				index[coord] = ids
+			}
+		}
+	}
+	return lines, nil
+}
+
 // rayBlockedCounted is addPortConnectionNodesAtBoundariesStepped's rectangle
-// scan for the segment p1 (a port of owner) to p2 without the guard: the same
+// scan for the segment p1 (a port of owner) to p2 without the guard: remaining
 // rectangles in order, passesThroughAllowingPorts' port exemption and its
 // per-port steps, the container exception with isDescendantOf's steps, and the
 // first blocking rectangle ends the scan. allowsPort depends only on the
 // direction and the segment, so it is computed once.
-func rayBlockedCounted(owner *layoutgraph.Node, p1, p2 *geo.Point, direction geo.Orientation, rects []*layoutgraph.Node, rectPorts [][]*OVGNode, rectBoxes []ovgSegmentBox) (bool, uint64) {
+func rayBlockedCounted(owner *layoutgraph.Node, p1, p2 *geo.Point, direction geo.Orientation, rects []*layoutgraph.Node, rectPorts [][]*OVGNode, rectBoxes []ovgSegmentBox, candidates []int) (bool, uint64) {
 	allowsPort := false
 	switch direction {
 	case geo.Top:
@@ -602,7 +662,16 @@ func rayBlockedCounted(owner *layoutgraph.Node, p1, p2 *geo.Point, direction geo
 		allowsPort = p1.Y == p2.Y && p1.X < p2.X
 	}
 	var units uint64
-	for k, rectangle := range rects {
+	n := len(rects)
+	if candidates != nil {
+		n = len(candidates)
+	}
+	for i := 0; i < n; i++ {
+		k := i
+		if candidates != nil {
+			k = candidates[i]
+		}
+		rectangle := rects[k]
 		units++
 		if rectangle.IsInvisible {
 			continue
@@ -699,6 +768,10 @@ func (ovg *OVG) addPortConnectionNodesAtBoundaries(g *layoutgraph.Graph, tl, br 
 	rectBoxes := newOVGSegmentBoxes(rects)
 	near := newOVGNearScan(g.Nodes)
 	rays := ovg.boundaryRays(tl, br, rectBoxes)
+	lines, err := gridBoundaryLines(rects, rectPorts, rectBoxes, guard)
+	if err != nil {
+		return err
+	}
 	var seenPorts []*OVGNode
 	// Don't count containers for children obstruction
 	// Pad boundaries with points to allow edges to reach around
@@ -753,7 +826,13 @@ func (ovg *OVG) addPortConnectionNodesAtBoundaries(g *layoutgraph.Graph, tl, br 
 							saved := cached[index][b]
 							blocked, units = saved&1 != 0, saved>>1
 						} else {
-							blocked, units = rayBlockedCounted(node, portNode.Point, boundaryPoint, portDirection, rects, rectPorts, rectBoxes)
+							var ids []int
+							if b < 2 {
+								ids = lines.vertical[portNode.X]
+							} else {
+								ids = lines.horizontal[portNode.Y]
+							}
+							blocked, units = rayBlockedCounted(node, portNode.Point, boundaryPoint, portDirection, rects, rectPorts, rectBoxes, ids)
 
 							if reuse {
 								cached[index][b] = units << 1
