@@ -108,6 +108,14 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 			return err
 		}
 		g.ComputeCellSize()
+		if ok, err := tryGridPanelRoutes(g, edges, guard); err != nil {
+			return err
+		} else if ok {
+			if err := labeling.PlaceNewEdges(ctx, g, edges); err != nil {
+				return err
+			}
+			return guard.finish()
+		}
 
 		// A placed grid reserves its own title band. Give the search
 		// a chance to go around the title before trying a side entry.

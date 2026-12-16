@@ -748,36 +748,46 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard)
 }
 
-// Unequal padding inside adjacent panels shifts the midpoint of a
-// straight connection away from the middle of the reserved gap. Try
-// that exact gap center before sampling fractions along the route.
+// The route midpoint often falls inside one panel. For direct links
+// and short orthogonal detours, try the center of the widest gap crossed
+// by a straight segment. Measure from the source along the whole route.
 func gridGapFraction(edge *layoutgraph.Edge, fromCell, toCell *layoutgraph.Node) float64 {
 	if fromCell == nil || toCell == nil || fromCell.Container != toCell.Container ||
-		fromCell == edge.From && toCell == edge.To || edge.LabelPercentage != 0 || len(edge.Points) != 2 {
+		fromCell == edge.From && toCell == edge.To || edge.LabelPercentage != 0 || edge.IsCurve || len(edge.Points) > 6 {
 		return 0
 	}
-	a, b := edge.Points[0], edge.Points[1]
-	gapCenter := func(start, end, lo, hi, extent float64) float64 {
-		if hi-lo < extent+2*label.PADDING || end == start {
+	var length, widest, at float64
+	gap := func(start, end, lo, hi, extent float64) {
+		if hi-lo <= widest || hi-lo < extent+2*label.PADDING || min(start, end) > lo || max(start, end) < hi {
+			return
+		}
+		widest = hi - lo
+		at = length + math.Abs((lo+hi)/2-start)
+	}
+	for i := 1; i < len(edge.Points); i++ {
+		a, b := edge.Points[i-1], edge.Points[i]
+		first, last := fromCell, toCell
+		switch {
+		case a.Y == b.Y:
+			if a.X > b.X {
+				first, last = last, first
+			}
+			gap(a.X, b.X, first.TopLeft.X+first.Width, last.TopLeft.X, edge.Label.Width)
+			length += math.Abs(a.X - b.X)
+		case a.X == b.X:
+			if a.Y > b.Y {
+				first, last = last, first
+			}
+			gap(a.Y, b.Y, first.TopLeft.Y+first.Height, last.TopLeft.Y, edge.Label.Height)
+			length += math.Abs(a.Y - b.Y)
+		default:
 			return 0
 		}
-		return ((lo+hi)/2 - start) / (end - start)
 	}
-
-	if a.Y == b.Y {
-		left, right := fromCell, toCell
-		if a.X > b.X {
-			left, right = right, left
-		}
-		return gapCenter(a.X, b.X, left.TopLeft.X+left.Width, right.TopLeft.X, edge.Label.Width)
-	} else if a.X == b.X {
-		top, bottom := fromCell, toCell
-		if a.Y > b.Y {
-			top, bottom = bottom, top
-		}
-		return gapCenter(a.Y, b.Y, top.TopLeft.Y+top.Height, bottom.TopLeft.Y, edge.Label.Height)
+	if widest == 0 {
+		return 0
 	}
-	return 0
+	return at / length
 }
 
 func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, placedFakeNodes, sharedSegmentFakeNodes []*layoutgraph.Node, arrowheadNodes map[*layoutgraph.Edge][2]*layoutgraph.Node, alternatives *edgeLabelAlternatives, grid *gridLabelIndex, guard *labelPlacementWorkGuard) (edgeLabelPlacement, error) {
