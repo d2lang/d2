@@ -204,6 +204,8 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		intID := objectIDs[obj]
 		bindings.objectIDs[obj] = intID
 		n := layoutgraph.NewNode(intID, obj.Width, obj.Height)
+		n.GridCell = loadExistingLayout && obj.Parent.IsGridDiagram()
+		n.GridFrame = loadExistingLayout && obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid
 		if obj.Top != nil && obj.Left != nil {
 			top, _ := parseD2IntegerAttribute(obj.ID, "top", obj.Top, -maxResultCoordinate, maxResultCoordinate)
 			left, _ := parseD2IntegerAttribute(obj.ID, "left", obj.Left, -maxResultCoordinate, maxResultCoordinate)
@@ -459,6 +461,14 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 				Height:     float64(height),
 				StaticIcon: icon,
 				Position:   icon.Position,
+			}
+			// Keep the text anchor unchanged and give TALA the margins of
+			// the painted grid caption. Icons already have a combined box.
+			if loadExistingLayout && !hasIcon && (e.Src.ClosestGridDiagram() != nil || e.Dst.ClosestGridDiagram() != nil) {
+				var c d2target.Connection
+				c.Language = e.Language
+				x, y, _, _ := c.LabelFillBounds(0, 0)
+				talaEdge.Label.PadX, talaEdge.Label.PadY = uint8(-x), uint8(-y)
 			}
 			if icon.Position != label.Unset && reversed {
 				talaEdge.Label.Position = icon.Position.Mirrored()

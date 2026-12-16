@@ -463,6 +463,8 @@ export interface Connection extends Text {
   dst: string;
   dstArrow: Arrowhead;
   dstLabel?: Text;
+  /** Place arrowhead labels on the opposite side of the route to avoid a collision. */
+  flipEndpointLabels?: boolean;
   opacity: number /* float64 */;
   strokeDash: number /* float64 */;
   strokeWidth: number /* float64 */;
@@ -648,6 +650,8 @@ export interface Edge {
    */
   dst_arrow: boolean;
   dstArrowhead?: Attributes;
+  /** Place arrowhead labels on the opposite side of the route to avoid a collision. */
+  flipEndpointLabels?: boolean;
   references?: EdgeReference[];
   attributes?: Attributes;
   zIndex: number /* int */;

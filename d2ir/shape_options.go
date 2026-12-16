@@ -26,6 +26,12 @@ func isTypedOptionField(f *Field) bool {
 	if key := d2ast.Keyword(f.Name); key != "shape" && key != "layout" {
 		return false
 	}
+	return isObjectAttribute(f)
+}
+
+// An object attribute can also occur in a class or a variable template.
+// Board and variable names and nested options use their own semantics.
+func isObjectAttribute(f *Field) bool {
 	m := ParentMap(f)
 	if m == nil {
 		return false
@@ -63,7 +69,8 @@ func clearedOptionKey(name d2ast.String) (string, bool) {
 	key := strings.ToLower(name.ScalarString())
 	switch key {
 	case "src", "fit", "position", "side", "marker", "center", "start", "numbered", "mirrored",
-		"orthogonal", "map", "rows", "columns", "gap", "horizontal-gap", "vertical-gap", "flow":
+		"orthogonal", "map", "rows", "columns", "widths", "heights", "padding",
+		"gap", "horizontal-gap", "vertical-gap", "flow":
 		return key, true
 	default:
 		return "", false
@@ -131,6 +138,11 @@ func (m *Map) HasClearedField(name string) bool {
 	}
 	_, ok := m.clearedFields[strings.ToLower(name)]
 	return ok
+}
+
+// ClearedFieldFromGlob distinguishes a default clear from an explicit null.
+func (m *Map) ClearedFieldFromGlob(name string) bool {
+	return m != nil && m.clearedFields[strings.ToLower(name)].fromGlob
 }
 
 func (m *Map) hasClearedFieldAfter(name d2ast.String, order fieldOrder) bool {

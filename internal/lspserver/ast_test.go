@@ -345,6 +345,8 @@ func TestAttributeOptionHover(t *testing.T) {
 		{"layout_hierarchical", "layout: hierarchical {orth¦ogonal: false}", "**layout.orthogonal** (layout option)", "orthogonally"},
 		{"layout_cycle", "ring: {shape: package; layout: cycle {cen¦ter: H}; H; a}", "**layout.center** (layout option)", "direct child"},
 		{"layout_cycle_dotted", "ring.layout: cycle\nring.layout.st¦art: left", "**layout.start** (layout option)", "clockwise"},
+		{"grid_cell_width", "layout: grid\nx.wi¦dth: fit", "**width** (attribute)", "fit"},
+		{"grid_cell_height", "layout: grid\nx.he¦ight: fit", "**height** (attribute)", "fit"},
 		{"layout_grid", "x.layout: grid {fl¦ow: row}", "**layout.flow** (layout option)", "columns"},
 		{"layout_grid_dotted", "x.layout: grid\nx.layout.col¦umns: 2", "**layout.columns** (layout option)", "columns"},
 		{"layout_map", "x.layout: grid {m¦ap: | a b |}", "**layout.map** (layout option)", "spans"},

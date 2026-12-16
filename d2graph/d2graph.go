@@ -424,6 +424,7 @@ type Attributes struct {
 
 	// GridMap holds explicit cell positions by case-folded child IDVal. Its
 	// dimensions are also stored in GridRows and GridColumns.
+	GridSizing  *GridSizing         `json:"gridSizing,omitempty"`
 	GridMap     map[string]GridArea `json:"gridMap,omitempty"`
 	GridRows    *Scalar             `json:"gridRows,omitempty"`
 	GridColumns *Scalar             `json:"gridColumns,omitempty"`
@@ -1844,6 +1845,9 @@ type Edge struct {
 	// Deprecated: use DstArrowhead instead.
 	DstArrow     bool        `json:"dst_arrow"`
 	DstArrowhead *Attributes `json:"dstArrowhead,omitempty"`
+	// FlipEndpointLabels uses the opposite side of the route when the
+	// ordinary endpoint label lane is occupied.
+	FlipEndpointLabels bool `json:"flipEndpointLabels,omitempty"`
 
 	References []EdgeReference `json:"references,omitempty"`
 	Attributes `json:"attributes,omitempty"`

@@ -138,7 +138,27 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # take macOS/amd64 from 49,385,648 to 49,443,632 bytes in paired builds.
 # Cycle placement, routing, text output and editing support take macOS/amd64
 # from 49,443,632 to 49,656,080 bytes in paired builds against cee7911.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49667000}
+# Cycle contact and endpoint label clearance take macOS/amd64 from
+# 49,660,176 to 49,672,640 bytes in paired builds against 76e5cc0.
+# Grid sizing and nested frame fill take macOS/amd64 from 49,672,640
+# to 49,715,040 bytes in paired builds against 05c9667.
+# Grid validation, map editing and route clearance take macOS/amd64
+# from 49,715,040 to 49,760,464 bytes against 8b7cb52.
+# Grid panel alignment, nested labels, port frames and map overrides take
+# macOS/amd64 from 49,760,464 to 49,781,520 bytes against b48c92b.
+# Bounded obstacle indexes let TALA route large linked grids. Paired
+# macOS/amd64 builds measure 49,781,488 on bf0492c and 49,810,272 here.
+# Grid turns and painted label bounds take paired macOS/amd64 builds
+# from 49,814,640 on 8dd5c1f to 49,822,928 bytes.
+# Routing panel links through open gaps and pruning caption obstacles
+# take macOS/amd64 from 49,822,928 on 5980933 to 49,856,000 bytes.
+# Obstacle-aware grid routing takes macOS/amd64 from 49,856,000 on
+# 2fd272f to 49,901,472 bytes with the same version string.
+# Checking the lanes beside spans and their marker and caption clearance
+# takes macOS/amd64 from 49,901,472 on 1d77f97 to 49,922,080 bytes.
+# Shorter panel links, collision retries and stable crossing gaps
+# take macOS/amd64 from 49,922,080 on 3c42085 to 49,938,480 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49945000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -200,7 +220,25 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49667000}
 # 20,465,753 and 20,489,695 bytes.
 # The corresponding cycle archives with libdeflate-gzip 1.26 measure
 # 20,489,676 and 20,579,854 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20588000}
+# The same grid builds with libdeflate-gzip 1.26 take the macOS/amd64
+# archive from 20,586,226 to 20,606,148 bytes.
+# With libdeflate-gzip 1.26 the corresponding grid fixes take the
+# archive from 20,606,396 to 20,627,663 bytes.
+# The paired grid panel builds take the libdeflate-gzip 1.26 archive
+# from 20,627,662 to 20,637,316 bytes.
+# The same TALA grid routing builds take the libdeflate-gzip 1.26
+# archive from 20,636,758 to 20,647,983 bytes.
+# Grid turns and painted labels take the same archive from 20,649,447
+# to 20,653,919 bytes. A second version string measures 20,654,114.
+# The same panel routing builds measure 20,653,919 and 20,666,883
+# bytes with libdeflate-gzip 1.26.
+# The same grid obstacle builds measure 20,666,883 and 20,686,053
+# bytes for the libdeflate-gzip 1.26 archive.
+# The same builds for span clearance measure 20,685,783 and 20,691,306
+# bytes with libdeflate-gzip 1.26.
+# The same builds for grid routing and captions measure 20,691,306
+# and 20,704,218 bytes with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20711000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

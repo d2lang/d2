@@ -22,10 +22,14 @@ var cycleLayoutOptions = []ShapeOption{
 }
 
 var gridInteger = ShapeOptionValues{Type: "integer"}
+var gridTracks = ShapeOptionValues{Type: "grid tracks", Default: "auto"}
 var gridLayoutOptions = []ShapeOption{
 	{Name: "map", Detail: "Place cells by name, repeating names for spans and using _ for empty cells", Values: &ShapeOptionValues{Type: "block"}},
 	{Name: "rows", Detail: "Number of rows", Values: &gridInteger},
 	{Name: "columns", Detail: "Number of columns", Values: &gridInteger},
+	{Name: "widths", Detail: "Size columns automatically, equally, to fit, or by shares such as fit 2 1", Values: &gridTracks},
+	{Name: "heights", Detail: "Size rows automatically, equally, to fit, or by shares such as 1 2", Values: &gridTracks},
+	{Name: "padding", Detail: "Minimum space inside a named grid frame, independent of the gaps", Values: &gridInteger},
 	{Name: "gap", Detail: "Space between cells in both directions", Values: &gridInteger},
 	{Name: "horizontal-gap", Detail: "Space between columns", Values: &gridInteger},
 	{Name: "vertical-gap", Detail: "Space between rows", Values: &gridInteger},

@@ -2,6 +2,7 @@ package d2grid
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strings"
 
@@ -20,47 +21,100 @@ const (
 
 // Layout places the grid and routes connections using straight joins between cells.
 func Layout(ctx context.Context, g *d2graph.Graph) error {
-	fit, err := PlaceCells(ctx, g, RouteEdges)
+	p, err := PlaceCells(ctx, g, nil, CrossLinks{}, RouteEdges)
 	if err != nil {
 		return err
 	}
-	fit(nil)
-	return nil
+	if err := p.Fit(g, nil); err != nil {
+		return err
+	}
+	return p.Fill(ctx, g, g.Root)
 }
 
-// PlaceCells positions the cells and routes their direct edges. After nested
-// diagrams have been restored and their cross-cell edges routed, call the
-// returned function with those edges to size the container around the result.
-func PlaceCells(ctx context.Context, g *d2graph.Graph, router d2graph.RouteEdges) (fit func([]*d2graph.Edge), err error) {
+// Placement retains the measurements of a named grid until its parent
+// assigns the final frame. No layout state is kept on the graph.
+type Placement struct {
+	gd            *gridDiagram
+	direct, cross []*d2graph.Edge
+	router        d2graph.RouteEdges
+	children      map[*d2graph.Object]nestedCell
+}
+
+// PlaceCells positions the cells and routes their direct edges. Call Fit
+// after restoring nested diagrams and routing cross-cell connections.
+func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, links CrossLinks, router d2graph.RouteEdges) (*Placement, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	obj := g.Root
-	gd, err := layoutGrid(g, obj)
+	gd, err := layoutGrid(g, shared, portLayout(ctx))
 	if err != nil {
 		return nil, err
 	}
-
-	var direct []*d2graph.Edge
+	if router == nil {
+		router = RouteEdges
+	}
+	p := &Placement{gd: gd, router: router}
 	for _, e := range g.Edges {
 		if e.Src.Parent == obj && e.Dst.Parent == obj {
-			direct = append(direct, e)
+			p.direct = append(p.direct, e)
 		}
 	}
-	if len(direct) != 0 {
-		if router == nil {
-			router = RouteEdges
+	ctx = gd.withClearance(ctx, p.direct, links)
+	if err := checkExtent(gd.width, gd.height); err != nil {
+		return nil, err
+	}
+	if len(p.direct) != 0 {
+		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
+			return nil, err
 		}
-		if err := gd.routeCells(ctx, g, direct, router); err != nil {
+		if err := checkExtent(gd.width, gd.height); err != nil {
 			return nil, err
 		}
 	}
-	return func(cross []*d2graph.Edge) {
-		// All child diagrams now use this grid's coordinate system. Shift their
-		// routes with their owners when adding container padding or label space.
-		gd.edges = g.Edges
-		if g.RootLevel > 0 {
-			gd.fitRoutes(append(direct, cross...))
-		}
-		gd.fitContainer(g)
-	}, nil
+	return p, nil
+}
+
+func (p *Placement) Fit(g *d2graph.Graph, cross []*d2graph.Edge) error {
+	p.cross = cross
+	gd := p.gd
+	// All child diagrams now use this grid's coordinate system. Shift their
+	// routes with their owners when adding container padding or label space.
+	gd.edges = g.Edges
+	if g.RootLevel > 0 {
+		gd.fitRoutes(append(p.direct, cross...))
+	}
+	gd.fitContainer(g)
+	// Routes, padding, a nonrectangular frame or an explicit minimum
+	// can push an otherwise valid grid past the rendering limit.
+	if g.RootLevel > 0 && g.Root.Box != nil {
+		return checkExtent(g.Root.Width, g.Root.Height)
+	}
+	return nil
+}
+
+func checkExtent(width, height float64) error {
+	if width > maxGridExtent || height > maxGridExtent {
+		return fmt.Errorf("grid exceeds %d pixels. Reduce the track proportions, gaps or cell sizes", maxGridExtent)
+	}
+	return nil
+}
+
+func (gd *gridDiagram) padding(obj *d2graph.Object) (int, int) {
+	if s := obj.GridSizing; s != nil && s.Padding != nil {
+		return *s.Padding, *s.Padding
+	}
+	if obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid {
+		return gd.horizontalGap, gd.verticalGap
+	}
+	x, y := CONTAINER_PADDING, CONTAINER_PADDING
+	if obj.GridGap != nil || obj.HorizontalGap != nil {
+		x = gd.horizontalGap
+	}
+	if obj.GridGap != nil || obj.VerticalGap != nil {
+		y = gd.verticalGap
+	}
+	return x, y
 }
 
 func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
@@ -72,16 +126,8 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 		obj.IconPosition = go2.Pointer(label.InsideTopLeft.String())
 	}
 
+	horizontalPadding, verticalPadding := gd.padding(obj)
 	if obj.Box != nil {
-		// CONTAINER_PADDING is default, but use gap value if set
-		horizontalPadding, verticalPadding := CONTAINER_PADDING, CONTAINER_PADDING
-		if obj.GridGap != nil || obj.HorizontalGap != nil {
-			horizontalPadding = gd.horizontalGap
-		}
-		if obj.GridGap != nil || obj.VerticalGap != nil {
-			verticalPadding = gd.verticalGap
-		}
-
 		contentWidth, contentHeight := gd.width, gd.height
 
 		var labelPosition, iconPosition label.Position
@@ -107,6 +153,9 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 		if obj.HasIcon() {
 			iconPosition.ReserveBorderHalf(&padding, d2target.MAX_ICON_SIZE, d2target.MAX_ICON_SIZE)
 		}
+		// A long heading sets a minimum for the frame. It should not pad
+		// the sides of the cells again when a parent grants more space.
+		var titleWidth, titleHeight float64
 		if labelWidth > 0 {
 			switch labelPosition {
 			case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight,
@@ -115,8 +164,9 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 				label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight,
 				label.BorderTopLeft, label.BorderTopCenter, label.BorderTopRight,
 				label.BorderBottomLeft, label.BorderBottomCenter, label.BorderBottomRight:
-				overflow := labelWidth - contentWidth
-				if overflow > 0 {
+				if overflow := labelWidth - contentWidth; gd.frame != nil {
+					titleWidth = labelWidth
+				} else if overflow > 0 {
 					padding.Left += overflow / 2
 					padding.Right += overflow / 2
 				}
@@ -129,8 +179,9 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 				label.OutsideRightTop, label.OutsideRightMiddle, label.OutsideRightBottom,
 				label.BorderLeftTop, label.BorderLeftMiddle, label.BorderLeftBottom,
 				label.BorderRightTop, label.BorderRightMiddle, label.BorderRightBottom:
-				overflow := labelHeight - contentHeight
-				if overflow > 0 {
+				if overflow := labelHeight - contentHeight; gd.frame != nil {
+					titleHeight = labelHeight
+				} else if overflow > 0 {
 					padding.Top += overflow / 2
 					padding.Bottom += overflow / 2
 				}
@@ -153,6 +204,17 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 			}
 		}
 
+		// Port labels and markers share the frame's existing padding.
+		if gd.frame != nil {
+			m := gd.frame.insets
+			padding.Top = max(padding.Top, m.Top)
+			padding.Bottom = max(padding.Bottom, m.Bottom)
+			padding.Left = max(padding.Left, m.Left)
+			padding.Right = max(padding.Right, m.Right)
+		}
+		if labelPosition == label.InsideTopCenter && labelHeight > 0 {
+			padding.Top = max(padding.Top, labelHeight+gd.titleGap)
+		}
 		padding.Top = math.Max(padding.Top, float64(verticalPadding))
 		padding.Bottom = math.Max(padding.Bottom, float64(verticalPadding))
 		padding.Left = math.Max(padding.Left, float64(horizontalPadding))
@@ -163,7 +225,7 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 
 		totalWidth := padding.Left + contentWidth + padding.Right
 		totalHeight := padding.Top + contentHeight + padding.Bottom
-		obj.SizeToContent(totalWidth, totalHeight, 0, 0)
+		obj.SizeToContent(max(totalWidth, titleWidth), max(totalHeight, titleHeight), 0, 0)
 
 		// compute where the grid should be placed inside shape
 		innerBox := obj.LayoutInnerBox()
@@ -176,6 +238,11 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 		}
 		if innerBox.Height > totalHeight {
 			resizeDy = (innerBox.Height - totalHeight) / 2
+		}
+
+		if gd.frame != nil {
+			gd.frame.innerWidth, gd.frame.innerHeight = innerBox.Width, innerBox.Height
+			gd.frame.extraWidth, gd.frame.extraHeight = 2*resizeDx, 2*resizeDy
 		}
 
 		// move from horizontalPadding,verticalPadding to innerTL.X+padding.Left, innerTL.Y+padding.Top
@@ -192,14 +259,6 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 	}
 
 	if g.RootLevel > 0 {
-		horizontalPadding, verticalPadding := CONTAINER_PADDING, CONTAINER_PADDING
-		if obj.GridGap != nil || obj.HorizontalGap != nil {
-			horizontalPadding = gd.horizontalGap
-		}
-		if obj.GridGap != nil || obj.VerticalGap != nil {
-			verticalPadding = gd.verticalGap
-		}
-
 		// shift the grid from (0, 0)
 		gd.shift(
 			obj.TopLeft.X+float64(horizontalPadding),
@@ -208,13 +267,22 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 	}
 }
 
-func layoutGrid(g *d2graph.Graph, obj *d2graph.Object) (*gridDiagram, error) {
+func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*gridDiagram, error) {
+	obj := g.Root
 	gd, err := newGridDiagram(obj)
 	if err != nil {
 		return nil, err
 	}
 
-	// position labels and icons
+	if g.RootLevel > 0 && obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid {
+		gd.frame = &gridFrame{}
+		if ports != nil && ports.Frame == obj {
+			gd.frame.insets = ports.Insets
+		}
+	}
+
+	// Position labels and icons before checking the outside margins.
+	needsFit := false
 	for _, o := range gd.objects {
 		positionedLabel := false
 		if o.Icon != nil && o.IconPosition == nil {
@@ -240,23 +308,47 @@ func layoutGrid(g *d2graph.Graph, obj *d2graph.Object) (*gridDiagram, error) {
 				o.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
 			}
 		}
+		if o.GridSizing != nil && (o.GridSizing.FitWidth || o.GridSizing.FitHeight) {
+			gd.fitted = true
+		}
+		needsFit = needsFit || gd.fitted || !plainCell(o)
 	}
 
-	// to handle objects with outside labels, we adjust their dimensions before layout and
-	// after layout, we remove the label adjustment and reposition TopLeft if needed
-	placeWithinCells := gd.reserveCellMargins()
+	// In a plain rectangular grid the object already is its slot.
+	placeWithinCells := func() {}
+	if needsFit {
+		placeWithinCells = gd.reserveCellMargins()
+	}
 
-	if gd.mapped != nil {
-		gd.mapped.fit = placeWithinCells
-		gd.mapped.x = gd.mapTracks(gd.columns, gd.horizontalGap, true)
-		gd.mapped.y = gd.mapTracks(gd.rows, gd.verticalGap, false)
-		gd.placeMap()
+	// Apply shared minima after capturing each cell's natural fit dimensions.
+	if len(shared) != 0 {
+		for _, o := range gd.objects {
+			if minimum, ok := shared[o]; ok {
+				o.Width, o.Height = max(o.Width, minimum.width), max(o.Height, minimum.height)
+				if minimum.dx > 0 || minimum.dy > 0 {
+					gd.sharedGaps = shared
+				}
+			}
+		}
+	}
+	if gd.mapped != nil || len(gd.widths) > 0 || len(gd.heights) > 0 {
+		x, width := gd.measureTracks(gd.columns, gd.horizontalGap, true, gd.widths)
+		y, height := gd.measureTracks(gd.rows, gd.verticalGap, false, gd.heights)
+		gd.sharedWidth, gd.sharedHeight = width, height
+		if gd.mapped != nil {
+			gd.mapped.fit, gd.mapped.x, gd.mapped.y = placeWithinCells, x, y
+		}
+		gd.placeTracks(x, y)
 	} else if gd.rows != 0 && gd.columns != 0 {
 		gd.layoutEvenly(g, obj)
 	} else {
+		ports.spaceStaggered(gd)
 		gd.layoutDynamic(g, obj)
 	}
 
+	if err := checkExtent(gd.width, gd.height); err != nil {
+		return nil, err
+	}
 	placeWithinCells()
 
 	return gd, nil
@@ -948,12 +1040,19 @@ func getDistToTarget(layout [][]*d2graph.Object, targetSize float64, horizontalG
 	return totalDelta
 }
 
+type measuredCell struct {
+	margin        geo.Spacing
+	width, height float64
+}
+
 func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
-	type measuredCell struct {
-		margin        geo.Spacing
-		width, height float64
-	}
 	cells := make([]measuredCell, len(gd.objects))
+	if gd.frame != nil {
+		gd.frame.cells = cells
+	}
+	if gd.frame != nil || gd.fitted {
+		gd.slots = make([]slotBounds, len(cells))
+	}
 	for i, o := range gd.objects {
 		margin := o.GetMargin()
 		cells[i] = measuredCell{margin, o.Width, o.Height}
@@ -1029,41 +1128,51 @@ func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
 
 	return func() {
 		for i, o := range gd.objects {
-			cell := cells[i]
-			slotWidth, slotHeight := o.Width, o.Height
-			m := cell.margin
-			dy := m.Top + m.Bottom
-			dx := m.Left + m.Right
-			o.Height -= dy
-			o.Width -= dx
-
-			// less margin may be needed if layout grew the object
-			// compute the new margin after removing the old margin we added
-			margin := o.GetMargin()
-			marginX := margin.Left + margin.Right
-			marginY := margin.Top + margin.Bottom
-			if marginX < dx {
-				// layout grew width and now we need less of a margin (but we subtracted too much)
-				// add back dx and subtract the new amount
-				o.Width += dx - marginX
+			w, h := o.Width, o.Height
+			dx, dy := cells[i].place(o, w, h)
+			if gd.slots != nil {
+				gd.slots[i] = slotBounds{w, h, dx, dy}
 			}
-			if marginY < dy {
-				o.Height += dy - marginY
-			}
-
-			// A track can stretch independently along either axis. Fit constrained
-			// shapes inside it, preserving their measured minimum dimensions.
-			if fitGridAspectRatio(o, cell.width, cell.height) {
-				margin = o.GetMargin()
-				// Center the shape and its outside decorations as a unit.
-				margin.Left += (slotWidth - o.Width - margin.Left - margin.Right) / 2
-				margin.Top += (slotHeight - o.Height - margin.Top - margin.Bottom) / 2
-			}
-			if margin.Left != 0 || margin.Top != 0 {
-				o.MoveWithDescendants(margin.Left, margin.Top)
+			if dx != 0 || dy != 0 {
+				o.MoveWithDescendants(dx, dy)
 			}
 		}
 	}
+}
+
+// place fits a measured shape and its decorations inside the allocated
+// slot. A fitted dimension still participates in measuring the whole track.
+func (cell measuredCell) place(o *d2graph.Object, w, h float64) (float64, float64) {
+	m := cell.margin
+	dx, dy := m.Left+m.Right, m.Top+m.Bottom
+	fitX := o.GridSizing != nil && o.GridSizing.FitWidth
+	fitY := o.GridSizing != nil && o.GridSizing.FitHeight
+	o.Width, o.Height = w-dx, h-dy
+	if fitX {
+		o.Width = cell.width
+	}
+	if fitY {
+		o.Height = cell.height
+	}
+	// An outside label may need less margin after a box grows.
+	margin := o.GetMargin()
+	if !fitX {
+		o.Width += max(0, dx-margin.Left-margin.Right)
+	}
+	if !fitY {
+		o.Height += max(0, dy-margin.Top-margin.Bottom)
+	}
+	aspect := fitGridAspectRatio(o, cell.width, cell.height)
+	if aspect || fitX || fitY {
+		margin = o.GetMargin()
+		if aspect || fitX {
+			margin.Left += (w - o.Width - margin.Left - margin.Right) / 2
+		}
+		if aspect || fitY {
+			margin.Top += (h - o.Height - margin.Top - margin.Bottom) / 2
+		}
+	}
+	return margin.Left, margin.Top
 }
 
 // fitGridAspectRatio leaves the track intact and fits the painted shape inside it.

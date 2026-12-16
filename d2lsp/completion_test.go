@@ -1163,7 +1163,8 @@ func TestLayoutCompletions(t *testing.T) {
 	modes := []string{"auto", "cycle", "grid", "hierarchical", "orthogonal", "sequence"}
 	sequence := []string{"gap", "horizontal-gap", "mirrored", "numbered", "vertical-gap"}
 	numbering := []string{"false", "filled", "inline", "paired", "tinted", "true"}
-	grid := []string{"columns", "flow", "gap", "horizontal-gap", "map", "rows", "vertical-gap"}
+	grid := []string{"columns", "flow", "gap", "heights", "horizontal-gap", "map", "padding", "rows", "vertical-gap", "widths"}
+	rootGrid := []string{"columns", "flow", "gap", "heights", "horizontal-gap", "map", "rows", "vertical-gap", "widths"}
 	for _, tc := range []struct {
 		source string
 		want   []string
@@ -1171,10 +1172,10 @@ func TestLayoutCompletions(t *testing.T) {
 		{"layout: |", modes},
 		{"service.layout: |", modes},
 		{"classes.card: {layout: |}", modes},
-		{"layout: grid { | }", grid},
+		{"layout: grid { | }", rootGrid},
 		{"layout: sequence { | }", sequence},
 		{"layout: sequence\nscenarios: {other: {layout.|}}", sequence},
-		{"layout.|", []string{"center", "columns", "flow", "gap", "horizontal-gap", "map", "mirrored", "numbered", "orthogonal", "rows", "start", "vertical-gap"}},
+		{"layout.|", []string{"center", "columns", "flow", "gap", "heights", "horizontal-gap", "map", "mirrored", "numbered", "orthogonal", "rows", "start", "vertical-gap", "widths"}},
 		{"layout: cycle { | }", []string{"center", "start"}},
 		{"layout: cycle {center: |}", []string{"(child ID)"}},
 		{"ring.layout: cycle\nring.layout.start: |", []string{"auto", "bottom", "left", "right", "top"}},
@@ -1194,6 +1195,30 @@ func TestLayoutCompletions(t *testing.T) {
 		{"layout: hierarchical\nlayout.orthogonal: |", []string{"false", "true"}},
 		{"a.layout: grid {flow: |}", []string{"column", "row"}},
 		{"a.layout: grid\na.layout.flow: |", []string{"column", "row"}},
+		{"*.layout: grid\nrack.x.width: |", []string{"(pixels)", "fit"}},
+		{"site: {*.layout: grid; rack.x.height: |}", []string{"(pixels)", "fit"}},
+		{"classes.tiles.layout: grid\nrack.class: tiles\nrack.x.width: |", []string{"(pixels)", "fit"}},
+		{"classes.tiles.layout: grid\nrack.class: [base; tiles]\nrack.x.height: |", []string{"(pixels)", "fit"}},
+		{"*.layout: grid\nrack.layout: hierarchical\nrack.x.width: |", []string{"(pixels)"}},
+		{"layout: grid {map: | a b |; rows: |}", nil},
+		{"layout: grid {padding: |}", nil},
+		{"classes.tiles.layout: grid\n*.class: tiles\nrack.x.width: |", []string{"(pixels)", "fit"}},
+		{"layout: grid {map: | a b |; |}", []string{"gap", "heights", "horizontal-gap", "vertical-gap", "widths"}},
+		{"rack.layout: grid {map: | a a b c |; |}", []string{"gap", "heights", "horizontal-gap", "padding", "vertical-gap", "widths"}},
+		{"rack.layout: grid {map: | a a b c |}\nrack.layout.widths: |", []string{"1 2 1 1", "auto", "equal", "fit", "fit 2 1 1"}},
+		{"rack.layout: grid {map: | a a b c |}\nrack.layout.heights: |", []string{"auto", "equal", "fit"}},
+		{"layout: grid {columns: 4; widths: |}", []string{"1 2 1 1", "auto", "equal", "fit", "fit 2 1 1"}},
+		{"layout: grid {columns: 4; |}", []string{"columns", "flow", "gap", "heights", "horizontal-gap", "rows", "vertical-gap", "widths"}},
+		{"rack.layout: grid {rows: 1}\nrack.layout.heights: |", []string{"auto", "equal", "fit"}},
+		{"layout: grid {widths: |}", []string{"1 2", "auto", "equal", "fit", "fit 2 1"}},
+		{"a.layout: grid\na.layout.heights: |", []string{"1 2", "auto", "equal", "fit", "fit 2 1"}},
+		{"a.layout: grid {padding: |}", []string{"(nonnegative pixels)"}},
+		{"layout: grid\na.width: |", []string{"(pixels)", "fit"}},
+		{"layout: grid\nlegend.near: top-right\nlegend.width: |", []string{"(pixels)"}},
+		{"a: {layout: grid; p.shape: port; p.height: |}", []string{"(pixels)"}},
+		{"p: {layout: grid; a: {height: |}}", []string{"(pixels)", "fit"}},
+		{"grid-columns: 2\na.height: |", []string{"(pixels)", "fit"}},
+		{"a.width: |", []string{"(pixels)"}},
 		{"layout: grid {map: |}", []string{"(grid map)"}},
 		{"a.layout: grid\na.layout.map: |", []string{"(grid map)"}},
 		{"grid-map: |", []string{"(grid map)"}},
@@ -1213,12 +1238,13 @@ func TestLayoutCompletions(t *testing.T) {
 		{"classes.layout: |", nil},
 		{"classes.layout: {layout: |}", modes},
 		{"layers.layout: {layout: |}", modes},
-		{"layers.layout: {layout: grid { | }}", grid},
+		{"layers.layout: {layout: grid { | }}", rootGrid},
 		{"layers.layout.flow: |", nil},
 	} {
-		before, _, _ := strings.Cut(tc.source, "|")
-		lines := strings.Split(before, "\n")
-		items, err := GetCompletionItems(strings.Replace(tc.source, "|", "", 1), len(lines)-1, len(lines[len(lines)-1]))
+		// A map can contain pipes before the cursor.
+		cursor := strings.LastIndexByte(tc.source, '|')
+		lines := strings.Split(tc.source[:cursor], "\n")
+		items, err := GetCompletionItems(tc.source[:cursor]+tc.source[cursor+1:], len(lines)-1, len(lines[len(lines)-1]))
 		if err != nil {
 			t.Fatal(err)
 		}

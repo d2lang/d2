@@ -1,0 +1,32 @@
+release: Checkout rollout {
+  tag*.width: fit
+  tag*.height: fit
+  layout: grid {
+    widths: fit 2 1
+    heights: equal
+    gap: 8
+    padding: 20
+    map: |
+      Region  Service  Status
+      East    API      tag1
+      West    pay      tag2
+      Europe  Search   tag3
+    |
+  }
+  Status: Deploy status
+  pay: Payments\n5% of traffic
+  tag1: Live
+  tag2: Paused
+  tag3: Queued
+}
+
+# Appearance
+release.style: {fill: "#F6F8FC"; stroke: "#B6C5DE"; font-color: "#1F3755"; stroke-width: 1; border-radius: 12; font-size: 18; bold: true}
+release.*.style: {fill: "#E6ECF7"; stroke: "#F6F8FC"; font-color: "#304968"; stroke-width: 1; border-radius: 6; font-size: 16; bold: true}
+release.Region.style: {fill: "#223955"; font-color: white}
+release.Service.style: {fill: "#223955"; font-color: white}
+release.Status.style: {fill: "#223955"; font-color: white}
+release.tag*.style: {border-radius: 24; font-size: 14}
+release.tag1.style: {fill: "#BCF3E3"; font-color: "#065D50"}
+release.tag2.style: {fill: "#FFDFD7"; font-color: "#932E22"}
+release.tag3.style: {fill: "#DBE3FF"; font-color: "#243F8A"}

@@ -195,6 +195,11 @@ func spaceCrossingGaps(gaps []ConnectionGap, locations []locatedGap, strokeWidth
 		// They need one opening sized for the widest of those strokes.
 		if n := len(unique); n > 0 && g.distance-unique[n-1].distance < 1e-6 {
 			prev := &unique[n-1]
+			// Tiny differences in arc length can put a later duplicate
+			// first after sorting. Keep the first opening in the SVG.
+			if g.index < prev.index {
+				prev.index, g.index = g.index, prev.index
+			}
 			prev.maxRadius = max(prev.maxRadius, g.maxRadius)
 			prev.minRadius = max(prev.minRadius, g.minRadius)
 			gaps[prev.index].Radius = prev.maxRadius

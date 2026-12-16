@@ -47,9 +47,16 @@ func (gd *gridDiagram) barNeighbors() map[cellPair]bool {
 // Reserve simple connections before routing the others. No guessed sizes or
 // searches through the graph are needed once the grid's tracks are known.
 func (gd *gridDiagram) withBarRoutes(ctx context.Context, edges []*d2graph.Edge) context.Context {
+	if paths := gd.barRoutes(edges); len(paths) > 0 {
+		return context.WithValue(ctx, barRoutesKey{}, paths)
+	}
+	return ctx
+}
+
+func (gd *gridDiagram) barRoutes(edges []*d2graph.Edge) map[*d2graph.Edge][2]geo.Point {
 	bars := gd.barNeighbors()
 	if gd.mapped == nil && len(bars) == 0 {
-		return ctx
+		return nil
 	}
 
 	// Parallel and reciprocal connections need separate lanes. Count even
@@ -92,8 +99,5 @@ func (gd *gridDiagram) withBarRoutes(ctx context.Context, edges []*d2graph.Edge)
 		}
 		paths[e] = [2]geo.Point{*path[0], *path[1]}
 	}
-	if len(paths) == 0 {
-		return ctx
-	}
-	return context.WithValue(ctx, barRoutesKey{}, paths)
+	return paths
 }

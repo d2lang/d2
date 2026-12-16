@@ -90,6 +90,29 @@ func TestOutsideIconBoundsFollowShapeType(t *testing.T) {
 	}
 }
 
+func TestConnectionLabelFillBoundsCanvas(t *testing.T) {
+	c := BaseConnection()
+	c.Route = []*geo.Point{{X: 100, Y: 100}, {X: 120, Y: 100}}
+	c.Label, c.LabelPosition = "retry", label.InsideMiddleCenter.String()
+	c.LabelWidth, c.LabelHeight = 40, 16
+	d := Diagram{Shapes: []Shape{{Pos: Point{110, 100}, Width: 1, Height: 1}}}
+	for _, tc := range []struct {
+		fill    string
+		opacity float64
+		tl, br  Point
+	}{
+		{"", 1, Point{90, 92}, Point{130, 108}},
+		{"white", 1, Point{85, 90}, Point{135, 110}},
+		{"white", 0, Point{90, 92}, Point{130, 108}},
+	} {
+		c.Fill, c.Opacity = tc.fill, tc.opacity
+		d.Connections = []Connection{*c}
+		if tl, br := d.BoundingBox(); tl != tc.tl || br != tc.br {
+			t.Errorf("fill %q opacity %v: canvas %v to %v, want %v to %v", tc.fill, tc.opacity, tl, br, tc.tl, tc.br)
+		}
+	}
+}
+
 func TestConnectionIconBounds(t *testing.T) {
 	c := BaseConnection()
 	c.Route = []*geo.Point{{X: 100, Y: 100}, {X: 200, Y: 100}}

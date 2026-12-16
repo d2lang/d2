@@ -21,6 +21,17 @@ func StationaryMarkerBounds(arrow string, port *geo.Point) *geo.Box {
 	return MarkerBounds(port, MarkerRadius(d2target.Arrowhead(arrow), 2, 4))
 }
 
+// MarkerSize uses the renderer's minimum stroke and the extra inset
+// of a hollow diamond when checking the last turn before an arrow.
+func MarkerSize(arrow string, stroke float64) (length, height float64) {
+	head := d2target.Arrowhead(arrow)
+	w, h := head.Dimensions(stroke)
+	if head == d2target.DiamondArrowhead {
+		w += stroke
+	}
+	return w, h
+}
+
 // MarkerRadius includes the painted marker and the renderer's shaft inset.
 func MarkerRadius(arrow d2target.Arrowhead, stroke, inset float64) float64 {
 	w, h := arrow.Dimensions(stroke)

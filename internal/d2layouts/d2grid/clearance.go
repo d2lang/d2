@@ -3,9 +3,11 @@ package d2grid
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -14,25 +16,114 @@ import (
 // A track can grow the gutter before it to fit a caption. The previous
 // occupied cell on the same line distinguishes an empty run from an obstacle.
 type cellSlot struct {
-	track int
-	prev  *d2graph.Object
+	track, last int
+	prev        *d2graph.Object
 }
 
 type gutter struct {
 	crossing int     // direct connections across the gap
 	used     float64 // space already reserved for detours
+
+	// Straight captions can share a lane. A turning link can use
+	// either side of the gap, so keep the two largest contenders.
+	straight, turn, second float64
+	busy                   bool // more than two turns
+}
+
+func (g *gutter) facing(extent int) {
+	if extent > 0 {
+		g.straight = max(g.straight, captionSpace(extent))
+	}
+}
+
+func captionSpace(extent int) float64 {
+	return float64(extent) + 4*label.PADDING
 }
 
 type axisTracks struct {
+	spans   [][]blockedRun
 	slots   map[*d2graph.Object]cellSlot
 	extra   []float64
 	gutters []gutter
 }
 
-// Index the actual rectangles, including sparse maps and grids with only one
-// dimension specified. Staggered or spanning cells need their own routing.
-func indexTracks(cells []*d2graph.Object, horizontal bool) axisTracks {
+func (t axisTracks) overlap(a, b *d2graph.Object) bool {
+	left, right := t.slots[a], t.slots[b]
+	return left.track <= right.last && right.track <= left.last
+}
+
+// Use slot indices rather than inferring tracks from shape bounds. A
+// spanning cell can cover several gutters, and a fitted shape can occupy
+// just part of a track. Only legacy dynamic grids lack fixed slots.
+func (gd *gridDiagram) clearanceTracks(slots map[*d2graph.Object]*slotBounds) (x, y axisTracks) {
+	if gd.rows == 0 || gd.columns == 0 {
+		cells := slices.Clone(gd.objects)
+		return indexTracks(cells, true, slots), indexTracks(cells, false, slots)
+	}
+	rows, cols := gd.rows, gd.columns
+	var order []int
+	if gd.mapped == nil {
+		rows, cols = gd.occupiedDimensions()
+	} else {
+		order = make([]int, len(gd.objects))
+		for i := range order {
+			order[i] = i
+		}
+	}
+	axis := func(n, lines int, horizontal bool) axisTracks {
+		// A span may start above a cell but to its right. Traverse each
+		// axis independently, so the previous cell is always on that side.
+		if order != nil {
+			xsort.SharedFunc(order, func(i, j int) int {
+				a, b := gd.mapped.areas[i], gd.mapped.areas[j]
+				if horizontal {
+					return cmp.Compare(a.Column, b.Column)
+				}
+				return cmp.Compare(a.Row, b.Row)
+			})
+		}
+		tracks := axisTracks{
+			slots:   make(map[*d2graph.Object]cellSlot, len(gd.objects)),
+			extra:   make([]float64, n),
+			gutters: make([]gutter, n+1),
+		}
+		prev := make([]*d2graph.Object, lines)
+		for i := range gd.objects {
+			if order != nil {
+				i = order[i]
+			}
+			o, a := gd.objects[i], gd.area(i)
+			start, span, line, count := a.Column, a.Columns, a.Row, a.Rows
+			if !horizontal {
+				start, span, line, count = line, count, start, span
+			}
+			tracks.slots[o] = cellSlot{start, start + span - 1, prev[line]}
+			if count > 1 && tracks.spans == nil {
+				tracks.spans = make([][]blockedRun, lines+1)
+			}
+			for j := line; j < line+count; j++ {
+				if j > line {
+					tracks.spans[j] = append(tracks.spans[j], blockedRun{start, start + span - 1})
+				}
+				prev[j] = o
+			}
+		}
+		return tracks
+	}
+	return axis(cols, rows, true), axis(rows, cols, false)
+}
+
+// Dynamic grids can be staggered. Only index them when their cells align.
+func indexTracks(cells []*d2graph.Object, horizontal bool, slots map[*d2graph.Object]*slotBounds) axisTracks {
 	bounds := func(o *d2graph.Object) (float64, float64, float64) {
+		if slots != nil {
+			s := slots[o]
+			x, y := o.TopLeft.X-s.insetX, o.TopLeft.Y-s.insetY
+			if horizontal {
+				return x, s.width, y
+			}
+			return y, s.height, x
+		}
 		if horizontal {
 			return o.TopLeft.X, o.Width, o.TopLeft.Y
 		}
@@ -55,7 +146,7 @@ func indexTracks(cells []*d2graph.Object, horizontal bool) axisTracks {
 		} else if x != start || width != size {
 			return axisTracks{}
 		}
-		tracks.slots[o] = cellSlot{len(tracks.extra) - 1, last[line]}
+		tracks.slots[o] = cellSlot{len(tracks.extra) - 1, len(tracks.extra) - 1, last[line]}
 		last[line] = o
 	}
 	tracks.gutters = make([]gutter, len(tracks.extra)+1)
@@ -85,6 +176,135 @@ func (t axisTracks) bypass(line int, thickness, gap float64) float64 {
 
 type clearanceKey struct{}
 
+// Keep a reference to the source slot. A later resize can change the
+// distance from a fitted shape to the edge of its row or column.
+type clearanceLane struct {
+	offset float64
+	slot   *slotBounds
+}
+
+func wireDimensions(e *d2graph.Edge) (left, right, shaft float64) {
+	stroke := e.StrokeWidth()
+	marker := func(head d2target.Arrowhead) float64 {
+		width, _ := head.Dimensions(stroke)
+		if head == d2target.DiamondArrowhead {
+			// Open diamonds are inset by almost another stroke.
+			width += stroke
+		}
+		return width
+	}
+	src, dst := e.Arrowheads()
+	return marker(src), marker(dst), max(4, 2*stroke)
+}
+
+// Keep both markers and a visible shaft between the painted cell borders.
+func minimumLinkGap(e *d2graph.Edge, caption int, centered bool) float64 {
+	left, right, shaft := wireDimensions(e)
+	a, b := e.EndpointStrokeWidths()
+	need := left + right + (a+b)/2 + shaft
+	if caption > 0 {
+		space := captionSpace(caption)
+		if centered {
+			// A centered label must leave room on both sides for the
+			// longer marker. Ordinary horizontal captions sit above.
+			space += 2 * max(left, right)
+		}
+		need = max(need, space)
+	}
+	return math.Ceil(need)
+}
+
+// A link that turns midway between cells has only half a gap for
+// each end. Reserve enough straight wire for the larger marker.
+func minimumTurnGap(e *d2graph.Edge) float64 {
+	left, right, shaft := wireDimensions(e)
+	a, b := e.EndpointStrokeWidths()
+	return math.Ceil(2 * (max(left+a/2, right+b/2) + shaft))
+}
+
+// CrossLinks remembers which panels a connection joins before their
+// contents are extracted. Children holds the resulting local measurements.
+type CrossLinks struct {
+	links      []crossLink
+	Children   map[*d2graph.Graph]*Placement
+	approaches map[*d2graph.Object]float64
+}
+
+// crossLink associates a nested connection with the two cells it crosses.
+// The nested endpoints will be detached by the time we place these cells.
+type crossLink struct {
+	a, b *d2graph.Object
+	edge *d2graph.Edge
+	port bool
+}
+
+func CollectCrossLinks(ctx context.Context, g *d2graph.Graph) CrossLinks {
+	cell := func(o *d2graph.Object) *d2graph.Object {
+		for o != nil && o.Parent != g.Root {
+			o = o.Parent
+		}
+		return o
+	}
+	var links []crossLink
+	if ports := portLayout(ctx); ports != nil && len(ports.links) > 0 {
+		for _, cell := range g.Root.ChildrenArray {
+			links = append(links, ports.links[cell]...)
+		}
+	}
+	for _, e := range g.Edges {
+		if e.IsBranch() || e.Src.Parent == g.Root && e.Dst.Parent == g.Root {
+			continue
+		}
+		a, b := cell(e.Src), cell(e.Dst)
+		if a != nil && b != nil && a != b {
+			links = append(links, crossLink{a: a, b: b, edge: e})
+		}
+	}
+	// Only connections from the same panel converge on the same face.
+	// A chain passing through a row has a neighbor on either side.
+	var approaches map[*d2graph.Object]float64
+	var first map[[2]*d2graph.Object]float64
+	for _, link := range links {
+		if link.port {
+			continue
+		}
+		for _, pair := range [2][2]*d2graph.Object{{link.edge.Src, link.b}, {link.edge.Dst, link.a}} {
+			n := pair[0]
+			if n.Parent == g.Root || !n.Parent.IsGridDiagram() || !n.Parent.HasLabel() {
+				continue
+			}
+			if first == nil {
+				first = make(map[[2]*d2graph.Object]float64)
+			}
+			gap := minimumTurnGap(link.edge) + 2*label.PADDING
+			if prev := first[pair]; prev > 0 {
+				if approaches == nil {
+					approaches = make(map[*d2graph.Object]float64)
+				}
+				approaches[n] = max(approaches[n], prev, gap)
+			} else {
+				first[pair] = gap
+			}
+		}
+	}
+	return CrossLinks{links: links, approaches: approaches}
+}
+
+// A group of links converging directly underneath a heading needs
+// space to turn onto the top face. The panel can still grow and
+// recenter its title, so check the row, not its initial x-coordinate.
+func (p *Placement) ReserveTitleGap(parent CrossLinks) {
+	if len(parent.approaches) == 0 {
+		return
+	}
+	gd := p.gd
+	for _, n := range gd.objects {
+		if gap := parent.approaches[n]; gap > n.TopLeft.Y {
+			gd.titleGap = max(gd.titleGap, gap-n.TopLeft.Y)
+		}
+	}
+}
+
 // Most grids have only short, unlabeled links. Skip indexing them entirely.
 func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 	for _, e := range edges {
@@ -95,65 +315,244 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 		if e.Label.Value != "" {
 			return true
 		}
-		if a.TopLeft.Y == b.TopLeft.Y {
-			if a.TopLeft.X > b.TopLeft.X {
-				a, b = b, a
-			}
-			if b.TopLeft.X-a.TopLeft.X-a.Width > float64(gd.horizontalGap) {
-				return true
-			}
-		} else if a.TopLeft.X == b.TopLeft.X {
-			if a.TopLeft.Y > b.TopLeft.Y {
-				a, b = b, a
-			}
-			if b.TopLeft.Y-a.TopLeft.Y-a.Height > float64(gd.verticalGap) {
-				return true
-			}
+		// A far-away endpoint can be surrounded on all four sides.
+		if gd.rows > 0 && gd.columns > 0 && float64(min(gd.horizontalGap, gd.verticalGap)) < minimumTurnGap(e) {
+			return true
+		}
+		// Facing cells may have different centers when one is a bar.
+		dx := max(b.TopLeft.X-a.TopLeft.X-a.Width, a.TopLeft.X-b.TopLeft.X-b.Width)
+		dy := max(b.TopLeft.Y-a.TopLeft.Y-a.Height, a.TopLeft.Y-b.TopLeft.Y-b.Height)
+		if dx >= 0 && dy >= 0 && (dx > 0 || dy > 0) && min(dx, dy) < minimumTurnGap(e) {
+			return true
+		}
+		if dy < 0 && dx > 0 && (dx > float64(gd.horizontalGap) || dx < minimumLinkGap(e, 0, false)) ||
+			dx < 0 && dy > 0 && (dy > float64(gd.verticalGap) || dy < minimumLinkGap(e, 0, false)) {
+			return true
 		}
 	}
 	return false
 }
 
+func (axis axisTracks) adjacent(a, b *d2graph.Object) (int, bool) {
+	s, t := axis.slots[a], axis.slots[b]
+	if s.track > t.track {
+		s, t = t, s
+	}
+	return t.track, s.last+1 == t.track
+}
+
+// A connector wrapping onto the next row or column uses that gutter.
+// Between diagonal neighbors either gutter can carry a marker, but
+// reserve the caption only along the flow. Prefer an open gap over
+// splitting cells the author deliberately joined.
+func (gd *gridDiagram) spaceDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y axisTracks) {
+	if gd.rows == 0 || gd.columns == 0 {
+		return // no fixed tracks in a staggered grid
+	}
+	if gd.spaceEnclosedDiagonal(a, b, e, x, y) {
+		return
+	}
+	c, cols := x.adjacent(a, b)
+	r, rows := y.adjacent(a, b)
+	w, h := e.LabelDimensions.Width, e.LabelDimensions.Height
+	alongRow := gd.mapped != nil || gd.rowDirected
+	// A long diagonal between flush panels can leave the destination
+	// completely surrounded. Open just its facing gutter for the caption.
+	if !rows && !cols && e.Label.Value != "" && gd.horizontalGap == 0 && gd.verticalGap == 0 {
+		axis, extent := x, w
+		if !alongRow {
+			axis, extent = y, h
+		}
+		i := axis.slots[b].track
+		if axis.slots[a].track > i {
+			i = axis.slots[b].last + 1
+		}
+		if i > 0 && i < len(axis.extra) {
+			axis.reserveTurn(i, 0, min(extent, h), e)
+		}
+		return
+	}
+	if rows && cols {
+		across := alongRow
+		if (gd.horizontalGap == 0) != (gd.verticalGap == 0) {
+			across = gd.verticalGap > 0
+		}
+		if across {
+			w = 0
+		} else {
+			h = 0
+		}
+	}
+	if rows {
+		y.reserveTurn(r, gd.verticalGap, h, e)
+	}
+	if cols {
+		x.reserveTurn(c, gd.horizontalGap, w, e)
+	}
+}
+
+func (t axisTracks) reserveTurn(i, gap, extent int, e *d2graph.Edge) {
+	if e.Label.Value != "" && extent > 0 {
+		g := &t.gutters[i]
+		size := captionSpace(extent)
+		g.busy = g.second > 0
+		g.second = max(g.second, min(size, g.turn))
+		g.turn = max(g.turn, size)
+	} else if gap == 0 {
+		return // touching cells can route around the outside
+	}
+	t.extra[i] = max(t.extra[i], minimumTurnGap(e)-float64(gap))
+}
+
+// A link skipping a panel needs a lane beside the intervening row
+// or column. At the perimeter the router can use the open side.
+func (t axisTracks) skipPanel(a, b *d2graph.Object, gap, extent int, e *d2graph.Edge, horizontal bool) {
+	s, other := t.slots[a], t.slots[b]
+	i := s.track
+	if s.last != i || other.track != i || other.last != i || extent == 0 {
+		return
+	}
+	after := i+1 == len(t.extra) || i > 0 && t.gutters[i].turn > t.gutters[i+1].turn
+	// When both ends are nested, favor the side closest to the local
+	// endpoints. The router can then reach the caption without a U-turn.
+	if e.Src != a && e.Src != b && e.Dst != a && e.Dst != b && e.Src.Box != nil && e.Dst.Box != nil && e.Src.TopLeft != nil && e.Dst.TopLeft != nil {
+		p, q := e.Src.Center(), e.Dst.Center()
+		if horizontal {
+			if p.X+q.X != (a.Width+b.Width)/2 {
+				after = p.X+q.X > (a.Width+b.Width)/2
+			}
+		} else {
+			if p.Y+q.Y != (a.Height+b.Height)/2 {
+				after = p.Y+q.Y > (a.Height+b.Height)/2
+			}
+		}
+	}
+	if after {
+		i++
+	}
+	if i > 0 && i < len(t.extra) {
+		t.reserveTurn(i, gap, extent, e)
+	}
+}
+
+// A tightly packed child grid can leave no path from a service to
+// the outside. Open only the nearest gutter. Prefer the facing side
+// on ties. A free perimeter or existing padding may suffice already.
+func (gd *gridDiagram) reserveExit(x, y axisTracks, cell, peer, n *d2graph.Object, child *Placement, want float64) {
+	if n == cell || !child.CanFill() || n.Box == nil || n.TopLeft == nil || n.Graph == nil || n.Parent == nil || n.Parent.Box == nil || n.Parent != n.Graph.Root {
+		return
+	}
+	// The child still uses local coordinates. The parent may already
+	// have enlarged its frame. Fill distributes any surplus across the
+	// tracks, including space initially used to center a wide title.
+	f := child.gd.frame
+	l, t := n.TopLeft.X-f.extraWidth/2, n.TopLeft.Y-f.extraHeight/2
+	r, b := n.Parent.Width-n.TopLeft.X-n.Width-f.extraWidth/2, n.Parent.Height-n.TopLeft.Y-n.Height-f.extraHeight/2
+	c, q := x.slots[cell], x.slots[peer]
+	row, z := y.slots[cell], y.slots[peer]
+	type exit struct {
+		axis      axisTracks
+		slot, gap int
+		inset     float64
+		facing    bool
+	}
+	var best exit
+	for _, side := range [...]exit{
+		{x, c.track, gd.horizontalGap, l, c.track > q.last},
+		{x, c.last + 1, gd.horizontalGap, r, c.last < q.track},
+		{y, row.track, gd.verticalGap, t, row.track > z.last},
+		{y, row.last + 1, gd.verticalGap, b, row.last < z.track},
+	} {
+		if side.inset < -1 || side.inset >= want/2 {
+			continue
+		}
+		if best.axis.extra == nil || side.inset < best.inset || side.inset == best.inset && side.facing && !best.facing {
+			best = side
+		}
+	}
+	i := best.slot
+	if i > 0 && i < len(best.axis.extra) && best.inset+float64(best.gap) < want/2 {
+		best.axis.extra[i] = max(best.axis.extra[i], want-float64(best.gap)-best.inset)
+	}
+}
+
+// Allow at most two caption lanes per turning gutter. Extra links can
+// reuse them without making the diagram grow in proportion to edge count.
+func (t axisTracks) spaceTurns(gap int) {
+	for i := range t.extra {
+		g := t.gutters[i]
+		if g.turn > 0 {
+			need := g.turn + max(g.second, g.straight)
+			if g.busy && g.straight > 0 {
+				// A straight link must also pass between the two turning lanes.
+				need += 4 * label.PADDING
+			}
+			t.extra[i] = max(t.extra[i], need-float64(gap))
+		}
+	}
+}
+
 // Measure from the unmodified positions. A wider gap benefits every row or
 // column that crosses it. TALA and custom routers use the new positions but
 // keep their own paths. The fallback router also uses the reserved lanes.
-func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge) context.Context {
-	if !gd.needsClearance(edges) {
+func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge, links CrossLinks) context.Context {
+	ports := portLayout(ctx)
+	if gd.sharedGaps == nil && len(links.links) == 0 && (ports == nil || len(ports.tabs) == 0) && !gd.needsClearance(edges) {
 		return ctx
 	}
 	for _, o := range gd.objects {
-		if !plainCell(o) || o.Width <= 0 || o.Height <= 0 {
+		if o.Width <= 0 || o.Height <= 0 {
 			return ctx
 		}
 	}
-	cells := slices.Clone(gd.objects)
-	x, y := indexTracks(cells, true), indexTracks(cells, false)
+	// Index the allocated cells when a smaller fitted object is centered
+	// inside one. Measure the available caption gap between the actual faces.
+	var slots map[*d2graph.Object]*slotBounds
+	if gd.fitted {
+		slots = make(map[*d2graph.Object]*slotBounds, len(gd.objects))
+		for i, o := range gd.objects {
+			slots[o] = &gd.slots[i]
+		}
+	}
+	x, y := gd.clearanceTracks(slots)
 	if x.slots == nil || y.slots == nil {
 		return ctx
 	}
+	if gd.sharedGaps != nil {
+		for _, o := range gd.objects {
+			if minimum, ok := gd.sharedGaps[o]; ok {
+				x.extra[x.slots[o].track] = minimum.dx
+				y.extra[y.slots[o].track] = minimum.dy
+			}
+		}
+	}
+	ports.spaceTabs(gd, x, y)
 	count := make(map[cellPair]int, len(edges))
 	for _, e := range edges {
 		a, b := e.Src, e.Dst
+		if a == b {
+			continue
+		}
 		count[cellPair{a, b}]++
-		if a.TopLeft.Y == b.TopLeft.Y {
+		if y.overlap(a, b) {
 			x.gutters[max(x.slots[a].track, x.slots[b].track)].crossing++
-		} else if a.TopLeft.X == b.TopLeft.X {
+		} else if x.overlap(a, b) {
 			y.gutters[max(y.slots[a].track, y.slots[b].track)].crossing++
 		}
 	}
-	lanes := make(map[*d2graph.Edge]float64)
+	lanes := make(map[*d2graph.Edge]clearanceLane)
 	captions := make(map[*d2graph.Object]float64)
 	for _, e := range edges {
 		a, b := e.Src, e.Dst
-		if count[cellPair{a, b}]+count[cellPair{b, a}] != 1 || e.HasIcon() ||
-			e.SrcArrowhead != nil || e.DstArrowhead != nil || e.SrcEdge != nil || e.DstEdge != nil {
+		if a == b || e.SrcEdge != nil || e.DstEdge != nil {
 			continue
 		}
 		along, across, gutterSize := x, y, gd.verticalGap
 		extent, thickness := e.LabelDimensions.Width, e.LabelDimensions.Height
-		horizontal := a.TopLeft.Y == b.TopLeft.Y
+		horizontal := y.overlap(a, b)
 		if !horizontal {
-			if a.TopLeft.X != b.TopLeft.X {
+			if !x.overlap(a, b) {
+				gd.spaceDiagonal(a, b, e, x, y)
 				continue
 			}
 			along, across, gutterSize = y, x, gd.horizontalGap
@@ -162,29 +561,130 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 		if along.slots[a].track > along.slots[b].track {
 			a, b = b, a
 		}
-		if along.slots[b].prev == a {
-			if e.Label.Value == "" {
-				continue
-			}
-			// Horizontal labels sit above the shaft. A vertical shaft also
-			// needs a visible segment on either side of its centered label.
+		// Reserve room for all facing pairs. Only offer the fallback
+		// router a simple path when the endpoints share a centerline.
+		simple := count[cellPair{a, b}]+count[cellPair{b, a}] == 1 && !e.HasIcon() &&
+			e.SrcArrowhead == nil && e.DstArrowhead == nil && plainCell(a) && plainCell(b) &&
+			across.slots[a].track == across.slots[b].track && across.slots[a].last == across.slots[b].last
+		if along.slots[b].prev == a || along.slots[a].last+1 == along.slots[b].track {
 			gap := b.TopLeft.X - a.TopLeft.X - a.Width
-			need := float64(extent) + 4*label.PADDING
 			if !horizontal {
 				gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
-				need += 4 * label.PADDING
-				captions[a] = float64(e.LabelDimensions.Width)/2 + 2*label.PADDING
 			}
-			if gap >= need {
-				continue
+			// Leave touching cells joined when they have a common
+			// outside edge. Interior cells need a gap for the marker.
+			if e.Label.Value == "" {
+				extent = 0
 			}
-			i := along.slots[b].track
-			along.extra[i] = max(along.extra[i], need-gap)
-			lanes[e] = 0
+			if gap <= 0 && extent == 0 {
+				u, v := across.slots[a], across.slots[b]
+				if gd.rows == 0 || gd.columns == 0 || u.track == v.track && u.last == v.last && (u.track == 0 || u.last+1 == len(across.extra)) {
+					continue
+				}
+			}
+			along.gutters[along.slots[b].track].facing(extent)
+			need := minimumLinkGap(e, extent, !horizontal || !simple)
+			if extent > 0 && !horizontal {
+				captions[a] = max(captions[a], float64(e.LabelDimensions.Width)/2+2*label.PADDING)
+			}
+			if gap < need {
+				i := along.slots[b].track
+				along.extra[i] = max(along.extra[i], need-gap)
+				if simple && extent > 0 {
+					lanes[e] = clearanceLane{}
+				}
+			}
 			continue
 		}
-		lanes[e] = across.bypass(across.slots[a].track, float64(thickness), float64(gutterSize))
+		if !simple || across.slots[a].track != across.slots[a].last {
+			if gd.rows > 0 && gd.columns > 0 {
+				gd.spaceSkippedCells(a, b, e, along, across, horizontal)
+			}
+			continue
+		}
+		offset := across.bypass(across.slots[a].track, float64(thickness), float64(gutterSize))
+		lanes[e] = clearanceLane{offset, slots[e.Src]}
 	}
+	// Route cross-panel links only after restoring both nested graphs.
+	// Reserve clearance now so spans and unrelated rows share the same
+	// boundaries. Skip detached near shapes. Ports already have their own clearances.
+	for _, link := range links.links {
+		a, b, e := link.a, link.b, link.edge
+		if _, ok := x.slots[a]; !ok {
+			continue
+		}
+		if _, ok := x.slots[b]; !ok {
+			continue
+		}
+		if !link.port && gd.rows > 0 && gd.columns > 0 {
+			want := minimumTurnGap(e)
+			gd.reserveExit(x, y, a, b, e.Src, links.Children[e.Src.Graph], want)
+			gd.reserveExit(x, y, b, a, e.Dst, links.Children[e.Dst.Graph], want)
+		}
+		axis, extent := x, e.LabelDimensions.Width
+		horizontal := y.overlap(a, b)
+		if !horizontal {
+			if !x.overlap(a, b) {
+				if !link.port {
+					gd.spaceDiagonal(a, b, e, x, y)
+				}
+				continue
+			}
+			axis, extent = y, e.LabelDimensions.Height
+		}
+		if axis.slots[a].track > axis.slots[b].track {
+			a, b = b, a
+		}
+		i := axis.slots[b].track
+		leaf := !link.port && gd.mapped != nil && (e.Src == a || e.Src == b || e.Dst == a || e.Dst == b)
+		if axis.slots[a].last+1 != i && (axis.slots[b].prev != a || leaf) {
+			if leaf {
+				across := y
+				if !horizontal {
+					across = x
+				}
+				gd.spaceSkippedCells(a, b, e, axis, across, horizontal)
+			} else if e.Label.Value != "" && !link.port {
+				if horizontal {
+					y.skipPanel(a, b, gd.verticalGap, e.LabelDimensions.Height, e, false)
+				} else {
+					x.skipPanel(a, b, gd.horizontalGap, e.LabelDimensions.Width, e, true)
+				}
+			}
+			continue
+		}
+		gap := b.TopLeft.X - a.TopLeft.X - a.Width
+		if !horizontal {
+			gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
+			if e.Label.Value != "" {
+				captions[a] = max(captions[a], float64(e.LabelDimensions.Width)/2+2*label.PADDING)
+			}
+		}
+		// A nested endpoint can turn immediately outside its panel.
+		// Preserve deliberately touching frames without a caption.
+		need := minimumLinkGap(e, extent, !horizontal || link.port)
+		if !link.port {
+			if e.Label.Value == "" {
+				if gap <= 0 {
+					continue
+				}
+				need = minimumTurnGap(e)
+			} else {
+				axis.gutters[i].facing(extent)
+			}
+		}
+		if link.port {
+			left, right := ports.tabs[a], ports.tabs[b]
+			if horizontal {
+				need += math.Ceil(left.Right + right.Left)
+			} else {
+				need += math.Ceil(left.Bottom + right.Top)
+			}
+		}
+		axis.extra[i] = max(axis.extra[i], need-gap)
+	}
+	x.spaceTurns(gd.horizontalGap)
+	y.spaceTurns(gd.verticalGap)
 	// Long captions centered on adjacent vertical links also need enough
 	// horizontal space between their centers.
 	for o, half := range captions {
@@ -194,28 +694,50 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 			x.extra[slot.track] = max(x.extra[slot.track], half+other-gap)
 		}
 	}
-	if len(lanes) == 0 && len(captions) < 2 {
-		return ctx
-	}
 	for _, shifts := range [][]float64{x.extra, y.extra} {
 		for i := 1; i < len(shifts); i++ {
 			shifts[i] += shifts[i-1]
 		}
 	}
-	for _, o := range cells {
-		dx, dy := x.extra[x.slots[o].track], y.extra[y.slots[o].track]
-		if dx != 0 || dy != 0 {
-			o.MoveWithDescendants(dx, dy)
+	dw, dh := x.extra[len(x.extra)-1], y.extra[len(y.extra)-1]
+	if dw > 0 || dh > 0 {
+		if m := gd.mapped; m != nil {
+			// Refit every span across the widened gutters. Loop spacing
+			// later uses these same tracks as its starting point.
+			for i := range m.x {
+				m.x[i].start += x.extra[i]
+				m.x[i].end += x.extra[i]
+			}
+			for i := range m.y {
+				m.y[i].start += y.extra[i]
+				m.y[i].end += y.extra[i]
+			}
+			gd.placeTracks(m.x, m.y)
+			m.fit()
+		} else {
+			for _, o := range gd.objects {
+				dx, dy := x.extra[x.slots[o].track], y.extra[y.slots[o].track]
+				if dx != 0 || dy != 0 {
+					o.MoveWithDescendants(dx, dy)
+				}
+			}
+			gd.width += dw
+			gd.height += dh
 		}
 	}
-	gd.width += x.extra[len(x.extra)-1]
-	gd.height += y.extra[len(y.extra)-1]
+	if len(lanes) == 0 {
+		return ctx
+	}
+	if gd.frame != nil {
+		gd.frame.lanes = lanes
+	}
 	return context.WithValue(ctx, clearanceKey{}, lanes)
 }
 
 // A zero offset is a straight connection with a widened caption gap. Signed
 // offsets place the bend and its caption on the same side of the cell.
-func routeWithClearance(e *d2graph.Edge, offset float64) {
+func routeWithClearance(e *d2graph.Edge, lane clearanceLane) {
+	offset := lane.offset
 	a, b := e.Src.Center(), e.Dst.Center()
 	path := []*geo.Point{a, b}
 	pos := label.InsideMiddleCenter
@@ -225,6 +747,9 @@ func routeWithClearance(e *d2graph.Edge, offset float64) {
 			pos = label.OutsideBottomCenter
 		}
 		if offset != 0 {
+			if lane.slot != nil {
+				offset += math.Copysign(lane.slot.insetY, offset)
+			}
 			y := e.Src.TopLeft.Y + offset
 			if offset > 0 {
 				y += e.Src.Height
@@ -232,6 +757,9 @@ func routeWithClearance(e *d2graph.Edge, offset float64) {
 			path = []*geo.Point{a, geo.NewPoint(a.X, y), geo.NewPoint(b.X, y), b}
 		}
 	} else if offset != 0 {
+		if lane.slot != nil {
+			offset += math.Copysign(lane.slot.insetX, offset)
+		}
 		x := e.Src.TopLeft.X + offset
 		if offset > 0 {
 			x += e.Src.Width
