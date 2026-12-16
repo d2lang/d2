@@ -1156,7 +1156,7 @@ func routeAdditionalEdgesWithResourceLimits(
 	if gridLinks {
 		for _, router := range routers {
 			if router.work == bestWork {
-				if err := router.repairGridRoutes(bestRoutes, newEdges); err != nil {
+				if err := router.repairGridRoutes(ctx, bestRoutes, newEdges); err != nil {
 					if chargeErr := bestWork.finish(); chargeErr != nil {
 						return ovg, chargeErr
 					}

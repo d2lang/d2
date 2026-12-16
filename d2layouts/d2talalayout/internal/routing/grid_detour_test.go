@@ -134,3 +134,35 @@ func TestGridDetourLanes(t *testing.T) {
 		}
 	}
 }
+
+func TestGridDetourAfterWorkersJoin(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	worker, stop := context.WithCancel(ctx)
+	defer stop()
+	g := linkedGridPanels()
+	e := g.Edges[0]
+	ovg, err := buildOVGFromGraph(ctx, g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := newOVGEdgeRouter(worker, Default, ovg, g, nil, g.Edges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.releaseSearchScratch()
+	stop()
+	before := r.work.used
+	route := &Route{GEdge: e, blind: true, OVGNodes: make([]*OVGNode, 4)}
+	selected := map[*layoutgraph.Edge]struct{}{e: {}}
+	if err := r.repairGridRoutes(ctx, []*Route{route}, selected); err != nil {
+		t.Fatal(err)
+	}
+	if route.OVGNodes[0] == nil || r.work.used <= before {
+		t.Fatal("detour must continue charging the selected worker's budget")
+	}
+	cancel()
+	if err := r.repairGridRoutes(ctx, nil, selected); !errors.Is(err, context.Canceled) {
+		t.Fatalf("caller cancellation lost: %v", err)
+	}
+}

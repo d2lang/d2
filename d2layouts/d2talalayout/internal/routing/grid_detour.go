@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"context"
 	"math"
 	"slices"
 
@@ -98,7 +99,12 @@ func gridEndsFit(e *layoutgraph.Edge, points []*geo.Point) bool {
 	return shortcutLength(points[:2]) >= source+1 && shortcutLength(points[len(points)-2:]) >= target+1
 }
 
-func (router *ovgEdgeRouter) repairGridRoutes(routes []*Route, selected map[*layoutgraph.Edge]struct{}) error {
+func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Route, selected map[*layoutgraph.Edge]struct{}) error {
+	// Parallel flavor workers share a temporary context that is canceled
+	// when they join. Continue on the caller's context with the same meter.
+	if err := router.work.bind(ctx); err != nil {
+		return err
+	}
 	for _, r := range routes {
 		if err := router.work.step(); err != nil {
 			return err
