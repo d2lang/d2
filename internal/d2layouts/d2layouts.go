@@ -461,7 +461,9 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 	}
 
 	if grid != nil {
-		grid.Fit(g, extractedEdges)
+		if err := grid.Fit(g, extractedEdges); err != nil {
+			return err
+		}
 		if grid.CanFill() {
 			if parentGrid != nil {
 				if parentGrid.layouts == nil {

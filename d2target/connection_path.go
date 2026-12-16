@@ -55,6 +55,16 @@ func (c *Connection) CenteredJunction(target bool) bool {
 }
 
 func (c *Connection) arrowheadAdjustments(insets [2]float64) (src, dst *geo.Point) {
+	// Both ends of a straight route share the same segment. If their
+	// insets meet or cross, keep a forward tangent for the markers.
+	if len(c.Route) == 2 && (c.SrcArrow != NoArrowhead || c.DstArrow != NoArrowhead) {
+		length := c.Route[0].VectorTo(c.Route[1]).Length()
+		if total := insets[0] + insets[1]; total > 0 && total >= length {
+			scale := length / (2 * total)
+			insets[0] *= scale
+			insets[1] *= scale
+		}
+	}
 	inset := func(start, end *geo.Point, distance float64, tip TraceEndpoint) *geo.Point {
 		v := start.VectorTo(end)
 		if v.Length() == 0 {

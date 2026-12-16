@@ -124,10 +124,24 @@ column or row, separated by spaces. Match any explicit count or map.
 A list fixes the length of that axis, so overflow can only add tracks
 on an axis without a list. For a single count, use `columns` or `rows`.
 
+With six cells and four row heights, use `flow: column` to put **job1** in
+the tall fourth row. Row flow would fill three rows of two cells and
+leave the fourth row empty.
+
+```d2
+layout: grid {
+  flow: column
+  heights: 1 1 1 4
+}
+api1; api2; api3
+job1; job2; job3
+```
+
 Proportions apply to the final sizes, excluding gaps and fitted tracks.
 The grid grows as needed to fit the measured content. A spanning cell
 includes its internal gaps. D2 rounds at track boundaries, so widths or
-heights can differ by a pixel.
+heights can differ by a pixel. A row or column with an explicit hole
+and only spanning cells keeps at least 40 px under automatic sizing.
 
 - Set `width: fit` or `height: fit` on a cell to keep it at its measured
   size and center it on that axis. Use classes or globs such as
@@ -135,11 +149,12 @@ heights can differ by a pixel.
 - A numeric `width` or `height` sets the starting size of a cell or the
   minimum size of a named grid. In `auto`, a column whose cells all have
   a specified width does not take extra space. The same rule applies to rows.
-- `padding` sets a minimum inset inside a named grid, independently of its
-  gaps. Both can be zero. Titles, shape outlines and connections may need
-  more room. The defaults are 40 px between cells and 60 px inside the
-  frame. Setting a gap also sets the inset on that axis unless you supply
-  `padding`. For space outside the whole diagram, use `--pad`.
+- Inside a named grid, the left and right insets follow `horizontal-gap`.
+  The top and bottom insets follow `vertical-gap`. Both gaps default to
+  40 px. Set `padding` to override all four insets, even when the value is
+  zero. D2 can widen a gap to fit an arrow or caption. Titles and shape
+  outlines can also increase the minimum padding.
+  For space outside the whole diagram, use `--pad`.
 
 [Explore grid examples](examples/grid-sizing/) including a shared logging
 service, a retrieval pipeline, a packet header and a rollout table.

@@ -17,6 +17,12 @@ func (h *host) isCycleBody() bool {
 	return h != nil && h.body != nil && len(h.sides) == 0 && (h.node.IsCycle() || h.node.Parent.IsCycle())
 }
 
+// A grid on the rim without ports is its own frame. A port bank
+// instead needs space between the contents and the outer boundary.
+func (h *host) cycleGrid() bool {
+	return h != nil && len(h.sides) == 0 && h.node.Parent.IsCycle() && h.node.Layout != nil && h.node.Layout.Value == d2target.LayoutGrid
+}
+
 // A lone, uncaptioned socket needs no separate header or bank of slots.
 // Keep a rim node (or a caller facing it) at its measured leaf size.
 func (h *host) singleSocket() bool {

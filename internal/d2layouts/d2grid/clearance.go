@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -15,8 +16,8 @@ import (
 // A track can grow the gutter before it to fit a caption. The previous
 // occupied cell on the same line distinguishes an empty run from an obstacle.
 type cellSlot struct {
-	track int
-	prev  *d2graph.Object
+	track, last int
+	prev        *d2graph.Object
 }
 
 type gutter struct {
@@ -30,8 +31,67 @@ type axisTracks struct {
 	gutters []gutter
 }
 
-// Index the actual rectangles, including sparse maps and grids with only one
-// dimension specified. Staggered or spanning cells need their own routing.
+func (t axisTracks) overlap(a, b *d2graph.Object) bool {
+	left, right := t.slots[a], t.slots[b]
+	return left.track <= right.last && right.track <= left.last
+}
+
+// Use slot indices rather than inferring tracks from shape bounds. A
+// spanning cell can cover several gutters, and a fitted shape can occupy
+// just part of a track. Only legacy dynamic grids lack fixed slots.
+func (gd *gridDiagram) clearanceTracks(slots map[*d2graph.Object]*slotBounds) (x, y axisTracks) {
+	if gd.rows == 0 || gd.columns == 0 {
+		cells := slices.Clone(gd.objects)
+		return indexTracks(cells, true, slots), indexTracks(cells, false, slots)
+	}
+	rows, cols := gd.rows, gd.columns
+	var order []int
+	if gd.mapped == nil {
+		rows, cols = gd.occupiedDimensions()
+	} else {
+		order = make([]int, len(gd.objects))
+		for i := range order {
+			order[i] = i
+		}
+	}
+	axis := func(n, lines int, horizontal bool) axisTracks {
+		// A span may start above a cell but to its right. Traverse each
+		// axis independently, so the previous cell is always on that side.
+		if order != nil {
+			xsort.SharedFunc(order, func(i, j int) int {
+				a, b := gd.mapped.areas[i], gd.mapped.areas[j]
+				if horizontal {
+					return cmp.Compare(a.Column, b.Column)
+				}
+				return cmp.Compare(a.Row, b.Row)
+			})
+		}
+		tracks := axisTracks{
+			slots:   make(map[*d2graph.Object]cellSlot, len(gd.objects)),
+			extra:   make([]float64, n),
+			gutters: make([]gutter, n+1),
+		}
+		prev := make([]*d2graph.Object, lines)
+		for i := range gd.objects {
+			if order != nil {
+				i = order[i]
+			}
+			o, a := gd.objects[i], gd.area(i)
+			start, span, line, count := a.Column, a.Columns, a.Row, a.Rows
+			if !horizontal {
+				start, span, line, count = line, count, start, span
+			}
+			tracks.slots[o] = cellSlot{start, start + span - 1, prev[line]}
+			for j := line; j < line+count; j++ {
+				prev[j] = o
+			}
+		}
+		return tracks
+	}
+	return axis(cols, rows, true), axis(rows, cols, false)
+}
+
+// Dynamic grids can be staggered. Only index them when their cells align.
 func indexTracks(cells []*d2graph.Object, horizontal bool, slots map[*d2graph.Object]*slotBounds) axisTracks {
 	bounds := func(o *d2graph.Object) (float64, float64, float64) {
 		if slots != nil {
@@ -64,7 +124,7 @@ func indexTracks(cells []*d2graph.Object, horizontal bool, slots map[*d2graph.Ob
 		} else if x != start || width != size {
 			return axisTracks{}
 		}
-		tracks.slots[o] = cellSlot{len(tracks.extra) - 1, last[line]}
+		tracks.slots[o] = cellSlot{len(tracks.extra) - 1, len(tracks.extra) - 1, last[line]}
 		last[line] = o
 	}
 	tracks.gutters = make([]gutter, len(tracks.extra)+1)
@@ -101,6 +161,33 @@ type clearanceLane struct {
 	slot   *slotBounds
 }
 
+// Keep both markers and a visible shaft between the painted cell borders.
+func minimumLinkGap(e *d2graph.Edge, caption int, centered bool) float64 {
+	stroke := e.StrokeWidth()
+	marker := func(head d2target.Arrowhead) float64 {
+		width, _ := head.Dimensions(stroke)
+		if head == d2target.DiamondArrowhead {
+			// Open diamonds are inset by almost another stroke.
+			width += stroke
+		}
+		return width
+	}
+	src, dst := e.Arrowheads()
+	left, right := marker(src), marker(dst)
+	a, b := e.EndpointStrokeWidths()
+	need := left + right + (a+b)/2 + max(4, 2*stroke)
+	if caption > 0 {
+		padding := float64(4 * label.PADDING)
+		if centered {
+			// A centered label must leave room on both sides for the
+			// longer marker. Ordinary horizontal captions sit above.
+			padding += 2 * max(left, right)
+		}
+		need = max(need, float64(caption)+padding)
+	}
+	return math.Ceil(need)
+}
+
 // Most grids have only short, unlabeled links. Skip indexing them entirely.
 func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 	for _, e := range edges {
@@ -111,20 +198,12 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 		if e.Label.Value != "" {
 			return true
 		}
-		if a.TopLeft.Y+a.Height/2 == b.TopLeft.Y+b.Height/2 {
-			if a.TopLeft.X > b.TopLeft.X {
-				a, b = b, a
-			}
-			if b.TopLeft.X-a.TopLeft.X-a.Width > float64(gd.horizontalGap) {
-				return true
-			}
-		} else if a.TopLeft.X+a.Width/2 == b.TopLeft.X+b.Width/2 {
-			if a.TopLeft.Y > b.TopLeft.Y {
-				a, b = b, a
-			}
-			if b.TopLeft.Y-a.TopLeft.Y-a.Height > float64(gd.verticalGap) {
-				return true
-			}
+		// Facing cells may have different centers when one is a bar.
+		dx := max(b.TopLeft.X-a.TopLeft.X-a.Width, a.TopLeft.X-b.TopLeft.X-b.Width)
+		dy := max(b.TopLeft.Y-a.TopLeft.Y-a.Height, a.TopLeft.Y-b.TopLeft.Y-b.Height)
+		if dy < 0 && dx > 0 && (dx > float64(gd.horizontalGap) || dx < minimumLinkGap(e, 0, false)) ||
+			dx < 0 && dy > 0 && (dy > float64(gd.verticalGap) || dy < minimumLinkGap(e, 0, false)) {
+			return true
 		}
 	}
 	return false
@@ -138,7 +217,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 		return ctx
 	}
 	for _, o := range gd.objects {
-		if !plainCell(o) || o.Width <= 0 || o.Height <= 0 {
+		if o.Width <= 0 || o.Height <= 0 {
 			return ctx
 		}
 	}
@@ -151,18 +230,20 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 			slots[o] = &gd.slots[i]
 		}
 	}
-	cells := slices.Clone(gd.objects)
-	x, y := indexTracks(cells, true, slots), indexTracks(cells, false, slots)
+	x, y := gd.clearanceTracks(slots)
 	if x.slots == nil || y.slots == nil {
 		return ctx
 	}
 	count := make(map[cellPair]int, len(edges))
 	for _, e := range edges {
 		a, b := e.Src, e.Dst
+		if a == b {
+			continue
+		}
 		count[cellPair{a, b}]++
-		if y.slots[a].track == y.slots[b].track {
+		if y.overlap(a, b) {
 			x.gutters[max(x.slots[a].track, x.slots[b].track)].crossing++
-		} else if x.slots[a].track == x.slots[b].track {
+		} else if x.overlap(a, b) {
 			y.gutters[max(y.slots[a].track, y.slots[b].track)].crossing++
 		}
 	}
@@ -170,15 +251,14 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 	captions := make(map[*d2graph.Object]float64)
 	for _, e := range edges {
 		a, b := e.Src, e.Dst
-		if a == b || count[cellPair{a, b}]+count[cellPair{b, a}] != 1 || e.HasIcon() ||
-			e.SrcArrowhead != nil || e.DstArrowhead != nil || e.SrcEdge != nil || e.DstEdge != nil {
+		if a == b || e.SrcEdge != nil || e.DstEdge != nil {
 			continue
 		}
 		along, across, gutterSize := x, y, gd.verticalGap
 		extent, thickness := e.LabelDimensions.Width, e.LabelDimensions.Height
-		horizontal := y.slots[a].track == y.slots[b].track
+		horizontal := y.overlap(a, b)
 		if !horizontal {
-			if x.slots[a].track != x.slots[b].track {
+			if !x.overlap(a, b) {
 				continue
 			}
 			along, across, gutterSize = y, x, gd.horizontalGap
@@ -187,25 +267,37 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 		if along.slots[a].track > along.slots[b].track {
 			a, b = b, a
 		}
-		if along.slots[b].prev == a {
-			if e.Label.Value == "" {
-				continue
-			}
-			// Horizontal labels sit above the shaft. A vertical shaft also
-			// needs a visible segment on either side of its centered label.
+		// Reserve room for all facing pairs. Only offer the fallback
+		// router a simple path when the endpoints share a centerline.
+		simple := count[cellPair{a, b}]+count[cellPair{b, a}] == 1 && !e.HasIcon() &&
+			e.SrcArrowhead == nil && e.DstArrowhead == nil && plainCell(a) && plainCell(b) &&
+			across.slots[a].track == across.slots[b].track && across.slots[a].last == across.slots[b].last
+		if along.slots[b].prev == a || along.slots[a].last+1 == along.slots[b].track {
 			gap := b.TopLeft.X - a.TopLeft.X - a.Width
-			need := float64(extent) + 4*label.PADDING
 			if !horizontal {
 				gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
-				need += 4 * label.PADDING
-				captions[a] = float64(e.LabelDimensions.Width)/2 + 2*label.PADDING
 			}
-			if gap >= need {
+			// Touching faces deliberately use an outside detour.
+			if e.Label.Value == "" {
+				extent = 0
+			}
+			if gap <= 0 && extent == 0 {
 				continue
 			}
-			i := along.slots[b].track
-			along.extra[i] = max(along.extra[i], need-gap)
-			lanes[e] = clearanceLane{}
+			need := minimumLinkGap(e, extent, !horizontal || !simple)
+			if extent > 0 && !horizontal {
+				captions[a] = max(captions[a], float64(e.LabelDimensions.Width)/2+2*label.PADDING)
+			}
+			if gap < need {
+				i := along.slots[b].track
+				along.extra[i] = max(along.extra[i], need-gap)
+				if simple && extent > 0 {
+					lanes[e] = clearanceLane{}
+				}
+			}
+			continue
+		}
+		if !simple || across.slots[a].track != across.slots[a].last {
 			continue
 		}
 		offset := across.bypass(across.slots[a].track, float64(thickness), float64(gutterSize))
@@ -220,22 +312,40 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 			x.extra[slot.track] = max(x.extra[slot.track], half+other-gap)
 		}
 	}
-	if len(lanes) == 0 && len(captions) < 2 {
-		return ctx
-	}
 	for _, shifts := range [][]float64{x.extra, y.extra} {
 		for i := 1; i < len(shifts); i++ {
 			shifts[i] += shifts[i-1]
 		}
 	}
-	for _, o := range cells {
-		dx, dy := x.extra[x.slots[o].track], y.extra[y.slots[o].track]
-		if dx != 0 || dy != 0 {
-			o.MoveWithDescendants(dx, dy)
+	dw, dh := x.extra[len(x.extra)-1], y.extra[len(y.extra)-1]
+	if dw > 0 || dh > 0 {
+		if m := gd.mapped; m != nil {
+			// Refit every span across the widened gutters. Loop spacing
+			// later uses these same tracks as its starting point.
+			for i := range m.x {
+				m.x[i].start += x.extra[i]
+				m.x[i].end += x.extra[i]
+			}
+			for i := range m.y {
+				m.y[i].start += y.extra[i]
+				m.y[i].end += y.extra[i]
+			}
+			gd.placeTracks(m.x, m.y)
+			m.fit()
+		} else {
+			for _, o := range gd.objects {
+				dx, dy := x.extra[x.slots[o].track], y.extra[y.slots[o].track]
+				if dx != 0 || dy != 0 {
+					o.MoveWithDescendants(dx, dy)
+				}
+			}
+			gd.width += dw
+			gd.height += dh
 		}
 	}
-	gd.width += x.extra[len(x.extra)-1]
-	gd.height += y.extra[len(y.extra)-1]
+	if len(lanes) == 0 {
+		return ctx
+	}
 	if gd.frame != nil {
 		gd.frame.lanes = lanes
 	}

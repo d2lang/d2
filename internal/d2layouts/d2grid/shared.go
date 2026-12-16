@@ -62,6 +62,8 @@ func ShareTracks(g *d2graph.Graph) SharedTracks {
 		line.gap, line.padding = DEFAULT_GAP, CONTAINER_PADDING
 		if gap != nil {
 			line.gap, _ = strconv.Atoi(gap.Value)
+		}
+		if gap != nil || p.Layout != nil && p.Layout.Value == d2target.LayoutGrid {
 			line.padding = line.gap
 		}
 		if s := p.GridSizing; s != nil {
