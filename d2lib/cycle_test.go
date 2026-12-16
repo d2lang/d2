@@ -630,6 +630,16 @@ func TestCycleExamples(t *testing.T) {
 			junctions := 0
 			if name == "distribution" {
 				junctions = 1
+				host := continuityWire(t, d, "edge.IAD", "edge.FRA")
+				tap := continuityWire(t, d, host.ID, "Audit")
+				audit := shapeByID(t, d, tap.Dst)
+				from, to := tap.ArrowheadAdjustmentsForWidths(0, audit.StrokeWidth)
+				cmds := slices.Collect(tap.PathCommands(from, to))
+				if len(cmds) != 2 || cmds[1].Kind != 'L' || cmds[0].End.Y != cmds[1].End.Y {
+					t.Fatalf("expected one horizontal segment to Audit, got %s", geo.Points(tap.Route).ToString())
+				}
+				verifyBranchContact(t, d, host.ID, &cmds[0].End, 0, .1)
+				checkTriangle(t, audit, cmds[1].End, cmds[0].End, tap.StrokeWidth)
 			}
 			checkBranchSVG(t, d, junctions)
 		})

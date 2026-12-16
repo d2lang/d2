@@ -229,6 +229,34 @@ func (w *branchWire) project(point geo.Point) float64 {
 	return best
 }
 
+// The closest point on a curve need not line up with the opposite
+// endpoint. Also try the nearest intersection along a cardinal normal.
+// Return a distance on the painted path so the junction moves with it.
+func (w *branchWire) alignedProjection(point geo.Point) float64 {
+	best, distance := 0., math.Inf(1)
+	for i, b := range w.path.Points[1:] {
+		a := w.path.Points[i]
+		dx, dy := b.X-a.X, b.Y-a.Y
+		if dx == 0 || dy == 0 {
+			continue // project already handles axis-aligned runs
+		}
+		// Intersect along the same dominant axis used to choose the tap's faces.
+		x, y := point.X-a.X, point.Y-a.Y
+		if math.Abs(dy) > math.Abs(dx) {
+			dx, dy, x, y = dy, dx, y, x
+		}
+		t := x / dx
+		if t < 0 || t > 1 {
+			continue
+		}
+		if d := math.Abs(y - t*dy); d < distance {
+			distance = d
+			best = w.path.Distances[i] + t*(w.path.Distances[i+1]-w.path.Distances[i])
+		}
+	}
+	return best
+}
+
 // Keep a projection on the usable part of a wire when its peer lies
 // beyond either end. Reserve space for the marker and the approach.
 func (w *branchWire) approach(p geo.Point) float64 {
@@ -263,6 +291,8 @@ func (end *branchEnd) distances(peer *branchEnd, guide *geo.Point) []float64 {
 		other := peer.wire
 		distances = append(distances, w.project(other.path.PointAt(peer.preferred)),
 			w.approach(peer.center()), w.project(other.path.PointAt(other.approach(end.center()))))
+	} else if d := w.alignedProjection(peer.center()); d > 0 {
+		distances = append(distances, d)
 	}
 	// Bound the number of pairs considered even on very long routes.
 	for i := 1; i < 24; i++ {
