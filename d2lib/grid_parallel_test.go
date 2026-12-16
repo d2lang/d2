@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -46,52 +48,7 @@ a <-> b
 a <-> b`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d, g := compileSizedGrid(t, tc.src)
-			var ports []*geo.Point
-			var captions []*geo.Box
-			for i, c := range d.Connections {
-				if len(c.Route) != 2 {
-					t.Fatalf("connection %d did not use the open face: %v", i, c.Route)
-				}
-				a, b := c.Route[0], c.Route[1]
-				if a.X != b.X && a.Y != b.Y {
-					t.Errorf("connection %d is diagonal", i)
-				}
-				for _, p := range c.Route {
-					for _, q := range ports {
-						if math.Hypot(p.X-q.X, p.Y-q.Y) < 14 {
-							t.Errorf("crowded attachment points %v and %v", p, q)
-						}
-					}
-					ports = append(ports, p)
-				}
-				if c.Label == "" {
-					continue
-				}
-				p := c.GetLabelTopLeft()
-				x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
-				box := geo.NewBox(geo.NewPoint(x, y), w, h)
-				for _, o := range g.Objects {
-					if box.Overlaps(*o.Box) {
-						t.Errorf("%q covers %s", c.Label, o.ID)
-					}
-				}
-				for _, prior := range captions {
-					if box.Overlaps(*prior) {
-						t.Errorf("%q covers another caption", c.Label)
-					}
-				}
-				for j, other := range d.Connections {
-					if j == i || len(other.Route) != 2 {
-						continue
-					}
-					u, v := other.Route[0], other.Route[1]
-					if min(u.X, v.X) < p.X+float64(c.LabelWidth) && max(u.X, v.X) > p.X && min(u.Y, v.Y) < p.Y+float64(c.LabelHeight) && max(u.Y, v.Y) > p.Y {
-						t.Errorf("%q covers connection %d", c.Label, j)
-					}
-				}
-				captions = append(captions, box)
-			}
+			checkParallelGrid(t, tc.src, 2)
 		})
 	}
 }
@@ -108,5 +65,239 @@ b -> a: status`
 		if before.Width != after.Width || before.Height != after.Height {
 			t.Errorf("unrelated link resized %q", id)
 		}
+	}
+}
+
+func TestGridParallelTurns(t *testing.T) {
+	for _, tc := range []struct{ name, grid string }{
+		{"around cache", "orders cache bank"},
+		{"vertical", "orders\ncache\nbank"},
+		{"interior", "web jobs api\norders cache bank\ncli agent db"},
+		{"diagonal", "web jobs cache\nui orders api\ncli agent bank"},
+		{"long diagonal", "web orders cli\njobs ui agent\ncache api bank"},
+		{"reverse", "bank jobs web\ncache orders ui\ncli agent db"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkParallelGrid(t, `layout: grid {gap: 8; map: |
+`+tc.grid+`
+|}
+orders: Orders
+bank: Payments
+orders -> bank: authorize
+bank -> orders: order ID
+orders -> bank: capture
+bank -> orders: receipt`, 4)
+		})
+	}
+}
+
+func checkParallelGrid(t *testing.T, src string, points int) {
+	t.Helper()
+	d, g := compileSizedGrid(t, src)
+	checkGridRoutes(t, g)
+	var ports []*geo.Point
+	checkTurnClearance(t, d, g)
+	for i, c := range d.Connections {
+		if len(c.Route) != points {
+			t.Fatalf("connection %d expected %d points: %v", i, points, c.Route)
+		}
+		for k, q := range c.Route[1:] {
+			p := c.Route[k]
+			if p.X != q.X && p.Y != q.Y {
+				t.Errorf("connection %d has a diagonal segment %v to %v", i, p, q)
+			}
+			s := geo.Segment{Start: p, End: q}
+			for _, other := range d.Connections[:i] {
+				for j, z := range other.Route[1:] {
+					if s.Intersects(geo.Segment{Start: other.Route[j], End: z}) {
+						t.Errorf("connection %d crosses %s", i, other.ID)
+					}
+				}
+			}
+		}
+		for _, p := range []*geo.Point{c.Route[0], c.Route[len(c.Route)-1]} {
+			for _, q := range ports {
+				if math.Hypot(p.X-q.X, p.Y-q.Y) < 14 {
+					t.Errorf("crowded attachment points %v and %v", p, q)
+				}
+			}
+			ports = append(ports, p)
+		}
+		if c.Label == "" {
+			continue
+		}
+		p := c.GetLabelTopLeft()
+		text := geo.NewBox(p, float64(c.LabelWidth), float64(c.LabelHeight))
+		for j, other := range d.Connections {
+			if j == i {
+				continue
+			}
+			for k, q := range other.Route[1:] {
+				if text.Intersects(geo.Segment{Start: other.Route[k], End: q}, 0) {
+					t.Errorf("%q covers connection %d", c.Label, j)
+				}
+			}
+		}
+	}
+}
+
+func TestGridCrowdedTurns(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"narrow bars", `layout: grid {gap: 4; map: |
+j j j j j
+f i h g b
+f e d c b
+a a a a a
+|}
+c -> e: request new access token`},
+		{"loop beside a bar", `layout: grid {gap: 8; map: |
+k j i b
+h g f b
+e d c b
+a a a a
+|}
+i -> f: acknowledge payment
+f -> f: retry`},
+		{"crossing messages", `layout: grid {gap: 4; map: |
+k h e a
+j g d a
+i f c a
+b b b a
+|}
+a: Store
+b: Action handler
+c: API
+d: Logs
+e: Queue
+f: SQL
+g: Inbox
+h: Oregon
+i: Logs
+j: Reports
+k: Logs
+b <-> d: sync
+d -> b: sync
+f -> g: retry
+g <-> d: record account activity
+e <- f: fetch slots
+f -> e: acknowledge payment`},
+		{"side entrance", `layout: grid {gap: 4; map: |
+a a a a a
+b c d e f
+b g h i f
+b j k l f
+m m m m m
+|}
+g <- i: retry
+i -> g: sync
+j -> f: request new access token`},
+		{"two closed sides", `layout: grid {gap: 0; map: |
+a b c d
+e b f d
+g g g d
+|}
+a: API
+b: Inbox
+c: Action handler
+d: Store
+e: Store
+f: Action handler
+g: Logs
+e -> f: return results`},
+		{"competing turn", `layout: grid {gap: 0; map: |
+a a a a a
+f e d c b
+f i h g b
+j j j j j
+|}
+g <-> f: deliver invoices
+c <-> i: poll for changes
+i -> c: sync`},
+		{"three directions", `layout: grid {gap: 0; map: |
+a a a a
+b c d e
+b f g e
+b h i e
+|}
+f <- b: request
+i <-> d: acknowledge payment
+a <-> f: acknowledge payment`},
+		{"enclosed", `layout: grid {gap: 0; map: |
+a a a a
+b c d e
+b f g e
+b h i e
+|}
+f -> e: acknowledge payment
+e -> f: request`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkTurnClearance(t, d, g)
+		})
+	}
+}
+
+func checkTurnClearance(t *testing.T, d *d2target.Diagram, g *d2graph.Graph) {
+	t.Helper()
+	var boxes []*geo.Box
+	for _, c := range d.Connections {
+		for j, q := range c.Route[1:] {
+			s := geo.Segment{Start: c.Route[j], End: q}
+			for _, o := range g.Objects {
+				if o.AbsID() != c.Src && o.AbsID() != c.Dst && o.Intersects(s, -1) {
+					t.Errorf("%q crosses %s", c.Label, o.ID)
+				}
+			}
+		}
+		if c.Label == "" {
+			continue
+		}
+		p := c.GetLabelTopLeft()
+		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+		box := geo.NewBox(geo.NewPoint(x, y), w, h)
+		for _, o := range g.Objects {
+			if box.Overlaps(*o.Box) {
+				t.Errorf("%q covers %s", c.Label, o.ID)
+			}
+		}
+		for _, b := range boxes {
+			if box.Overlaps(*b) {
+				t.Errorf("%q covers another caption", c.Label)
+			}
+		}
+		boxes = append(boxes, box)
+	}
+}
+
+func TestGridOpeningFlushCells(t *testing.T) {
+	const pair = `layout: grid {map: |
+a b c
+d e f
+|;gap: 0}
+a -> b
+d -> f: `
+	const rest = "\nf -> d: ok\nd -> f: ack"
+	for _, tc := range []struct {
+		caption string
+		flush   bool
+	}{{"ok", true}, {"order ID", false}} {
+		t.Run(tc.caption, func(t *testing.T) {
+			d, g := compileSizedGrid(t, pair+tc.caption+rest)
+			a, b := shapeByID(t, d, "a"), shapeByID(t, d, "b")
+			gap := float64(b.Pos.X - a.Pos.X - a.Width)
+			if tc.flush {
+				if gap != 0 {
+					t.Errorf("unexpected gap of %g", gap)
+				}
+				return
+			}
+			c := d.Connections[0]
+			marker, _ := c.DstArrow.Dimensions(c.StrokeWidth)
+			start, end := g.Edges[0].EndpointStrokeWidths()
+			if gap < marker+(start+end)/2+c.StrokeWidth {
+				t.Errorf("gap of %g cuts off arrow to b", gap)
+			}
+		})
 	}
 }

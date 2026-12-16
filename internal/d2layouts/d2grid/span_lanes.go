@@ -59,6 +59,15 @@ func (t axisTracks) makeRoom(i, gap int, need float64) {
 	}
 }
 
+func (t axisTracks) sameTrack(a, b *d2graph.Object) bool {
+	left, right := t.slots[a], t.slots[b]
+	return left.track == left.last && left.track == right.track && left.last == right.last
+}
+
+func (t axisTracks) flanked(track int) bool {
+	return t.spans != nil && (len(t.spans[track]) >= 2 || len(t.spans[track+1]) >= 2)
+}
+
 // When an endpoint is wider than the skipped cell, a usable lane may
 // end halfway along the endpoint's face. Give the router room for the
 // last turn. If every local lane is blocked, it needs turns at both ends.
@@ -71,7 +80,29 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 	}
 	left, right := across.slots[a], across.slots[b]
 	start, end := along.slots[a].last+1, along.slots[b].track
+	if across.sameTrack(a, b) && !along.blocked(left.track, start, end) && !along.blocked(left.track+1, start, end) {
+		if group := gd.links[linkPair(a, b)]; group.count >= 2 && group.count <= 4 {
+			group.spaceBypass(a, b, along, across, horizontal, crossGap)
+			return
+		}
+	}
 	lane := along.skipLane(start, end, left, right)
+	if horizontal && e.Label.Value != "" && gd.mapped != nil &&
+		(left.track != left.last || right.track != right.last || lane > 0 && lane < len(across.extra) && along.spans != nil && len(along.spans[lane]) > 1) {
+		// A turn can land halfway along a spanning service. Allow a
+		// caption between the facing side and the other cell's center.
+		l, r := along.slots[a], along.slots[b]
+		i, cols := start, gd.mapped.x
+		lo, hi := cols[l.last].end, cols[r.track].start
+		if left.track == left.last {
+			lo, i = (lo+cols[l.track].start)/2, end
+		}
+		if right.track == right.last {
+			hi = (hi + cols[r.last].end) / 2
+		}
+		missing := captionSpace(e.LabelDimensions.Width) + 24 - (hi - lo)
+		along.extra[i] = max(along.extra[i], math.Ceil(missing))
+	}
 	need := minimumTurnGap(e)
 	if lane < 0 {
 		along.reserveTurn(start, gap, extent, e)

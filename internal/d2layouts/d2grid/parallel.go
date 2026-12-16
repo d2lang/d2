@@ -105,6 +105,14 @@ func (gd *gridDiagram) measureLinks(g *d2graph.Graph) {
 				w = max(w, p.labelWidth+24) + 2*pitch + p.labelWidth/2
 			}
 			k.a.Width, k.b.Width = max(k.a.Width, w), max(k.b.Width, w)
+		// A pair of diagonal cells uses distinct ports along the
+		// faces bordering their shared row or column gap.
+		case n <= 4 && (a.Row+a.Rows == b.Row || b.Row+b.Rows == a.Row):
+			w := (n-1)*pitch + 24
+			k.a.Width, k.b.Width = max(k.a.Width, w), max(k.b.Width, w)
+		case n <= 4 && (a.Column+a.Columns == b.Column || b.Column+b.Columns == a.Column):
+			h := (n-1)*pitch + 24
+			k.a.Height, k.b.Height = max(k.a.Height, h), max(k.b.Height, h)
 		}
 	}
 }
@@ -129,7 +137,10 @@ func (gd *gridDiagram) fitBetweenBars(x, y axisTracks, a, b *d2graph.Object, cou
 	lo, hi := cols[start].start, cols[end].end
 	mid := (lo + hi) / 2
 	extent := width/2 + 2*label.PADDING
-	if count >= 2 {
+	// When bars enclose both sides or the text projects over half a
+	// column on either side, a neighboring wire or loop can force the
+	// full label onto one side of the connection.
+	if count >= 2 || len(blocked) > 1 || width > 2*(hi-lo) {
 		inset := (hi - lo) / 4
 		if count > 2 {
 			inset = min(12, inset)
@@ -144,5 +155,68 @@ func (gd *gridDiagram) fitBetweenBars(x, y axisTracks, a, b *d2graph.Object, cou
 	if i < len(blocked) {
 		col := blocked[i].first
 		x.extra[col] = max(x.extra[col], math.Ceil(mid+extent-cols[col].start))
+	}
+}
+
+// The main run between two turns needs room for a caption. Split any
+// deficit between the two facing gaps, including when both are the same.
+func (t axisTracks) widenRun(a, b *d2graph.Object, deficit float64) {
+	if deficit <= 0 {
+		return
+	}
+	i, j := t.facingGap(a, b), t.facingGap(b, a)
+	if i != j {
+		deficit /= 2
+	}
+	t.extra[i] = max(t.extra[i], math.Ceil(deficit))
+	t.extra[j] = max(t.extra[j], math.Ceil(deficit))
+}
+
+// Separate two to four diagonal links in one unobstructed gutter. Prefer
+// horizontal runs so long captions don't set the width of every lane.
+func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y axisTracks) bool {
+	key := linkPair(a, b)
+	group := gd.links[key]
+	if group.count < 2 || group.count > 4 || linkPair(e.Src, e.Dst) != key {
+		return false
+	}
+	n := float64(group.count)
+	if row, ok := y.adjacent(a, b); ok && x.openBetween(row, a, b) {
+		y.makeRoom(row, gd.verticalGap, n*max(28, group.labelHeight+3*label.PADDING)+16)
+		y.reserveTurn(row, gd.verticalGap, e.LabelDimensions.Height, e)
+		x.widenRun(a, b, group.labelWidth+24-math.Abs(a.Center().X-b.Center().X))
+		return true
+	}
+	if col, ok := x.adjacent(a, b); ok && y.openBetween(col, a, b) {
+		x.makeRoom(col, gd.horizontalGap, (n+1)*max(24, group.labelWidth/2+12))
+		y.widenRun(a, b, 2*group.labelHeight+28-math.Abs(a.Center().Y-b.Center().Y))
+		return true
+	}
+	return false
+}
+
+// Go around the skipped cells on both sides. The outermost row or
+// column can use the open perimeter for the larger half of an odd group.
+func (group parallelLinks) spaceBypass(a, b *d2graph.Object, along, across axisTracks, horizontal bool, gap int) {
+	first := across.slots[a].track
+	low, high := first, first+1
+	if high == len(across.extra) {
+		low, high = high, low
+	}
+	span := group.labelWidth
+	if horizontal {
+		span = group.labelHeight
+		if group.count > 2 {
+			// Two nested turns use ports one marker width apart.
+			along.widenRun(a, b, group.labelWidth+16+4*label.PADDING-(b.Center().X-a.Center().X))
+		}
+	}
+	for i, lane := range [...]int{low, high} {
+		n := (group.count + 1 - i) / 2
+		pitch := max(22, span/2+12)
+		if horizontal && n > 1 {
+			pitch = max(22, span+14)
+		}
+		across.makeRoom(lane, gap, float64(n+1)*pitch)
 	}
 }

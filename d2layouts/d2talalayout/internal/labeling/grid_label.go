@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
 
@@ -148,10 +149,16 @@ func (obs *edgeLabelObstacles) excludeOwner(edge *layoutgraph.Edge, guard *label
 func parallelCaption(e *layoutgraph.Edge, guard *labelPlacementWorkGuard) (label.Position, float64, error) {
 	if !e.From.GridCell || !e.To.GridCell || e.From.Container != e.To.Container || e.From == e.To ||
 		e.HasTableColumn() || e.KeepExplicit || e.Label.StaticIcon.Left != 0 ||
-		len(e.Points) != 2 || e.LabelPercentage != 0 || e.Label.PositionFixed() || len(e.From.Edges) < 2 || len(e.To.Edges) < 2 {
+		(len(e.Points) != 2 && len(e.Points) != 4) || e.LabelPercentage != 0 || e.Label.PositionFixed() || len(e.From.Edges) < 2 || len(e.To.Edges) < 2 {
 		return label.Unset, 0, nil
 	}
 	a, b := e.Points[0], e.Points[1]
+	// Compare the vertical runs, including a middle run reached
+	// after a horizontal turn.
+	run := 0
+	if len(e.Points) == 4 {
+		run = 1
+	}
 	total, left := 0, 0
 	incident := e.From.Edges
 	if len(incident) > len(e.To.Edges) {
@@ -161,12 +168,15 @@ func parallelCaption(e *layoutgraph.Edge, guard *labelPlacementWorkGuard) (label
 		if err := guard.step(); err != nil {
 			return label.Unset, 0, err
 		}
-		if len(other.Points) == 2 && e.IsDuplicateOf(other) && !other.IsInvisible {
+		if len(other.Points) == len(e.Points) && e.IsDuplicateOf(other) && !other.IsInvisible {
 			total++
-			if other.Points[0].X < a.X {
+			if other.Points[run].X < e.Points[run].X {
 				left++
 			}
 		}
+	}
+	if run == 1 {
+		return turnCaption(e, total, left)
 	}
 	if total >= 2 && a.Y == b.Y {
 		return label.InsideMiddleCenter, 0, nil
@@ -181,4 +191,37 @@ func parallelCaption(e *layoutgraph.Edge, guard *labelPlacementWorkGuard) (label
 		return label.UnlockedMiddle, 2.0 / 3, nil
 	}
 	return label.UnlockedMiddle, 1.0 / 3, nil
+}
+
+// A four-point orthogonal route has one middle run between the two
+// terminal legs. Staggering is based on screen order, in either direction.
+func turnCaption(e *layoutgraph.Edge, total, left int) (label.Position, float64, error) {
+	a, b := e.Points[0], e.Points[1]
+
+	c, d := e.Points[2], e.Points[3]
+	if total < 2 || !(a.Y == b.Y && b.X == c.X && c.Y == d.Y || a.X == b.X && b.Y == c.Y && c.X == d.X) {
+		return label.Unset, 0, nil
+	}
+	// Unequal end legs move the midpoint off the shared run.
+	// Center on that run and stagger adjacent vertical captions.
+	first := geo.Route(e.Points[:2]).Length()
+	middle := geo.Route(e.Points[1:3]).Length()
+	last := geo.Route(e.Points[2:]).Length()
+	if middle == 0 {
+		return label.Unset, 0, nil
+	}
+	offset := 0.
+	if b.X == c.X && (a.X != d.X || total >= 3) {
+		offset = (e.Label.Height + 12) / 2
+		if (left%2 == 0) != (b.Y > c.Y) {
+			offset = -offset
+		}
+		if middle < e.Label.Height+12 {
+			return label.Unset, 0, nil
+		}
+	}
+	if offset == 0 && first == last {
+		return label.InsideMiddleCenter, 0, nil
+	}
+	return label.UnlockedMiddle, (first + middle/2 + offset) / (first + middle + last), nil
 }

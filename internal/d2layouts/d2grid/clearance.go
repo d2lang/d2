@@ -24,6 +24,7 @@ type gutter struct {
 	crossing int     // direct connections across the gap
 	used     float64 // space already reserved for detours
 	parallel float64 // widest horizontal caption sharing a face
+	touching float64 // marker clearance only if this gap opens
 
 	// Straight captions can share a lane. A turning link can use
 	// either side of the gap, so keep the two largest contenders.
@@ -350,6 +351,20 @@ func (gd *gridDiagram) spaceDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y
 	if gd.rows == 0 || gd.columns == 0 {
 		return // no fixed tracks in a staggered grid
 	}
+	if gd.spaceParallelDiagonal(a, b, e, x, y) {
+		return
+	}
+	// A bar crossing the lane can pin a label between the terminals.
+	// Only open the gap on the inside of the rightmost cell.
+	if row, ok := y.adjacent(a, b); ok && e.Label.Value != "" && gd.mapped != nil && x.spans != nil && len(x.spans[row]) > 0 {
+		left, right := x.slots[a], x.slots[b]
+		if left.track > right.track {
+			left, right = right, left
+		}
+		cols := gd.mapped.x
+		available := (cols[right.last].end - cols[left.track].start) / 2
+		x.extra[right.track] = max(x.extra[right.track], math.Ceil(captionSpace(e.LabelDimensions.Width)-available))
+	}
 	if gd.spaceEnclosedDiagonal(a, b, e, x, y) {
 		return
 	}
@@ -477,13 +492,19 @@ func (gd *gridDiagram) reserveExit(x, y axisTracks, cell, peer, n *d2graph.Objec
 	}
 }
 
-// Allow at most two caption lanes per turning gutter. Extra links can
-// reuse them without making the diagram grow in proportion to edge count.
-func (t axisTracks) spaceTurns(gap int) {
+// Keep the number of lanes bounded even on heavily connected boards.
+// A shared horizontal lane needs another level for a third caption. A
+// vertical lane can stagger them, but may already contain bypass wires.
+func (t axisTracks) spaceTurns(gap int, horizontal bool) {
 	for i := range t.extra {
 		g := t.gutters[i]
 		if g.turn > 0 {
 			need := g.turn + max(g.second, g.straight)
+			if horizontal && g.busy {
+				need += g.second + 3*label.PADDING
+			} else if !horizontal {
+				need += g.used
+			}
 			// A turning wire may run down the middle of a group of
 			// requests. Leave a clear half for each of their captions.
 			if g.parallel > 0 {
@@ -584,6 +605,10 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			if gap <= 0 && extent == 0 && group.count < 2 {
 				u, v := across.slots[a], across.slots[b]
 				if gd.rows == 0 || gd.columns == 0 || u.track == v.track && u.last == v.last && (u.track == 0 || u.last+1 == len(across.extra)) {
+					// A later connection or a tab can open this gap by less
+					// than the space required for an arrowhead.
+					g := &along.gutters[along.slots[b].track]
+					g.touching = max(g.touching, minimumLinkGap(e, 0, false)-gap)
 					continue
 				}
 			}
@@ -622,7 +647,14 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			}
 			continue
 		}
-		if !simple || across.slots[a].track != across.slots[a].last {
+		// A shared row does not guarantee both gutters are usable.
+		// A spanning cell may close one or both of them.
+		line := across.slots[a].track
+		if horizontal && extent > 0 && along.flanked(line) && across.sameTrack(a, b) {
+			// Bars on both sides can trap even a single caption.
+			along.widenRun(a, b, captionSpace(extent)-(b.Center().X-a.Center().X))
+		}
+		if !simple || line != across.slots[a].last || !along.openBetween(line, a, b) || !along.openBetween(line+1, a, b) {
 			if gd.rows > 0 && gd.columns > 0 {
 				gd.spaceSkippedCells(a, b, e, along, across, horizontal)
 			}
@@ -709,8 +741,8 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 		}
 		axis.extra[i] = max(axis.extra[i], need-gap)
 	}
-	x.spaceTurns(gd.horizontalGap)
-	y.spaceTurns(gd.verticalGap)
+	x.spaceTurns(gd.horizontalGap, false)
+	y.spaceTurns(gd.verticalGap, true)
 	// Long captions centered on adjacent vertical links also need enough
 	// horizontal space between their centers.
 	for o, half := range captions {
@@ -720,8 +752,12 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			x.extra[slot.track] = max(x.extra[slot.track], half+other-gap)
 		}
 	}
-	for _, shifts := range [][]float64{x.extra, y.extra} {
+	for _, t := range [...]axisTracks{x, y} {
+		shifts := t.extra
 		for i := 1; i < len(shifts); i++ {
+			if shifts[i] > 0 {
+				shifts[i] = max(shifts[i], t.gutters[i].touching)
+			}
 			shifts[i] += shifts[i-1]
 		}
 	}

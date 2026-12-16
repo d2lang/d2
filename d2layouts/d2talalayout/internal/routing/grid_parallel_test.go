@@ -82,3 +82,64 @@ func TestGridParallelReservations(t *testing.T) {
 		})
 	}
 }
+
+func TestGridTurnReservations(t *testing.T) {
+	for _, route := range []string{"diagonal", "bypass"} {
+		for _, test := range []string{"clear", "fixed", "label", "partial", "obstacle", "budget"} {
+			t.Run(route+"/"+test, func(t *testing.T) {
+				g := layoutgraph.NewGraph()
+				cell := func(x, y float64) *layoutgraph.Node {
+					n := layoutgraph.NewNode(layoutgraph.EntityID(len(g.Nodes)+1), 80, 80)
+					n.TopLeft = geo.NewPoint(x, y)
+					n.GridCell = true
+					g.AddNewNodeToContainer(nil, n)
+					return n
+				}
+				a, b := cell(0, 0), cell(240, 0)
+				if route == "diagonal" {
+					b.TopLeft.Y = 240
+				} else {
+					cell(120, 0)
+				}
+				for _, e := range []*layoutgraph.Edge{g.Connect(a, b), g.Connect(b, a)} {
+					e.TargetArrowhead = layoutgraph.TriangleArrowhead
+					e.Points = shortcutTestPoints(40, 80, 40, 130, 280, 130, 280, b.TopLeft.Y)
+					if e.From == b {
+						e.Points[0], e.Points[1], e.Points[2], e.Points[3] = e.Points[3], e.Points[2], e.Points[1], e.Points[0]
+					}
+				}
+				edges := g.Edges
+				old := [2]*geo.Point{edges[0].Points[0], edges[1].Points[0]}
+				guard, err := newRouteWorkGuard(t.Context(), "turns", maxRouteStageWorkUnits)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch test {
+				case "fixed":
+					edges[1].KeepExplicit = true
+				case "label":
+					edges[1].Label = &layoutgraph.Label{Text: "fixed", Width: 40, Height: 16}
+					edges[1].Label.FixPosition()
+				case "partial":
+					edges = edges[:1]
+				case "obstacle":
+					if route == "diagonal" {
+						cell(140, 140)
+					} else {
+						cell(120, 90)
+					}
+				case "budget":
+					guard.limit = 64
+				}
+				if err := separateGridLinks(g, edges, guard); err != nil {
+					t.Fatal(err)
+				}
+				for i, e := range g.Edges {
+					if (e.Points[0] != old[i]) != (test == "clear") {
+						t.Errorf("unexpected change to route %d: %v", i, e.Points)
+					}
+				}
+			})
+		}
+	}
+}

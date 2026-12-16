@@ -185,5 +185,8 @@
 # Separate lanes keep request and response labels off neighboring cells
 # and wires. Paired TinyGo d2.3 builds of 9e8d6c7 and this change measure
 # 13,836,432 / 4,680,531 and 13,845,180 / 4,682,223 bytes respectively.
-raw 13850000
-brotli 4685000
+# Spaced turns and marker clearance for repeated grid routes. Paired
+# builds with TinyGo d2.3 and the same version string measure 13,845,180
+# / 4,682,223 bytes on a7f552a and 13,853,242 / 4,686,002 here.
+raw 13858000
+brotli 4689000

@@ -1194,7 +1194,11 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 				4*min(1, nodeOverlaps.frames) + 2*min(1, ancestorOverlaps.exact) + min(1, edgeExactConflicts)
 		}
 		beatsBest := conflicts < best.conflicts || (conflicts == best.conflicts && score < best.score)
-		wantAlt := alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+edgeExactConflicts+ahExactConflicts == 0 && overlaps.exact == alternatives.conflicts
+		// A grid wire can run behind the caption as a last resort.
+		// Never allow this exception for a marker or fixed content.
+		wantAlt := alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+ahExactConflicts == 0 &&
+			overlaps.exact == alternatives.conflicts && (edgeExactConflicts == 0 ||
+			edge.From.GridCell && edge.To.GridCell && edgeExactConflicts == edgeStats.exactConflicts)
 		if beatsBest || wantAlt {
 			var ahCopies [2]*layoutgraph.Node
 			if candAH[0] != nil {
@@ -1217,6 +1221,9 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 			}
 			if wantAlt {
 				candidate.blocker = blocker
+				// For a pair, compare the conflicts that would remain
+				// after moving its one permitted blocker out of the way.
+				candidate.conflicts = min(1, edgeExactConflicts)
 				alternatives.choices = append(alternatives.choices, candidate)
 			}
 		}
