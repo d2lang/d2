@@ -26,33 +26,54 @@ func shallowGridArrow(e *layoutgraph.Edge, head layoutgraph.Arrowhead, n *layout
 // only if it would otherwise win. The far corners of its marker may
 // cross a neighboring service even with a clear approach to its face.
 func gridLineMarkersClear(e *layoutgraph.Edge, a, b *geo.Point, nodes layoutgraph.Nodes, guard workBudget) (bool, error) {
+	return gridMarkersClear(e, a, b, b, a, nodes, nil, guard)
+}
+
+func gridMarkerBounds(e *layoutgraph.Edge, arrow layoutgraph.Arrowhead, tip, next *geo.Point) layoutgraph.RouteBounds {
+	box := layoutgraph.NewRouteBounds()
+	length, height := e.MarkerSize(arrow)
+	if length == 0 {
+		return box
+	}
+	dx, dy := next.X-tip.X, next.Y-tip.Y
+	span := math.Hypot(dx, dy)
+	if span == 0 {
+		return box
+	}
+	dx, dy = dx/span, dy/span
+	x, y := tip.X+dx*(length+1), tip.Y+dy*(length+1)
+	box.Include(tip)
+	box.Include(&geo.Point{X: x - dy*height/2, Y: y + dx*height/2})
+	box.Include(&geo.Point{X: x + dy*height/2, Y: y - dx*height/2})
+	return box
+}
+
+func gridBoundsMeet(a, b layoutgraph.RouteBounds) bool {
+	return a.Left <= b.Right && b.Left <= a.Right && a.Top <= b.Bottom && b.Top <= a.Bottom
+}
+
+// A centerline can fit in the seam between two cells even when the
+// arrowhead cannot. Test the terminal segments independently.
+func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgraph.Nodes, blocks []layoutgraph.RouteBounds, guard workBudget) (bool, error) {
 	if !e.HasSourceArrow() && !e.HasTargetArrow() {
 		return true, nil
 	}
-	if e.HasSourceArrow() && shallowGridArrow(e, e.SourceArrowhead, e.From, a, b) ||
-		e.HasTargetArrow() && shallowGridArrow(e, e.TargetArrowhead, e.To, b, a) {
+	if e.HasSourceArrow() && shallowGridArrow(e, e.SourceArrowhead, e.From, a, b) || e.HasTargetArrow() && shallowGridArrow(e, e.TargetArrowhead, e.To, c, d) {
 		return false, nil
 	}
-	marker := func(arrow layoutgraph.Arrowhead, tip, next *geo.Point) layoutgraph.RouteBounds {
-		box := layoutgraph.NewRouteBounds()
-		length, height := e.MarkerSize(arrow)
-		if length == 0 {
-			return box
-		}
-		dx, dy := next.X-tip.X, next.Y-tip.Y
-		span := math.Hypot(dx, dy)
-		dx, dy = dx/span, dy/span
-		x, y := tip.X+dx*(length+1), tip.Y+dy*(length+1)
-		box.Include(tip)
-		box.Include(&geo.Point{X: x - dy*height/2, Y: y + dx*height/2})
-		box.Include(&geo.Point{X: x + dy*height/2, Y: y - dx*height/2})
-		return box
-	}
-	src, dst := marker(e.SourceArrowhead, a, b), marker(e.TargetArrowhead, b, a)
-	for _, n := range nodes {
+	src, dst := gridMarkerBounds(e, e.SourceArrowhead, a, b), gridMarkerBounds(e, e.TargetArrowhead, c, d)
+	for i := 0; i < len(nodes); i++ {
 		if err := guard.step(); err != nil {
 			return false, err
 		}
+		if len(blocks) > 0 && i%gridBlockSize == 0 {
+			block := blocks[i/gridBlockSize]
+			if !gridBoundsMeet(src, block) && !gridBoundsMeet(dst, block) {
+				i += gridBlockSize - 1
+				continue
+			}
+		}
+		n := nodes[i]
 		if n == e.From || n == e.To || n.IsInvisible || n.IsContainer() {
 			continue
 		}
@@ -105,6 +126,19 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 	if err := router.work.bind(ctx); err != nil {
 		return err
 	}
+	var blocks []layoutgraph.RouteBounds
+	if len(selected) > 1 && len(router.graph.Nodes) >= layoutgraph.MinIndexedGridNodes {
+		var err error
+		blocks, err = gridBlocks(len(router.graph.Nodes), router.work.step, func(i int, b *layoutgraph.RouteBounds) {
+			n := router.graph.Nodes[i]
+			if !n.IsInvisible && !n.IsContainer() {
+				b.IncludeBox(n.Box)
+			}
+		})
+		if err != nil {
+			return err
+		}
+	}
 	for _, r := range routes {
 		if err := router.work.step(); err != nil {
 			return err
@@ -117,7 +151,7 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 		if _, ok := selected[e]; !ok || e.From == nil || e.To == nil || !e.From.GridCell || !e.To.GridCell {
 			continue
 		}
-		path, err := router.gridDetour(e, r.OVGNodes, r.blind)
+		path, err := router.gridDetour(e, r.OVGNodes, r.blind, blocks)
 		if err != nil {
 			return err
 		}
@@ -144,7 +178,7 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 // through unrelated container whitespace can run out of turns. Look for
 // a path along the open gaps before resorting to a blind straight line.
 // Keep this local to the failed edge and charge the normal search budget.
-func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, blind bool) ([]*OVGNode, error) {
+func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, blind bool, blocks []layoutgraph.RouteBounds) ([]*OVGNode, error) {
 	a, b := e.From, e.To
 	if a == b || a.IsContainer() || b.IsContainer() || a.Hierarchy != nil || b.Hierarchy != nil ||
 		a.IsTable() || b.IsTable() || a.IsInvisible || b.IsInvisible ||
@@ -158,7 +192,13 @@ func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, b
 		if err := guard.add(2 * uint64(len(nodes))); err != nil {
 			return nil, err
 		}
-		if !tightGridEnd(e, e.SourceArrowhead, a, nodes, 1, 1) && !tightGridEnd(e, e.TargetArrowhead, b, nodes, len(nodes)-2, -1) {
+		last := len(nodes) - 2
+		clear, err := gridMarkersClear(e, nodes[1].Point, nodes[2].Point, nodes[last].Point, nodes[last-1].Point, router.graph.Nodes, blocks, guard)
+		if err != nil {
+			return nil, err
+		}
+		grid.cramped = crampedGridCaption(e, nodes)
+		if clear && !grid.cramped && !tightGridEnd(e, e.SourceArrowhead, a, nodes, 1, 1) && !tightGridEnd(e, e.TargetArrowhead, b, nodes, len(nodes)-2, -1) {
 			if router.labelBoxes == nil || a.Container == nil && b.Container == nil && len(router.labelBoxes.edgeLabelBoxes()) == 0 {
 				return nil, nil
 			}
@@ -226,7 +266,31 @@ func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, b
 	if err := grid.mark(e, guard); err != nil {
 		return nil, err
 	}
+	if err := grid.protectMarker(e, e.From, from, e.SourceArrowhead, guard); err != nil {
+		return nil, err
+	}
+	if err := grid.protectMarker(e, e.To, to, e.TargetArrowhead, guard); err != nil {
+		return nil, err
+	}
 	return grid.search(e, from, to, router.turnCost, guard)
+}
+
+// A two-turn route can pass through a narrower gap than the one
+// reserved for its caption. Only reconsider it when neither short leg
+// gives a centered caption enough room to clear the endpoint.
+func crampedGridCaption(e *layoutgraph.Edge, nodes []*OVGNode) bool {
+	if e.Label == nil || len(nodes) < 6 || e.From.Container != nil || e.To.Container != nil {
+		return false
+	}
+	p := (&Route{OVGNodes: nodes}).createSegmentEndpoints()
+	if len(p) != 4 {
+		return false
+	}
+	l := e.Label
+	if p[1].X == p[2].X {
+		return max(math.Abs(p[0].X-p[1].X), math.Abs(p[2].X-p[3].X)) < l.Width/2+float64(l.PadX)+1
+	}
+	return max(math.Abs(p[0].Y-p[1].Y), math.Abs(p[2].Y-p[3].Y)) < l.Height/2+float64(l.PadY)+1
 }
 
 type detourWall struct {
@@ -235,8 +299,9 @@ type detourWall struct {
 }
 
 type detourGrid struct {
-	xs, ys []float64
-	walls  []detourWall
+	cramped bool
+	xs, ys  []float64
+	walls   []detourWall
 	// Cost per unit distance for the step to the right and down.
 	steps [][2]float64
 }
@@ -309,8 +374,11 @@ func (g *detourGrid) mark(e *layoutgraph.Edge, guard *routeSearchWorkGuard) erro
 		}
 		frame := n.IsContainer()
 		dx, dy := float64(near), float64(near)
-		if frame {
-			dx, dy = max(dx, captionX), max(dy, captionY)
+		cx, cy := captionX, captionY
+		if frame || g.cramped {
+			dx, dy = max(dx, cx), max(dy, cy)
+		} else {
+			cx, cy = 0, 0
 		}
 		left, _ := slices.BinarySearch(g.xs, wall.Left-dx)
 		right, _ := slices.BinarySearch(g.xs, wall.Right+dx)
@@ -328,10 +396,10 @@ func (g *detourGrid) mark(e *layoutgraph.Edge, guard *routeSearchWorkGuard) erro
 				step := &g.steps[j*w+i]
 				x, y := g.xs[i], g.ys[j]
 				if i+1 < w && (center == nil || center.Y != y) {
-					step[0] += detourCost(x, g.xs[i+1], y, wall.Left, wall.Right, wall.Top, wall.Bottom, frame, captionY)
+					step[0] += detourCost(x, g.xs[i+1], y, wall.Left, wall.Right, wall.Top, wall.Bottom, frame, cy)
 				}
 				if j+1 < len(g.ys) && (center == nil || center.X != x) {
-					step[1] += detourCost(y, g.ys[j+1], x, wall.Top, wall.Bottom, wall.Left, wall.Right, frame, captionX)
+					step[1] += detourCost(y, g.ys[j+1], x, wall.Top, wall.Bottom, wall.Left, wall.Right, frame, cx)
 				}
 			}
 		}
@@ -350,13 +418,63 @@ func detourCost(start, end, at, lo, hi, top, bottom float64, frame bool, caption
 	}
 	// Prefer a lane that also fits the caption alongside a skipped panel.
 	// A wire can still pass through a narrow gap on its way there.
-	if frame && start < hi && end > lo && distance < caption {
-		return 1
+	if start < hi && end > lo && distance < caption {
+		if frame {
+			return 1
+		}
+		return 12
 	}
 	if !frame && distance < fanMarkerPitch/2 && (at < top || at > bottom) {
 		return 20
 	}
 	return 0
+}
+
+// Only four center ports are used by the search. A neighboring cell
+// that clips a marker rules out that port, even on a long final run.
+// Block just the center step so the lane remains usable elsewhere.
+func (g *detourGrid) protectMarker(e *layoutgraph.Edge, n *layoutgraph.Node, center *OVGNode, head layoutgraph.Arrowhead, guard *routeSearchWorkGuard) error {
+	length, height := e.MarkerSize(head)
+	if length == 0 {
+		return nil
+	}
+	start, w := g.index(center), len(g.xs)
+	for dir, delta := range [...]int{-1, 1, -w, w} {
+		i := start + delta
+		if i < 0 || i >= len(g.steps) || dir < 2 && start/w != i/w {
+			continue
+		}
+		a, b := center.X, center.Y
+		face, extent := n.Width/2, length+1
+		if dir >= 2 {
+			a, b = b, a
+			face = n.Height / 2
+		}
+		if delta < 0 {
+			face, extent = -face, -extent
+		}
+		lo, hi := a+face, a+face+extent
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		for _, wall := range g.walls {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			if wall.owner == n || wall.owner.IsContainer() {
+				continue
+			}
+			left, right, top, bottom := wall.Left, wall.Right, wall.Top, wall.Bottom
+			if dir >= 2 {
+				left, right, top, bottom = top, bottom, left, right
+			}
+			if left < hi && right > lo && max(top-b, b-bottom) < height/2+1 {
+				g.steps[min(start, i)][dir/2] = math.Inf(1)
+				break
+			}
+		}
+	}
+	return nil
 }
 
 type detourVisit struct {
