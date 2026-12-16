@@ -171,5 +171,8 @@
 # Grid turns and painted label bounds. Paired TinyGo d2.3 builds with
 # the same version string go from 13,787,547 / 4,658,593 on 8dd5c1f to
 # 13,790,593 / 4,661,359 bytes.
-raw 13795000
+# Routing panel links and pruning caption obstacles take paired TinyGo
+# d2.3 builds with the same version string from 13,790,593 / 4,661,359
+# on 5980933 to 13,802,575 / 4,662,258 bytes. Keep the compressed limit.
+raw 13807000
 brotli 4664000

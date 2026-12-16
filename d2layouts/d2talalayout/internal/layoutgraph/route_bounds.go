@@ -25,6 +25,19 @@ func (b *RouteBounds) Include(p *geo.Point) {
 	b.Right, b.Bottom = max(b.Right, p.X), max(b.Bottom, p.Y)
 }
 
+func (b *RouteBounds) IncludeBox(box geo.Box) {
+	if box.TopLeft != nil {
+		b.Include(box.TopLeft)
+		b.Right = max(b.Right, box.TopLeft.X+box.Width)
+		b.Bottom = max(b.Bottom, box.TopLeft.Y+box.Height)
+	}
+}
+
+func (b RouteBounds) Intersects(box geo.Box) bool {
+	return box.TopLeft != nil && box.TopLeft.X <= b.Right && box.TopLeft.X+box.Width >= b.Left &&
+		box.TopLeft.Y <= b.Bottom && box.TopLeft.Y+box.Height >= b.Top
+}
+
 func (b RouteBounds) Contains(box geo.Box, padding float64) bool {
 	return box.TopLeft.X-padding >= b.Left && box.TopLeft.Y-padding >= b.Top &&
 		box.TopLeft.X+box.Width+padding <= b.Right && box.TopLeft.Y+box.Height+padding <= b.Bottom
@@ -36,8 +49,7 @@ func (b RouteBounds) Nodes(nodes Nodes, step func() error) (Nodes, error) {
 		if err := step(); err != nil {
 			return nil, err
 		}
-		if n.TopLeft == nil || n.TopLeft.X > b.Right || n.TopLeft.X+n.Width < b.Left ||
-			n.TopLeft.Y > b.Bottom || n.TopLeft.Y+n.Height < b.Top {
+		if !b.Intersects(n.Box) {
 			continue
 		}
 		near = append(near, n)

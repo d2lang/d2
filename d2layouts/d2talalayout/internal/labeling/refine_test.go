@@ -126,7 +126,7 @@ func TestParallelLabelRepairKeepsCompletedPlacementWhenBudgetRunsOut(t *testing.
 		if err := guard.step(); err != nil {
 			t.Fatal(err)
 		}
-		best, err := findBestEdgeLabelPosition(edge, graph, obstacles, nil, nil, nil, guard)
+		best, err := findBestEdgeLabelPosition(edge, graph, obstacles, nil, nil, nil, nil, guard)
 		if err != nil {
 			t.Fatal(err)
 		}
