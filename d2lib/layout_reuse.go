@@ -579,6 +579,18 @@ func (b *layoutSignatureBuilder) writeAttributes(attrs *d2graph.Attributes) {
 	b.writeOptionalScalar(attrs.GridRows)
 	b.writeOptionalScalar(attrs.GridColumns)
 	b.writeBool(attrs.GridRowsFirst != nil && *attrs.GridRowsFirst)
+	b.writeBool(attrs.GridSizing != nil)
+	if s := attrs.GridSizing; s != nil {
+		b.writeOptionalInt(s.Padding)
+		b.writeBool(s.FitWidth)
+		b.writeBool(s.FitHeight)
+		for _, tracks := range []d2graph.GridTracks{s.Widths, s.Heights} {
+			b.writeInt(len(tracks))
+			for _, share := range tracks {
+				b.writeInt(share)
+			}
+		}
+	}
 	b.writeOptionalScalar(attrs.GridGap)
 	b.writeOptionalScalar(attrs.VerticalGap)
 	b.writeOptionalScalar(attrs.HorizontalGap)

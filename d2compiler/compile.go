@@ -356,6 +356,12 @@ func (c *compiler) validateGridDimensions(g *d2graph.Graph) {
 		if c.stopped() {
 			return
 		}
+		if obj.WidthAttr != nil && obj.WidthAttr.Value == "fit" {
+			c.compileCellFit(obj, &obj.WidthAttr, "width")
+		}
+		if obj.HeightAttr != nil && obj.HeightAttr.Value == "fit" {
+			c.compileCellFit(obj, &obj.HeightAttr, "height")
+		}
 		if obj.GridMap != nil {
 			c.validateGridMap(obj)
 			continue
@@ -370,12 +376,14 @@ func (c *compiler) validateGridDimensions(g *d2graph.Graph) {
 			// attribute itself. Avoid adding a less specific follow-on error.
 			continue
 		}
-		if _, err := d2graph.GridCapacity(rows, columns); err != nil {
+		if capacity, err := d2graph.GridCapacity(rows, columns); err != nil {
 			key := obj.GridColumns.MapKey
 			if key.Range.Before(obj.GridRows.MapKey.Range) {
 				key = obj.GridRows.MapKey
 			}
 			c.errorf(key, "%v", err)
+		} else if obj.GridSizing != nil && len(obj.ChildrenArray) > capacity {
+			c.validateGridOverflow(obj, capacity)
 		}
 	}
 }
@@ -1509,26 +1517,27 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		c.compilePosition(attrs, f, obj)
 	case "annotation":
 		c.compileAnnotation(attrs, f)
-	case "width":
-		_, err := strconv.Atoi(scalar.ScalarString())
-		if err != nil {
-			c.errorf(scalar, "non-integer width %#v: %s", scalar.ScalarString(), err)
+	case "width", "height":
+		value := scalar.ScalarString()
+		if strings.EqualFold(value, "fit") {
+			if attrs != &obj.Attributes {
+				if !c.isImplicitPrimary(f) {
+					c.errorf(scalar, "%s: fit can only be used on a grid cell", keyword)
+				}
+				return
+			}
+			value = "fit"
+		} else if _, err := strconv.Atoi(value); err != nil {
+			c.errorf(scalar, "non-integer %s %#v: %s", keyword, value, err)
 			return
 		}
-		attrs.WidthAttr = &d2graph.Scalar{}
-		attrs.WidthAttr.Value = scalar.ScalarString()
-		attrs.WidthAttr.MapKey = f.PrimarySourceKey()
-		c.markImplicitScalar(attrs.WidthAttr, c.isImplicitPrimary(f))
-	case "height":
-		_, err := strconv.Atoi(scalar.ScalarString())
-		if err != nil {
-			c.errorf(scalar, "non-integer height %#v: %s", scalar.ScalarString(), err)
-			return
+		dimension := &d2graph.Scalar{Value: value, MapKey: f.PrimarySourceKey()}
+		c.markImplicitScalar(dimension, c.isImplicitPrimary(f))
+		if keyword == "width" {
+			attrs.WidthAttr = dimension
+		} else {
+			attrs.HeightAttr = dimension
 		}
-		attrs.HeightAttr = &d2graph.Scalar{}
-		attrs.HeightAttr.Value = scalar.ScalarString()
-		attrs.HeightAttr.MapKey = f.PrimarySourceKey()
-		c.markImplicitScalar(attrs.HeightAttr, c.isImplicitPrimary(f))
 	case "top":
 		v, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {

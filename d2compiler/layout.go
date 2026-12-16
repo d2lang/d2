@@ -81,7 +81,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 		return
 	}
 
-	var cellMap, flow *d2ir.Field
+	var cellMap, flow, widths, heights, padding *d2ir.Field
 	for _, entry := range entries {
 		m := entry.field.Map()
 		if m == nil {
@@ -111,8 +111,19 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				obj.Cycle.Start = ""
 			}
 		}
-		if m.HasClearedField("flow") {
-			flow = nil
+		if mode == d2target.LayoutGrid {
+			if m.HasClearedField("flow") {
+				flow = nil
+			}
+			if m.HasClearedField("widths") {
+				widths = nil
+			}
+			if m.HasClearedField("heights") {
+				heights = nil
+			}
+			if m.HasClearedField("padding") {
+				padding = nil
+			}
 		}
 		for _, option := range d2target.LayoutOptions(mode) {
 			if obj.GridMap != nil && (option.Name == "rows" || option.Name == "columns") {
@@ -172,6 +183,12 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				obj.Sequence.Mirrored = value == "true"
 			case "flow":
 				flow = f
+			case "widths":
+				widths = f
+			case "heights":
+				heights = f
+			case "padding":
+				padding = f
 			case "orthogonal":
 				obj.Hierarchy = &d2graph.HierarchyOptions{Orthogonal: value == "true"}
 			default:
@@ -194,6 +211,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 		return
 	}
 	obj.GridRowsFirst = go2.Pointer(flow == nil || strings.EqualFold(flow.Primary().Value.ScalarString(), "row"))
+	c.compileGridSizing(obj, widths, heights, padding)
 }
 
 func gridSetting(attrs *d2graph.Attributes, name string) **d2graph.Scalar {

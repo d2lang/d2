@@ -34,6 +34,21 @@ func GridCapacity(rows, columns int) (int, error) {
 	return rows * columns, nil
 }
 
+// GridSizing keeps track policies on the frame and fit flags on its cells.
+// A nested grid may have both. Ordinary objects need no sizing data.
+type GridSizing struct {
+	Widths    GridTracks `json:"widths,omitempty"`
+	Heights   GridTracks `json:"heights,omitempty"`
+	Padding   *int       `json:"padding,omitempty"`
+	FitWidth  bool       `json:"fitWidth,omitempty"`
+	FitHeight bool       `json:"fitHeight,omitempty"`
+}
+
+// GridTracks is empty for auto. A single value applies to the whole axis
+// (0 for fit, 1 for equal). Longer lists give one entry per track, with
+// 0 for a fitted track and positive integers for proportional shares.
+type GridTracks []int
+
 // GridArea is a rectangular region of a grid-map. Row and Column are
 // zero-based. Rows and Columns include the starting cell.
 type GridArea struct {

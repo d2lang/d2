@@ -156,5 +156,8 @@
 # Cycle contacts, socket clearance and endpoint label placement take paired
 # TinyGo d2.3 builds from 13,724,386 / 4,639,605 on 76e5cc0 to
 # 13,730,222 / 4,639,853 with the same version string.
-raw 13733000
-brotli 4642000
+# Grid sizing, nested frame fill, diagnostics and completions. With the same
+# version string, paired TinyGo d2.3 builds measure 13,730,810 / 4,640,233
+# on 05c9667 and 13,748,515 / 4,641,752 here.
+raw 13751000
+brotli 4644000

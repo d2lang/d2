@@ -81,7 +81,68 @@ Web: Merchant dashboard
 
 The map determines both dimensions and fill order. Leave out `rows`,
 `columns` and `flow`. Put `map` directly on the container because it declares
-objects. A class can still supply the layout mode and gaps.
+objects. A class can still supply the layout mode, gaps and sizing.
+
+### Size columns and rows
+
+Start with the content. When a parent gives a named grid extra room, its
+columns and rows expand to fill the frame. You can stack single-row grids
+with different numbers of cells and their outer edges will line up.
+
+Use `widths` for columns and `heights` for rows. Both take the same values.
+
+```d2
+Services: {
+  layout: grid {
+    widths: fit 2 1
+    heights: equal
+    padding: 24
+    gap: 8
+    map: |
+      Env   Service   Status
+      Prod  Checkout  Healthy
+      Test  Search    Pending
+    |
+  }
+  Status: Release status
+  Checkout: Checkout\nAPI
+  Healthy: {width: fit; height: fit}
+  Pending: {width: fit; height: fit}
+}
+```
+
+| Setting | Effect |
+| --- | --- |
+| `widths: auto` (default) | Measure each column, then split extra space evenly among columns with flexible cells. |
+| `widths: equal` | Give every column the same final width, large enough for the widest content. |
+| `widths: fit` | Keep each column at its natural width. Center the group if space remains. |
+| `widths: 1 1 2 4` | Give the last column half of the usable width. `2 2 4 8` gives the same proportions. |
+| `widths: fit 2 1` | Fit the first column to its contents. Give the second twice the width of the third. |
+
+A list supplies its own count. Write one positive integer or `fit` per
+column or row, separated by spaces. Match any explicit count or map.
+A list fixes the length of that axis, so overflow can only add tracks
+on an axis without a list. For a single count, use `columns` or `rows`.
+
+Proportions apply to the final sizes, excluding gaps and fitted tracks.
+The grid grows as needed to fit the measured content. A spanning cell
+includes its internal gaps. D2 rounds at track boundaries, so widths or
+heights can differ by a pixel.
+
+- Set `width: fit` or `height: fit` on a cell to keep it at its measured
+  size and center it on that axis. Use classes or globs such as
+  `tag*.width: fit` to do this for several cells.
+- A numeric `width` or `height` sets the starting size of a cell or the
+  minimum size of a named grid. In `auto`, a column whose cells all have
+  a specified width does not take extra space. The same rule applies to rows.
+- `padding` sets a minimum inset inside a named grid, independently of its
+  gaps. Both can be zero. Titles, shape outlines and connections may need
+  more room. The defaults are 40 px between cells and 60 px inside the
+  frame. Setting a gap also sets the inset on that axis unless you supply
+  `padding`. For space outside the whole diagram, use `--pad`.
+
+[Explore grid examples](examples/grid-sizing/) including a shared logging
+service, a retrieval pipeline, a packet header and a rollout table.
 
 ## Hierarchical options
 

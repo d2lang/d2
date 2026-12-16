@@ -98,6 +98,17 @@ func SaveOrder(g *d2graph.Graph) (restoreOrder func()) {
 }
 
 func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges) error {
+	return layoutNested(ctx, g, graphInfo, coreLayout, edgeRouter, nil)
+}
+
+type gridChildren struct {
+	shared  d2grid.SharedTracks
+	layouts map[*d2graph.Graph]*d2grid.Placement
+}
+
+// A nested grid's final size is known only when its parent's tracks have
+// been measured. Retain its placement for that parent, local to this layout.
+func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges, parentGrid *gridChildren) error {
 	g.Root.Box = &geo.Box{}
 	// TALA places and compares complete networks, including their real
 	// connection endpoints. Give it the authored graph before projecting
@@ -117,8 +128,9 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		})
 	}
 
+	var childGrids gridChildren
 	if graphInfo.DiagramType == GridDiagram {
-		d2grid.ShareTracks(g)
+		childGrids.shared = d2grid.ShareTracks(g)
 	}
 
 	// Before we can layout these nodes, we need to handle all nested diagrams first.
@@ -284,7 +296,11 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 				curr.NearKey = nil
 			}
 
-			err := LayoutNested(ctx, nestedGraph, nestedInfo, coreLayout, edgeRouter)
+			var parent *gridChildren
+			if graphInfo.DiagramType == GridDiagram && nestedInfo.DiagramType == GridDiagram {
+				parent = &childGrids
+			}
+			err := layoutNested(ctx, nestedGraph, nestedInfo, coreLayout, edgeRouter, parent)
 			if err != nil {
 				if extraction, ok := batchedExtractions[curr]; ok {
 					extractionBatch.rollbackAfter(extraction.index)
@@ -322,12 +338,16 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 	// We can now run layout with accurate sizes of nested layout containers
 	// Layout according to the type of diagram
 	var err error
-	var fitGrid func([]*d2graph.Edge)
+	var grid *d2grid.Placement
 	if len(g.Objects) > 0 {
 		switch graphInfo.DiagramType {
 		case GridDiagram:
 			log.Debug(ctx, "layout grid", slog.Any("rootlevel", g.RootLevel), slog.Any("shapes", graphShapes{g}))
-			if fitGrid, err = d2grid.PlaceCells(ctx, g, edgeRouter); err != nil {
+			var shared d2grid.SharedTracks
+			if parentGrid != nil {
+				shared = parentGrid.shared
+			}
+			if grid, err = d2grid.PlaceCells(ctx, g, shared, edgeRouter); err != nil {
 				return err
 			}
 
@@ -386,6 +406,13 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		if !exists {
 			return fmt.Errorf("could not find object %#v after layout", id)
 		}
+		if grid.CanFill() {
+			grid.Attach(obj, childGrids.layouts[nestedGraph], nestedGraph.Edges)
+		} else if child := childGrids.layouts[nestedGraph]; child != nil {
+			if err := child.Fill(ctx, nestedGraph, obj); err != nil {
+				return err
+			}
+		}
 		InjectNested(obj, nestedGraph, true)
 		PositionNested(obj, nestedGraph)
 	}
@@ -433,8 +460,18 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		}
 	}
 
-	if fitGrid != nil {
-		fitGrid(extractedEdges)
+	if grid != nil {
+		grid.Fit(g, extractedEdges)
+		if grid.CanFill() {
+			if parentGrid != nil {
+				if parentGrid.layouts == nil {
+					parentGrid.layouts = make(map[*d2graph.Graph]*d2grid.Placement)
+				}
+				parentGrid.layouts[g] = grid
+			} else if err := grid.Fill(ctx, g, g.Root); err != nil {
+				return err
+			}
+		}
 	}
 	if err := validateObjectPositions(g.Objects); err != nil {
 		return err

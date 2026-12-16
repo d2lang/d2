@@ -424,6 +424,7 @@ type Attributes struct {
 
 	// GridMap holds explicit cell positions by case-folded child IDVal. Its
 	// dimensions are also stored in GridRows and GridColumns.
+	GridSizing  *GridSizing         `json:"gridSizing,omitempty"`
 	GridMap     map[string]GridArea `json:"gridMap,omitempty"`
 	GridRows    *Scalar             `json:"gridRows,omitempty"`
 	GridColumns *Scalar             `json:"gridColumns,omitempty"`

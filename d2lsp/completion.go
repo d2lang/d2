@@ -114,6 +114,8 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 		"style.opacity:", "style.stroke-width:", "style.stroke-dash:", "style.border-radius:", "style.font-size:",
 		"style.stroke:", "style.fill:", "style.font-color:":
 		return getValueCompletions(strings.TrimSuffix(strings.TrimPrefix(keyword, "style."), ":")), nil
+	case "grid-cell.width:", "grid-cell.height:":
+		return append(getValueCompletions("width"), CompletionItem{Label: "fit", Kind: KeywordCompletion, InsertText: "fit", Detail: "Keep the measured size and center it in the cell"}), nil
 	case "width", "height", "top", "left":
 		return getValueCompletions(keyword), nil
 	case "width:", "height:", "top:", "left:":
@@ -384,6 +386,9 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 				}
 				return "layout:"
 			}
+			if edgeField == "" && (lastKeyword == "width" || lastKeyword == "height") && s.gridCell(s.qualified(key.Path[:len(key.Path)-1])) {
+				return "grid-cell." + lastKeyword + ":"
+			}
 			if len(n.MapKey.Edges) == 0 && lastKeyword == "shape" {
 				return s.shapeValueContext(s.qualified(key.Path[:len(key.Path)-1]))
 			}
@@ -440,6 +445,20 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 	}
 
 	return ""
+}
+
+func (s completionScope) gridCell(owner []*d2ast.StringBox) bool {
+	if len(owner) <= len(boardPrefixOf(owner)) {
+		return false
+	}
+	parent := owner[: len(owner)-1 : len(owner)-1]
+	for _, key := range []string{"layout", "grid-map", "grid-rows", "grid-columns"} {
+		value := declaredScalar(s.root, append(parent, d2ast.MakeKeyPath([]string{key}).Path...))
+		if value != nil && (key != "layout" || strings.EqualFold(value.ScalarString(), d2target.LayoutGrid)) {
+			return true
+		}
+	}
+	return false
 }
 
 // A partially written shape value cannot be compiled yet. Walk its authored
@@ -913,6 +932,15 @@ func getImagePositionCompletions() []CompletionItem {
 func getShapeOptionValues(values *d2target.ShapeOptionValues) []CompletionItem {
 	if values == nil {
 		return nil
+	}
+	if values.Type == "grid tracks" {
+		return []CompletionItem{
+			{Label: "auto", Kind: KeywordCompletion, InsertText: "auto", Detail: "Fit content and split extra space among flexible tracks (default)"},
+			{Label: "equal", Kind: KeywordCompletion, InsertText: "equal", Detail: "Make all tracks the same size"},
+			{Label: "fit", Kind: KeywordCompletion, InsertText: "fit", Detail: "Center the tracks at their natural sizes"},
+			{Label: "1 2", Kind: KeywordCompletion, InsertText: "1 2", Detail: "Divide the space into proportional shares"},
+			{Label: "fit 2 1", Kind: KeywordCompletion, InsertText: "fit 2 1", Detail: "Fit the first track, then split the rest two to one"},
+		}
 	}
 	if values.Type == "child ID" {
 		return []CompletionItem{{Label: "(child ID)", Kind: KeywordCompletion, Detail: "ID of the direct child to place at the center"}}

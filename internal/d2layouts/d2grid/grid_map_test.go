@@ -39,7 +39,7 @@ b; nav; a; footer; Header
 	cells := g.Root.Children
 	cells["header"].Width = 201
 	cells["nav"].Height = 101
-	gd, err := layoutGrid(g, g.Root)
+	gd, err := layoutGrid(g, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ grid-map: |
 |
 grid-gap: 0
 `)
-		gd, err := layoutGrid(g, g.Root)
+		gd, err := layoutGrid(g, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ grid-map: |
 |
 a; b; c; d; e; f; g; h; i; j; k; l
 `)
-	if _, err := layoutGrid(g, g.Root); err != nil {
+	if _, err := layoutGrid(g, nil); err != nil {
 		t.Fatal(err)
 	}
 	o := g.Root.ChildrenArray[0]
@@ -112,7 +112,7 @@ a; b
 	c.Width = 40
 	c.LabelPosition = new(label.OutsideBottomCenter.String())
 	c.LabelDimensions.Width, c.LabelDimensions.Height = 100, 24
-	if _, err := layoutGrid(g, g.Root); err != nil {
+	if _, err := layoutGrid(g, nil); err != nil {
 		t.Fatal(err)
 	}
 	if c.Width != c.Height || c.Center().X != 80 {
