@@ -21,6 +21,7 @@ type gridDiagram struct {
 	sharedWidth, sharedHeight float64
 	sharedGaps                SharedTracks // Set only if a matching panel needs a larger gap.
 
+	links   map[cellPair]parallelLinks
 	objects []*d2graph.Object
 	edges   []*d2graph.Edge
 	mapped  *mappedGrid

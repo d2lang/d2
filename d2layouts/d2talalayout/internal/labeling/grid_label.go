@@ -140,3 +140,45 @@ func (obs *edgeLabelObstacles) excludeOwner(edge *layoutgraph.Edge, guard *label
 	}
 	return nil
 }
+
+// With parallel horizontal runs, center each caption on its own wire.
+// On a vertical stack the outside captions can face away. Stagger the
+// inside ones in screen order, accounting for both directions of travel.
+// Score these hints against the same obstacles as every other position.
+func parallelCaption(e *layoutgraph.Edge, guard *labelPlacementWorkGuard) (label.Position, float64, error) {
+	if !e.From.GridCell || !e.To.GridCell || e.From.Container != e.To.Container || e.From == e.To ||
+		e.HasTableColumn() || e.KeepExplicit || e.Label.StaticIcon.Left != 0 ||
+		len(e.Points) != 2 || e.LabelPercentage != 0 || e.Label.PositionFixed() || len(e.From.Edges) < 2 || len(e.To.Edges) < 2 {
+		return label.Unset, 0, nil
+	}
+	a, b := e.Points[0], e.Points[1]
+	total, left := 0, 0
+	incident := e.From.Edges
+	if len(incident) > len(e.To.Edges) {
+		incident = e.To.Edges
+	}
+	for _, other := range incident {
+		if err := guard.step(); err != nil {
+			return label.Unset, 0, err
+		}
+		if len(other.Points) == 2 && e.IsDuplicateOf(other) && !other.IsInvisible {
+			total++
+			if other.Points[0].X < a.X {
+				left++
+			}
+		}
+	}
+	if total >= 2 && a.Y == b.Y {
+		return label.InsideMiddleCenter, 0, nil
+	}
+	if a.X != b.X || left == 0 || left == total-1 {
+		return label.Unset, 0, nil
+	}
+	if total == 3 {
+		return label.InsideMiddleCenter, 0, nil
+	}
+	if (left%2 == 0) != (a.Y > b.Y) {
+		return label.UnlockedMiddle, 2.0 / 3, nil
+	}
+	return label.UnlockedMiddle, 1.0 / 3, nil
+}

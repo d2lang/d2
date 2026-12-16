@@ -259,6 +259,9 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		if err := applyGridShortcuts(g, regularEdges, ovg.gridShortcuts, guard); err != nil {
 			return err
 		}
+		if err := separateGridLinks(g, edges, guard); err != nil {
+			return err
+		}
 		for _, edge := range edges {
 			if err := traceToShapeBorderGuarded(edge, guard); err != nil {
 				return err

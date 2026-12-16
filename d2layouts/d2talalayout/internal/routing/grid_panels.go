@@ -88,7 +88,11 @@ func tryGridPanelRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *
 func panelLink(e *layoutgraph.Edge) bool {
 	a, b := e.From.Container, e.To.Container
 	return a != nil && b != nil && a != b && a.GridCell && b.GridCell && a.GridFrame && b.GridFrame &&
-		e.From.GridCell && e.To.GridCell && !e.From.IsContainer() && !e.To.IsContainer() &&
+		automaticGridLink(e)
+}
+
+func automaticGridLink(e *layoutgraph.Edge) bool {
+	return e.From.GridCell && e.To.GridCell && !e.From.IsContainer() && !e.To.IsContainer() &&
 		!e.IsInvisible && !e.IsCurve && !e.HasTableColumn() && !e.IsNestedProxy && !e.HasNestedAnchor() && !e.KeepExplicit &&
 		e.MovingIcon.Footprint == 0 && e.JunctionSpan == 0 &&
 		e.SourceArrowheadLabel == nil && e.TargetArrowheadLabel == nil &&
@@ -161,7 +165,7 @@ func (p *panelPlan) clear(e *layoutgraph.Edge, path []*geo.Point) bool {
 			}
 			for _, ob := range obstacles {
 				n := ob.body
-				if n == e.From.Container || n == e.To.Container || i == 1 && n == e.From || i == len(path)-1 && n == e.To {
+				if n != nil && (n == e.From.Container || n == e.To.Container || i == 1 && n == e.From || i == len(path)-1 && n == e.To) {
 					continue
 				}
 				if box.Overlaps(ob.box) {

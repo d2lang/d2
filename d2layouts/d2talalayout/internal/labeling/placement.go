@@ -1223,6 +1223,17 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		return nil
 	}
 
+	if pos, at, err := parallelCaption(edge, guard); err != nil {
+		return edgeLabelPlacement{}, err
+	} else if pos != label.Unset {
+		prev := edge.LabelPercentage
+		edge.LabelPercentage = at
+		err := checkPosition(pos)
+		edge.LabelPercentage = prev
+		if err != nil {
+			return edgeLabelPlacement{}, err
+		}
+	}
 	if fraction := gridGapFraction(edge, fromCell, toCell); fraction > 0 && fraction < 1 && fraction != .5 {
 		edge.LabelPercentage = fraction
 		for _, pos := range []label.Position{label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
