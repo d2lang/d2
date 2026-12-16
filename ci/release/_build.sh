@@ -156,7 +156,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # 2fd272f to 49,901,472 bytes with the same version string.
 # Checking the lanes beside spans and their marker and caption clearance
 # takes macOS/amd64 from 49,901,472 on 1d77f97 to 49,922,080 bytes.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49929000}
+# Shorter panel links, collision retries and stable crossing gaps
+# take macOS/amd64 from 49,922,080 on 3c42085 to 49,938,480 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49945000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -234,7 +236,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49929000}
 # bytes for the libdeflate-gzip 1.26 archive.
 # The same builds for span clearance measure 20,685,783 and 20,691,306
 # bytes with libdeflate-gzip 1.26.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20698000}
+# The same builds for grid routing and captions measure 20,691,306
+# and 20,704,218 bytes with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20711000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
