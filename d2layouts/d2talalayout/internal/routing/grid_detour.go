@@ -145,14 +145,16 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 			return err
 		}
 		// The normal route validator diagnoses incomplete candidates.
-		if r == nil || r.GEdge == nil || len(r.OVGNodes) < 4 {
+		if r == nil || r.GEdge == nil || len(r.OVGNodes) < 3 {
 			continue
 		}
 		e := r.GEdge
 		if _, ok := selected[e]; !ok || e.From == nil || e.To == nil || !e.From.GridCell || !e.To.GridCell {
 			continue
 		}
-		path, err := router.gridDetour(e, r.OVGNodes, r.blind, blocks)
+		// Touching faces can have a single common port between the
+		// two centers. There is no visible shaft to keep in that case.
+		path, err := router.gridDetour(e, r.OVGNodes, r.blind || len(r.OVGNodes) == 3, blocks)
 		if err != nil {
 			return err
 		}
@@ -271,7 +273,14 @@ func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGr
 
 func (grid *detourGrid) routeLane(e *layoutgraph.Edge, ovg *OVG, turn float64, guard *routeSearchWorkGuard) ([]*OVGNode, error) {
 	a, b := e.From, e.To
-	from, to := ovg.Centers[a], ovg.Centers[b]
+	var from, to *OVGNode
+	if ovg == nil {
+		// Routes between immediate neighbors bypass graph construction.
+		// A caption retry needs only their centers.
+		from, to = NewOVGNode(a.Center()), NewOVGNode(b.Center())
+	} else {
+		from, to = ovg.Centers[a], ovg.Centers[b]
+	}
 	if len(grid.xs) == 0 || from == nil || to == nil {
 		return nil, nil
 	}

@@ -356,13 +356,62 @@ func edgeHasOverlappingEndGuarded(edge *layoutgraph.Edge, guard *routeWorkGuard)
 	return false, nil
 }
 
+// Index only the selected edges. Match IsDuplicateOf in both directions,
+// preserving the input order even for equal IDs and opposite arrows.
+type duplicateRoutes map[unorderedNodePair]layoutgraph.Edges
+
+func (routes duplicateRoutes) pair(e *layoutgraph.Edge) unorderedNodePair {
+	reverse := unorderedNodePair{e.To, e.From}
+	if _, ok := routes[reverse]; ok {
+		return reverse
+	}
+	return unorderedNodePair{e.From, e.To}
+}
+
 func reorderDuplicatesInEdgesGuarded(edges []*layoutgraph.Edge, guard *routeWorkGuard) error {
+	// Only a caption on an inner route can trade places with a bare
+	// outer route. Most large grids have neither kind of duplicate.
+	var groups duplicateRoutes
+	if len(edges) >= 32 {
+		var labeled, bare bool
+		for _, e := range edges {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			if e.Label == nil {
+				bare = true
+			} else if !e.HasTableColumn() {
+				labeled = true
+			}
+			if bare && labeled {
+				break
+			}
+		}
+		if !bare || !labeled {
+			return guard.finish()
+		}
+		groups = make(duplicateRoutes)
+		for _, e := range edges {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			k := groups.pair(e)
+			groups[k] = append(groups[k], e)
+		}
+	}
 	for _, edge := range edges {
 		if err := guard.step(); err != nil {
 			return err
 		}
 		if edge.HasTableColumn() || edge.Label == nil {
 			continue
+		}
+		candidates := edges
+		if groups != nil {
+			candidates = groups[groups.pair(edge)]
+			if len(candidates) < 3 {
+				continue
+			}
 		}
 		straight, err := edgeIsStraightGuarded(edge, guard)
 		if err != nil {
@@ -376,8 +425,8 @@ func reorderDuplicatesInEdgesGuarded(edges []*layoutgraph.Edge, guard *routeWork
 			return err
 		}
 
-		duplicates := make([]int, 0)
-		for index, other := range edges {
+		var duplicates layoutgraph.Edges
+		for _, other := range candidates {
 			if err := guard.step(); err != nil {
 				return err
 			}
@@ -407,10 +456,10 @@ func reorderDuplicatesInEdgesGuarded(edges []*layoutgraph.Edge, guard *routeWork
 					sourceArrow, targetArrow = targetArrow, sourceArrow
 				}
 				if other.TargetArrowhead == targetArrow && other.SourceArrowhead == sourceArrow {
-					duplicates = append(duplicates, index)
+					duplicates = append(duplicates, other)
 				}
 			} else {
-				duplicates = append(duplicates, index)
+				duplicates = append(duplicates, other)
 			}
 		}
 
@@ -425,12 +474,12 @@ func reorderDuplicatesInEdgesGuarded(edges []*layoutgraph.Edge, guard *routeWork
 		targetOrder := make([]*layoutgraph.Edge, 0, len(duplicates)+1)
 		sourceOrder = append(sourceOrder, edge)
 		targetOrder = append(targetOrder, edge)
-		for _, index := range duplicates {
+		for _, other := range duplicates {
 			if err := guard.step(); err != nil {
 				return err
 			}
-			sourceOrder = append(sourceOrder, edges[index])
-			targetOrder = append(targetOrder, edges[index])
+			sourceOrder = append(sourceOrder, other)
+			targetOrder = append(targetOrder, other)
 		}
 
 		if err := guard.reserveSort(len(sourceOrder)); err != nil {
