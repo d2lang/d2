@@ -99,7 +99,7 @@ func TestGridSizingRejectsInvalidGraph(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := PlaceCells(ctx, g, nil, nil, nil); err != context.Canceled {
+	if _, err := PlaceCells(ctx, g, nil, CrossLinks{}, nil); err != context.Canceled {
 		t.Fatalf("cancellation lost: %v", err)
 	}
 }

@@ -102,8 +102,8 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 }
 
 type gridChildren struct {
-	shared  d2grid.SharedTracks
-	layouts map[*d2graph.Graph]*d2grid.Placement
+	shared d2grid.SharedTracks
+	links  d2grid.CrossLinks
 }
 
 // A nested grid's final size is known only when its parent's tracks have
@@ -129,10 +129,9 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 	}
 
 	var childGrids gridChildren
-	var labels []d2grid.CrossLabel
 	if graphInfo.DiagramType == GridDiagram {
 		childGrids.shared = d2grid.ShareTracks(g)
-		labels = d2grid.CrossLabels(ctx, g)
+		childGrids.links = d2grid.CollectCrossLinks(ctx, g)
 	}
 
 	// Before we can layout these nodes, we need to handle all nested diagrams first.
@@ -216,7 +215,7 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 			if parentGrid != nil {
 				shared = parentGrid.shared
 			}
-			if grid, err = d2grid.PlaceCells(ctx, g, shared, labels, edgeRouter); err != nil {
+			if grid, err = d2grid.PlaceCells(ctx, g, shared, childGrids.links, edgeRouter); err != nil {
 				return err
 			}
 
@@ -276,8 +275,8 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 			return fmt.Errorf("could not find object %#v after layout", id)
 		}
 		if grid.CanFill() {
-			grid.Attach(obj, childGrids.layouts[nestedGraph], nestedGraph.Edges)
-		} else if child := childGrids.layouts[nestedGraph]; child != nil {
+			grid.Attach(obj, childGrids.links.Children[nestedGraph], nestedGraph.Edges)
+		} else if child := childGrids.links.Children[nestedGraph]; child != nil {
 			if err := child.Fill(ctx, nestedGraph, obj); err != nil {
 				return err
 			}
@@ -309,15 +308,18 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 	}
 
 	if grid != nil {
+		if parentGrid != nil {
+			grid.ReserveTitleGap(parentGrid.links)
+		}
 		if err := grid.Fit(g, extractedEdges); err != nil {
 			return err
 		}
 		if grid.CanFill() {
 			if parentGrid != nil {
-				if parentGrid.layouts == nil {
-					parentGrid.layouts = make(map[*d2graph.Graph]*d2grid.Placement)
+				if parentGrid.links.Children == nil {
+					parentGrid.links.Children = make(map[*d2graph.Graph]*d2grid.Placement)
 				}
-				parentGrid.layouts[g] = grid
+				parentGrid.links.Children[g] = grid
 			} else if err := grid.Fill(ctx, g, g.Root); err != nil {
 				return err
 			}

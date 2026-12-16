@@ -18,7 +18,7 @@ type PortLayout struct {
 	placement *Placement
 
 	tabs  map[*d2graph.Object]geo.Spacing
-	links map[*d2graph.Object][]CrossLabel
+	links map[*d2graph.Object][]crossLink
 }
 
 // Fill finishes the measured port host once the parent has assigned
@@ -59,9 +59,9 @@ func (p *PortLayout) AddTabs(cell *d2graph.Object, tabs geo.Spacing) {
 // individual measurements so the first wire cannot hide a longer label.
 func (p *PortLayout) AddWire(a, b *d2graph.Object, edge *d2graph.Edge) {
 	if p.links == nil {
-		p.links = make(map[*d2graph.Object][]CrossLabel)
+		p.links = make(map[*d2graph.Object][]crossLink)
 	}
-	p.links[a] = append(p.links[a], CrossLabel{a: a, b: b, edge: edge, port: true})
+	p.links[a] = append(p.links[a], crossLink{a: a, b: b, edge: edge, port: true})
 }
 
 // Staggered grids lack common track boundaries. Use the largest
