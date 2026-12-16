@@ -51,11 +51,6 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
-		arrowheads, err := b.hollowArrowheadHoles(connection)
-		if err != nil {
-			return nil, err
-		}
-		holes = append(holes, arrowheads...)
 		maskCaption := connection.LabelMasksStroke(paintVisible)
 		if connection.Opacity == 0 || !maskCaption && !connection.HasStaticIcon() {
 			continue

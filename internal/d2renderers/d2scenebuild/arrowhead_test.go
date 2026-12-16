@@ -283,12 +283,18 @@ func buildArrowheadConnection(t *testing.T, arrowhead d2target.Arrowhead) *d2sce
 }
 
 // connectionGeometry is the node that holds the route and its arrowheads: the
-// connection itself, or its masked group when the connection mask applies.
+// connection itself, or the group under its label or hollow arrowhead mask.
 func connectionGeometry(connection *d2scene.Node) *d2scene.Node {
-	if len(connection.Children) == 1 && connection.Children[0].ID == connection.ID+":geometry" {
-		return connection.Children[0]
+	node := connection
+	for _, suffix := range []string{":geometry", ":hollow-arrowheads"} {
+		for _, child := range node.Children {
+			if child.ID == connection.ID+suffix {
+				node = child
+				break
+			}
+		}
 	}
-	return connection
+	return node
 }
 
 func findSceneNode(t *testing.T, root *d2scene.Node, id string) *d2scene.Node {
@@ -418,9 +424,9 @@ func closedPathCommands(points ...d2scene.Point) []d2scene.PathCommand {
 	return append(pathCommands(points...), d2scene.ClosePath())
 }
 
-// A hollow arrowhead shows what is behind it. The connection mask keeps the
-// route out of its outline, exactly where the arrowhead is painted.
-func TestHollowArrowheadsAreCutFromConnectionMask(t *testing.T) {
+// A hollow arrowhead shows what is behind it. The connection's own mask keeps
+// the route out of its outline, exactly where the arrowhead is painted.
+func TestHollowArrowheadsAreCutFromTheirOwnConnection(t *testing.T) {
 	for _, arrowhead := range allArrowheads {
 		t.Run(string(arrowhead), func(t *testing.T) {
 			geometry := buildArrowheadConnection(t, arrowhead)
@@ -430,9 +436,14 @@ func TestHollowArrowheadsAreCutFromConnectionMask(t *testing.T) {
 				}
 				return
 			}
-			if geometry.Mask == nil {
+			if geometry.ID != "a-b:hollow-arrowheads" || geometry.Mask == nil {
 				t.Fatalf("%q connection has no mask to cut its route out of the arrowheads", arrowhead)
 			}
+			if len(geometry.Mask.Root.Children) != 3 {
+				t.Fatalf("mask children = %d, want a base and one hole for each arrowhead", len(geometry.Mask.Root.Children))
+			}
+			black := d2scene.SolidPaint{Color: color.NRGBA{A: 0xff}}
+			white := d2scene.SolidPaint{Color: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}}
 			for _, id := range []string{"a-b:src-arrowhead", "a-b:dst-arrowhead"} {
 				painted := findSceneNode(t, geometry, id)
 				hole := findSceneNode(t, geometry.Mask.Root, id+":mask-hole")
@@ -446,8 +457,6 @@ func TestHollowArrowheadsAreCutFromConnectionMask(t *testing.T) {
 					}
 					outline = hole.Children[0]
 				}
-				black := d2scene.SolidPaint{Color: color.NRGBA{A: 0xff}}
-				white := d2scene.SolidPaint{Color: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}}
 				switch primitive := outline.Primitive.(type) {
 				case d2scene.Path:
 					assertPaintRole(t, arrowhead, primitive.Fill, primitive.Stroke, black, white)
@@ -461,16 +470,23 @@ func TestHollowArrowheadsAreCutFromConnectionMask(t *testing.T) {
 	}
 }
 
-// An invisible connection erases nothing from the routes of other connections.
-func TestInvisibleHollowArrowheadAddsNoMaskHole(t *testing.T) {
+// A hollow arrowhead cuts only its own connection. Another connection drawn
+// through it stays whole, and each mask stays small however many there are.
+func TestHollowArrowheadLeavesOtherConnectionsWhole(t *testing.T) {
 	diagram := validDiagram()
-	diagram.Connections[0].DstArrow = d2target.CircleArrowhead
-	diagram.Connections[0].Opacity = 0
+	diagram.Connections[0].DstArrow = d2target.BoxArrowhead
+	over := diagram.Connections[0]
+	over.ID, over.DstArrow, over.Stroke = "over", d2target.TriangleArrowhead, "red"
+	diagram.Connections = append(diagram.Connections, over)
 	document, err := Build(context.Background(), diagram, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if geometry := connectionGeometry(findSceneNode(t, document.Root, "a-b")); geometry.Mask != nil {
-		t.Fatal("invisible connection is masked, want no arrowhead hole")
+	if hollow := connectionGeometry(findSceneNode(t, document.Root, "a-b")); hollow.Mask == nil || len(hollow.Mask.Root.Children) != 2 {
+		t.Fatal("hollow connection mask is not a base and its one arrowhead hole")
+	}
+	other := findSceneNode(t, document.Root, "over")
+	if other.Mask != nil || connectionGeometry(other).Mask != nil {
+		t.Fatal("the other connection is cut by an arrowhead it does not own")
 	}
 }

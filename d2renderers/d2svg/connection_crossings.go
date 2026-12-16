@@ -45,7 +45,7 @@ func needsLabelMask(diagram *d2target.Diagram) bool {
 	}
 	for i := range diagram.Connections {
 		c := &diagram.Connections[i]
-		if c.HasLabel() || c.HasStaticIcon() || hollowArrowhead(c.SrcArrow) || hollowArrowhead(c.DstArrow) {
+		if c.HasLabel() || c.HasStaticIcon() {
 			return true
 		}
 	}

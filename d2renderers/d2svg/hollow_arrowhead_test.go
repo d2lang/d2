@@ -11,19 +11,34 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-func hollowArrowheadDiagram(arrow d2target.Arrowhead) *d2target.Diagram {
+func hollowArrowheadConnection(id string, arrow d2target.Arrowhead) d2target.Connection {
 	c := *d2target.BaseConnection()
-	c.ID = "c"
+	c.ID = id
+	c.Classes = []string{"test-" + id}
 	c.Stroke = "#346789"
 	c.SrcArrow, c.DstArrow = arrow, arrow
 	c.Route = []*geo.Point{{X: 0, Y: 50}, {X: 100, Y: 50}}
+	return c
+}
+
+func hollowArrowheadDiagram(arrow d2target.Arrowhead) *d2target.Diagram {
 	diagram := d2target.NewDiagram()
-	diagram.Connections = []d2target.Connection{c}
+	diagram.Connections = []d2target.Connection{hollowArrowheadConnection("c", arrow)}
 	return diagram
 }
 
-// A hollow arrowhead shows what is behind it, and the label mask keeps the
-// connection's own stroke out of the outline at both ends of the path.
+// hollowArrowheadMask is the mask that cuts a connection's stroke out of its
+// own hollow arrowheads, or an empty selection.
+func hollowArrowheadMask(doc *goquery.Document, path *goquery.Selection) *goquery.Selection {
+	id := strings.TrimSuffix(strings.TrimPrefix(path.Parent().AttrOr("mask", ""), "url(#"), ")")
+	if id == "" {
+		return doc.Find("no-mask")
+	}
+	return doc.Find("mask#" + id).Has("g")
+}
+
+// A hollow arrowhead shows what is behind it. The connection's own mask keeps
+// its stroke out of the outline at both ends of the path.
 func TestRenderHollowArrowheadTransparent(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -38,12 +53,7 @@ func TestRenderHollowArrowheadTransparent(t *testing.T) {
 		{"cf-many", d2target.CfMany, "circle"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			diagram := hollowArrowheadDiagram(tc.arrow)
-			boardID, err := diagram.HashID(nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			doc := renderCrossingSVG(t, diagram, nil)
+			doc := renderCrossingSVG(t, hollowArrowheadDiagram(tc.arrow), nil)
 
 			outlines := doc.Find("marker").Find(tc.hole)
 			if outlines.Length() != 2 {
@@ -56,10 +66,11 @@ func TestRenderHollowArrowheadTransparent(t *testing.T) {
 			})
 
 			path := doc.Find("path.connection")
-			if mask := path.AttrOr("mask", ""); mask != "url(#"+boardID+")" {
-				t.Fatalf("connection mask = %q, want the label mask", mask)
+			mask := hollowArrowheadMask(doc, path)
+			if mask.Length() != 1 {
+				t.Fatal("expected the connection's stroke to be under its own arrowhead mask")
 			}
-			holes := doc.Find("mask#" + boardID + " > g")
+			holes := mask.ChildrenFiltered("g")
 			if holes.Length() != 2 {
 				t.Fatalf("expected a hole for each arrowhead, got %d", holes.Length())
 			}
@@ -80,32 +91,83 @@ func TestRenderHollowArrowheadTransparent(t *testing.T) {
 	}
 }
 
-// Solid arrowheads cover the stroke themselves, sketch arrowheads are separate
-// paths over the background color, and an invisible connection erases nothing.
+// Solid arrowheads cover the stroke themselves, and sketch arrowheads are
+// separate paths over the background color.
 func TestRenderHollowArrowheadMaskOnlyWhenTransparent(t *testing.T) {
 	sketch := true
-	invisible := hollowArrowheadDiagram(d2target.CircleArrowhead)
-	invisible.Connections[0].Opacity = 0
 	for _, tc := range []struct {
-		name    string
-		diagram *d2target.Diagram
-		opts    *d2svg.RenderOpts
+		name  string
+		arrow d2target.Arrowhead
+		opts  *d2svg.RenderOpts
 	}{
-		{"triangle", hollowArrowheadDiagram(d2target.TriangleArrowhead), nil},
-		{"filled circle", hollowArrowheadDiagram(d2target.FilledCircleArrowhead), nil},
-		{"cross", hollowArrowheadDiagram(d2target.CrossArrowhead), nil},
-		{"cf-one-required", hollowArrowheadDiagram(d2target.CfOneRequired), nil},
-		{"sketch", hollowArrowheadDiagram(d2target.CircleArrowhead), &d2svg.RenderOpts{Sketch: &sketch}},
-		{"invisible", invisible, nil},
+		{"triangle", d2target.TriangleArrowhead, nil},
+		{"filled circle", d2target.FilledCircleArrowhead, nil},
+		{"cross", d2target.CrossArrowhead, nil},
+		{"cf-one-required", d2target.CfOneRequired, nil},
+		{"sketch", d2target.CircleArrowhead, &d2svg.RenderOpts{Sketch: &sketch}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			doc := renderCrossingSVG(t, tc.diagram, tc.opts)
-			if holes := doc.Find("mask > g"); holes.Length() != 0 {
+			doc := renderCrossingSVG(t, hollowArrowheadDiagram(tc.arrow), tc.opts)
+			if holes := doc.Find("mask g"); holes.Length() != 0 {
 				t.Fatalf("expected no arrowhead holes, got %d", holes.Length())
 			}
 			if doc.Find(`marker [fill="none"]`).Length() != 0 {
 				t.Fatal("expected the arrowhead to keep its fill")
 			}
 		})
+	}
+}
+
+// A hollow arrowhead cuts only its own connection. Another connection drawn
+// through it stays whole.
+func TestRenderHollowArrowheadLeavesOtherConnectionsWhole(t *testing.T) {
+	hollow := hollowArrowheadConnection("hollow", d2target.BoxArrowhead)
+	hollow.Stroke, hollow.StrokeWidth = "transparent", 9
+	over := hollowArrowheadConnection("over", d2target.TriangleArrowhead)
+	over.Stroke, over.StrokeWidth, over.ZIndex = "red", 3, 1
+	diagram := d2target.NewDiagram()
+	diagram.Connections = []d2target.Connection{hollow, over}
+	boardID, err := diagram.HashID(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := renderCrossingSVG(t, diagram, nil)
+
+	if hollowArrowheadMask(doc, doc.Find(".test-hollow path.connection")).Length() != 1 {
+		t.Fatal("expected the hollow connection to be under its own arrowhead mask")
+	}
+	if hollowArrowheadMask(doc, doc.Find(".test-over path.connection")).Length() != 0 {
+		t.Fatal("the other connection is cut by an arrowhead it does not own")
+	}
+	if doc.Find("mask#"+boardID+" g").Length() != 0 {
+		t.Fatal("the shared label mask has arrowhead holes")
+	}
+}
+
+// The label mask is shared with containers that have a border label. Arrowhead
+// holes must not reach them.
+func TestRenderHollowArrowheadLeavesBorderLabelMaskAlone(t *testing.T) {
+	group := *d2target.BaseShape()
+	group.ID, group.Type = "group", d2target.ShapeRectangle
+	group.Pos, group.Width, group.Height = d2target.Point{X: -20, Y: 0}, 140, 100
+	group.Fill, group.Stroke = "#58D6AB", "#0D32B2"
+	group.Label, group.LabelPosition, group.FontSize, group.LabelWidth, group.LabelHeight = "Group", "BORDER_TOP_CENTER", 16, 40, 16
+	hollow := hollowArrowheadConnection("hollow", d2target.DiamondArrowhead)
+	hollow.StrokeWidth, hollow.ZIndex = 5, 1
+	diagram := d2target.NewDiagram()
+	diagram.Shapes = []d2target.Shape{group}
+	diagram.Connections = []d2target.Connection{hollow}
+	boardID, err := diagram.HashID(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := renderCrossingSVG(t, diagram, nil)
+
+	labelMask := doc.Find("mask#" + boardID)
+	if labelMask.Length() != 1 || labelMask.Find("g, polygon, circle").Length() != 0 {
+		t.Fatal("the shared label mask has arrowhead holes")
+	}
+	if hollowArrowheadMask(doc, doc.Find(".test-hollow path.connection")).Length() != 1 {
+		t.Fatal("expected the hollow connection to be under its own arrowhead mask")
 	}
 }

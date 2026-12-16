@@ -180,6 +180,18 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 			}
 		}
 	}
+	hollowMask, err := b.hollowArrowheadsMask(connection, start, end)
+	if err != nil {
+		return nil, err
+	}
+	if hollowMask != nil {
+		// Only this connection's own route is cut out of its hollow arrowheads.
+		masked := d2scene.NewNode(nil)
+		masked.ID = connection.ID + ":hollow-arrowheads"
+		masked.Mask = hollowMask
+		masked.Children = geometryChildren
+		geometryChildren = []*d2scene.Node{masked}
+	}
 	geometry := group
 	if b.connectionMask != nil && sharedCommands == nil {
 		geometry = d2scene.NewNode(nil)
@@ -520,17 +532,14 @@ func hollowArrowhead(arrowhead d2target.Arrowhead) bool {
 	return false
 }
 
-// hollowArrowheadHoles keeps a visible connection's stroke out of its hollow
-// arrowheads. Each hole is the arrowhead's own outline: black inside, with a
-// white stroke that leaves the outline itself at full width.
-func (b *builder) hollowArrowheadHoles(connection d2target.Connection) ([]*d2scene.Node, error) {
-	if b.options.Sketch || connection.Opacity == 0 || !hollowArrowhead(connection.SrcArrow) && !hollowArrowhead(connection.DstArrow) {
+// hollowArrowheadsMask is a mask for one connection's route and arrowheads.
+// It keeps the route out of the connection's own hollow arrowheads and leaves
+// every other object alone. It is nil without such an arrowhead. Each hole is
+// the arrowhead's own outline: black inside, with a white stroke that leaves
+// the outline itself at full width.
+func (b *builder) hollowArrowheadsMask(connection d2target.Connection, start, end d2scene.Point) (*d2scene.Mask, error) {
+	if b.options.Sketch || !hollowArrowhead(connection.SrcArrow) && !hollowArrowhead(connection.DstArrow) {
 		return nil, nil
-	}
-	srcAdjustment, dstAdjustment := connection.ArrowheadAdjustments(b.idToShape)
-	_, _, start, end, err := connectionPath(connection, srcAdjustment, dstAdjustment)
-	if err != nil {
-		return nil, fmt.Errorf("scene: connection %q: %w", connection.ID, err)
 	}
 	black := d2scene.SolidPaint{Color: color.NRGBA{A: 0xff}}
 	white := d2scene.SolidPaint{Color: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}}
@@ -545,6 +554,7 @@ func (b *builder) hollowArrowheadHoles(connection d2target.Connection) ([]*d2sce
 		}
 	}
 	last := len(connection.Route) - 1
+	reach := connection.StrokeWidth
 	var holes []*d2scene.Node
 	for _, side := range []struct {
 		arrowhead d2target.Arrowhead
@@ -574,8 +584,25 @@ func (b *builder) hollowArrowheadHoles(connection d2target.Connection) ([]*d2sce
 		}
 		hole.Children = outlines
 		holes = append(holes, hole)
+		width, height := side.arrowhead.Dimensions(connection.StrokeWidth)
+		reach = max(reach, math.Hypot(width, height))
 	}
-	return holes, nil
+	// Nothing outside a mask's base is painted. Cover the route and its
+	// arrowheads at any angle, with room for the stroke.
+	reach = math.Ceil(reach + connection.StrokeWidth)
+	tl, br := *connection.Route[0], *connection.Route[0]
+	for _, p := range connection.Route {
+		tl.X, tl.Y = min(tl.X, p.X), min(tl.Y, p.Y)
+		br.X, br.Y = max(br.X, p.X), max(br.Y, p.Y)
+	}
+	root := d2scene.NewNode(nil)
+	root.ID = connection.ID + ":hollow-arrowhead-mask"
+	root.Children = append(root.Children, d2scene.NewNode(d2scene.Rect{
+		Box:  d2scene.Box{X: math.Floor(tl.X - reach), Y: math.Floor(tl.Y - reach), Width: math.Ceil(br.X-tl.X+2*reach) + 1, Height: math.Ceil(br.Y-tl.Y+2*reach) + 1},
+		Fill: white,
+	}))
+	root.Children = append(root.Children, holes...)
+	return &d2scene.Mask{Type: d2scene.MaskLuminance, Root: root, Transform: d2scene.Identity()}, nil
 }
 
 func arrowOutline(arrowhead d2target.Arrowhead, target bool) []arrowPoint {
@@ -613,10 +640,10 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 	if err != nil {
 		return nil, err
 	}
-	// A hollow arrowhead under the connection mask shows what is behind it:
-	// the mask keeps the connection's own stroke out of its outline.
+	// A hollow arrowhead shows what is behind it. The connection's own mask
+	// keeps its stroke out of the outline.
 	hollowFill := background
-	if b.connectionMask != nil && connection.Opacity != 0 && hollowArrowhead(arrowhead) {
+	if hollowArrowhead(arrowhead) {
 		hollowFill = nil
 	}
 	endpointName := "src"
