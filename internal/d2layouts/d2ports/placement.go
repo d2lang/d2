@@ -30,6 +30,7 @@ type pin struct {
 	lane            float64 // normal coordinate of a proposed turn
 	hasLane         bool
 	labelW, labelH  float64
+	innerW, innerH  float64 // Captions on the side facing the grid body.
 }
 
 var sides = [...]string{"left", "right", "top", "bottom"}
@@ -92,6 +93,11 @@ func (p *plan) collect(g *d2graph.Graph) {
 			if b.IsDescendantOf(a.Parent) {
 				incoming = !incoming
 				pin.inside = append(pin.inside, b)
+				if e.Label.Value != "" && a.Parent.Layout != nil && a.Parent.Layout.Value == d2target.LayoutGrid &&
+					(b.Port == nil || b.Parent != a.Parent) {
+					pin.innerW = max(pin.innerW, float64(e.LabelDimensions.Width))
+					pin.innerH = max(pin.innerH, float64(e.LabelDimensions.Height))
+				}
 			} else {
 				pin.outside = append(pin.outside, b)
 			}
@@ -177,11 +183,24 @@ func (pin *pin) footprint() (depth, span float64) {
 // Measure the along-side span and the space occupied inside the boundary.
 func (h *host) measureSide(side string) (span, inset float64) {
 	ports := h.sides[side]
-	var pitch float64
+	var pitch, channel float64
 	for _, pin := range ports {
 		depth, ht := pin.footprint()
 		inset = max(inset, depth+16)
 		pitch = max(pitch, ht+20)
+		if pin.innerW > 0 {
+			// Leave enough straight wire between the port and the first
+			// cell for the caption, even if the host also has outer links.
+			if lateral(side) {
+				channel = max(channel, depth+pin.innerW+2*shapeGap)
+				pitch = max(pitch, pin.innerH+20)
+			} else {
+				// A vertical entry can turn halfway to the first row. Make
+				// the first run long enough for a centered caption.
+				channel = max(channel, 2*(depth+pin.innerH+shapeGap)+shapeGap)
+				pitch = max(pitch, pin.innerW+20)
+			}
+		}
 		// A wire between two others needs room for its caption on
 		// at least one side. Bound the allowance for very long labels.
 		if len(ports) >= 3 {
@@ -212,7 +231,7 @@ func (h *host) measureSide(side string) (span, inset float64) {
 		return 0, 20
 	}
 	if h.body != nil {
-		inset = max(inset+32, 80)
+		inset = max(inset+32, 80, math.Ceil(channel))
 	}
 	return float64(len(ports)) * max(46, pitch), inset
 }
@@ -477,6 +496,12 @@ func (h *host) place() {
 				}
 			}
 			desired[i] = v - float64(i)*gap
+		}
+		// One side port needs to clear the header, but needs no
+		// inter-port spacing. Let the wire line up with its grid cell.
+		if n == 1 && lateral(side) && len(pins[0].inside) == 1 && pins[0].innerW > 0 {
+			_, onFace := pins[0].footprint()
+			gap = min(gap, onFace+2)
 		}
 		loBound := base + gap/2
 		hiBound := base + length - gap*(float64(n)-.5)

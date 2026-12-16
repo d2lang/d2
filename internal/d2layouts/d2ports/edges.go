@@ -266,7 +266,7 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 		if cycles && i > 0 {
 			prev := p.wires[i-1]
 			if prev.Label.Value != "" {
-				if b := p.placeWireLabel(prev, fixedLabels, nil); b != nil {
+				if b := p.placeWireLabel(prev, fixedLabels, nil, nil); b != nil {
 					box := paintedCaption(prev, b.TopLeft)
 					fixedLabels = append(fixedLabels, &box)
 				}
