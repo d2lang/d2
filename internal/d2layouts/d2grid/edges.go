@@ -15,9 +15,9 @@ import (
 )
 
 type lanes struct {
-	first                   *d2graph.Edge
-	count, used, labels     int
-	labelWidth, labelHeight float64
+	parallelLinks
+	first *d2graph.Edge
+	used  int
 }
 
 // RouteEdges is the fallback router for placed cells and cross-graph edges.
@@ -32,12 +32,7 @@ func RouteEdges(ctx context.Context, _ *d2graph.Graph, edges []*d2graph.Edge) er
 			group = &lanes{}
 			groups[key], groups[cellPair{e.Dst, e.Src}] = group, group
 		}
-		group.count++
-		if e.Label.Value != "" {
-			group.labels++
-			group.labelWidth = max(group.labelWidth, float64(e.LabelDimensions.Width))
-			group.labelHeight = max(group.labelHeight, float64(e.LabelDimensions.Height))
-		}
+		group.add(e)
 	}
 	for _, e := range edges {
 		if err := ctx.Err(); err != nil {

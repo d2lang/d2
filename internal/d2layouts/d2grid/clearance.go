@@ -23,6 +23,7 @@ type cellSlot struct {
 type gutter struct {
 	crossing int     // direct connections across the gap
 	used     float64 // space already reserved for detours
+	parallel float64 // widest horizontal caption sharing a face
 
 	// Straight captions can share a lane. A turning link can use
 	// either side of the gap, so keep the two largest contenders.
@@ -483,6 +484,11 @@ func (t axisTracks) spaceTurns(gap int) {
 		g := t.gutters[i]
 		if g.turn > 0 {
 			need := g.turn + max(g.second, g.straight)
+			// A turning wire may run down the middle of a group of
+			// requests. Leave a clear half for each of their captions.
+			if g.parallel > 0 {
+				need = max(need, 2*g.parallel+4*label.PADDING)
+			}
 			if g.busy && g.straight > 0 {
 				// A straight link must also pass between the two turning lanes.
 				need += 4 * label.PADDING
@@ -527,13 +533,11 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 		}
 	}
 	ports.spaceTabs(gd, x, y)
-	count := make(map[cellPair]int, len(edges))
 	for _, e := range edges {
 		a, b := e.Src, e.Dst
 		if a == b {
 			continue
 		}
-		count[cellPair{a, b}]++
 		if y.overlap(a, b) {
 			x.gutters[max(x.slots[a].track, x.slots[b].track)].crossing++
 		} else if x.overlap(a, b) {
@@ -563,7 +567,8 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 		}
 		// Reserve room for all facing pairs. Only offer the fallback
 		// router a simple path when the endpoints share a centerline.
-		simple := count[cellPair{a, b}]+count[cellPair{b, a}] == 1 && !e.HasIcon() &&
+		group := gd.links[linkPair(a, b)]
+		simple := group.count < 2 && !e.HasIcon() &&
 			e.SrcArrowhead == nil && e.DstArrowhead == nil && plainCell(a) && plainCell(b) &&
 			across.slots[a].track == across.slots[b].track && across.slots[a].last == across.slots[b].last
 		if along.slots[b].prev == a || along.slots[a].last+1 == along.slots[b].track {
@@ -576,7 +581,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			if e.Label.Value == "" {
 				extent = 0
 			}
-			if gap <= 0 && extent == 0 {
+			if gap <= 0 && extent == 0 && group.count < 2 {
 				u, v := across.slots[a], across.slots[b]
 				if gd.rows == 0 || gd.columns == 0 || u.track == v.track && u.last == v.last && (u.track == 0 || u.last+1 == len(across.extra)) {
 					continue
@@ -584,8 +589,29 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			}
 			along.gutters[along.slots[b].track].facing(extent)
 			need := minimumLinkGap(e, extent, !horizontal || !simple)
+			if group.count > 1 {
+				// Preserve a visible shaft beside the centered text.
+				need = max(need, 20)
+				if extent > 0 && horizontal {
+					need += label.PADDING
+					g := &along.gutters[along.slots[b].track]
+					g.parallel = max(g.parallel, float64(extent))
+				}
+			}
 			if extent > 0 && !horizontal {
-				captions[a] = max(captions[a], float64(e.LabelDimensions.Width)/2+2*label.PADDING)
+				half := float64(thickness)/2 + 2*label.PADDING
+				if group.count > 1 {
+					// Two levels for staggered captions, even with more than two wires.
+					need += group.labelHeight + 2*label.PADDING
+					w := min(a.Width, b.Width)
+					offset := w / 4
+					if group.count > 2 {
+						offset = w/2 - 12
+					}
+					half = 0.75*group.labelWidth + offset + 2*label.PADDING
+				}
+				gd.fitBetweenBars(x, y, a, b, group.count, float64(thickness))
+				captions[a] = max(captions[a], half)
 			}
 			if gap < need {
 				i := along.slots[b].track
