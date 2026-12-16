@@ -432,6 +432,11 @@ func applyPort(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Theme
 	}
 }
 
+const (
+	defaultLeafRadius      = 6
+	defaultContainerRadius = 10
+)
+
 func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	sequence := obj.SequenceTimelineOwner()
 	if obj.SequenceLifetimeEvent() == "delete" {
@@ -531,14 +536,14 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	if !obj.IsSequenceDiagram() && obj.OuterSequenceDiagram() == nil {
 		if obj.IsContainer() {
 			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
-				shape.BorderRadius = 10
+				shape.BorderRadius = defaultContainerRadius
 			}
 			if obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Stroke == nil && obj.Style.Opacity == nil {
 				shape.StrokeOpacity = 0.30
 			}
 		} else {
 			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
-				shape.BorderRadius = 6
+				shape.BorderRadius = defaultLeafRadius
 			}
 		}
 	}
@@ -920,6 +925,7 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 		connection.Route = append(connection.Route, p)
 	}
 
+	roundConnectionPorts(connection, edge, theme)
 	connection.IsCurve = edge.IsCurve
 	// The last turn of a wire between scopes may be closer to its
 	// endpoint than the corner radius. Keep both terminal tangents

@@ -108,6 +108,11 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 			return err
 		}
 		g.ComputeCellSize()
+		if ok, err := tryAdjacentGridRoutes(g, edges, guard); err != nil {
+			return err
+		} else if ok {
+			return finishStandaloneRoutes(ctx, g, edges, nil, guard)
+		}
 		if ok, err := tryGridPanelRoutes(g, edges, guard); err != nil {
 			return err
 		} else if ok {
@@ -259,22 +264,29 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		if err := applyGridShortcuts(g, regularEdges, ovg.gridShortcuts, guard); err != nil {
 			return err
 		}
-		for _, edge := range edges {
-			if err := traceToShapeBorderGuarded(edge, guard); err != nil {
-				return err
-			}
-		}
-		if err := reorderDuplicatesInEdgesGuarded(edges, guard); err != nil {
+		if err := separateGridLinks(g, edges, guard); err != nil {
 			return err
 		}
-		if err := guard.step(); err != nil {
-			return err
-		}
-		if err := labeling.PlaceNewEdgesWithDetour(ctx, g, edges, gridCaptionRoute(g, ovg, guard)); err != nil {
-			return err
-		}
-		return guard.finish()
+		return finishStandaloneRoutes(ctx, g, edges, ovg, guard)
 	})
+}
+
+func finishStandaloneRoutes(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgraph.Edge, ovg *OVG, guard *routeWorkGuard) error {
+	for _, edge := range edges {
+		if err := traceToShapeBorderGuarded(edge, guard); err != nil {
+			return err
+		}
+	}
+	if err := reorderDuplicatesInEdgesGuarded(edges, guard); err != nil {
+		return err
+	}
+	if err := guard.step(); err != nil {
+		return err
+	}
+	if err := labeling.PlaceNewEdgesWithDetour(ctx, g, edges, gridCaptionRoute(g, ovg, guard)); err != nil {
+		return err
+	}
+	return guard.finish()
 }
 
 type containerTitleBox struct {

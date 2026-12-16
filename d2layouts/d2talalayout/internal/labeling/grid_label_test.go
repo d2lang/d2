@@ -41,7 +41,7 @@ func TestGridLabelIndex(t *testing.T) {
 	}
 	for _, e := range g.Edges {
 		n := g.Nodes[rng.Intn(len(g.Nodes))]
-		nextLabelBlock(&idx.labels, len(all.labels)).IncludeBox(n.Box)
+		idx.labels.addNode(n)
 		all.labels = append(all.labels, n)
 		w, got, err := all.nearRoute(e, idx, guard)
 		if err != nil {
@@ -105,5 +105,64 @@ func TestGridLabelPlacementRetriesOutsideWindow(t *testing.T) {
 	}
 	if got := locationOf(e); got != want.edgeLabelLocation {
 		t.Fatalf("retried position %+v, want %+v", got, want.edgeLabelLocation)
+	}
+}
+
+// Include faces exactly on tile boundaries, negative coordinates,
+// multi-tile segments and a growing set of captions in shuffled order.
+func TestGridLabelIndexShuffled(t *testing.T) {
+	rng := rand.New(rand.NewSource(5103))
+	g := layoutgraph.NewGraph()
+	const count = 512
+	for _, i := range rng.Perm(count) {
+		w, h := float64(1+rng.Intn(225)), float64(1+rng.Intn(100))
+		if i%37 == 0 {
+			w = 2048
+		}
+		n := layoutgraph.NewNode(layoutgraph.EntityID(i+1), w, h)
+		n.TopLeft = geo.NewPoint(float64(i%32-16)*128, float64(i/32-8)*128)
+		g.AddNodeUnchecked(n)
+	}
+	for i, n := range g.Nodes {
+		e := g.Connect(n, g.Nodes[(i+1)%count])
+		a := n.TopLeft.Copy()
+		b := a.Copy()
+		b.X += 128
+		if i%7 == 0 {
+			b.X -= 2048
+		}
+		e.Points = geo.Route{a, b, geo.NewPoint(b.X, b.Y-128)}
+		e.Label = &layoutgraph.Label{Width: 120, Height: 32}
+	}
+	guard, err := newLabelPlacementWorkGuard(t.Context(), "grid", maxLabelPlacementWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := edgeLabelObstacles{nodes: g.Nodes, edges: g.Edges}
+	idx, err := newGridLabelIndex(g, nil, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range g.Edges {
+		n := g.Nodes[rng.Intn(count)]
+		if i == count-8 {
+			// The 32-bit coordinate fallback must include all existing items.
+			n = layoutgraph.NewNode(count+1, 1<<38, 64)
+			n.TopLeft = geo.NewPoint(-1<<37, 0)
+		}
+		idx.labels.addNode(n)
+		all.labels = append(all.labels, n)
+		_, got, err := all.nearRoute(e, idx, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, want, err := all.nearRoute(e, nil, guard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.nodes, want.nodes) || !slices.Equal(got.edges, want.edges) ||
+			!slices.Equal(got.labels, want.labels) || !slices.Equal(got.otherEdges, want.otherEdges) {
+			t.Fatalf("candidate or order changed at edge %d", i)
+		}
 	}
 }

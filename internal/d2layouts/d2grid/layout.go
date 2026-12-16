@@ -61,6 +61,7 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 		}
 	}
 	ctx = gd.withClearance(ctx, p.direct, links)
+	gd.links = nil
 	if err := checkExtent(gd.width, gd.height); err != nil {
 		return nil, err
 	}
@@ -320,6 +321,7 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 		placeWithinCells = gd.reserveCellMargins()
 	}
 
+	gd.measureLinks(g)
 	// Apply shared minima after capturing each cell's natural fit dimensions.
 	if len(shared) != 0 {
 		for _, o := range gd.objects {

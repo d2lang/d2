@@ -19,8 +19,16 @@ func gridCaptionRoute(g *layoutgraph.Graph, ovg *OVG, parent *routeWorkGuard) la
 	}
 	return func(e *layoutgraph.Edge, obstacles layoutgraph.Nodes) ([]*geo.Point, error) {
 		if work.used >= work.limit || parent.used >= parent.limit/2 || len(e.Points) < 2 ||
-			!canDetourGridEdge(e) || e.From.Container == nil || e.To.Container == nil || e.From.Container == e.To.Container ||
-			e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil || isSpecialEdgeForBalancing(g, e) {
+			!canDetourGridEdge(e) || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil {
+			return nil, nil
+		}
+		if e.From.Container == e.To.Container {
+			// A span can seal the only lane between siblings, including
+			// at the root. Only move ordinary automatic connections.
+			if !automaticGridLink(e) || !parallelFace(e.From) || !parallelFace(e.To) {
+				return nil, nil
+			}
+		} else if e.From.Container == nil || e.To.Container == nil || isSpecialEdgeForBalancing(g, e) {
 			return nil, nil
 		}
 		path, err := captionDetour(g, e, obstacles, ovg, &work)
