@@ -87,6 +87,17 @@ func tightGridEnd(e *layoutgraph.Edge, head layoutgraph.Arrowhead, n *layoutgrap
 	return false
 }
 
+// The candidate is orthogonal. Keep the turn beyond the tip and
+// the body of each marker, including custom arrowhead styles.
+func gridEndsFit(e *layoutgraph.Edge, points []*geo.Point) bool {
+	source, _ := e.MarkerSize(e.SourceArrowhead)
+	target, _ := e.MarkerSize(e.TargetArrowhead)
+	if len(points) == 2 {
+		return shortcutLength(points) >= source+target+2
+	}
+	return shortcutLength(points[:2]) >= source+1 && shortcutLength(points[len(points)-2:]) >= target+1
+}
+
 func (router *ovgEdgeRouter) repairGridRoutes(routes []*Route, selected map[*layoutgraph.Edge]struct{}) error {
 	for _, r := range routes {
 		if err := router.work.step(); err != nil {
@@ -105,6 +116,16 @@ func (router *ovgEdgeRouter) repairGridRoutes(routes []*Route, selected map[*lay
 			return err
 		}
 		if len(path) != 0 {
+			// A wide cell directly above a title can often reach the
+			// adjacent gutter in one bend. Give tryTitleApproach a chance
+			// to use it before committing to a center-to-center detour.
+			if !r.blind && len(r.OVGNodes) == 4 && r.OVGNodes[1].X == r.OVGNodes[2].X && len(path) > 5 {
+				if router.ovg.gridFallback == nil {
+					router.ovg.gridFallback = make(map[*layoutgraph.Edge][]*geo.Point)
+				}
+				router.ovg.gridFallback[e] = (&Route{OVGNodes: path}).createSegmentEndpoints()
+				continue
+			}
 			r.OVGNodes = path
 			r.FromPort, r.ToPort = *path[1].Point, *path[len(path)-2].Point
 		}

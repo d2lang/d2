@@ -128,7 +128,8 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 				break
 			}
 		}
-		if _, err := routeAdditionalEdgesWithLimits(ctx, g, edges, ovgLimits); err != nil {
+		ovg, err := routeAdditionalEdgesWithLimits(ctx, g, edges, ovgLimits)
+		if err != nil {
 			return err
 		}
 		if err := guard.step(); err != nil {
@@ -187,6 +188,7 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 			if err != nil {
 				return err
 			}
+			fallback := ovg.gridFallback[edge]
 			if prevTitleHits > 0 && len(prevPoints) == 2 && (titledGrid(edge.From.Container) || titledGrid(edge.To.Container)) {
 				if approachLabels == nil {
 					approachLabels, err = newRouteLabelBoxes(g.Nodes, unselectedEdges, nil, guard)
@@ -197,9 +199,14 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 				if err := tryTitleApproach(g, edge, approachLabels, guard); err != nil {
 					return err
 				}
-				if len(edge.Points) != len(prevPoints) {
+				if len(edge.Points) != len(prevPoints) && (fallback == nil ||
+					len(edge.Points) == 3 && gridEndsFit(edge, edge.Points)) {
 					continue
 				}
+			}
+			if fallback != nil {
+				edge.Points = fallback
+				continue
 			}
 			prevHits := prevEdgeLabelHits + prevTitleHits
 			changed, err := tryStraightEdgeFallbackGuarded(g, edge, guard)
