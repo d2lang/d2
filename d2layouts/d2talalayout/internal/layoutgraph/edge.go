@@ -412,9 +412,14 @@ func (edge *Edge) LabelTopLeftWithWork(labelPosition label.Position, width, heig
 		}
 		return edge.MovingIcon.LabelTopLeft(route, edge.IsCurve, labelPosition, fraction, width, height, charge)
 	}
+	stroke := edgeStrokeWidth
+	if edge.Label != nil && (edge.Label.PadX != 0 || edge.Label.PadY != 0) {
+		// A painted grid caption must clear the cell after rendering.
+		stroke = edge.labelStrokeWidth()
+	}
 	point, _ := labelPosition.GetPointOnRoute(
 		edge.Points,
-		edgeStrokeWidth,
+		stroke,
 		edge.LabelPercentage,
 		width,
 		height,

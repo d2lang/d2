@@ -633,11 +633,7 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 			return err
 		}
 		fakeLabelNode := &layoutgraph.Node{
-			Box: geo.Box{
-				TopLeft: topLeft,
-				Width:   e.Label.Width,
-				Height:  e.Label.Height,
-			},
+			Box:   e.Label.CaptionBox(topLeft),
 			D2ID:  new(e.Label.Text),
 			Graph: g,
 		}
@@ -655,11 +651,7 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 				return err
 			}
 			fakeLabelNode := &layoutgraph.Node{
-				Box: geo.Box{
-					TopLeft: topLeft,
-					Width:   e.Label.Width,
-					Height:  e.Label.Height,
-				},
+				Box:   e.Label.CaptionBox(topLeft),
 				D2ID:  new(e.Label.Text),
 				Graph: g,
 			}
@@ -1027,11 +1019,8 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		if err != nil {
 			return err
 		}
-		candNode.Box = geo.Box{
-			TopLeft: topLeft,
-			Width:   edge.Label.Width,
-			Height:  edge.Label.Height,
-		}
+		paint := edge.Label.CaptionBox(topLeft)
+		candNode.Box = paint
 		fakeLabelNode := &candNode
 
 		obstacles := &all
@@ -1052,7 +1041,11 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		if err != nil {
 			return err
 		}
+		// The paint must clear cells and other labels. A wire can run
+		// through its outer margin without obscuring the actual text.
+		candNode.Box = geo.Box{TopLeft: topLeft, Width: edge.Label.Width, Height: edge.Label.Height}
 		edgeStats, err := edgeLabelEdgeOverlaps(fakeLabelNode, edge, baseEdges, label.PADDING, guard)
+		candNode.Box = paint
 		if err != nil {
 			return err
 		}

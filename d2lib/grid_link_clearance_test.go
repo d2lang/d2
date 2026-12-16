@@ -53,6 +53,58 @@ layout: grid {
 api -> db: fetch customer records
 `
 	for _, tc := range []struct{ name, source string }{
+		{"wrapped pipeline", `layout: grid {columns: 4; gap: 8}
+s0 -> s1: store
+s1 -> s2: encode
+s2 -> s3: save input
+s3 -> s4: user events
+s4 -> s5: send
+s5 -> s6: confirm
+s6 -> s7: route
+s7 -> s8: load
+s8 -> s9: logs
+s9 -> s10: store`},
+		{"competing turns", `layout: grid {columns: 5; gap: 16}
+a; b; c; d; e; f; g; h; i
+e -> i: logs
+d -> a: load
+c -> f: send
+i -> a: encode
+c -> e: store
+a -> h: logs
+b -> d: logs
+a -> g: logs
+h -> d: save input
+c -> h: user events`},
+		{"competing columns", `layout: grid {rows: 3; flow: column; gap: 8}
+a; b; c; d; e; f; g; h; i
+a -> f: reserve inventory
+d -> c: status
+a -> d: order
+b -> e: cart
+h -> f: retry`},
+		{"column flow with shared gutter", `layout: grid {flow: column; columns: 2; gap: 32}
+a: Edge
+b: Search
+c: WMS
+d: Reserve inventory
+e: Queue
+f: API
+g: Users
+h: Ledger
+i: Gateway
+j: Broker
+j -> h: hold
+j -> b: commit
+h -> b: item IDs
+d -> g: cart
+h -> d: ack
+h -> e: cart
+a -> f: products
+i -> h: products
+i -> d: products
+j -> d: hold
+a -> j: ack`},
 		{"span", span},
 		{"cylinder", pair + "db.shape: cylinder"},
 		{"self loop", pair + "db -> db: retry"},
@@ -123,5 +175,63 @@ func TestGridRoundedTurnsKeepBothEndsForward(t *testing.T) {
 		if direction(c.Route[last-1], c.Route[last], prev, end) <= 0 {
 			t.Fatalf("%s: reversed destination tangent from %v to %v", edge, prev, end)
 		}
+	}
+}
+
+func TestGridTurnGutters(t *testing.T) {
+	const grows = -1
+	for _, tc := range []struct {
+		name, layout, link string
+		right, below       string
+		xGap, yGap         int
+	}{
+		{"wrap row", "columns: 3; gap: 1", "c -> d", "b", "d", 1, grows},
+		{"wrap column", "rows: 3; flow: column; gap: 1", "c -> d", "d", "b", grows, 1},
+		{"flush", "columns: 3; gap: 0", "a <-> f", "b", "d", 0, 0},
+		{"joined rows", "columns: 3; vertical-gap: 0; horizontal-gap: 1", "a -> e: load", "b", "d", grows, 0},
+		{"joined columns", "columns: 3; horizontal-gap: 0; vertical-gap: 1", "a -> e: load", "b", "d", 0, grows},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, "layout: grid {"+tc.layout+"}\na; b; c; d; e; f\n"+tc.link)
+			checkGridRoutes(t, g)
+			a, right, below := shapeByID(t, d, "a"), shapeByID(t, d, tc.right), shapeByID(t, d, tc.below)
+			check := func(axis string, gap, want int) {
+				t.Helper()
+				if want == grows {
+					if gap < 20 {
+						t.Fatalf("%s gap %d too narrow for a turn", axis, gap)
+					}
+				} else if gap != want {
+					t.Fatalf("unrelated %s gap changed from %d to %d", axis, want, gap)
+				}
+			}
+			check("horizontal", right.Pos.X-a.Pos.X-a.Width, tc.xGap)
+			check("vertical", below.Pos.Y-a.Pos.Y-a.Height, tc.yGap)
+		})
+	}
+}
+
+func TestGridTurnsRefitSpans(t *testing.T) {
+	const source = `layout: grid {
+  gap: 0
+  map: |
+    api    api   cache
+    ingest sql   cache
+    ingest audit bus
+  |
+}
+api -> audit: write transaction log
+cache -> audit: trace hit
+`
+	d, g := compileSizedGrid(t, source)
+	checkGridRoutes(t, g)
+	api, sql, cache := g.Root.Children["api"], g.Root.Children["sql"], g.Root.Children["cache"]
+	ingest, audit, bus := g.Root.Children["ingest"], g.Root.Children["audit"], g.Root.Children["bus"]
+	if api.TopLeft.X+api.Width != sql.TopLeft.X+sql.Width || cache.TopLeft.Y+cache.Height != sql.TopLeft.Y+sql.Height ||
+		ingest.TopLeft.Y+ingest.Height != bus.TopLeft.Y+bus.Height {
+		t.Fatal("spans no longer cover the widened tracks")
+	}
+	if audit.TopLeft.Y-sql.TopLeft.Y-sql.Height < float64(d.Connections[1].LabelHeight) {
+		t.Fatal("missing clearance below cache")
 	}
 }
