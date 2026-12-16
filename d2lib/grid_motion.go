@@ -162,6 +162,7 @@ func newGridMotion(from, to *d2target.Diagram, fromGraph, toGraph *d2graph.Graph
 		moving[id] = true
 	}
 	m.edges = newGridMotionEdges(from, to, fromGraph, toGraph, moving)
+	m.edges.handoffs = m.handoffs
 	return m
 }
 
@@ -391,7 +392,7 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationM
 			visibility[pair.to.ID] = t
 		}
 	}
-	result.Connections = m.edges.sample(base.Connections, m.handoffs.edgeShapes(result.Shapes), travel, enterOpacity, exitOpacity, visibility)
+	result.Connections = m.edges.sample(base.Connections, result.Shapes, travel, enterOpacity, exitOpacity, visibility)
 	result.Connections = m.handoffs.bindEdges(result.Connections, elapsedMS, durationMS)
 	return &result
 }

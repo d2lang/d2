@@ -14,8 +14,9 @@ import (
 // Keep routes in the same coordinate system as the moving cells. Straight
 // links track their shape or table-row ports. Routed links retain their bends.
 type gridMotionEdges struct {
-	pairs   map[string]*gridEdgePair
-	removed []*gridEdgePair
+	pairs    map[string]*gridEdgePair
+	removed  []*gridEdgePair
+	handoffs *gridHandoffs
 }
 
 type gridEdgeLayout struct {
@@ -166,6 +167,9 @@ func gridEdgeShapeMap(shapes []d2target.Shape) map[string]*d2target.Shape {
 
 func (m *gridMotionEdges) sample(base []d2target.Connection, shapes []d2target.Shape, travel, enter, exit float64, visibility map[string]float64) []d2target.Connection {
 	if len(m.pairs) == 0 {
+		if m.handoffs != nil {
+			return slices.Clone(base)
+		}
 		return base
 	}
 	alpha := func(e *d2target.Connection, dstAnchor string, fallback float64) float64 {
@@ -182,34 +186,40 @@ func (m *gridMotionEdges) sample(base []d2target.Connection, shapes []d2target.S
 			return fallback
 		}
 	}
-	current := gridEdgeShapeMap(shapes)
-	result := make([]d2target.Connection, 0, len(base)+len(m.removed))
-	for _, e := range base {
-		pair := m.pairs[e.ID]
-		if pair == nil {
-			result = append(result, e)
+	current := m.handoffs.edgeShapes(shapes)
+	// Write directly into the frame. A connection includes the full
+	// label, icon and both arrow styles, even for an unlabelled edge.
+	result := make([]d2target.Connection, len(base)+len(m.removed))
+	n := 0
+	for i := range base {
+		pair := m.pairs[base[i].ID]
+		if pair != nil && pair.after.edge == nil {
+			// Added in the old board's order below.
 			continue
 		}
-		if pair.after.edge == nil { // Added below in the old board's order.
-			continue
+		e := &result[n]
+		*e = base[i]
+		if pair != nil && pair.before.edge == nil {
+			e.Opacity *= alpha(e, pair.dstAnchor, enter)
 		}
-		if pair.before.edge == nil {
-			e.Opacity *= alpha(&e, pair.dstAnchor, enter)
-		}
-		if pair.sample(&e, current, travel) {
-			result = append(result, e)
+		if pair == nil || pair.sample(e, current, travel) {
+			n++
 		}
 	}
 	if exit > 0 || len(visibility) != 0 {
 		for _, pair := range m.removed {
-			e := *pair.before.edge
-			e.Opacity *= alpha(&e, pair.dstAnchor, exit)
-			if pair.sample(&e, current, travel) {
-				result = append(result, e)
+			e := &result[n]
+			*e = *pair.before.edge
+			e.Opacity *= alpha(e, pair.dstAnchor, exit)
+			if pair.sample(e, current, travel) {
+				n++
 			}
 		}
 	}
-	return result
+	if n < len(result) {
+		result[n] = d2target.Connection{}
+	}
+	return result[:n]
 }
 
 // A link between details shares their growing viewport. For an external link,
