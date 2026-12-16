@@ -517,6 +517,7 @@ func isDescendantOfCounted(descendant, ancestor *layoutgraph.Node) (bool, uint64
 // union; a node without a position disables the shortcut so the scan fails
 // where the stepped scan does.
 type ovgNearScan struct {
+	blocks                 []layoutgraph.RouteBounds
 	nodes                  []*layoutgraph.Node
 	bounded                bool
 	minX, maxX, minY, maxY float64
@@ -565,12 +566,41 @@ func newOVGNearScan(nodes []*layoutgraph.Node) ovgNearScan {
 	return scan
 }
 
+func (scan *ovgNearScan) indexGrid(guard *ovgBuildGuard) error {
+	if !largeGrid(scan.nodes) || !scan.bounded {
+		return nil
+	}
+	var err error
+	scan.blocks, err = gridBlocks(len(scan.nodes), guard.step, func(i int, b *layoutgraph.RouteBounds) {
+		n := scan.nodes[i]
+		if n.IsContainer() || n.IsInvisible {
+			return
+		}
+		const gap = layoutgraph.MinRouteNodeClearance
+		b.Left, b.Right = min(b.Left, n.TopLeft.X-gap), max(b.Right, n.TopLeft.X+n.Width+gap)
+		b.Top, b.Bottom = min(b.Top, n.TopLeft.Y-gap), max(b.Bottom, n.TopLeft.Y+n.Height+gap)
+	})
+	return err
+}
+
 func (scan *ovgNearScan) nearCounted(point *geo.Point) (bool, uint64) {
 	if scan.bounded && !(scan.minX <= point.X && point.X <= scan.maxX && scan.minY <= point.Y && point.Y <= scan.maxY) {
+		if len(scan.blocks) > 0 {
+			return false, 1
+		}
 		return false, uint64(len(scan.nodes))
 	}
 	var units uint64
-	for _, node := range scan.nodes {
+	for i := 0; i < len(scan.nodes); i++ {
+		if i%gridBlockSize == 0 && len(scan.blocks) > 0 {
+			units++
+			b := &scan.blocks[i/gridBlockSize]
+			if point.X < b.Left || point.X > b.Right || point.Y < b.Top || point.Y > b.Bottom {
+				i += gridBlockSize - 1
+				continue
+			}
+		}
+		node := scan.nodes[i]
 		units++
 		// It is valid for visibility nodes to lie on container boundaries or inside invisible spacers.
 		if node.IsContainer() || node.IsInvisible {
@@ -583,9 +613,6 @@ func (scan *ovgNearScan) nearCounted(point *geo.Point) (bool, uint64) {
 	return false, units
 }
 
-// A small graph is cheaper to scan directly.
-const gridBoundaryIndexThreshold = 64
-
 // A box that misses a port's column or row cannot block a ray along it.
 // Keep possible blockers in graph order, including containers. A nil slice
 // means the caller must do the full scan, an empty slice rules out all boxes.
@@ -595,7 +622,7 @@ type boundaryLines struct {
 
 func gridBoundaryLines(nodes []*layoutgraph.Node, ports [][]*OVGNode, boxes []ovgSegmentBox, guard *ovgBuildGuard) (boundaryLines, error) {
 	var lines boundaryLines
-	if len(nodes) < gridBoundaryIndexThreshold || !slices.ContainsFunc(nodes, func(n *layoutgraph.Node) bool { return n.GridCell }) {
+	if !largeGrid(nodes) {
 		return lines, nil
 	}
 	lines.vertical = make(map[float64][]int)
@@ -767,6 +794,9 @@ func (ovg *OVG) addPortConnectionNodesAtBoundaries(g *layoutgraph.Graph, tl, br 
 	}
 	rectBoxes := newOVGSegmentBoxes(rects)
 	near := newOVGNearScan(g.Nodes)
+	if err := near.indexGrid(guard); err != nil {
+		return err
+	}
 	rays := ovg.boundaryRays(tl, br, rectBoxes)
 	lines, err := gridBoundaryLines(rects, rectPorts, rectBoxes, guard)
 	if err != nil {

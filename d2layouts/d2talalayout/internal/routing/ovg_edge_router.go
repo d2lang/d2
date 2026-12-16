@@ -2355,10 +2355,8 @@ retry:
 				}
 			}
 
-			// Check intersection with node label, outside-icon, and pre-existing
-			// edge-label boxes. Charge the full box scan when an OVG edge's hit list
-			// is computed for the first time, and the lookup plus hit iterations on
-			// cached lookups.
+			// Charge the actual obstacle comparisons or a cache lookup,
+			// plus the checks against this edge's endpoints.
 			if nodeLabelBoxCount > 0 {
 				var e *OVGEdge
 				if eSlot >= 0 {
@@ -2369,12 +2367,8 @@ retry:
 					}
 					e = leastDistanceNode.Edges[edgeCursor-edgeStart]
 				}
-				hits, computed := router.labelBoxes.hitsFor(e)
-				workUnits := 1 + len(hits)
-				if computed {
-					workUnits = len(router.labelBoxes.boxes) + len(hits)
-				}
-				if err := work.stepN(workUnits); err != nil {
+				hits, comparisons := router.labelBoxes.hitsFor(e)
+				if err := work.stepN(comparisons + len(hits)); err != nil {
 					return nil, 0, err
 				}
 				for _, hit := range hits {

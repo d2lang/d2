@@ -1104,6 +1104,9 @@ func (ovg *OVG) addEdgesNodes(g *layoutgraph.Graph, hierarchies map[*layoutgraph
 		return err
 	}
 	near := newOVGNearScan(g.Nodes)
+	if err := near.indexGrid(guard); err != nil {
+		return err
+	}
 	if err := ovg.addEdgeFillPointsWithViews(g, hierarchies, portIndex, view, &near, guard); err != nil {
 		return err
 	}
@@ -2694,7 +2697,7 @@ func (ovg *OVG) createPortsConnectionsToBoundaries(owner *layoutgraph.Node, port
 // the owner's box or any of its ports, including ports outside the box.
 func (ovg *OVG) escapeNeighbors(owner *layoutgraph.Node, ports []*OVGNode, guard *ovgBuildGuard) ([]*layoutgraph.Node, error) {
 	nodes := ovg.NodesInsideBoundingBox
-	if owner == nil || !owner.GridCell || len(nodes) < gridBoundaryIndexThreshold || owner.TopLeft == nil {
+	if owner == nil || !owner.GridCell || len(nodes) < layoutgraph.MinIndexedGridNodes || owner.TopLeft == nil {
 		return nodes, nil
 	}
 	x0, y0 := owner.TopLeft.X, owner.TopLeft.Y

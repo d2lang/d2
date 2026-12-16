@@ -309,7 +309,7 @@ func TestLargeGridChildConnections(t *testing.T) {
 	for i := 0; i < n; i++ {
 		fmt.Fprintf(&src, "Rack%d: {layout: grid {columns: 2}; Orders; Cache; Auth; SQL}\n", i)
 		if i > 0 {
-			fmt.Fprintf(&src, "Rack%d.Orders -> Rack%d.Orders\n", i-1, i)
+			fmt.Fprintf(&src, "Rack%d.Orders -> Rack%d.Orders: replicate\n", i-1, i)
 		}
 	}
 	d := compileDiagramWithDefaultTALA(t, src.String())

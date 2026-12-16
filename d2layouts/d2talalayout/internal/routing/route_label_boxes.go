@@ -23,6 +23,7 @@ type routeLabelBoxes struct {
 	isContainerTitle []bool
 	boxes            []geo.Box
 	bounds           []routeLabelBoxBounds
+	blocks           []layoutgraph.RouteBounds
 	edgeBoxStart     int
 	// edges is the OVG's edge list; spans, indexed like it, locate each
 	// edge's hit list (the indices of the boxes segmentIntersectsBox reports
@@ -47,6 +48,23 @@ type routeLabelBoxBounds struct {
 	// valid is false for a box without a top-left point, which
 	// segmentIntersectsBox never reports.
 	valid bool
+}
+
+func (index *routeLabelBoxes) groupBounds(guard workBudget) error {
+	var err error
+	step := func() error { return nil }
+	if guard != nil {
+		step = guard.step
+	}
+	index.blocks, err = gridBlocks(len(index.bounds), step, func(i int, group *layoutgraph.RouteBounds) {
+		b := index.bounds[i]
+		if !b.valid {
+			return
+		}
+		group.Left, group.Top = min(group.Left, b.left), min(group.Top, b.top)
+		group.Right, group.Bottom = max(group.Right, b.right), max(group.Bottom, b.bottom)
+	})
+	return err
 }
 
 func makeRouteLabelBoxBounds(box geo.Box) routeLabelBoxBounds {
@@ -105,6 +123,7 @@ func newRouteLabelBoxes(nodes []*layoutgraph.Node, existingEdges []*layoutgraph.
 
 func newRouteObstacleBoxes(nodes []*layoutgraph.Node, existingEdges []*layoutgraph.Edge, edges []*OVGEdge, includeLabels bool, guard workBudget) (*routeLabelBoxes, error) {
 	index := &routeLabelBoxes{includesLabels: includeLabels}
+	grid := false
 	addBox := func(n *layoutgraph.Node, ownerEdge *layoutgraph.Edge, containerTitle bool, box geo.Box) {
 		index.nodes = append(index.nodes, n)
 		index.ownerEdges = append(index.ownerEdges, ownerEdge)
@@ -121,6 +140,7 @@ func newRouteObstacleBoxes(nodes []*layoutgraph.Node, existingEdges []*layoutgra
 		if n == nil || n.IsInvisible {
 			continue
 		}
+		grid = grid || n.GridCell
 		if includeLabels {
 			if box, ok := nodeLabelObstacleBox(n); ok {
 				addBox(n, nil, hasPlacedContainerInsideTitle(n), box)
@@ -166,6 +186,11 @@ func newRouteObstacleBoxes(nodes []*layoutgraph.Node, existingEdges []*layoutgra
 					addBox(nil, e, false, pal.Box)
 				}
 			}
+		}
+	}
+	if grid && len(edges) > 0 && len(index.bounds) >= layoutgraph.MinIndexedGridNodes {
+		if err := index.groupBounds(guard); err != nil {
+			return nil, err
 		}
 	}
 	if len(index.boxes) > 0 {
@@ -311,52 +336,59 @@ func (index *routeLabelBoxes) pointsEdgeLabelHitCount(points []*geo.Point, gEdge
 	return total, nil
 }
 
-// hitsFor returns the indices of the boxes e intersects according to
-// segmentIntersectsBox, along with whether the list had to be computed on this
-// call (cache miss) versus served from the per-edge cache. A box failing
-// segmentIntersectsBox's own bounding-box rejection, computed from the same
-// values, is skipped without the call.
-func (index *routeLabelBoxes) hitsFor(e *OVGEdge) ([]int32, bool) {
+// hitsFor returns box indices in insertion order and the number of
+// comparisons made on a cache miss. A cache hit costs one lookup.
+func (index *routeLabelBoxes) hitsFor(e *OVGEdge) ([]int32, int) {
 	if i := int(e.index); i < len(index.edges) && index.edges[i] == e {
 		span := &index.spans[i]
 		if span.count >= 0 {
 			end := span.start + span.count
-			return index.pool[span.start:end:end], false
+			return index.pool[span.start:end:end], 1
 		}
 		start := len(index.pool)
-		index.pool = index.appendHits(index.pool, e)
+		var work int
+		index.pool, work = index.appendHits(index.pool, e)
 		*span = routeLabelHitSpan{start: int32(start), count: int32(len(index.pool) - start)}
-		return index.pool[start:len(index.pool):len(index.pool)], true
+		return index.pool[start:len(index.pool):len(index.pool)], work
 	}
 	if hits, ok := index.other[e]; ok {
-		return hits, false
+		return hits, 1
 	}
 	if index.other == nil {
 		index.other = make(map[*OVGEdge][]int32)
 	}
-	hits := index.appendHits(nil, e)
+	hits, work := index.appendHits(nil, e)
 	index.other[e] = hits
-	return hits, true
+	return hits, work
 }
 
-func (index *routeLabelBoxes) appendHits(hits []int32, e *OVGEdge) []int32 {
+func (index *routeLabelBoxes) appendHits(hits []int32, e *OVGEdge) ([]int32, int) {
 	first, second := e.From.Point, e.To.Point
 	if first == nil || second == nil {
-		return hits
+		return hits, len(index.boxes)
 	}
 	minX, maxX := math.Min(first.X, second.X), math.Max(first.X, second.X)
 	minY, maxY := math.Min(first.Y, second.Y), math.Max(first.Y, second.Y)
-	for i := range index.boxes {
-		bounds := &index.bounds[i]
-		if !bounds.valid {
-			continue
+	misses := func(b *routeLabelBoxBounds) bool {
+		return !b.valid || maxX < b.left || b.right < minX || maxY < b.top || b.bottom < minY
+	}
+	work := len(index.blocks)
+	for i := 0; i < len(index.boxes); {
+		end := len(index.boxes)
+		if len(index.blocks) > 0 {
+			end = min(end, i+gridBlockSize)
+			b := &index.blocks[i/gridBlockSize]
+			if maxX < b.Left || b.Right < minX || maxY < b.Top || b.Bottom < minY {
+				i = end
+				continue
+			}
 		}
-		if maxX < bounds.left || bounds.right < minX || maxY < bounds.top || bounds.bottom < minY {
-			continue
-		}
-		if segmentIntersectsBox(first, second, &index.boxes[i]) {
-			hits = append(hits, int32(i))
+		work += end - i
+		for ; i < end; i++ {
+			if !misses(&index.bounds[i]) && segmentIntersectsBox(first, second, &index.boxes[i]) {
+				hits = append(hits, int32(i))
+			}
 		}
 	}
-	return hits
+	return hits, work
 }
