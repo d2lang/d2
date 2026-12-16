@@ -495,22 +495,22 @@ func (p *printer) assignmentConfigScope(mk *d2ast.Key) configScope {
 func (p *printer) printRetiredLayoutValue(n d2ast.Node) bool {
 	switch v := n.(type) {
 	case *d2ast.UnquotedString:
-		if s, ok := plainInterpolation(v.Value); ok && strings.EqualFold(s, "dagre") {
+		if s, ok := plainInterpolation(v.Value); ok && isRetiredLayout(s) {
 			p.sb.WriteString("tala")
 			return true
 		}
 	case *d2ast.DoubleQuotedString:
-		if s, ok := plainInterpolation(v.Value); ok && strings.EqualFold(s, "dagre") {
+		if s, ok := plainInterpolation(v.Value); ok && isRetiredLayout(s) {
 			p.sb.WriteString(`"tala"`)
 			return true
 		}
 	case *d2ast.SingleQuotedString:
-		if strings.EqualFold(v.Value, "dagre") {
+		if isRetiredLayout(v.Value) {
 			p.sb.WriteString("'tala'")
 			return true
 		}
 	case *d2ast.BlockString:
-		if strings.EqualFold(v.Value, "dagre") {
+		if isRetiredLayout(v.Value) {
 			cloned := *v
 			cloned.Value = "tala"
 			p.blockString(&cloned)
@@ -518,6 +518,12 @@ func (p *printer) printRetiredLayoutValue(n d2ast.Node) bool {
 		}
 	}
 	return false
+}
+
+// isRetiredLayout reports whether name selects a layout engine that D2 no
+// longer ships. The formatter rewrites those to TALA.
+func isRetiredLayout(name string) bool {
+	return strings.EqualFold(name, "dagre") || strings.EqualFold(name, "elk")
 }
 
 func plainInterpolation(boxes []d2ast.InterpolationBox) (string, bool) {

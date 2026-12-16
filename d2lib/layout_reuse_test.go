@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2elklayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	d2log "github.com/d2lang/d2/internal/log"
@@ -19,11 +19,13 @@ import (
 )
 
 func TestCompileReusesStyleOnlyScenarioAndStepGeometry(t *testing.T) {
+	// TALA lays out styled and unstyled shapes differently, so the base
+	// board sets every style that a scenario or step changes.
 	input := `direction: right
-a: Alpha
-b: Beta
-c: Gamma
-a -> b: one
+a: Alpha {style: {fill: white; stroke: black}}
+b: Beta {style.opacity: 0.9}
+c: Gamma {style.fill: white}
+a -> b: one {style.stroke: gray}
 b -> c: two
 
 scenarios: {
@@ -41,7 +43,7 @@ steps: {
     c.style.fill: green
   }
   second: {
-    a.style.stroke-width: 5
+    a.style.stroke: purple
   }
 }
 `
@@ -70,13 +72,14 @@ steps: {
 	if got := shapeByID(t, optimized.Scenarios[0], "a").Fill; got != "red" {
 		t.Fatalf("scenario style output was not preserved: fill = %q, want red", got)
 	}
-	if got := shapeByID(t, optimized.Steps[1], "a").StrokeWidth; got != 5 {
-		t.Fatalf("step style output was not preserved: stroke width = %v, want 5", got)
+	if got := shapeByID(t, optimized.Steps[1], "a").Stroke; got != "purple" {
+		t.Fatalf("step style output was not preserved: stroke = %q, want purple", got)
 	}
 }
 
 func TestCompileLayoutReuseRejectsGeometryChangesAndLayers(t *testing.T) {
-	input := `a -> b
+	input := `a.style.fill: white
+a -> b
 
 layers: {
   independent: {
@@ -121,12 +124,13 @@ steps: {
 }
 
 func TestLayoutInputSignatureIgnoresOnlyGeometryNeutralStyles(t *testing.T) {
-	styleOnly := `a -> b
+	styleOnly := `a: {style: {fill: white; opacity: 0.9; font-color: black}}
+a -> b: {style.stroke: gray}
 scenarios: {
   changed: {
     a.style.fill: red
     a.style.opacity: 0.5
-    a.style.shadow: true
+    a.style.font-color: green
     (a -> b)[0].style.stroke: blue
   }
 }`
@@ -137,6 +141,7 @@ scenarios: {
 
 	hierarchyToggle := `shape: hierarchy
 a -> b
+a.style.fill: white
 scenarios: {
   explicit_default: {
     shape.orthogonal: true
@@ -180,7 +185,7 @@ scenarios: {
   recolor: { a.style.fill: red }
 }`
 
-	engine := "elk"
+	engine := "tala"
 	layoutCalls := 0
 	opts := &CompileOptions{
 		Layout: &engine,
@@ -223,7 +228,7 @@ scenarios: {
 	run := func(reuse bool) (int, error) {
 		ctx, cancel := context.WithCancel(d2log.WithDefault(context.Background()))
 		calls := 0
-		engine := "elk"
+		engine := "tala"
 		opts := &CompileOptions{
 			Layout:      &engine,
 			LayoutReuse: reuse,
@@ -231,7 +236,7 @@ scenarios: {
 			LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 				return func(ctx context.Context, g *d2graph.Graph) error {
 					calls++
-					err := d2elklayout.DefaultLayout(ctx, g)
+					err := d2talalayout.DefaultLayout(ctx, g)
 					if calls == 1 && err == nil {
 						cancel()
 					}
@@ -270,7 +275,7 @@ func BenchmarkCompileStyleOnlyBoards(b *testing.B) {
 			ctx := d2log.WithDefault(context.Background())
 			for i := 0; i < b.N; i++ {
 				calls := 0
-				opts := elkCompileOptions(&calls)
+				opts := talaCompileOptions(&calls)
 				opts.LayoutReuse = tc.reuse
 				if _, _, err := compileInput(ctx, input, opts); err != nil {
 					b.Fatal(err)
@@ -288,13 +293,13 @@ func BenchmarkCompileStyleOnlyBoards(b *testing.B) {
 }
 
 func compileForLayoutReuseTest(t *testing.T, input string, allowLayoutReuse bool) (*d2target.Diagram, int) {
-	return compileForLayoutReuseTestEngine(t, input, allowLayoutReuse, "elk")
+	return compileForLayoutReuseTestEngine(t, input, allowLayoutReuse, "tala")
 }
 
 func compileForLayoutReuseTestEngine(t *testing.T, input string, allowLayoutReuse bool, engine string) (*d2target.Diagram, int) {
 	t.Helper()
 	calls := 0
-	opts := elkCompileOptions(&calls)
+	opts := talaCompileOptions(&calls)
 	opts.Layout = &engine
 	opts.LayoutReuse = allowLayoutReuse
 	ctx := d2log.WithDefault(context.Background())
@@ -305,15 +310,17 @@ func compileForLayoutReuseTestEngine(t *testing.T, input string, allowLayoutReus
 	return diagram, calls
 }
 
-func elkCompileOptions(calls *int) *CompileOptions {
-	engine := "elk"
+// talaCompileOptions counts calls to the core TALA layout. It leaves out
+// the continuations and tweens, so tests see plain geometry replay.
+func talaCompileOptions(calls *int) *CompileOptions {
+	engine := "tala"
 	return &CompileOptions{
 		Layout: &engine,
 		Ruler:  layoutReuseTestRuler,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 			return func(ctx context.Context, g *d2graph.Graph) error {
 				*calls++
-				return d2elklayout.Layout(ctx, g, nil)
+				return d2talalayout.DefaultLayout(ctx, g)
 			}, nil
 		},
 	}

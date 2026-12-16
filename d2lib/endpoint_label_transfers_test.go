@@ -2,6 +2,7 @@ package d2lib
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"os"
 	"reflect"
@@ -18,12 +19,13 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/textmeasure"
+	"github.com/d2lang/util-go/go2"
 )
 
 func compileEndpointLabels(t *testing.T, source string) *d2target.Diagram {
 	t.Helper()
 	var calls int
-	board, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
+	board, _, err := Compile(d2log.WithDefault(context.Background()), source, talaCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,10 +352,32 @@ steps.send: {(browser -> auth)[0]: HTTPS {source-arrowhead.label: ""; target-arr
 }
 
 func TestEndpointLabelSwapClearsInlineCaption(t *testing.T) {
-	d := compileEndpointLabels(t, `vars.d2-config: {animate-duration: 200ms; animate-interval: 1s}
+	// TALA puts this caption beside the wire, so place it on the wire
+	// after layout, as an engine with inline captions would.
+	var calls int
+	opts := talaCompileOptions(&calls)
+	tala, err := opts.LayoutResolver("tala")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) {
+		return func(ctx context.Context, g *d2graph.Graph) error {
+			if err := tala(ctx, g); err != nil {
+				return err
+			}
+			for _, e := range g.Edges {
+				e.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
+			}
+			return nil
+		}, nil
+	}
+	d, _, err := Compile(d2log.WithDefault(context.Background()), `vars.d2-config: {animate-duration: 200ms; animate-interval: 1s}
 direction: right
 a -> b: HTTPS {source-arrowhead: GET; target-arrowhead: ACK}
-steps: {exchange: {(a -> b)[0]: {source-arrowhead: ACK; target-arrowhead: GET}}}`)
+steps: {exchange: {(a -> b)[0]: {source-arrowhead: ACK; target-arrowhead: GET}}}`, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	frames := d.Steps[0].TweenFrames
 	c := &frames[len(frames)/2].Connections[0]
 	boxes := tweenRouteDecorations(c, true)
@@ -688,25 +712,16 @@ steps: {
   }
 }`
 
-	for _, engine := range []string{"tala", "elk"} {
-		t.Run(engine, func(t *testing.T) {
+	// With and without TALA's continuations and tweens.
+	for _, continuations := range []bool{true, false} {
+		t.Run(fmt.Sprintf("continuations=%v", continuations), func(t *testing.T) {
+			engine := "tala"
 			var layoutCalls int
-			opts := &CompileOptions{
-				Layout:      &engine,
-				LayoutReuse: true,
-			}
-			if engine == "tala" {
-				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) {
-					return func(ctx context.Context, g *d2graph.Graph) error {
-						layoutCalls++
-						return d2talalayout.Layout(ctx, g, nil)
-					}, nil
-				}
+			opts := talaCompileOptions(&layoutCalls)
+			opts.LayoutReuse = true
+			if continuations {
 				opts.LayoutContinuations = map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard}
 				opts.LayoutTweens = map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize}
-			} else {
-				opts = elkCompileOptions(&layoutCalls)
-				opts.LayoutReuse = true
 			}
 			d, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 			if err != nil {

@@ -62,9 +62,7 @@ def select_jobs(event, tag=False, paths=(), toolchain_changed=False):
         ):
             jobs["go-build-variants"] = True
 
-        wasm_test = path.endswith("_test.go") and (
-            path.startswith("d2js/internal/d2wasm/") or (path.startswith("d2layouts/d2elklayout/") and wasm_specific)
-        )
+        wasm_test = path.endswith("_test.go") and path.startswith("d2js/internal/d2wasm/")
         # ci/test-wasm.sh builds the module with ci/wasm-flags.sh and checks its go statements against
         # ci/wasm-goroutines.txt. The module runs the *_nosched.go variants instead of goroutines.
         if ci_policy or wasm_test or path.endswith("_nosched.go") or path in (

@@ -12,29 +12,29 @@ import (
 // RemovedDagreMessage explains how to migrate an explicitly selected layout.
 const RemovedDagreMessage = "dagre is deprecated, use tala instead"
 
-// Check rejects diagram attributes unsupported by the named built-in layout.
-func Check(name string, g *d2graph.Graph) error {
-	name = strings.ToLower(name)
-	switch name {
-	case "tala":
-		return nil
-	case "dagre":
-		return errors.New(RemovedDagreMessage)
-	case "elk":
-	default:
-		return fmt.Errorf("unknown built-in layout engine %q", name)
-	}
+// RemovedELKMessage explains how to migrate an explicitly selected layout.
+const RemovedELKMessage = "elk is deprecated, use tala instead"
 
-	for _, obj := range g.Objects {
-		if obj.Top != nil || obj.Left != nil {
-			return fmt.Errorf(`Object "%s" has attribute "top" and/or "left" set, but layout engine "%s" does not support locked positions. See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, obj.AbsID(), name)
-		}
-		if obj.NearKey != nil {
-			_, isKey := obj.NearTarget()
-			if isKey {
-				return fmt.Errorf(`Object "%s" has "near" set to another object, but layout engine "%s" only supports constant values for "near". See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, obj.AbsID(), name)
-			}
-		}
+// RemovedMessage returns the migration message for a retired built-in layout
+// engine, or "" when name is not one.
+func RemovedMessage(name string) string {
+	switch strings.ToLower(name) {
+	case "dagre":
+		return RemovedDagreMessage
+	case "elk":
+		return RemovedELKMessage
+	}
+	return ""
+}
+
+// Check rejects diagram attributes unsupported by the named built-in layout.
+// TALA is the only built-in layout and supports every attribute.
+func Check(name string, _ *d2graph.Graph) error {
+	if msg := RemovedMessage(name); msg != "" {
+		return errors.New(msg)
+	}
+	if !strings.EqualFold(name, "tala") {
+		return fmt.Errorf("unknown built-in layout engine %q", name)
 	}
 	return nil
 }

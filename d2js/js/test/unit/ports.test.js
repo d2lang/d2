@@ -17,7 +17,7 @@ payments.paid -> queue
 test("named ports survive layout, serialization and rendering", async () => {
   const d2 = new D2();
   try {
-    for (const layout of ["elk", "tala"]) {
+    for (const layout of ["tala"]) {
       const { graph, diagram, renderOptions } = await d2.compile(payments, { layout });
       const port = (id) => graph.objects.find((o) => o.id === id).attributes.port;
       expect(port("charge")).toEqual({ side: "auto", marker: "square" });

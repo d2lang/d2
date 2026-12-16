@@ -15,7 +15,6 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
-	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2lsp"
 	"github.com/d2lang/d2/d2oracle"
@@ -39,12 +38,10 @@ const DEFAULT_INPUT_PATH = "index"
 
 const (
 	getObjOrderDeprecation = "d2.getObjOrder is deprecated and will be removed after one compatibility release; use d2oracle.GetObjOrder in Go integrations."
-	getELKGraphDeprecation = `d2.getELKGraph is deprecated and will be removed after one compatibility release; use d2.compile with options.layout set to "elk".`
 )
 
 var (
 	getObjOrderDeprecationOnce sync.Once
-	getELKGraphDeprecationOnce sync.Once
 )
 
 func GetParentID(args []js.Value) (interface{}, error) {
@@ -130,56 +127,6 @@ func GetRefRanges(args []js.Value) (interface{}, error) {
 		Ranges:       ranges,
 		ImportRanges: importRanges,
 	}, nil
-}
-
-// GetELKGraph converts D2 source into the pre-layout ELK graph used by the
-// legacy JavaScript ELK integration.
-//
-// Deprecated: use the raw WASM compile API with options.layout set to "elk".
-// ELK layout now runs inside D2, and this export will be removed after one
-// compatibility release.
-func GetELKGraph(args []js.Value) (interface{}, error) {
-	warnDeprecatedWASMCall(&getELKGraphDeprecationOnce, getELKGraphDeprecation)
-
-	if len(args) < 1 {
-		return nil, &WASMError{Message: "missing JSON argument", Code: 400}
-	}
-	var input CompileRequest
-	if err := json.Unmarshal([]byte(args[0].String()), &input); err != nil {
-		return nil, &WASMError{Message: "invalid JSON input", Code: 400}
-	}
-
-	inputPath, fs, err := sourceFiles(input.FS, input.InputPath)
-	if err != nil {
-		return nil, err
-	}
-
-	g, config, err := d2compiler.Compile(inputPath, strings.NewReader(input.FS[inputPath]), &d2compiler.CompileOptions{
-		UTF16Pos: true,
-		FS:       fs,
-	})
-	if err != nil {
-		return nil, &WASMError{Message: err.Error(), Code: 400}
-	}
-
-	if config != nil {
-		g.Data = config.Data
-	}
-
-	ruler, err := textmeasure.NewRuler()
-	if err != nil {
-		return nil, &WASMError{Message: fmt.Sprintf("text ruler cannot be initialized: %s", err.Error()), Code: 500}
-	}
-	err = g.SetDimensions(nil, ruler, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	elk, err := d2elklayout.ConvertGraph(context.Background(), g, nil)
-	if err != nil {
-		return nil, &WASMError{Message: err.Error(), Code: 400}
-	}
-	return elk, nil
 }
 
 func Format(args []js.Value) (interface{}, error) {
@@ -374,10 +321,10 @@ func parseCompileRequest(args []js.Value) (*CompileRequest, error) {
 
 func validateLayoutOption(layout string) error {
 	switch {
-	case layout == "tala" || layout == "elk":
+	case layout == "tala":
 		return nil
-	case strings.EqualFold(layout, "dagre"):
-		return &WASMError{Message: d2layoutfeatures.RemovedDagreMessage, Code: 400}
+	case d2layoutfeatures.RemovedMessage(layout) != "":
+		return &WASMError{Message: d2layoutfeatures.RemovedMessage(layout), Code: 400}
 	default:
 		return &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", layout), Code: 400}
 	}

@@ -71,7 +71,6 @@ func TestValidateWarningChannel(t *testing.T) {
 		{"deprecated_theme_config_keys", []string{"--json"}, "vars: {d2-config: {theme-id: Terminal; dark-theme-id: 200}}\na -> b", 0, 2, 0},
 		{"strict_deprecated_theme_config_key", []string{"--json", "--max-warnings=0"}, "vars.d2-config.theme-id: 200\na -> b", 1, 1, 0},
 		{"strict_canonical_theme_config_keys", []string{"--json", "--max-warnings=0"}, "vars: {d2-config: {theme: Terminal; dark-theme: 200}}\na -> b", 0, 0, 0},
-		{"cli_layout_override", []string{"--json", "--layout=elk"}, "vars.d2-config.layout-engine: tala\na.elk-layer-constraint: first\na -> b", 0, 0, 0},
 		{"cli_layout_only", []string{"--json", "--layout=tala"}, "a.elk-layer-constraint: first\na -> b", 0, 1, 0},
 		{"source_error", []string{"--json"}, "a.style.opacity: 7", 1, 0, 1},
 		{"annotation_html_error", []string{"--json"}, `a: Box { annotation: "hello <script>alert(1)</script> world" }`, 1, 0, 1},
@@ -82,9 +81,6 @@ func TestValidateWarningChannel(t *testing.T) {
 		{"quiet", []string{"--json", "--max-warnings=0"}, "a -> b: docs {style.font-color: red}", 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.name == "cli_layout_override" && !elkEnabled {
-				t.Skip("elk layout disabled")
-			}
 			var stdout, stderr bytes.Buffer
 			args := append([]string{"d2", "validate"}, tc.args...)
 			state := &xmain.TestState{Run: Run, Args: append(args, "-"), PWD: t.TempDir(),
@@ -159,7 +155,6 @@ func TestValidateWarningOptions(t *testing.T) {
 
 func TestValidateLayoutOptions(t *testing.T) {
 	const (
-		elkSource   = "vars.d2-config.layout-engine: elk\na.elk-layer-constraint: first\na -> b"
 		talaSource  = "vars.d2-config.layout-engine: tala\na.elk-layer-constraint: first\na -> b"
 		plainSource = "a.elk-layer-constraint: first\na -> b"
 	)
@@ -172,12 +167,12 @@ func TestValidateLayoutOptions(t *testing.T) {
 		enabled  bool
 		wantBad  string
 	}{
-		{"flag_elk", []string{"validate", "--json", "--layout=elk"}, nil, talaSource, 0, elkEnabled, "elk"},
-		{"flag_elk_upper", []string{"validate", "--json", "--layout=ELK"}, nil, talaSource, 0, elkEnabled, "ELK"},
+		{"flag_elk", []string{"validate", "--json", "--layout=elk"}, nil, talaSource, 0, false, "elk"},
+		{"flag_elk_upper", []string{"validate", "--json", "--layout=ELK"}, nil, talaSource, 0, false, "ELK"},
 		{"flag_tala", []string{"validate", "--json", "--layout=tala"}, nil, talaSource, 1, true, ""},
 		{"flag_tala_mixed", []string{"validate", "--json", "--layout=TaLa"}, nil, talaSource, 1, true, ""},
 		{"flag_before_validate_tala", []string{"--layout=tala", "validate", "--json"}, nil, talaSource, 1, true, ""},
-		{"env_elk_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=ELK"}, talaSource, 0, elkEnabled, "ELK"},
+		{"env_elk_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=ELK"}, talaSource, 0, false, "ELK"},
 		{"env_tala", []string{"validate", "--json"}, []string{"D2_LAYOUT=tala"}, talaSource, 1, true, ""},
 		{"flag_overrides_invalid_env", []string{"validate", "--json", "--layout=tala"}, []string{"D2_LAYOUT=dagree"}, talaSource, 1, true, ""},
 		{"empty_env_uses_source_tala", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, talaSource, 1, true, ""},
@@ -198,16 +193,12 @@ func TestValidateLayoutOptions(t *testing.T) {
 			defer state.Cleanup(t)
 			err := state.Wait(t.Context())
 			if !tc.enabled {
-				var usage xmain.UsageError
-				if !errors.As(err, &usage) {
-					t.Fatalf("expected usage error for disabled layout, got %v", err)
-				}
-				want := `D2_LAYOUT "` + tc.wantBad + `" is not a supported built-in layout engine`
-				if !strings.Contains(err.Error(), want) {
-					t.Fatalf("error = %q, want substring %q", err.Error(), want)
+				want := "elk is deprecated, use tala instead"
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("error = %v, want substring %q", err, want)
 				}
 				if stdout.Len() != 0 {
-					t.Fatalf("expected empty stdout for disabled layout, got %q", stdout.String())
+					t.Fatalf("expected empty stdout for removed layout, got %q", stdout.String())
 				}
 				return
 			}
@@ -270,7 +261,7 @@ func TestValidateInvalidLayout(t *testing.T) {
 			}
 			want := `D2_LAYOUT "` + tc.wantBad + `" is not a supported built-in layout engine`
 			if !strings.Contains(err.Error(), want) {
-				t.Fatalf("error = %q, want substring %q", err.Error(), want)
+				t.Fatalf("error = %v, want substring %q", err, want)
 			}
 			if stdout.Len() != 0 {
 				t.Fatalf("expected empty stdout on invalid layout, got %q", stdout.String())

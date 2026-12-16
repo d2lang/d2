@@ -19,7 +19,6 @@ func register() {
 	api.Register("getObjOrder", d2wasm.GetObjOrder)
 	api.Register("getRefRanges", d2wasm.GetRefRanges)
 	// Deprecated: retained for raw WASM callers for one compatibility release.
-	api.Register("getELKGraph", d2wasm.GetELKGraph)
 	api.Register("format", d2wasm.Format)
 	api.Register("validate", d2wasm.Validate)
 	api.Register("compile", api.Compile)

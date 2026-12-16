@@ -263,7 +263,7 @@ zone A.** -> load balancer
 			run: func(t testing.TB) {
 				m, err := compile(t, `vars: {
   d2-config: {
-    layout-engine: elk
+    layout-engine: tala
   }
 }
 

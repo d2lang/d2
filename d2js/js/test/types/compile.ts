@@ -49,8 +49,10 @@ const validation: Promise<ValidationReport> = d2.validate(source, {
 d2.validate({
   fs: { "main.d2": source },
   inputPath: "main.d2",
-  options: { layout: "elk" },
+  options: { layout: "tala" },
 });
+// @ts-expect-error ELK is no longer a built-in layout engine.
+d2.validate(source, { layout: "elk" });
 // @ts-expect-error Only the two opt-in checks are accepted.
 d2.validate(source, { warn: ["typo"] });
 const formattedSource: Promise<string> = d2.format(source);
@@ -66,7 +68,7 @@ d2.jsVersion("unexpected");
 // @ts-expect-error The formatter accepts source text.
 d2.format(request);
 
-for (const layout of ["tala", "elk"] as const) {
+for (const layout of ["tala"] as const) {
   d2.compile(source, { layout });
   d2.compile({ ...request, inputPath: "index", options: { layout } });
 }

@@ -268,12 +268,6 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 	if talaFlags.enabled && len(edges) > 0 {
 		edgeStyleClasses = make(map[string]int, 4)
 	}
-	// To keep a self-loop label off the bends, ELK inspects the rounded
-	// paths of the loop and all neighboring wires.
-	elkLoop := engine == "elk" && slices.ContainsFunc(edges, func(e *d2graph.Edge) bool {
-		return e.Src == e.Dst && e.Label.Value != ""
-	})
-	b.writeBool(elkLoop)
 	b.writeInt(len(edges))
 	for _, edge := range edges {
 		// Equal-size captions can change which TALA tracks are shared.
@@ -294,11 +288,8 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		}
 		// Port captions account for the stroke of every routed edge, even
 		// when the placement engine itself ignores it.
-		if (projected || elkLoop) && !talaFlags.enabled {
+		if projected && !talaFlags.enabled {
 			b.writeFloat(edge.StrokeWidth())
-		}
-		if elkLoop {
-			b.writeOptionalScalar(edge.Style.BorderRadius)
 		}
 		if err := b.writeEdge(edge, talaFlags, ignoreEndpointLabels, styleClass); err != nil {
 			return "", false, err
@@ -311,18 +302,14 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 // topology. Only editor revisions also record which step transitions were
 // fused and can replay those changes.
 func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusable, projected bool) {
-	// The built-in ELK and TALA adapters consume the geometry inputs
+	// The built-in TALA adapter consumes the geometry inputs
 	// encoded below. Custom layout functions receive the whole graph and may
 	// choose to make render-only styling affect geometry, so they remain
 	// opt-out by default until the layout API exposes an explicit capability.
-	var tala, hasSteps bool
-	switch strings.ToLower(engine) {
-	case "elk":
-	case "tala":
-		tala = true
-	default:
+	if !strings.EqualFold(engine, "tala") {
 		return false, false
 	}
+	var hasSteps bool
 	objects := make([]*d2graph.Object, 0, len(g.Objects)+1)
 	objects = append(objects, g.Root)
 	objects = append(objects, g.Objects...)
@@ -331,7 +318,7 @@ func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusabl
 		if obj.IsSequenceDiagram() || obj.IsGridDiagram() || obj.IsConstantNear() {
 			return false, false
 		}
-		hasSteps = hasSteps || (tala && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep))
+		hasSteps = hasSteps || (strings.EqualFold(obj.Shape.Value, d2target.ShapeStep))
 	}
 	// Only the core layout can replay fusion of step transitions. Port
 	// and cycle projection creates temporary edges inside a different graph.

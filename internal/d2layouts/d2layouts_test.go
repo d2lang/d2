@@ -15,13 +15,14 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/textmeasure"
+	"github.com/d2lang/util-go/go2"
 )
 
 func TestNestedSequenceContainerShape(t *testing.T) {
@@ -51,7 +52,7 @@ panel: %q {
 			if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := LayoutNested(t.Context(), g, NestedGraphInfo(g.Root), d2elklayout.DefaultLayout, DefaultRouter); err != nil {
+			if err := LayoutNested(t.Context(), g, NestedGraphInfo(g.Root), rowLayout, DefaultRouter); err != nil {
 				t.Fatal(err)
 			}
 			panel := g.Root.Children["panel"]
@@ -374,7 +375,7 @@ func BenchmarkLayoutNestedPartitions(b *testing.B) {
 					b.Fatal(err)
 				}
 				b.StartTimer()
-				if err := LayoutNested(ctx, g, GraphInfo{}, d2elklayout.DefaultLayout, DefaultRouter); err != nil {
+				if err := LayoutNested(ctx, g, GraphInfo{}, rowLayout, DefaultRouter); err != nil {
 					b.Fatal(err)
 				}
 				layoutBenchmarkGraphSink = g
@@ -477,7 +478,7 @@ func TestLayoutNestedLogsShapesLazily(t *testing.T) {
 	}
 	recorder := &shapesRecorder{}
 	ctx := log.With(context.Background(), slog.New(recorder))
-	if err := LayoutNested(ctx, g, GraphInfo{}, d2elklayout.DefaultLayout, DefaultRouter); err != nil {
+	if err := LayoutNested(ctx, g, GraphInfo{}, rowLayout, DefaultRouter); err != nil {
 		t.Fatal(err)
 	}
 	// Every graph is handed to the handler unformatted, so listing its objects
@@ -532,7 +533,7 @@ func TestNestedLayoutMarksOnlyPartialInputs(t *testing.T) {
 		} else {
 			sawNested = true
 		}
-		return d2elklayout.DefaultLayout(ctx, part)
+		return rowLayout(ctx, part)
 	}
 	router := func(ctx context.Context, board *d2graph.Graph, edges []*d2graph.Edge) error {
 		if board.IsPartialLayout {
@@ -568,7 +569,7 @@ func TestOnlyIsolatedNearsLeaveCompleteLayoutBody(t *testing.T) {
 			t.Fatalf("isolated title hints on wrong layout: body=%v", body)
 		}
 		sawBody = sawBody || body
-		return d2elklayout.DefaultLayout(ctx, part)
+		return rowLayout(ctx, part)
 	}
 	if err := LayoutNested(log.WithDefault(t.Context()), g, GraphInfo{}, core, DefaultRouter); err != nil {
 		t.Fatal(err)
@@ -576,4 +577,37 @@ func TestOnlyIsolatedNearsLeaveCompleteLayoutBody(t *testing.T) {
 	if !sawBody {
 		t.Fatal("missing isolated-title layout")
 	}
+}
+
+// rowLayout is a minimal core layout for these tests. This package can't use
+// TALA, which imports it, and the tests only need every shape placed and every
+// connection routed.
+func rowLayout(_ context.Context, g *d2graph.Graph) error {
+	var place func(objects []*d2graph.Object, x, y float64) (float64, float64)
+	place = func(objects []*d2graph.Object, x, y float64) (float64, float64) {
+		const gap, pad = 40, 30
+		left, bottom := x, y
+		for _, obj := range objects {
+			if len(obj.ChildrenArray) > 0 {
+				right, childBottom := place(obj.ChildrenArray, x+pad, y+pad)
+				obj.Width = max(obj.Width, right-x+pad-gap)
+				obj.Height = max(obj.Height, childBottom-y+pad)
+			}
+			obj.TopLeft = geo.NewPoint(x, y)
+			if obj.HasLabel() && obj.LabelPosition == nil {
+				obj.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
+			}
+			x += obj.Width + gap
+			bottom = max(bottom, y+obj.Height)
+		}
+		return max(x, left), bottom
+	}
+	place(g.Root.ChildrenArray, 0, 0)
+	for _, e := range g.Edges {
+		e.Route = []*geo.Point{e.Src.Center(), e.Dst.Center()}
+		if e.Label.Value != "" && e.LabelPosition == nil {
+			e.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
+		}
+	}
+	return nil
 }

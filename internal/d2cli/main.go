@@ -243,6 +243,9 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		if strings.HasPrefix(err.Error(), "unknown flag: --dagre-") {
 			return xmain.UsageErrorf("failed to parse flags: %v; %s", err, d2layoutfeatures.RemovedDagreMessage)
 		}
+		if strings.HasPrefix(err.Error(), "unknown flag: --elk-") {
+			return xmain.UsageErrorf("failed to parse flags: %v; %s", err, d2layoutfeatures.RemovedELKMessage)
+		}
 		return xmain.UsageErrorf("failed to parse flags: %v", err)
 	}
 

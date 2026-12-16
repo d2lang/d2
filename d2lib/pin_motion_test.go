@@ -1,6 +1,7 @@
 package d2lib
 
 import (
+	"context"
 	"math"
 	"reflect"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/internal/animation"
 	d2log "github.com/d2lang/d2/internal/log"
+	"github.com/d2lang/d2/lib/geo"
 )
 
 func TestCompileFractionalPins(t *testing.T) {
@@ -62,9 +64,23 @@ func TestCompileFractionalPins(t *testing.T) {
 		t.Fatal("static compilation changed the authored end shapes")
 	}
 	// A layout that ignored the pin must not move the shape by its remainder.
-	ignored, _, err := Compile(d2log.WithDefault(t.Context()), source, elkCompileOptions(new(int)))
+	custom := "custom"
+	ignored, _, err := Compile(d2log.WithDefault(t.Context()), source, &CompileOptions{
+		Layout: &custom, Ruler: layoutReuseTestRuler,
+		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
+			return func(_ context.Context, g *d2graph.Graph) error {
+				for i, obj := range g.Objects {
+					obj.TopLeft = geo.NewPoint(float64(i*100), 0)
+				}
+				return nil
+			}, nil
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(ignored.Steps[0].TweenFrames) == 0 {
+		t.Fatal("the pin-ignoring layout produced no samples")
 	}
 	for _, frame := range ignored.Steps[0].TweenFrames {
 		for _, s := range frame.Shapes {
