@@ -733,14 +733,15 @@ type objectGeometry struct {
 }
 
 type edgeGeometry struct {
-	srcEdgePosition float64
-	dstEdgePosition float64
-	route           []*geo.Point
-	labelPosition   *string
-	labelPercentage *float64
-	labelDimensions d2target.TextDimensions
-	reserved        endpointLabelBounds
-	isCurve         bool
+	srcEdgePosition    float64
+	dstEdgePosition    float64
+	route              []*geo.Point
+	labelPosition      *string
+	labelPercentage    *float64
+	labelDimensions    d2target.TextDimensions
+	reserved           endpointLabelBounds
+	isCurve            bool
+	flipEndpointLabels bool
 }
 
 func captureLayoutGeometry(g *d2graph.Graph, signature layoutInputSignature, ignoreEndpointLabels bool, reserved []endpointLabelBounds) *layoutGeometry {
@@ -782,13 +783,14 @@ func captureObjectGeometry(obj *d2graph.Object) objectGeometry {
 
 func captureEdgeGeometry(edge *d2graph.Edge) edgeGeometry {
 	return edgeGeometry{
-		srcEdgePosition: edge.SrcEdgePosition,
-		dstEdgePosition: edge.DstEdgePosition,
-		route:           copyPoints(edge.Route),
-		labelPosition:   copyString(edge.LabelPosition),
-		labelPercentage: copyFloat(edge.LabelPercentage),
-		labelDimensions: edge.LabelDimensions,
-		isCurve:         edge.IsCurve,
+		srcEdgePosition:    edge.SrcEdgePosition,
+		dstEdgePosition:    edge.DstEdgePosition,
+		route:              copyPoints(edge.Route),
+		labelPosition:      copyString(edge.LabelPosition),
+		labelPercentage:    copyFloat(edge.LabelPercentage),
+		labelDimensions:    edge.LabelDimensions,
+		isCurve:            edge.IsCurve,
+		flipEndpointLabels: edge.FlipEndpointLabels,
 	}
 }
 
@@ -862,6 +864,7 @@ func applyEdgeGeometry(edge *d2graph.Edge, geometry edgeGeometry) {
 	edge.LabelPercentage = copyFloat(geometry.labelPercentage)
 	edge.LabelDimensions = geometry.labelDimensions
 	edge.IsCurve = geometry.isCurve
+	edge.FlipEndpointLabels = geometry.flipEndpointLabels
 }
 
 type endpointLabelReservationEntry struct {

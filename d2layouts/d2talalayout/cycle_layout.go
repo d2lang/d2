@@ -41,8 +41,11 @@ type cycleMember struct {
 	extent      float64
 	linkedNext  bool
 	spokeWidth  float64
+	spokeLabel  float64
 	rimWidth    float64
 	spokeTip    float64
+	callerSpan  float64
+	callerMax   float64
 	shoulder    float64
 	minTip      float64
 	loopSpace   float64
@@ -250,8 +253,17 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 		_, srcH := src.Dimensions(e.StrokeWidth())
 		_, dstH := dst.Dimensions(e.StrokeWidth())
 		group.gap = max(group.gap, 18, max(srcH, dstH, e.StrokeWidth())+6)
-		if e.Label.Value != "" {
-			group.gap = max(group.gap, min(44, math.Hypot(float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))/2+11))
+		for _, caption := range []*d2graph.Attributes{&e.Attributes, e.SrcArrowhead, e.DstArrowhead} {
+			if caption != nil && caption.Label.Value != "" {
+				d := caption.LabelDimensions
+				gap := math.Hypot(float64(d.Width), float64(d.Height))
+				// Spokes converge at the hub. Parallel endpoint pills may
+				// have to share a side with their neighbors.
+				if key[0] != r.hub || caption == &e.Attributes || a == b {
+					gap = gap/2 + 11
+				}
+				group.gap = max(group.gap, min(44, gap))
+			}
 		}
 		if a == b {
 			a.loopSpace = max(a.loopSpace, 2*group.loopRadius(group.size-1)+math.Hypot(float64(e.LabelDimensions.Width), float64(e.LabelDimensions.Height))/2+8)
@@ -260,9 +272,12 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 		length := cycleEdgeSpace(e)
 		if a == r.hub || b == r.hub {
 			spoke = max(spoke, length)
-			m, head, tip := key[1], src, dstH
+			m, head, tip, end := key[1], src, dstH, e.SrcArrowhead
 			if b == r.hub {
-				head, tip = dst, srcH
+				head, tip, end = dst, srcH, e.DstArrowhead
+			}
+			if end != nil && end.Label.Value != "" {
+				m.spokeLabel = max(m.spokeLabel, math.Hypot(float64(end.LabelDimensions.Width), float64(end.LabelDimensions.Height)))
 			}
 			m.spokeTip = max(m.spokeTip, tip, e.StrokeWidth())
 			w, h := head.Dimensions(e.StrokeWidth())
@@ -307,12 +322,27 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 		pair[1].grow(span + 20)
 		if pair[0] == r.hub {
 			pair[1].spokeWidth += span
+			if pair[1].spokeLabel != 0 {
+				pair[1].spokeLabel += span / 2
+			}
 		} else {
 			arcSpace = max(arcSpace, span/2+8)
 		}
 	}
+	// Count only free attachments. Ports already reserve their own space.
+	for _, call := range r.calls {
+		if m := r.byNode[call.child]; m != nil && call.width > 0 {
+			m.callerSpan += call.width + 3
+			m.callerMax = max(m.callerMax, call.width+3)
+		}
+	}
 	largest := 0.
 	for _, m := range r.rim {
+		if m.callerSpan > m.callerMax {
+			// A crowded face can spill onto a neighbor. Budget half
+			// the bank plus one marker per face to clear the rim arc.
+			m.grow(min(m.callerSpan, m.callerSpan/2+m.callerMax))
+		}
 		// Spokes and arcs meet at roughly a right angle. Leave a clear
 		// sector for each marker even on a small or tapered silhouette.
 		if m.rimWidth > 0 && m.spokeTip > 0 {
@@ -421,13 +451,7 @@ func (r *cycleRing) measureHub() {
 		// A caller can share the gap between two spokes. Reserve
 		// space for all incoming and outgoing terminals before
 		// measuring the hub, while its orientation is still unknown.
-		span := 0.
-		for _, c := range r.calls {
-			if c.child == r.hub.node && c.width > 0 {
-				span += c.width + 3
-			}
-		}
-		if span > 0 {
+		if span := r.hub.callerSpan; span > 0 {
 			r.hub.grow((span + widestSpoke + 3) / math.Sin(r.step/2))
 		}
 	}
@@ -463,6 +487,9 @@ func (r *cycleRing) reserveSpokes(a, b *cycleMember) {
 	delta := (b.index - a.index + len(r.rim)) % len(r.rim)
 	width := (a.spokeWidth+b.spokeWidth)/2 + 5
 	pitch := math.Sin(float64(delta) * r.step / 2)
+	// Reserve room for captions around an unconstrained hub. Only the
+	// markers affect how far a tip may sit from a fixed-size hub.
+	width = max(width, (a.spokeLabel+b.spokeLabel)/2+5)
 	r.hub.grow(width / pitch)
 	// When an explicit dimension or a narrow silhouette prevents
 	// growth, keep heads in their angular sectors. A common minimum

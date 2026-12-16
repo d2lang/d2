@@ -34,7 +34,7 @@ func (s *cycleClearance) score(box *geo.Box, own *d2graph.Edge, best int) (int, 
 		hits += 100
 	}
 	for _, item := range s.boxes {
-		if box.Overlaps(*item) {
+		if box != item && box.Overlaps(*item) {
 			hits += 100
 		}
 	}
@@ -117,7 +117,81 @@ func (r *cycleRing) labels(ctx context.Context, move bool, protect func(*d2graph
 			}
 		}
 	}
+	if err := s.placeEndpoints(r.links); err != nil {
+		return err
+	}
 	return ctx.Err()
+}
+
+func hasCycleEndpointLabel(e *d2graph.Edge) bool {
+	return e.SrcArrowhead != nil && e.SrcArrowhead.Label.Value != "" ||
+		e.DstArrowhead != nil && e.DstArrowhead.Label.Value != ""
+}
+
+// Parallel arcs and spokes can put two endpoint labels on top of each
+// other. Reserve both ends of every connection before trying the other
+// side. Move only to a completely clear lane, including later labels.
+func (s *cycleClearance) placeEndpoints(edges []*d2graph.Edge) error {
+	type lane struct {
+		edge           *d2graph.Edge
+		current, other [2]*geo.Box
+	}
+	var lanes []lane
+	for _, e := range edges {
+		if len(e.Route) < 2 || !hasCycleEndpointLabel(e) {
+			continue
+		}
+		e.FlipEndpointLabels = false
+		var c d2target.Connection
+		d2exporter.ExportConnectionForLayout(&c, e, e.Src.Graph.Theme)
+		bottom, _ := c.EndpointLabelLane()
+		l := lane{edge: e}
+		for i, text := range [2]*d2target.Text{c.SrcLabel, c.DstLabel} {
+			if text == nil {
+				continue
+			}
+			box := func(side bool) *geo.Box {
+				pt := c.ArrowheadLabelDock(i == 1, side, text)
+				pad := text.LabelStrokeWidth / 2
+				pt.X, pt.Y = pt.X-pad, pt.Y-pad
+				return geo.NewBox(pt, float64(text.LabelWidth)+2*pad, float64(text.LabelHeight)+2*pad)
+			}
+			l.current[i], l.other[i] = box(bottom), box(!bottom)
+			s.boxes = append(s.boxes, l.current[i])
+		}
+		lanes = append(lanes, l)
+	}
+	clear := func(boxes [2]*geo.Box) (bool, error) {
+		if boxes[0] != nil && boxes[1] != nil && boxes[0].Overlaps(*boxes[1]) {
+			return false, nil
+		}
+		for _, box := range boxes {
+			if box != nil {
+				if hits, err := s.score(box, nil, 1); err != nil || hits > 0 {
+					return false, err
+				}
+			}
+		}
+		return true, nil
+	}
+	for _, l := range lanes {
+		if ok, err := clear(l.current); err != nil {
+			return err
+		} else if ok {
+			continue
+		}
+		if ok, err := clear(l.other); err != nil {
+			return err
+		} else if ok {
+			l.edge.FlipEndpointLabels = true
+			for i, current := range l.current {
+				if current != nil {
+					*current = *l.other[i]
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *cycleClearance) reserveLabel(o *d2graph.Object) {

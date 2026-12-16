@@ -138,7 +138,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # take macOS/amd64 from 49,385,648 to 49,443,632 bytes in paired builds.
 # Cycle placement, routing, text output and editing support take macOS/amd64
 # from 49,443,632 to 49,656,080 bytes in paired builds against cee7911.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49667000}
+# Cycle contact and endpoint label clearance take macOS/amd64 from
+# 49,660,176 to 49,672,640 bytes in paired builds against 76e5cc0.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49677000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's

@@ -1845,6 +1845,9 @@ type Edge struct {
 	// Deprecated: use DstArrowhead instead.
 	DstArrow     bool        `json:"dst_arrow"`
 	DstArrowhead *Attributes `json:"dstArrowhead,omitempty"`
+	// FlipEndpointLabels uses the opposite side of the route when the
+	// ordinary endpoint label lane is occupied.
+	FlipEndpointLabels bool `json:"flipEndpointLabels,omitempty"`
 
 	References []EdgeReference `json:"references,omitempty"`
 	Attributes `json:"attributes,omitempty"`

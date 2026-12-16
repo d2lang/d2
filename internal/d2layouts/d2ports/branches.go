@@ -210,7 +210,11 @@ func (end *branchEnd) center() geo.Point {
 	if end.wire != nil {
 		return end.wire.path.PointAt(end.wire.path.Length() / 2)
 	}
-	return *end.node.Center()
+	pt := *end.node.Center()
+	if end.column != nil && end.node.SQLTable != nil {
+		pt.Y = sqlRowY(end.node, *end.column)
+	}
+	return pt
 }
 
 // project returns the nearest location along the painted path. A projection
@@ -222,6 +226,34 @@ func (w *branchWire) project(point geo.Point) float64 {
 		dx, dy := b.X-a.X, b.Y-a.Y
 		t := max(0., min(1., ((point.X-a.X)*dx+(point.Y-a.Y)*dy)/(dx*dx+dy*dy)))
 		if d := math.Hypot(point.X-(a.X+dx*t), point.Y-(a.Y+dy*t)); d < distance {
+			distance = d
+			best = w.path.Distances[i] + t*(w.path.Distances[i+1]-w.path.Distances[i])
+		}
+	}
+	return best
+}
+
+// The closest point on a curve need not line up with the opposite
+// endpoint. Also try the nearest intersection along a cardinal normal.
+// Return a distance on the painted path so the junction moves with it.
+func (w *branchWire) alignedProjection(point geo.Point) float64 {
+	best, distance := 0., math.Inf(1)
+	for i, b := range w.path.Points[1:] {
+		a := w.path.Points[i]
+		dx, dy := b.X-a.X, b.Y-a.Y
+		if dx == 0 || dy == 0 {
+			continue // project already handles axis-aligned runs
+		}
+		// Intersect along the same dominant axis used to choose the tap's faces.
+		x, y := point.X-a.X, point.Y-a.Y
+		if math.Abs(dy) > math.Abs(dx) {
+			dx, dy, x, y = dy, dx, y, x
+		}
+		t := x / dx
+		if t < 0 || t > 1 {
+			continue
+		}
+		if d := math.Abs(y - t*dy); d < distance {
 			distance = d
 			best = w.path.Distances[i] + t*(w.path.Distances[i+1]-w.path.Distances[i])
 		}
@@ -255,14 +287,19 @@ func (end *branchEnd) distances(peer *branchEnd, guide *geo.Point) []float64 {
 		}
 		return nil
 	}
-	distances := []float64{end.preferred, w.project(peer.center()), length / 2}
+	anchor := peer.center()
+	distances := []float64{end.preferred, w.project(anchor), length / 2}
 	if peer.wire != nil {
 		// On partially overlapping runs the two midpoints may both
 		// project outside the opposite wire. Include matching coordinates
 		// near both ends of their overlap to admit a straight bridge.
 		other := peer.wire
 		distances = append(distances, w.project(other.path.PointAt(peer.preferred)),
-			w.approach(peer.center()), w.project(other.path.PointAt(other.approach(end.center()))))
+			w.approach(anchor), w.project(other.path.PointAt(other.approach(end.center()))))
+	}
+	// For a bridge, either curved host can provide the aligned tap.
+	if d := w.alignedProjection(anchor); d > 0 {
+		distances = append(distances, d)
 	}
 	// Bound the number of pairs considered even on very long routes.
 	for i := 1; i < 24; i++ {
@@ -296,6 +333,16 @@ func (board *branchBoard) sites(p *plan, end, peer *branchEnd, guide *geo.Point)
 			// Prefer an unused face to doubling back along its shaft.
 			if end.node.Port == nil {
 				site.cost = board.proximity(nil, pt)
+				// On a short face the socket bank can leave no room for
+				// a separate attachment. Prefer another face of the owner.
+				if h := p.owners[end.node]; h != nil {
+					for _, pin := range h.sides[side] {
+						if pin.node.Contains(pt) {
+							site.cost += 1e5
+							break
+						}
+					}
+				}
 			}
 			choices = append(choices, site)
 		}

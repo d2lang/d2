@@ -107,7 +107,7 @@ func (r *cycleRing) route(ctx context.Context) error {
 		if paths != nil {
 			paths[e] = p
 		}
-		labeled = labeled || e.Label.Value != ""
+		labeled = labeled || e.Label.Value != "" || hasCycleEndpointLabel(e)
 	}
 	if !labeled && !r.outsideLabels {
 		return nil
