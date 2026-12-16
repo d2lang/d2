@@ -13,12 +13,9 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 )
 
-const (
-	// SharedSegmentClearance reserves space around shared route segments where
-	// an edge label would otherwise be ambiguous.
-	SharedSegmentClearance  = 2.5 * label.PADDING
-	placementSearchInterval = 0.025
-)
+// SharedSegmentClearance reserves space around shared route segments where
+// an edge label would otherwise be ambiguous.
+const SharedSegmentClearance = 2.5 * label.PADDING
 
 // Place chooses positions for every movable node label, icon, and routed edge
 // label in graph.
@@ -1281,7 +1278,7 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 					routeLengthCalculated = true
 				}
 				r := labelPercentageSearchRange(edge, routeLength)
-				for i := r.start; i < r.end; i += placementSearchInterval {
+				for i := r.start; i < r.end; i += layoutgraph.LabelSearchInterval {
 					if err := guard.step(); err != nil {
 						return edgeLabelPlacement{}, err
 					}

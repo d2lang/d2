@@ -5,6 +5,10 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+// LabelSearchInterval is the fraction of a route between successive
+// candidate anchors when placing a movable connection caption.
+const LabelSearchInterval = 0.025
+
 // Label is the label state attached to a layout node or edge.
 type Label struct {
 	Text       string

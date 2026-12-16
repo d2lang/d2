@@ -315,6 +315,13 @@ func routeBounds(e *d2graph.Edge) (left, top, right, bottom float64) {
 		left, top = min(left, p.X), min(top, p.Y)
 		right, bottom = max(right, p.X), max(bottom, p.Y)
 	}
+	// The outside bends of a loop can be flush against another
+	// cell, even if both endpoints have plenty of clearance.
+	radius := 0.0
+	if e.Src == e.Dst {
+		radius = e.StrokeWidth() / 2
+		left, top, right, bottom = left-radius, top-radius, right+radius, bottom+radius
+	}
 	if len(e.Route) < 2 || (e.Label.Value == "" && !e.HasIcon() && e.SrcArrowhead == nil && e.DstArrowhead == nil) {
 		return
 	}
@@ -322,8 +329,8 @@ func routeBounds(e *d2graph.Edge) (left, top, right, bottom float64) {
 	// depend on the shape and size of the arrow as well as the route.
 	c := d2exporter.ToConnection(e, nil)
 	if c.IconAnimation != nil {
-		radius := float64(c.IconSize()) / 2
-		left, top, right, bottom = left-radius, top-radius, right+radius, bottom+radius
+		extra := max(0, float64(c.IconSize())/2-radius)
+		left, top, right, bottom = left-extra, top-extra, right+extra, bottom+extra
 	}
 	include := func(p *geo.Point, w, h int) {
 		if p != nil {
@@ -332,7 +339,14 @@ func routeBounds(e *d2graph.Edge) (left, top, right, bottom float64) {
 		}
 	}
 	if c.Label != "" && e.LabelPosition != nil {
-		include(c.GetLabelTopLeft(), c.LabelWidth, c.LabelHeight)
+		p := c.GetLabelTopLeft()
+		if p != nil && c.Fill != "" && c.Opacity != 0 {
+			x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+			left, top = min(left, x), min(top, y)
+			right, bottom = max(right, x+w), max(bottom, y+h)
+		} else {
+			include(p, c.LabelWidth, c.LabelHeight)
+		}
 	}
 	if icon := c.GetIconPosition(); icon != nil {
 		include(icon, c.IconSize(), c.IconSize())
