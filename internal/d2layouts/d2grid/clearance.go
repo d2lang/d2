@@ -41,6 +41,7 @@ func captionSpace(extent int) float64 {
 }
 
 type axisTracks struct {
+	spans   [][]blockedRun
 	slots   map[*d2graph.Object]cellSlot
 	extra   []float64
 	gutters []gutter
@@ -97,7 +98,13 @@ func (gd *gridDiagram) clearanceTracks(slots map[*d2graph.Object]*slotBounds) (x
 				start, span, line, count = line, count, start, span
 			}
 			tracks.slots[o] = cellSlot{start, start + span - 1, prev[line]}
+			if count > 1 && tracks.spans == nil {
+				tracks.spans = make([][]blockedRun, lines+1)
+			}
 			for j := line; j < line+count; j++ {
+				if j > line {
+					tracks.spans[j] = append(tracks.spans[j], blockedRun{start, start + span - 1})
+				}
 				prev[j] = o
 			}
 		}
@@ -308,6 +315,10 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 		if e.Label.Value != "" {
 			return true
 		}
+		// A far-away endpoint can be surrounded on all four sides.
+		if gd.rows > 0 && gd.columns > 0 && float64(min(gd.horizontalGap, gd.verticalGap)) < minimumTurnGap(e) {
+			return true
+		}
 		// Facing cells may have different centers when one is a bar.
 		dx := max(b.TopLeft.X-a.TopLeft.X-a.Width, a.TopLeft.X-b.TopLeft.X-b.Width)
 		dy := max(b.TopLeft.Y-a.TopLeft.Y-a.Height, a.TopLeft.Y-b.TopLeft.Y-b.Height)
@@ -338,12 +349,15 @@ func (gd *gridDiagram) spaceDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y
 	if gd.rows == 0 || gd.columns == 0 {
 		return // no fixed tracks in a staggered grid
 	}
+	if gd.spaceEnclosedDiagonal(a, b, e, x, y) {
+		return
+	}
 	c, cols := x.adjacent(a, b)
 	r, rows := y.adjacent(a, b)
 	w, h := e.LabelDimensions.Width, e.LabelDimensions.Height
+	alongRow := gd.mapped != nil || gd.rowDirected
 	// A long diagonal between flush panels can leave the destination
 	// completely surrounded. Open just its facing gutter for the caption.
-	alongRow := gd.mapped != nil || gd.rowDirected
 	if !rows && !cols && e.Label.Value != "" && gd.horizontalGap == 0 && gd.verticalGap == 0 {
 		axis, extent := x, w
 		if !alongRow {
@@ -557,12 +571,16 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			if !horizontal {
 				gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
 			}
-			// Touching faces deliberately use an outside detour.
+			// Leave touching cells joined when they have a common
+			// outside edge. Interior cells need a gap for the marker.
 			if e.Label.Value == "" {
 				extent = 0
 			}
 			if gap <= 0 && extent == 0 {
-				continue
+				u, v := across.slots[a], across.slots[b]
+				if gd.rows == 0 || gd.columns == 0 || u.track == v.track && u.last == v.last && (u.track == 0 || u.last+1 == len(across.extra)) {
+					continue
+				}
 			}
 			along.gutters[along.slots[b].track].facing(extent)
 			need := minimumLinkGap(e, extent, !horizontal || !simple)
@@ -579,6 +597,9 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			continue
 		}
 		if !simple || across.slots[a].track != across.slots[a].last {
+			if gd.rows > 0 && gd.columns > 0 {
+				gd.spaceSkippedCells(a, b, e, along, across, horizontal)
+			}
 			continue
 		}
 		offset := across.bypass(across.slots[a].track, float64(thickness), float64(gutterSize))
@@ -615,8 +636,15 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			a, b = b, a
 		}
 		i := axis.slots[b].track
-		if axis.slots[a].last+1 != i && axis.slots[b].prev != a {
-			if e.Label.Value != "" && !link.port {
+		leaf := !link.port && gd.mapped != nil && (e.Src == a || e.Src == b || e.Dst == a || e.Dst == b)
+		if axis.slots[a].last+1 != i && (axis.slots[b].prev != a || leaf) {
+			if leaf {
+				across := y
+				if !horizontal {
+					across = x
+				}
+				gd.spaceSkippedCells(a, b, e, axis, across, horizontal)
+			} else if e.Label.Value != "" && !link.port {
 				if horizontal {
 					y.skipPanel(a, b, gd.verticalGap, e.LabelDimensions.Height, e, false)
 				} else {
