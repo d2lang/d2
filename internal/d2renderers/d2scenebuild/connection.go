@@ -9,6 +9,7 @@ import (
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
 	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -98,8 +99,8 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 	}
 	var srcShaft, dstShaft *d2scene.Node
 	if connection.Animated && stroke != nil && sharedCommands == nil {
-		srcCover := connection.SrcArrow.CrowsFootCover(connection.StrokeWidth)
-		dstCover := connection.DstArrow.CrowsFootCover(connection.StrokeWidth)
+		srcCover := crowsFootCover(connection.SrcArrow, connection.StrokeWidth, b.options.Sketch)
+		dstCover := crowsFootCover(connection.DstArrow, connection.StrokeWidth, b.options.Sketch)
 		if srcCover > 0 || dstCover > 0 {
 			cmds := make([]d2target.ConnectionPathCommand, 0, len(connection.Route))
 			for cmd := range connection.PathCommands(srcAdjustment, dstAdjustment) {
@@ -275,6 +276,13 @@ func applyConnectionGradient(node *d2scene.Node, transform d2scene.Matrix) error
 		}
 	}
 	return nil
+}
+
+func crowsFootCover(arrow d2target.Arrowhead, strokeWidth float64, sketch bool) float64 {
+	if sketch {
+		return d2sketch.SketchCrowsFootCover(arrow, strokeWidth)
+	}
+	return arrow.CrowsFootCover(strokeWidth)
 }
 
 func undashedStroke(stroke *d2scene.Stroke) *d2scene.Stroke {

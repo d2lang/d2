@@ -2,6 +2,7 @@ package d2svg_test
 
 import (
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -118,24 +119,49 @@ func TestAnimatedTriangleIsUnchangedByCrowsFootTrim(t *testing.T) {
 	}
 }
 
-func TestSketchAnimatedCrowsFootStopsBeforeArrowhead(t *testing.T) {
-	diagram := straightDiagram()
-	conn := &diagram.Connections[0]
-	conn.Animated = true
-	conn.DstArrow = d2target.CfMany
-	doc := renderCrossingSVG(t, diagram, &d2svg.RenderOpts{Sketch: go2.Pointer(true)})
-	animated := doc.Find("path.animated-connection")
-	if animated.Length() != 1 {
-		t.Fatalf("sketch animated shafts = %d, want 1", animated.Length())
-	}
-	cover := conn.DstArrow.CrowsFootCover(conn.StrokeWidth)
-	_, end := paintedEnds(t, conn)
-	if got := pathPoint(t, animated, false); math.Abs(got.X-(end.X-cover)) > 0.05 {
-		t.Fatalf("sketch dashes end at x=%v, want %v", got.X, end.X-cover)
-	}
-	solid := doc.Find("path.connection").Not(".animated-connection")
-	if solid.Length() < 1 {
-		t.Fatal("sketch crow's foot is missing the solid shaft under the arrowhead")
+func TestSketchAnimatedCrowsFootStopsOutsideRearBar(t *testing.T) {
+	for _, arrow := range []d2target.Arrowhead{
+		d2target.CfOne, d2target.CfMany, d2target.CfOneRequired, d2target.CfManyRequired,
+	} {
+		t.Run(string(arrow), func(t *testing.T) {
+			diagram := straightDiagram()
+			conn := &diagram.Connections[0]
+			conn.Animated = true
+			conn.StrokeWidth = 2
+			conn.DstArrow = arrow
+			doc := renderCrossingSVG(t, diagram, &d2svg.RenderOpts{Sketch: go2.Pointer(true)})
+			animated := doc.Find("path.animated-connection")
+			if animated.Length() != 1 {
+				t.Fatalf("sketch animated shafts = %d, want 1", animated.Length())
+			}
+			// Measure the rendered arrowhead. Its rearmost centerline point is
+			// independent of the trim helper, which previously stopped 9.4px
+			// short and let the dash cross both bars of cf-one-required.
+			rear := math.Inf(1)
+			doc.Find("path.connection[transform]").Each(func(_ int, sel *goquery.Selection) {
+				d := sel.AttrOr("d", "")
+				if d == "" {
+					return
+				}
+				pts := transformPath(t, d, sel.AttrOr("transform", ""))
+				for _, p := range pts {
+					if p.X < rear {
+						rear = p.X
+					}
+				}
+			})
+			if math.IsInf(rear, 0) {
+				t.Fatal("sketch arrowhead has no geometry to measure")
+			}
+			// The dash cap is another half stroke past its endpoint. Stopping
+			// a full stroke short of the rear centerline keeps that cap outside
+			// the bar or circle.
+			dashEnd := pathPoint(t, animated, false)
+			outside := rear - conn.StrokeWidth
+			if dashEnd.X > outside+0.05 {
+				t.Fatalf("dash ends at x=%v, rear centerline x=%v; want the endpoint at or before %v", dashEnd.X, rear, outside)
+			}
+		})
 	}
 }
 
@@ -185,6 +211,53 @@ func pathPoint(t *testing.T, sel *goquery.Selection, first bool) geo.Point {
 		t.Fatalf("path point %v: %v %v", fields, errX, errY)
 	}
 	return geo.Point{X: x, Y: y}
+}
+
+var (
+	svgNumberRE    = regexp.MustCompile(`[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?`)
+	svgTranslateRE = regexp.MustCompile(`translate\(\s*([-+0-9.eE]+)\s+([-+0-9.eE]+)\s*\)`)
+	svgRotateRE    = regexp.MustCompile(`rotate\(\s*([-+0-9.eE]+)`)
+)
+
+func transformPath(t *testing.T, d, transform string) []geo.Point {
+	t.Helper()
+	tx, ty, deg := 0.0, 0.0, 0.0
+	if m := svgTranslateRE.FindStringSubmatch(transform); len(m) == 3 {
+		tx, ty = mustFloat(t, m[1]), mustFloat(t, m[2])
+	}
+	if m := svgRotateRE.FindStringSubmatch(transform); len(m) == 2 {
+		deg = mustFloat(t, m[1])
+	}
+	rad := deg * math.Pi / 180
+	cos, sin := math.Cos(rad), math.Sin(rad)
+	local := pathCoords(t, d)
+	out := make([]geo.Point, len(local))
+	for i, p := range local {
+		out[i] = geo.Point{X: tx + p.X*cos - p.Y*sin, Y: ty + p.X*sin + p.Y*cos}
+	}
+	return out
+}
+
+func pathCoords(t *testing.T, d string) []geo.Point {
+	t.Helper()
+	var pts []geo.Point
+	nums := svgNumberRE.FindAllString(d, -1)
+	for i := 0; i+1 < len(nums); i += 2 {
+		pts = append(pts, geo.Point{X: mustFloat(t, nums[i]), Y: mustFloat(t, nums[i+1])})
+	}
+	if len(pts) == 0 {
+		t.Fatalf("path %q has no coordinates", d)
+	}
+	return pts
+}
+
+func mustFloat(t *testing.T, s string) float64 {
+	t.Helper()
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 func selectionHTML(t *testing.T, sel *goquery.Selection) string {

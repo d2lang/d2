@@ -95,6 +95,50 @@ func TestTrimPathEndsKeepsCrowsFootOffTheDash(t *testing.T) {
 	}
 }
 
+// A zero-length L between two rounded corners resets SVG smooth-curve
+// reflection. Dropping it makes the next S use the previous control instead
+// of the stored one, which moves this corner by 3.75px at t=0.5.
+func TestTrimPathEndsKeepsSmoothCornerSeparator(t *testing.T) {
+	c := BaseConnection()
+	c.StrokeWidth = 2
+	c.BorderRadius = 10
+	c.DstArrow = CfMany
+	c.Route = []*geo.Point{{X: 0, Y: 0}, {X: 25, Y: 0}, {X: 25, Y: 20}, {X: 225, Y: 20}}
+	src, dst := c.ArrowheadAdjustmentsForWidths(0, 0)
+	var cmds []ConnectionPathCommand
+	for cmd := range c.PathCommands(src, dst) {
+		cmds = append(cmds, cmd)
+	}
+	middle, _, _ := TrimPathEnds(cmds, 0, CfMany.CrowsFootCover(2))
+
+	var separator int = -1
+	for i := 1; i+1 < len(middle); i++ {
+		prev, line, next := middle[i-1], middle[i], middle[i+1]
+		if line.Kind == 'L' && next.Kind == 'S' && prev.Kind == 'S' &&
+			math.Abs(line.End.X-25) < 1e-9 && math.Abs(line.End.Y-10) < 1e-9 &&
+			math.Abs(prev.End.X-line.End.X) < 1e-9 && math.Abs(prev.End.Y-line.End.Y) < 1e-9 {
+			separator = i
+			break
+		}
+	}
+	if separator < 0 {
+		t.Fatalf("trimmed middle dropped the zero-length corner L:\n%v", middle)
+	}
+	line, next := middle[separator], middle[separator+1]
+	// After an L, the S's implicit first control is the current point.
+	// Reflecting the previous S instead lands 3.75px away at t=0.5.
+	reset := cubicAt(line.End, line.End, next.Control2, next.End, 0.5)
+	prev := middle[separator-1]
+	reflected := geo.Point{X: 2*line.End.X - prev.Control2.X, Y: 2*line.End.Y - prev.Control2.Y}
+	shifted := cubicAt(line.End, reflected, next.Control2, next.End, 0.5)
+	if math.Hypot(shifted.X-reset.X, shifted.Y-reset.Y) < 3 {
+		t.Fatalf("reflection shift = %v, want about 3.75px", shifted)
+	}
+	if math.Abs(reset.Y-15) > 1e-9 || math.Abs(shifted.Y-18.75) > 1e-9 {
+		t.Fatalf("corner samples = reset %v reflected %v, want y 15 and 18.75", reset, shifted)
+	}
+}
+
 func pathStart(t *testing.T, commands []ConnectionPathCommand) geo.Point {
 	t.Helper()
 	if len(commands) == 0 || commands[0].Kind != 'M' {

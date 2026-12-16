@@ -994,8 +994,8 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 	// through it to the endpoint.
 	var srcStub, dstStub string
 	if connection.Animated {
-		srcCover := connection.SrcArrow.CrowsFootCover(connection.StrokeWidth)
-		dstCover := connection.DstArrow.CrowsFootCover(connection.StrokeWidth)
+		srcCover := crowsFootCover(connection.SrcArrow, connection.StrokeWidth, sketch)
+		dstCover := crowsFootCover(connection.DstArrow, connection.StrokeWidth, sketch)
 		if srcCover > 0 || dstCover > 0 {
 			cmds := make([]d2target.ConnectionPathCommand, 0, len(connection.Route))
 			for cmd := range connection.PathCommands(srcAdj, dstAdj) {

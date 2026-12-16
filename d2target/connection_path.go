@@ -177,9 +177,9 @@ func TrimPathEnds(commands []ConnectionPathCommand, src, dst float64) (middle, s
 	cursor := 0.0
 	for _, span := range spans {
 		spanEnd := cursor + span.length
-		clipSpan(span, cursor, spanEnd, 0, src, &head)
-		clipSpan(span, cursor, spanEnd, src, length-dst, &body)
-		clipSpan(span, cursor, spanEnd, length-dst, length, &tail)
+		clipSpan(span, cursor, spanEnd, 0, src, length, &head)
+		clipSpan(span, cursor, spanEnd, src, length-dst, length, &body)
+		clipSpan(span, cursor, spanEnd, length-dst, length, length, &tail)
 		cursor = spanEnd
 	}
 	body = nonemptyPath(body)
@@ -256,7 +256,19 @@ func centerlineSpans(commands []ConnectionPathCommand) ([]centerlineSpan, bool) 
 	return spans, true
 }
 
-func clipSpan(span centerlineSpan, spanStart, spanEnd, winStart, winEnd float64, out *[]ConnectionPathCommand) {
+func clipSpan(span centerlineSpan, spanStart, spanEnd, winStart, winEnd, pathLength float64, out *[]ConnectionPathCommand) {
+	// A zero-length L between rounded corners resets SVG smooth-curve
+	// reflection. The following S is wrong without it, while the scene
+	// renderer keeps using the stored control point.
+	if span.length == 0 {
+		if spanStart >= winStart && (spanStart < winEnd || (spanStart == winEnd && winEnd == pathLength)) {
+			if len(*out) == 0 {
+				*out = append(*out, ConnectionPathCommand{Kind: 'M', End: span.start})
+			}
+			*out = append(*out, span.cmd)
+		}
+		return
+	}
 	from := math.Max(spanStart, winStart)
 	to := math.Min(spanEnd, winEnd)
 	if !(to > from) {

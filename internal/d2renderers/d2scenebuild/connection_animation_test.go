@@ -161,6 +161,88 @@ func TestBuildAnimatedCrowsFootStopsBeforeArrowhead(t *testing.T) {
 	}
 }
 
+func TestBuildSketchAnimatedCrowsFootStopsOutsideRearBar(t *testing.T) {
+	for _, arrow := range []d2target.Arrowhead{
+		d2target.CfOne, d2target.CfMany, d2target.CfOneRequired, d2target.CfManyRequired,
+	} {
+		t.Run(string(arrow), func(t *testing.T) {
+			diagram := validDiagram()
+			connection := &diagram.Connections[0]
+			connection.Animated = true
+			connection.StrokeWidth = 2
+			connection.DstArrow = arrow
+			pad := int64(0)
+			document, err := Build(context.Background(), diagram, Options{
+				Pad:    &pad,
+				Sketch: true,
+				SketchBudget: SketchBudget{
+					MaxOperationSets: 100_000,
+					MaxOperations:    1_000_000,
+					MaxPathCommands:  1_000_000,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			group := findSceneNode(t, document.Root, connection.ID)
+			dash := findSceneNode(t, group, connection.ID+":path").Primitive.(d2scene.Path)
+			head := findSceneNode(t, group, connection.ID+":dst-arrowhead")
+			rear := arrowheadRearX(head)
+			dashEnd := commandEnd(dash.Commands[len(dash.Commands)-1]).X
+			outside := rear - connection.StrokeWidth
+			if dashEnd > outside+0.05 {
+				t.Fatalf("dash ends at x=%v, rear centerline x=%v; want the endpoint at or before %v", dashEnd, rear, outside)
+			}
+		})
+	}
+}
+
+func arrowheadRearX(node *d2scene.Node) float64 {
+	rear := math.Inf(1)
+	var walk func(*d2scene.Node, d2scene.Matrix)
+	walk = func(n *d2scene.Node, parent d2scene.Matrix) {
+		here := parent.Mul(n.Transform)
+		if path, ok := n.Primitive.(d2scene.Path); ok {
+			for _, cmd := range path.Commands {
+				for _, p := range commandPoints(cmd) {
+					if x := here.Point(p).X; x < rear {
+						rear = x
+					}
+				}
+			}
+		}
+		for _, child := range n.Children {
+			walk(child, here)
+		}
+	}
+	walk(node, d2scene.Identity())
+	return rear
+}
+
+func commandPoints(cmd d2scene.PathCommand) []d2scene.Point {
+	switch cmd.Kind {
+	case d2scene.MoveCommand, d2scene.LineCommand:
+		return []d2scene.Point{cmd.P1}
+	case d2scene.QuadraticCommand:
+		return []d2scene.Point{cmd.P1, cmd.P2}
+	case d2scene.CubicCommand:
+		return []d2scene.Point{cmd.P1, cmd.P2, cmd.P3}
+	default:
+		return nil
+	}
+}
+
+func commandEnd(cmd d2scene.PathCommand) d2scene.Point {
+	switch cmd.Kind {
+	case d2scene.CubicCommand:
+		return cmd.P3
+	case d2scene.QuadraticCommand:
+		return cmd.P2
+	default:
+		return cmd.P1
+	}
+}
+
 func TestBuildAnimatedCrowsFootAtBothEnds(t *testing.T) {
 	diagram := validDiagram()
 	connection := &diagram.Connections[0]

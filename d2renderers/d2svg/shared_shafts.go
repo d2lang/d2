@@ -11,6 +11,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
 	"github.com/d2lang/d2/internal/svg"
 )
 
@@ -58,6 +59,15 @@ func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2tar
 		shafts[members[len(members)-1]] = sharedShaft{last: true}
 	}
 	return shafts
+}
+
+// crowsFootCover is the shaft length hidden by a crow's foot. Sketch mode
+// uses the rough arrow's rear stroke; the plain marker uses its own box.
+func crowsFootCover(arrow d2target.Arrowhead, strokeWidth float64, sketch bool) float64 {
+	if sketch {
+		return d2sketch.SketchCrowsFootCover(arrow, strokeWidth)
+	}
+	return arrow.CrowsFootCover(strokeWidth)
 }
 
 // writeSolidShaft paints the portion of an animated crow's foot that the
