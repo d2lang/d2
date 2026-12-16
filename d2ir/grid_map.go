@@ -188,18 +188,26 @@ func (m *Map) resolveGridMapDefaults() uint32 {
 }
 
 func (f *Field) hasGridDeclaration(active uint32) bool {
+	return f.firstGridDeclaration(active) != nil
+}
+
+func (f *Field) firstGridDeclaration(active uint32) *FieldReference {
+	var first *FieldReference
 	for _, ref := range f.References {
 		if id := ref.context.gridMapID; id != 0 {
-			if id == active {
-				return true
+			if id != active {
+				continue
 			}
-		} else if !ref.dueToGlob || ref.InEdge() && !ref.KeyPath.HasGlob() {
+		} else if ref.dueToGlob && !(ref.InEdge() && !ref.KeyPath.HasGlob()) {
 			// A literal endpoint can declare a cell even when the other
 			// endpoint matches several cells.
-			return true
+			continue
+		}
+		if first == nil || ref.order.before(first.order) {
+			first = ref
 		}
 	}
-	return false
+	return first
 }
 
 // A lazy glob can declare areas before a written layout replaces its map or
@@ -210,13 +218,28 @@ func (m *Map) removeOverriddenGridAreas() bool {
 	// Compact once, then unlink discarded fields from the end. Repeatedly
 	// shifting all the replacement cells would be quadratic for large maps.
 	kept := 0
+	reorder := false
 	for i, f := range m.Fields {
 		n := len(f.References)
+		var origin uint32
+		if n > 0 {
+			origin = f.References[0].context.gridMapID
+		}
 		f.References = slices.DeleteFunc(f.References, func(r *FieldReference) bool {
 			return r.context.gridMapID != 0 && r.context.gridMapID != active
 		})
-		if len(f.References) < n && !f.hasGridDeclaration(active) {
-			continue
+		if len(f.References) < n {
+			first := f.firstGridDeclaration(active)
+			if first == nil {
+				continue
+			}
+			// An inactive map cannot set the spelling or declaration order
+			// of a cell retained by another declaration.
+			if origin != 0 && origin != active && first.String != nil {
+				f.Name = first.String
+				f.declaration = first.order
+				reorder = true
+			}
 		}
 		if i != kept {
 			m.Fields[kept], m.Fields[i] = f, m.Fields[kept]
@@ -226,6 +249,18 @@ func (m *Map) removeOverriddenGridAreas() bool {
 	pruned := len(m.Fields) > kept
 	for len(m.Fields) > kept {
 		m.removeField(len(m.Fields) - 1)
+	}
+	if reorder {
+		// A chain shares one occurrence. Compare its endpoints by literal
+		// position, including endpoints that never belonged to the map.
+		// Leave reference order intact for sequences and inherited boards.
+		for _, f := range m.Fields {
+			if ref := f.firstGridDeclaration(active); ref != nil && ref.InEdge() && ref.String != nil {
+				at := ref.String.GetRange().Start
+				f.declaration = fieldOrder{sequence: uint64(at.Line)<<32 | uint64(at.Column), outer: &ref.order}
+			}
+		}
+		m.sortFieldsByDeclaration()
 	}
 	return pruned
 }

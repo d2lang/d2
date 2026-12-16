@@ -1379,6 +1379,9 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		return
 	}
 	if attrs.GridMap != nil && (keyword == "grid-rows" || keyword == "grid-columns") {
+		if gridSource(c.inClass(), f.Primary().FromGlob()) > c.gridDefaults[attrs.GridRows] {
+			return
+		}
 		c.errorf(fieldErrorNode(f), mixedGridPlacement)
 		return
 	}
