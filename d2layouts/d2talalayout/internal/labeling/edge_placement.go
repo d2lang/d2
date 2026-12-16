@@ -63,14 +63,29 @@ func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obs
 	fixed := len(obstacles)
 	hints := make([]edgeLabelLocation, len(edges))
 	var collisions []int
+	var grid *gridLabelIndex
 	for i, edge := range edges {
 		if err := guard.step(); err != nil {
 			return err
 		}
+		if grid == nil && len(arrowheadNodes) == 0 && len(g.Nodes) >= layoutgraph.MinIndexedGridNodes &&
+			len(edges)-i >= labelBlockSize && (edge.From.GridCell || edge.To.GridCell) {
+			grid, err = newGridLabelIndex(g, obstacles, guard)
+			if err != nil {
+				return err
+			}
+		}
 		hints[i] = locationOf(edge)
-		best, err := findBestEdgeLabelPosition(edge, g, obstacles, shared, arrowheadNodes, nil, guard)
+		best, err := findBestEdgeLabelPosition(edge, g, obstacles, shared, arrowheadNodes, nil, grid, guard)
+		if err == errOutsideGridWindow {
+			hints[i].apply(edge)
+			best, err = findBestEdgeLabelPosition(edge, g, obstacles, shared, arrowheadNodes, nil, nil, guard)
+		}
 		if err != nil {
 			return err
+		}
+		if grid != nil {
+			nextLabelBlock(&grid.labels, len(obstacles)).IncludeBox(best.box.Box)
 		}
 		obstacles = append(obstacles, best.box)
 		best.apply(edge)
@@ -132,7 +147,7 @@ func (r *edgeLabelRepair) choices(index, conflicts int, partner *layoutgraph.Nod
 		}
 	}
 	alternatives := edgeLabelAlternatives{conflicts: conflicts}
-	best, err := findBestEdgeLabelPosition(edge, r.graph, obstacles, r.shared, r.arrowheadNodes, &alternatives, r.guard)
+	best, err := findBestEdgeLabelPosition(edge, r.graph, obstacles, r.shared, r.arrowheadNodes, &alternatives, nil, r.guard)
 	return best, alternatives.choices, err
 }
 
