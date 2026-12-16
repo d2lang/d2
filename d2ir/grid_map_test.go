@@ -241,3 +241,102 @@ steps: {add: {rack.layout.map: | a c |}}
 		t.Fatal("expanded cells outside a layout declaration")
 	}
 }
+
+func TestGridMapOverrides(t *testing.T) {
+	t.Parallel()
+	for name, src := range map[string]string{
+		"glob before":      "*.layout: grid {map: | a b |}; p.layout: grid {map: | x y |}",
+		"glob after":       "p.layout: grid {map: | x y |}; *.layout: grid {map: | a b |}",
+		"auto before":      "p: {layout: auto; x; y}; *.layout: grid {map: | a b |}",
+		"auto after":       "*.layout: grid {map: | a b |}; p: {layout: auto; x; y}",
+		"style glob":       "*.layout: grid {map: | a b |}; *.*.style.fill: red; p.layout: grid {map: | x y |}",
+		"flat":             "*.grid-map: | a b |; p.grid-map: | x y |",
+		"flat over scoped": "*.layout: grid {map: | a b |}; p.grid-map: | x y |",
+		"scoped over flat": "*.grid-map: | a b |; p.layout: grid {map: | x y |}",
+		"class auto":       "classes.base.layout: auto; *.layout: grid {map: | a b |}; p: {class: base; x; y}",
+		"flat auto":        "*.grid-map: | a b |; p: {layout: auto; x; y}",
+		"common cell":      "*.layout: grid {map: | x b |}; p.layout.map: | x y |",
+		"template":         "vars.opt: grid {map: | x y |}; *.layout: grid {map: | x b |}; p.layout: ${opt}",
+		"written twice":    "p.layout: grid {map: | a b |}; p.layout.map: | x y |",
+		"clear":            "*.layout: grid {map: | a b |}; p: {layout.map: null; x; y}",
+		"variable":         "vars.layout: {layout: grid {map: | x y |}}; p: ${layout}",
+		"board":            "layers.layout: {layout: grid {map: | x y |}}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := compileIRTest(t, src, nil)
+			p := fieldAt(m, "p")
+			if name == "board" {
+				p = fieldAt(m, "layers", "layout")
+			}
+			if got := gridAreaNames(p.Map()); !slices.Equal(got, []string{"x", "y"}) {
+				t.Fatalf("unexpected remaining children %v", got)
+			}
+		})
+	}
+}
+
+func TestGridMapPreservesIndependentChildren(t *testing.T) {
+	t.Parallel()
+	m := compileIRTest(t, `*.layout: grid {map: | a b c d e |}
+p: {
+	a
+	b: explicit
+	c -> d
+	layout: auto
+}`, nil)
+	p := fieldAt(m, "p").Map()
+	if got := gridAreaNames(p); !slices.Equal(got, []string{"a", "b", "c", "d"}) || len(p.Edges) != 1 {
+		t.Fatalf("independent children or connection lost: %v, %d edges", got, len(p.Edges))
+	}
+}
+
+func TestGridMapInvalidDefaults(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{"| _ |", "| a _ a |", "{}", "invalid"} {
+		for _, src := range []string{
+			"*.grid-map: " + value + "; p: {layout: auto; x; y}",
+			"p.layout: grid {map: | x y |}; *.grid-map: " + value,
+			"*.layout: grid {map: " + value + "}; p.grid-map: | x y |",
+		} {
+			m := fieldAt(compileIRTest(t, src, nil), "p").Map()
+			if got := gridAreaNames(m); !slices.Equal(got, []string{"x", "y"}) {
+				t.Fatalf("%s: got cells %v", src, got)
+			}
+			if strings.HasPrefix(src, "*.layout") {
+				if fieldAt(m, "layout", "map") != nil {
+					t.Fatalf("%s: kept invalid layout.map", src)
+				}
+			} else if fieldAt(m, "grid-map") != nil {
+				t.Fatalf("%s: kept invalid grid-map", src)
+			}
+		}
+		// Let the graph compiler diagnose malformed maps that actually win.
+		for _, src := range []string{
+			"*.grid-map: " + value + "; p.x",
+			"*.grid-map: | a b |; p.layout: auto; p.grid-map: " + value,
+			"*.layout: grid {map: | x y |}; p.grid-map: " + value,
+			"p.layout: grid {map: | x y |}; p.grid-map: " + value,
+		} {
+			if fieldAt(compileIRTest(t, src, nil), "p", "grid-map") == nil {
+				t.Fatalf("%s: discarded active grid-map", src)
+			}
+		}
+	}
+}
+
+func TestGridMapWildcardEndpoints(t *testing.T) {
+	t.Parallel()
+	const grid = "*.layout: grid {map: | a b |}; p: {layout: auto; x; y}; "
+	for _, edges := range []string{"p.* -> p.*", "p.* -> q; q.layout: auto", "q -> p.*; q.layout: auto"} {
+		m := compileIRTest(t, grid+edges, nil)
+		p := fieldAt(m, "p").Map()
+		if got := gridAreaNames(p); !slices.Equal(got, []string{"x", "y"}) || len(p.Edges)+len(m.Edges) != 2 {
+			t.Fatalf("%s: got cells %v, %d edges", edges, got, len(p.Edges)+len(m.Edges))
+		}
+	}
+	// The literal side of a wildcard edge still declares its endpoint.
+	p := fieldAt(compileIRTest(t, grid+"p.a -> p.*", nil), "p").Map()
+	if fieldAt(p, "a") == nil || fieldAt(p, "b") != nil || len(p.Edges) != 2 {
+		t.Fatal("expected links from a to x and y only")
+	}
+}

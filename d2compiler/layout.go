@@ -129,7 +129,8 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 			if obj.GridMap != nil && (option.Name == "rows" || option.Name == "columns") {
 				continue
 			}
-			if dst := gridSetting(&obj.Attributes, option.Name); dst != nil && m.HasClearedField(option.Name) {
+			if dst := gridSetting(&obj.Attributes, option.Name); dst != nil && *dst != nil && m.HasClearedField(option.Name) &&
+				gridSource(entry.fromClass, m.ClearedFieldFromGlob(option.Name)) <= c.gridDefaults[*dst] {
 				*dst = nil
 			}
 		}
@@ -192,7 +193,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 			case "orthogonal":
 				obj.Hierarchy = &d2graph.HierarchyOptions{Orthogonal: value == "true"}
 			default:
-				c.compileGridAttribute(&obj.Attributes, f, spec.Name)
+				c.compileGridAttribute(&obj.Attributes, f, spec.Name, entry.fromClass)
 			}
 		}
 	}
@@ -230,8 +231,33 @@ func gridSetting(attrs *d2graph.Attributes, name string) **d2graph.Scalar {
 	return nil
 }
 
-// Legacy flat grid fields and layout options share validation and storage.
-func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field, name string) {
+// Flat keys and layout options are compiled in separate passes. Preserve
+// D2's normal precedence across spellings, e.g. grid-columns vs layout.columns.
+// The zero value lets us track only defaults, never ordinary explicit keys.
+type gridPriority uint8
+
+const (
+	gridExplicit gridPriority = iota
+	gridClass
+	gridGlob
+)
+
+func gridSource(fromClass, fromGlob bool) gridPriority {
+	if fromClass {
+		return gridClass
+	}
+	if fromGlob {
+		return gridGlob
+	}
+	return gridExplicit
+}
+
+func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field, name string, fromClass bool) {
+	dst := gridSetting(attrs, name)
+	priority := gridSource(fromClass, f.Primary().FromGlob())
+	if *dst != nil && priority > c.gridDefaults[*dst] {
+		return
+	}
 	scalar := f.Primary().Value
 	value := scalar.ScalarString()
 	v, err := strconv.Atoi(value)
@@ -239,7 +265,6 @@ func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field
 		c.errorf(scalar, "non-integer %s %#v: %s", name, value, err)
 		return
 	}
-	dst := gridSetting(attrs, name)
 	switch dst {
 	case &attrs.GridRows, &attrs.GridColumns:
 		if v <= 0 {
@@ -259,5 +284,11 @@ func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field
 			return
 		}
 	}
-	*dst = &d2graph.Scalar{Value: value, MapKey: f.LastPrimaryKey()}
+	*dst = &d2graph.Scalar{Value: value, MapKey: f.PrimarySourceKey()}
+	if priority != gridExplicit {
+		if c.gridDefaults == nil {
+			c.gridDefaults = make(map[*d2graph.Scalar]gridPriority)
+		}
+		c.gridDefaults[*dst] = priority
+	}
 }

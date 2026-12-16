@@ -182,7 +182,13 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 		if err := layout(ctx, s.graph); err != nil {
 			return err
 		}
-		s.bounds = bounds(s.graph)
+		if p.owners[s.owner].cycleGrid() {
+			// The grid has already measured the entire rim node, including
+			// the frame, title and insets, in frame-local coordinates.
+			s.bounds = s.graph.Root.Box
+		} else {
+			s.bounds = bounds(s.graph)
+		}
 	}
 	for _, s := range p.scopes {
 		if cycles != nil && s.owner.IsCycle() {
@@ -276,7 +282,12 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 		// or a near inside its own contents would move it a second time.
 		part.Root.NearKey = nil
 		part.Root.Left, part.Root.Top = nil, nil
-		part.Root.WidthAttr, part.Root.HeightAttr = nil, nil
+		if p.owners[owner].cycleGrid() {
+			part.Root.LabelDimensions = owner.LabelDimensions
+			part.Root.LabelPosition, part.Root.IconPosition = owner.LabelPosition, owner.IconPosition
+		} else {
+			part.Root.WidthAttr, part.Root.HeightAttr = nil, nil
+		}
 	}
 	s := &scope{graph: part, owner: owner, depth: depth, objects: make(map[string]*d2graph.Object), edges: make(map[string]*d2graph.Edge)}
 	p.scopes = append(p.scopes, s)
@@ -566,7 +577,7 @@ func (s *scope) restore(p *plan) {
 			}
 		}
 		orig.ZIndex, orig.ContentAspectRatio = o.ZIndex, o.ContentAspectRatio
-		if h := p.owners[orig]; h.isCycleBody() {
+		if h := p.owners[orig]; h.isCycleBody() && !h.cycleGrid() {
 			// The parent (especially a grid) may have enlarged the
 			// proxy. Center the measured body in its final interior.
 			box := orig.LayoutInnerBox()

@@ -152,8 +152,9 @@ func (r *FieldReference) DueToLazyGlob() bool  { return r.dueToLazyGlob }
 func (r *EdgeReference) DueToLazyGlob() bool   { return r.dueToLazyGlob }
 
 type Scalar struct {
-	order    fieldOrder // Occurrence that supplied this primary value.
-	implicit implicitKind
+	order     fieldOrder // Occurrence that supplied this primary value.
+	implicit  implicitKind
+	gridMapID uint32 // Shared with the cell references this map declares, including copies.
 	// binding retains a step expression for interpolation after its endpoint resolves.
 	binding  *tweenBinding
 	markdown *markdownBinding
@@ -1180,6 +1181,7 @@ func (er *EdgeReference) Primary() bool {
 type RefContext struct {
 	importedPlaybackRoot bool
 	importedVarsEscape   bool
+	gridMapID            uint32
 	order                fieldOrder  // Original key position, including its lazy glob applications.
 	Edge                 *d2ast.Edge `json:"edge"`
 	Key                  *d2ast.Key  `json:"key"`
@@ -2703,7 +2705,14 @@ func (f *Field) AST() d2ast.Node {
 	}
 
 	if f.primary != nil {
-		k.Primary = d2ast.MakeValueBox(f.primary.AST().(d2ast.Value)).ScalarBox()
+		value := d2ast.MakeValueBox(f.primary.AST().(d2ast.Value))
+		// A standalone block belongs in Value, as in the parsed AST. The
+		// formatter uses its key context there to keep grid maps untagged.
+		if value.BlockString != nil && f.Composite == nil {
+			k.Value = value
+		} else {
+			k.Primary = value.ScalarBox()
+		}
 	}
 	if f.Composite != nil {
 		value := f.Composite.AST().(d2ast.Value)

@@ -25,7 +25,9 @@ func Layout(ctx context.Context, g *d2graph.Graph) error {
 	if err != nil {
 		return err
 	}
-	p.Fit(g, nil)
+	if err := p.Fit(g, nil); err != nil {
+		return err
+	}
 	return p.Fill(ctx, g, g.Root)
 }
 
@@ -62,11 +64,14 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, rout
 		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
 			return nil, err
 		}
+		if err := checkExtent(gd.width, gd.height); err != nil {
+			return nil, err
+		}
 	}
 	return p, nil
 }
 
-func (p *Placement) Fit(g *d2graph.Graph, cross []*d2graph.Edge) {
+func (p *Placement) Fit(g *d2graph.Graph, cross []*d2graph.Edge) error {
 	p.cross = cross
 	gd := p.gd
 	// All child diagrams now use this grid's coordinate system. Shift their
@@ -76,11 +81,27 @@ func (p *Placement) Fit(g *d2graph.Graph, cross []*d2graph.Edge) {
 		gd.fitRoutes(append(p.direct, cross...))
 	}
 	gd.fitContainer(g)
+	// Routes, padding, a nonrectangular frame or an explicit minimum
+	// can push an otherwise valid grid past the rendering limit.
+	if g.RootLevel > 0 && g.Root.Box != nil {
+		return checkExtent(g.Root.Width, g.Root.Height)
+	}
+	return nil
+}
+
+func checkExtent(width, height float64) error {
+	if width > maxGridExtent || height > maxGridExtent {
+		return fmt.Errorf("grid exceeds %d pixels. Reduce the track proportions, gaps or cell sizes", maxGridExtent)
+	}
+	return nil
 }
 
 func (gd *gridDiagram) padding(obj *d2graph.Object) (int, int) {
 	if s := obj.GridSizing; s != nil && s.Padding != nil {
 		return *s.Padding, *s.Padding
+	}
+	if obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid {
+		return gd.horizontalGap, gd.verticalGap
 	}
 	x, y := CONTAINER_PADDING, CONTAINER_PADDING
 	if obj.GridGap != nil || obj.HorizontalGap != nil {
@@ -297,15 +318,15 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
 			gd.mapped.fit, gd.mapped.x, gd.mapped.y = placeWithinCells, x, y
 		}
 		gd.placeTracks(x, y)
-		if (len(gd.widths) > 0 || len(gd.heights) > 0) && (gd.width > maxGridExtent || gd.height > maxGridExtent) {
-			return nil, fmt.Errorf("grid exceeds %d pixels. Reduce the track proportions, gaps or cell sizes", maxGridExtent)
-		}
 	} else if gd.rows != 0 && gd.columns != 0 {
 		gd.layoutEvenly(g, obj)
 	} else {
 		gd.layoutDynamic(g, obj)
 	}
 
+	if err := checkExtent(gd.width, gd.height); err != nil {
+		return nil, err
+	}
 	placeWithinCells()
 
 	return gd, nil

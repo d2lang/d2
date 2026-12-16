@@ -61,15 +61,29 @@ func (gd *gridDiagram) measureTracks(n, gap int, horizontal bool, policy d2graph
 	}
 	var spans [][]span
 	sizes := make([]float64, n)
-	var used []bool
+	across := gd.rows
+	if !horizontal {
+		across = gd.columns
+	}
+	var occupied []int
 	if gd.mapped != nil {
-		used = make([]bool, n)
+		occupied = make([]int, n)
 	}
 	for i := range gd.objects {
 		start, length, size := gd.span(i, horizontal)
-		if used != nil {
-			for j := start; j < start+length; j++ {
-				used[j] = true
+		if occupied != nil {
+			area := gd.mapped.areas[i]
+			covered := area.Rows
+			if !horizontal {
+				covered = area.Columns
+			}
+			// A single-track cell supplies its own natural minimum.
+			if length == 1 {
+				occupied[start] = across
+			} else {
+				for j := start; j < start+length; j++ {
+					occupied[j] += covered
+				}
 			}
 			size = math.Ceil(size)
 		}
@@ -117,9 +131,12 @@ func (gd *gridDiagram) measureTracks(n, gap int, horizontal bool, policy d2graph
 		}
 	}
 
-	for i, occupied := range used {
-		if !occupied && (weights == nil || weights[i+1] == weights[i]) {
-			sizes[i] = DEFAULT_GAP
+	// A span may end up satisfied entirely by the other tracks.
+	// Keep explicit holes visible without redistributing the span
+	// or overriding single-cell constraints and proportional tracks.
+	for i, count := range occupied {
+		if count < across && (weights == nil || weights[i+1] == weights[i]) {
+			sizes[i] = max(sizes[i], DEFAULT_GAP)
 		}
 	}
 

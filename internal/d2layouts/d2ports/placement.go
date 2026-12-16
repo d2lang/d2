@@ -218,6 +218,13 @@ func (h *host) measureSide(side string) (span, inset float64) {
 }
 
 func (h *host) measure(o *d2graph.Object) {
+	if h.cycleGrid() {
+		root := h.body.graph.Root
+		o.Width, o.Height = root.Width, root.Height
+		o.ContentAspectRatio = root.ContentAspectRatio
+		o.LabelPosition, o.IconPosition = root.LabelPosition, root.IconPosition
+		return
+	}
 	l, left := h.measureSide("left")
 	r, right := h.measureSide("right")
 	t, top := h.measureSide("top")
@@ -354,6 +361,10 @@ func (h *host) tabProtrusion(side string) float64 {
 }
 
 func (h *host) place() {
+	if h.cycleGrid() {
+		h.node.LabelPosition, h.node.IconPosition = h.body.graph.Root.LabelPosition, h.body.graph.Root.IconPosition
+		return
+	}
 	o := h.node
 	if o.Attributes.LabelPosition == nil && o.HasLabel() {
 		pos := label.InsideMiddleCenter

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
 )
 
@@ -75,6 +76,51 @@ func TestGridMapErrors(t *testing.T) {
 		_, _, err := d2compiler.Compile("grid.d2", strings.NewReader(tc.src), nil)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("compiling %q: got %v, want error containing %q", tc.src, err, tc.want)
+		}
+	}
+}
+
+func TestGridMapDefaultOverrides(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		"*.layout: grid {map: | a b |}; p.layout: grid {map: | x y |}",
+		"p.layout: grid {map: | x y |}; *.layout: grid {map: | a b |}",
+		"*.layout: grid {map: | a b |}; p.grid-map: | x y |",
+		"*.grid-map: | a b |; p.layout: grid {map: | x y |}",
+		"vars.layout: {layout: grid {map: | x y |}}; p: ${layout}",
+		"layers.layout: {layout: grid {map: | x y |}}",
+	} {
+		t.Run(src, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("grid.d2", strings.NewReader(src), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := g.Root.Children["p"]
+			if len(g.Layers) > 0 {
+				p = g.Layers[0].Root
+			}
+			if p == nil || len(p.GridMap) != 2 || len(p.ChildrenArray) != 2 || p.Children["x"] == nil || p.Children["y"] == nil {
+				t.Fatal("expected only x and y in the final grid")
+			}
+		})
+	}
+}
+
+func TestGridMapBoardRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, placement := range []string{"layout: grid {map: | x y |}", "grid-map: | x y |"} {
+		src := "layers: {sheet: {a." + placement + "}}"
+		g, _, err := d2compiler.Compile("grid.d2", strings.NewReader(src), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		board := d2format.Format(g.Layers[0].AST)
+		restored, _, err := d2compiler.Compile("sheet.d2", strings.NewReader(board), nil)
+		if err != nil {
+			t.Fatalf("recompiling board %q: %v", board, err)
+		}
+		if !maps.Equal(restored.Root.Children["a"].GridMap, g.Layers[0].Root.Children["a"].GridMap) {
+			t.Fatalf("flattening the board changed its grid map: %s", board)
 		}
 	}
 }
