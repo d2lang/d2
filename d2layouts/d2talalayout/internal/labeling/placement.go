@@ -884,19 +884,37 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		positions = append(positions, label.UnlockedMiddle)
 	}
 
+	// On a large grid each endpoint's ancestry would otherwise be walked
+	// once per node per caption. Small diagrams can avoid the maps.
+	var fromPath, toPath map[*layoutgraph.Node]bool
+	if len(g.Nodes) >= layoutgraph.MinIndexedGridNodes && (edge.From.GridCell || edge.To.GridCell) {
+		var err error
+		fromPath, err = labelPlacementPath(edge.From, guard)
+		if err != nil {
+			return edgeLabelPlacement{}, err
+		}
+		toPath, err = labelPlacementPath(edge.To, guard)
+		if err != nil {
+			return edgeLabelPlacement{}, err
+		}
+	}
 	var fromCell, toCell *layoutgraph.Node
 	var ancestors, nonAncestors layoutgraph.Nodes
 	for _, n := range g.Nodes {
 		if err := guard.step(); err != nil {
 			return edgeLabelPlacement{}, err
 		}
-		fromDescendant, err := isLabelPlacementDescendantOf(edge.From, n, guard)
-		if err != nil {
-			return edgeLabelPlacement{}, err
-		}
-		toDescendant, err := isLabelPlacementDescendantOf(edge.To, n, guard)
-		if err != nil {
-			return edgeLabelPlacement{}, err
+		fromDescendant, toDescendant := fromPath[n], toPath[n]
+		if fromPath == nil {
+			var err error
+			fromDescendant, err = isLabelPlacementDescendantOf(edge.From, n, guard)
+			if err != nil {
+				return edgeLabelPlacement{}, err
+			}
+			toDescendant, err = isLabelPlacementDescendantOf(edge.To, n, guard)
+			if err != nil {
+				return edgeLabelPlacement{}, err
+			}
 		}
 		if n != edge.From && n != edge.To && n.IsInvisible {
 			continue
@@ -955,6 +973,18 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		}
 	}
 
+	all := edgeLabelObstacles{nodes: nonAncestors, labels: otherObstacles, edges: g.Edges, otherEdges: otherEdges}
+	var near edgeLabelObstacles
+	var window layoutgraph.RouteBounds
+	local := len(g.Nodes) >= layoutgraph.MinIndexedGridNodes && (fromCell != nil || toCell != nil) && !hasArrowheadLabels && len(edge.Points) > 1
+	if local {
+		var err error
+		window, near, err = all.nearRoute(edge, guard)
+		if err != nil {
+			return edgeLabelPlacement{}, err
+		}
+	}
+
 	// The mask for the entire icon-caption box can also hide a marker
 	// when the wire turns immediately before a node.
 	var markers [2]*geo.Box
@@ -1004,9 +1034,13 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		}
 		fakeLabelNode := &candNode
 
-		baseEdges := layoutgraph.Edges(g.Edges)
+		obstacles := &all
+		if local && window.Contains(candNode.Box, label.PADDING) {
+			obstacles = &near
+		}
+		baseEdges := obstacles.edges
 		if labelPosition.IsOnEdge() {
-			baseEdges = layoutgraph.Edges(otherEdges)
+			baseEdges = obstacles.otherEdges
 		}
 
 		// it only counts as overlapping an ancestor if it is partially overlapping
@@ -1014,7 +1048,7 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		if err != nil {
 			return err
 		}
-		nodeOverlaps, err := nodeOverlapArea(fakeLabelNode, nonAncestors, label.PADDING, false, guard)
+		nodeOverlaps, err := nodeOverlapArea(fakeLabelNode, obstacles.nodes, label.PADDING, false, guard)
 		if err != nil {
 			return err
 		}
@@ -1029,7 +1063,7 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 				edgeExactConflicts++
 			}
 		}
-		overlaps, blocker, err := edgeLabelObstacleOverlaps(fakeLabelNode, otherObstacles, guard)
+		overlaps, blocker, err := edgeLabelObstacleOverlaps(fakeLabelNode, obstacles.labels, guard)
 		if err != nil {
 			return err
 		}

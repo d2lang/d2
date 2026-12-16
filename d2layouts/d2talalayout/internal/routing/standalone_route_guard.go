@@ -69,10 +69,6 @@ func tryStraightEdgeFallbackGuarded(g *layoutgraph.Graph, edge *layoutgraph.Edge
 	if err := guard.step(); err != nil {
 		return false, err
 	}
-	origGeoCost, origCrossingCost, err := estimateRouteCostBreakdownGuarded(layoutgraph.Edges(g.Edges), edge, g.CrossingCost(), guard)
-	if err != nil {
-		return false, err
-	}
 	// If dejitter fails but the segment is really short, we would prefer a straight line (all else equivalent)
 	penalizeNonOrthogonal := !(len(edge.Points) == 4 && geo.EuclideanDistance(
 		edge.Points[1].X,
@@ -90,6 +86,12 @@ func tryStraightEdgeFallbackGuarded(g *layoutgraph.Graph, edge *layoutgraph.Edge
 		return false, err
 	}
 	if err := guard.step(); err != nil {
+		return false, err
+	}
+	// A blocked straight candidate leaves the current path unchanged.
+	// Only count its crossings once there's a replacement to compare.
+	origGeoCost, origCrossingCost, err := estimateRouteCostBreakdownGuarded(layoutgraph.Edges(g.Edges), edge, g.CrossingCost(), guard)
+	if err != nil {
 		return false, err
 	}
 	// Axis-aligned replacements remain orthogonal and compare full route cost

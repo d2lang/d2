@@ -406,6 +406,22 @@ func collectLabelPlacementAncestorsInto(node *layoutgraph.Node, ancestors layout
 	return ancestors, nil
 }
 
+// Include the endpoint itself and follow the full ancestry relation,
+// including group vessels. The same path is queried for every shape.
+func labelPlacementPath(endpoint *layoutgraph.Node, guard *labelPlacementWorkGuard) (map[*layoutgraph.Node]bool, error) {
+	path := make(map[*layoutgraph.Node]bool)
+	for n, depth := endpoint, 0; n != nil; n, depth = n.AncestryParent(), depth+1 {
+		if depth >= maxLabelPlacementAncestryDepth {
+			return nil, fmt.Errorf("TALA %s ancestry depth exceeds limit %d", guard.location, maxLabelPlacementAncestryDepth)
+		}
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		path[n] = true
+	}
+	return path, nil
+}
+
 func isLabelPlacementDescendantOf(maybeDescendant, maybeAncestor *layoutgraph.Node, guard *labelPlacementWorkGuard) (bool, error) {
 	for depth := 0; ; depth++ {
 		if maybeAncestor == maybeDescendant {
@@ -420,16 +436,7 @@ func isLabelPlacementDescendantOf(maybeDescendant, maybeAncestor *layoutgraph.No
 		if err := guard.step(); err != nil {
 			return false, err
 		}
-		switch {
-		case maybeDescendant.Container != nil:
-			maybeDescendant = maybeDescendant.Container
-		case maybeDescendant.Cluster != nil:
-			maybeDescendant = maybeDescendant.Cluster.Vessel
-		case maybeDescendant.Sequence != nil:
-			maybeDescendant = maybeDescendant.Sequence.Vessel
-		default:
-			maybeDescendant = nil
-		}
+		maybeDescendant = maybeDescendant.AncestryParent()
 	}
 }
 
