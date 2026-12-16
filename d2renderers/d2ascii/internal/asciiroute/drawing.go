@@ -32,11 +32,10 @@ func drawSegmentBetweenPoints(ctx context.Context, rd RouteDrawer, start, end *g
 	log.Debug(ctx, "step vector", slog.Float64("x", sx), slog.Float64("y", sy), slog.Float64("steps", step))
 
 	fx, fy := ax, ay
-	// A long sequence caption or a wide lane gap can put the tip
-	// past 200 columns. Each step advances one cell on the longer
-	// axis, so bound the walk by the allocated grid in that direction.
+	// A wide arc or a long sequence caption can put a tip past
+	// 200 columns. Bound the walk by the allocated grid.
 	limit := MaxRouteAttempts
-	if conn.SequenceRole == "message" {
+	if conn.SequenceRole == "message" || conn.IsCurve {
 		canvas := rd.GetCanvas()
 		limit = max(limit, 2+max(canvas.Width(), canvas.Height()))
 	}
@@ -110,6 +109,10 @@ func drawRoutePoint(rd RouteDrawer, x, y int, sx, sy float64, segmentIndex, rout
 	key := fmt.Sprintf("%d_%d", x, y)
 	existingChar := canvas.Get(x, y)
 
+	// At a crossing, keep the tip of a wire drawn earlier.
+	if conn.SequenceRole == "" && existingChar != " " && isArrow(rd, existingChar) {
+		return Point{}, false
+	}
 	// Check for corners first
 	if char, ok := corners[turnDir[key]]; ok {
 		log.Debug(rd.GetContext(), "drawing corner", slog.Int("x", x), slog.Int("y", y), slog.String("char", char), slog.String("direction", turnDir[key]))
@@ -226,6 +229,15 @@ func arrowGlyph(conn *d2target.Connection, head d2target.Arrowhead, sx, sy float
 		return "X"
 	}
 	return arrows[fmt.Sprintf("%d%d", geo.Sign(sx), geo.Sign(sy))]
+}
+
+func isArrow(rd RouteDrawer, ch string) bool {
+	chars := rd.GetChars()
+	switch ch {
+	case chars.ArrowDown(), chars.ArrowUp(), chars.ArrowLeft(), chars.ArrowRight():
+		return true
+	}
+	return false
 }
 
 func drawArrowhead(rd RouteDrawer, x, y int, sx, sy float64, mark string) Point {

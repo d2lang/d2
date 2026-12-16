@@ -110,10 +110,12 @@ func validateD2Objects(ctx context.Context, visits []d2ObjectVisit, requirePosit
 		if requirePosition && object.TopLeft == nil {
 			return fmt.Errorf("D2 object %q has no top-left position", object.ID)
 		}
-		if err := validateResultDimension("width", object.Width, false); err != nil {
+		// A port with no visible marker or caption is a point.
+		allowPoint := object.Port != nil && object.Width == 0 && object.Height == 0
+		if err := validateResultDimension("width", object.Width, allowPoint); err != nil {
 			return fmt.Errorf("D2 object %q: %w", object.ID, err)
 		}
-		if err := validateResultDimension("height", object.Height, false); err != nil {
+		if err := validateResultDimension("height", object.Height, allowPoint); err != nil {
 			return fmt.Errorf("D2 object %q: %w", object.ID, err)
 		}
 		if object.TopLeft != nil {

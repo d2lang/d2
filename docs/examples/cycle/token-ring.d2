@@ -1,0 +1,24 @@
+vars.d2-config.pad: 28
+
+# Ring arrows denote token order. The client arrows show two entry points.
+cluster: Cassandra {
+  layout: cycle
+  A -> B -> C -> D -> E -> F -> A
+  *.shape: circle
+}
+Orders.cql: "" {shape: port {side: right}}
+Reports.cql: "" {shape: port {side: left}}
+Orders.cql -> cluster.B: writes
+Reports.cql -> cluster.E: reads
+
+# Appearance
+cluster.style: {fill: "#F2F5FC"; stroke: "#C0CDE4"; font-color: "#273755"; border-radius: 16}
+cluster.*.style: {fill: white; stroke: "#536DA4"; font-color: "#23375D"; font-size: 20}
+cluster.(* -> *)[*].style: {stroke: "#536DA4"; stroke-width: 2.5}
+classes.entry.style: {fill: "#137969"; stroke: "#137969"; font-color: white}
+cluster.B.class: entry
+cluster.E.class: entry
+Orders.style: {fill: "#E3F7EE"; stroke: "#137969"; font-color: "#07574C"}
+Reports.style: {fill: "#E3F7EE"; stroke: "#137969"; font-color: "#07574C"}
+(Orders.cql -> cluster.B)[0].style: {stroke: "#137969"; font-color: "#07574C"}
+(Reports.cql -> cluster.E)[0].style: {stroke: "#137969"; font-color: "#07574C"}
