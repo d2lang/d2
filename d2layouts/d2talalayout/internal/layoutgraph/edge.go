@@ -448,6 +448,11 @@ func (edge *Edge) labelStrokeWidth() float64 {
 	return 1.5
 }
 
+// MarkerSize measures the marker along and across the shaft.
+func (e *Edge) MarkerSize(head Arrowhead) (length, height float64) {
+	return labelgeom.MarkerSize(string(head), e.labelStrokeWidth())
+}
+
 // ArrowheadLabelTopLeft receives TALA's normalized endpoint and route. D2
 // places the text on the authored side of the line and measures the offset
 // along that traversal, including across bends when the terminal leg is short.
