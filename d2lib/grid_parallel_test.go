@@ -546,3 +546,54 @@ func checkStyledLanes(t *testing.T, d *d2target.Diagram, n int) {
 		last, radius = y, r
 	}
 }
+
+func TestGridStyledTransition(t *testing.T) {
+	const links = `
+edge: Edge {style.stroke-width: 1}
+api: API {style.stroke-width: 1}
+edge <-> api: events {style.stroke-width: 1; source-arrowhead.shape: diamond; target-arrowhead.shape: diamond}
+edge <-> api: traces {style.stroke-width: 1; source-arrowhead.shape: diamond; target-arrowhead.shape: diamond}
+steps: {expand: {
+  edge.style.stroke-width: 15
+  api.style.stroke-width: 15
+  (edge <-> api)[0].style.stroke-width: 15
+  (edge <-> api)[1].style.stroke-width: 15
+`
+	const start = `vars: {d2-config: {animate-interval: 1s; animate-duration: 800ms}}
+layout: grid {
+  gap: 6
+  map: |
+    edge api
+  |
+}
+`
+	d, _ := compileSizedGrid(t, start+links+"}}")
+	if !d.Steps[0].GridMotion {
+		t.Fatal("lost the common playback viewport")
+	}
+	frames := d.Steps[0].TweenFrames
+	fractional := false
+	for _, frame := range frames {
+		checkStyledLanes(t, frame, 2)
+		sw := frame.Connections[0].StrokeWidth
+		fractional = fractional || sw != math.Round(sw)
+	}
+	if !fractional {
+		t.Fatal("missing intermediate stroke widths")
+	}
+
+	// A simultaneous slot swap must still carry both cells through the gap.
+	d, _ = compileSizedGrid(t, start+links+`  layout.map: |
+    api edge
+  |
+}}`)
+	step := d.Steps[0]
+	a, b := shapeByID(t, d, "edge").Pos.X, shapeByID(t, step, "edge").Pos.X
+	if a >= b || len(step.TweenFrames) < 2 {
+		t.Fatal("missing swap")
+	}
+	x := shapeByID(t, step.TweenFrames[len(step.TweenFrames)/2], "edge").Pos.X
+	if x <= a || x >= b {
+		t.Fatalf("cell jumped from %v to %v, midpoint %v", a, b, x)
+	}
+}
