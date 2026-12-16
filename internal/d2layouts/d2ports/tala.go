@@ -108,7 +108,7 @@ func LayoutTappedPipeline(ctx context.Context, g *d2graph.Graph, layout d2graph.
 	}
 	return layoutWithBranches(ctx, g, "tala", layout, func(branches []*d2graph.Edge, route BranchRouter) error {
 		return route(branches, guide)
-	}, taps)
+	}, taps, nil)
 }
 
 // A single chain of opposing, explicit ports determines the stage order

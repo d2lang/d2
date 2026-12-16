@@ -303,6 +303,15 @@ Select the layout engine. The default is TALA. Use
 to select ELK. Run
 .Nm d2 layout
 to list the engines in this build.
+Use TALA with
+.Li "layout: cycle"
+to arrange children clockwise on the board or in a container.
+Set
+.Li "layout.center: hub"
+to put the child named hub in the middle.
+Use
+.Li "layout.start: left"
+to keep the first peer on the left.
 .It Fl -tala-seeds Ar seeds
 Comma-separated integer seeds for TALA layout search.
 The default is 1,2,3.

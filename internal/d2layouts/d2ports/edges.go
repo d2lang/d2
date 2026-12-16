@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/internal/xsort"
@@ -136,7 +137,7 @@ func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*g
 	return pt, side
 }
 
-func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
+func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) error {
 	if p.refine {
 		for _, h := range p.owners {
 			p.planLanes(h.sides["right"], g.Objects)
@@ -150,6 +151,10 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 		if len(e.Route) >= 2 {
 			routed = append(routed, e)
 		}
+	}
+	var fixedLabels []*geo.Box
+	if cycles && len(p.wires) > 0 {
+		fixedLabels = cycleLabels(routed)
 	}
 	// A square straddles its owner. Price the whole marker, including
 	// the half inside the box when routing between its children.
@@ -243,11 +248,22 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 			val(a.Style.StrokeWidth) == val(b.Style.StrokeWidth)
 	}
 	pairSeen := map[[2]*d2graph.Object]int{}
-	for _, e := range p.wires {
+	for i, e := range p.wires {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var obstacles []*geo.Box
+		// Give the next parallel wire room to clear this wire's text.
+		// Choose all final label positions together after routing.
+		if cycles && i > 0 {
+			prev := p.wires[i-1]
+			if prev.Label.Value != "" {
+				if b := p.placeWireLabel(prev, fixedLabels, nil); b != nil {
+					box := paintedCaption(prev, b.TopLeft)
+					fixedLabels = append(fixedLabels, &box)
+				}
+			}
+		}
+		obstacles := slices.Clone(fixedLabels)
 		for _, o := range g.Objects {
 			if o.Port != nil {
 				// A tab straddles its owner's border. The exposed half can
@@ -284,7 +300,7 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 					continue
 				}
 			}
-			existing = append(existing, other.Route)
+			existing = append(existing, p.track(other))
 		}
 		from, to := p.face(e.Src, e.Dst), p.face(e.Dst, e.Src)
 		start, from := p.attachment(e.Src, e.Dst, from, e.SrcTableColumnIndex)
@@ -307,14 +323,26 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 				end.X = max(e.Dst.TopLeft.X+pad, min(e.Dst.TopLeft.X+e.Dst.Width-pad, end.X+off))
 			}
 		}
+		if cycles {
+			a, b := e.Arrowheads()
+			if e.SrcTableColumnIndex == nil {
+				p.clearCycleContact(e.Src, e.Dst, start, from, a, e.StrokeWidth(), routed)
+			}
+			if e.DstTableColumnIndex == nil {
+				p.clearCycleContact(e.Dst, e.Src, end, to, b, e.StrokeWidth(), routed)
+			}
+		}
 		// Exported markers use integer coordinates. Absorb their rounding
 		// at a free endpoint rather than drawing a subpixel dogleg.
 		if from == opposite(to) && e.SrcTableColumnIndex == nil && e.DstTableColumnIndex == nil {
 			fixed, free := start, end
-			if e.Dst.Port != nil {
+			// The two ends of a cycle entry can also be off by half a
+			// pixel when an odd-width node faces an even-width caller.
+			freePair := cycles && e.Src.Port == nil && e.Dst.Port == nil
+			if e.Dst.Port != nil || freePair && e.Dst.Parent.IsCycle() {
 				fixed, free = end, start
 			}
-			if (e.Src.Port == nil) != (e.Dst.Port == nil) {
+			if freePair || (e.Src.Port == nil) != (e.Dst.Port == nil) {
 				if lateral(from) && math.Abs(fixed.Y-free.Y) <= 1 {
 					free.Y = fixed.Y
 				}
@@ -357,6 +385,10 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph) error {
 		traceEndpoint(e.Dst, e.Route[n-1], e.Route[n-2])
 		e.IsCurve = false
 		routed = append(routed, e)
+	}
+	if cycles {
+		// Recheck the painted backdrops after all wires have been routed.
+		p.refine = true
 	}
 	return p.placeWireLabels(ctx, g)
 }

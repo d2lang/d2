@@ -21,7 +21,7 @@ var keywordDocs = map[string]keywordDoc{
 	"height":               {"attribute", "Height in pixels. Integer."},
 	"top":                  {"attribute", "Fixed distance from the top in pixels. Supported by the TALA layout engine."},
 	"left":                 {"attribute", "Fixed distance from the left in pixels. Supported by the TALA layout engine."},
-	"layout":               {"attribute", "Arrange the children of a board or container. Choose `auto` (default), `hierarchical`, `orthogonal`, `grid`, or `sequence`. Set options in a block such as `layout: grid {columns: 3}` or with a dotted key such as `layout.columns: 3`. To show actors and messages, explicitly set `layout: sequence`. Use `layout.numbered` for message numbering and `layout.mirrored` to repeat actors at the bottom."},
+	"layout":               {"attribute", "Arrange the children of a board or container. Choose `auto` (default), `hierarchical`, `orthogonal`, `grid`, `cycle`, or `sequence`. Use `layout: cycle {center: bus}` to arrange peers around the child named bus. Set options in a block such as `layout: grid {columns: 3}` or with a dotted key such as `layout.columns: 3`. To show actors and messages, explicitly set `layout: sequence`. Use `layout.numbered` for message numbering and `layout.mirrored` to repeat actors at the bottom."},
 	"direction":            {"attribute", "Flow of the layout: `up`, `down`, `right` or `left`."},
 	"constraint":           {"attribute", "Constraint on an `sql-table` column, such as `primary-key`, `foreign-key` or `unique`."},
 	"grid-map":             {"attribute", "Explicit grid layout. Use `layout: grid {map: | a b |}`. Repeat a name to span a rectangle. Use _ for an empty cell."},

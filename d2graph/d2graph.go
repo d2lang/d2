@@ -281,6 +281,43 @@ type SequenceOptions struct {
 	NumberStyle string `json:"numberStyle,omitempty"`
 }
 
+// CycleOptions control placement of a scope's immediate children. Center
+// names a child by ID, never by display label or edge degree.
+type CycleOptions struct {
+	Center string `json:"center,omitempty"`
+	Start  string `json:"start,omitempty"`
+}
+
+func (obj *Object) IsCycle() bool {
+	return obj != nil && obj.Layout != nil && obj.Layout.Value == d2target.LayoutCycle
+}
+
+// InCycle reports whether a circular scope places this object or any ancestor.
+func (obj *Object) InCycle() bool {
+	for ; obj != nil; obj = obj.Parent {
+		if obj.IsCycle() {
+			return true
+		}
+	}
+	return false
+}
+
+// HasCycles reports whether the board asks for circular placement.
+func (g *Graph) HasCycles() bool {
+	if g == nil {
+		return false
+	}
+	if g.Root.IsCycle() {
+		return true
+	}
+	for _, o := range g.Objects {
+		if o.IsCycle() {
+			return true
+		}
+	}
+	return false
+}
+
 type HierarchyOptions struct {
 	Orthogonal bool `json:"orthogonal"`
 }
@@ -348,6 +385,7 @@ type Attributes struct {
 	Layout    *Scalar           `json:"layout,omitempty"`
 	Sequence  *SequenceOptions  `json:"sequence,omitempty"`
 	Hierarchy *HierarchyOptions `json:"hierarchy,omitempty"`
+	Cycle     *CycleOptions     `json:"cycle,omitempty"`
 	Port      *PortOptions      `json:"port,omitempty"`
 	// SequenceOrder orders v2 timeline items at their import or spread occurrence.
 	SequenceOrder []uint64 `json:"sequenceOrder,omitempty"`
@@ -1661,7 +1699,7 @@ func (obj *Object) SizeToContent(contentWidth, contentHeight, paddingX, paddingY
 	s := shape.NewShape(shapeType, geo.NewBox(geo.NewPoint(0, 0), contentWidth, contentHeight))
 
 	var fitWidth, fitHeight float64
-	fixedContents := (obj.IsGridDiagram() || obj.IsSequenceDiagramV2()) && len(obj.ChildrenArray) > 0
+	fixedContents := (obj.IsGridDiagram() || obj.IsSequenceDiagramV2() || obj.IsCycle()) && len(obj.ChildrenArray) > 0
 	if fixedContents {
 		fitWidth, fitHeight = shape.GridDimensionsToFit(s, contentWidth, contentHeight, paddingX, paddingY)
 	} else if shapeType == shape.PERSON_TYPE {
@@ -1687,7 +1725,7 @@ func (obj *Object) SizeToContent(contentWidth, contentHeight, paddingX, paddingY
 		obj.Height = fitHeight
 	}
 
-	// Grids and timelines need space for their children even when an authored
+	// Fixed layouts need space for their children even when an authored
 	// dimension is smaller than the shape needed to enclose them.
 	if obj.SQLTable != nil || obj.Class != nil || obj.Language != "" || fixedContents {
 		obj.Width = math.Max(float64(desiredWidth), fitWidth)

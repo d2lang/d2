@@ -231,6 +231,8 @@ export interface Diagram {
   /** Exclusive millisecond end offsets for nonuniform samples. Omitted for uniform timing. */
   tweenFrameEndsMS?: number[];
   gridMotion?: boolean;
+  /** The board contains at least one scope placed on a circle. */
+  hasCycleLayout?: boolean;
   layoutContinuity?: boolean;
   tweenDurationMS?: number;
   /** A box the board's bounds always include. Shared by the boards of an annotated animation. */
@@ -652,6 +654,8 @@ export interface Edge {
 }
 
 export interface Attributes {
+  /** Ordered circular placement in TALA. Center names one direct child by ID. */
+  cycle?: { center?: string; start?: "auto" | "top" | "right" | "bottom" | "left" };
   /** Declared port options including defaults. An automatically placed port retains "auto". */
   port?: { side: PortSide; marker: PortMarker };
   sequence?: {

@@ -122,3 +122,28 @@ func TestMultilineCaptionClearsEndpointLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestSubcellOffsetKeepsStraightRoute(t *testing.T) {
+	board := d2target.NewDiagram()
+	src, dst := d2target.BaseShape(), d2target.BaseShape()
+	src.ID, src.Type, src.Label = "A", d2target.ShapeStoredData, "Cache"
+	src.Pos.X, src.Pos.Y, src.Width, src.Height = 33, 21, 141, 44
+	dst.ID, dst.Type, dst.Label = "B", d2target.ShapePerson, "Reader"
+	dst.Pos.X, dst.Pos.Y, dst.Width, dst.Height = 72, 152, 63, 66
+	board.Shapes = []d2target.Shape{*src, *dst}
+	edge := d2target.BaseConnection()
+	edge.Src, edge.Dst, edge.DstArrow = "A", "B", d2target.TriangleArrowhead
+	render := func(x float64) string {
+		t.Helper()
+		edge.Route = geo.Route{{X: 103, Y: 65}, {X: x, Y: 152}}
+		board.Connections = []d2target.Connection{*edge}
+		out, err := d2ascii.Render(t.Context(), board, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	if want, got := render(103), render(103.5); got != want {
+		t.Errorf("a subcell offset changed a straight wire\n%s\n%s", want, got)
+	}
+}

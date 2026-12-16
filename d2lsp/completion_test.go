@@ -1160,7 +1160,7 @@ func TestFillPatternColorCompletions(t *testing.T) {
 }
 
 func TestLayoutCompletions(t *testing.T) {
-	modes := []string{"auto", "grid", "hierarchical", "orthogonal", "sequence"}
+	modes := []string{"auto", "cycle", "grid", "hierarchical", "orthogonal", "sequence"}
 	sequence := []string{"gap", "horizontal-gap", "mirrored", "numbered", "vertical-gap"}
 	numbering := []string{"false", "filled", "inline", "paired", "tinted", "true"}
 	grid := []string{"columns", "flow", "gap", "horizontal-gap", "map", "rows", "vertical-gap"}
@@ -1174,7 +1174,10 @@ func TestLayoutCompletions(t *testing.T) {
 		{"layout: grid { | }", grid},
 		{"layout: sequence { | }", sequence},
 		{"layout: sequence\nscenarios: {other: {layout.|}}", sequence},
-		{"layout.|", []string{"columns", "flow", "gap", "horizontal-gap", "map", "mirrored", "numbered", "orthogonal", "rows", "vertical-gap"}},
+		{"layout.|", []string{"center", "columns", "flow", "gap", "horizontal-gap", "map", "mirrored", "numbered", "orthogonal", "rows", "start", "vertical-gap"}},
+		{"layout: cycle { | }", []string{"center", "start"}},
+		{"layout: cycle {center: |}", []string{"(child ID)"}},
+		{"ring.layout: cycle\nring.layout.start: |", []string{"auto", "bottom", "left", "right", "top"}},
 		{"layout: sequence {horizontal-gap: |}", []string{"(nonnegative pixels)"}},
 		{"a: {shape: package; layout: sequence}\na.layout.|", sequence},
 		{"a.layout: sequence\na: {layout.numbered: |}", numbering},

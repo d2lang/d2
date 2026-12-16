@@ -33,7 +33,7 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		}
 		value := strings.ToLower(f.Primary().Value.ScalarString())
 		if !slices.Contains(d2target.Layouts, value) {
-			c.errorf(f.Primary().Value, `unknown layout %q (expected auto, hierarchical, orthogonal, grid or sequence). Quote "layout" to use it as an object name`, value)
+			c.errorf(f.Primary().Value, `unknown layout %q (expected auto, hierarchical, orthogonal, grid, cycle or sequence). Quote "layout" to use it as an object name`, value)
 			return nil
 		}
 		if mode != "" && mode != value {
@@ -51,7 +51,7 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		implicit = entry.fromClass || f.PrimaryImplicit()
 	}
 	if mode == "" {
-		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal, grid or sequence)")
+		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal, grid, cycle or sequence)")
 		return nil
 	}
 	if obj.OuterSequenceDiagram() != nil || cannotHaveChildren(obj) ||
@@ -103,6 +103,14 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				obj.Sequence.Mirrored = false
 			}
 		}
+		if mode == d2target.LayoutCycle {
+			if m.HasClearedField("center") {
+				obj.Cycle.Center = ""
+			}
+			if m.HasClearedField("start") {
+				obj.Cycle.Start = ""
+			}
+		}
 		if m.HasClearedField("flow") {
 			flow = nil
 		}
@@ -121,7 +129,9 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 			name := f.Name.ScalarString()
 			spec := d2target.FindLayoutOption(mode, name)
 			if spec == nil {
-				if f.Implicit() && (d2target.FindLayoutOption(d2target.LayoutGrid, name) != nil || d2target.FindLayoutOption(d2target.LayoutHierarchical, name) != nil || d2target.FindLayoutOption(d2target.LayoutSequence, name) != nil) {
+				if f.Implicit() && slices.ContainsFunc(d2target.Layouts, func(other string) bool {
+					return d2target.FindLayoutOption(other, name) != nil
+				}) {
 					continue
 				}
 				c.errorf(f.LastRef().AST(), "unknown %s layout option %q", mode, name)
@@ -135,6 +145,15 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				c.errorf(fieldErrorNode(f), mixedGridPlacement)
 				continue
 			}
+			if spec.Name == "center" {
+				if f.Primary() == nil || f.Composite != nil || f.Primary().Value.ScalarString() == "" {
+					c.errorf(fieldErrorNode(f), "cycle layout.center must name a direct child")
+				} else {
+					// Child IDs retain their spelling, including quoted dots.
+					obj.Cycle.Center = f.Primary().Value.ScalarString()
+				}
+				continue
+			}
 			if f.Primary() == nil || f.Composite != nil {
 				c.errorf(fieldErrorNode(f), "layout.%s expects a single value", spec.Name)
 				continue
@@ -145,6 +164,8 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				continue
 			}
 			switch spec.Name {
+			case "start":
+				obj.Cycle.Start = value
 			case "numbered":
 				setSequenceNumbering(obj, value)
 			case "mirrored":
