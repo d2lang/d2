@@ -18,7 +18,6 @@ func (gd *gridDiagram) routeCells(ctx context.Context, g *d2graph.Graph, direct 
 			loops = append(loops, e)
 		}
 	}
-	ctx = gd.withClearance(ctx, direct)
 	if len(loops) == 0 || len(gd.objects) == 1 {
 		return router(gd.withBarRoutes(ctx, direct), g, direct)
 	}

@@ -12,6 +12,7 @@ import (
 // top-down. Keep the original slots so that gutters added by routing,
 // outside labels and fitted shapes survive the second pass.
 type gridFrame struct {
+	insets                  geo.Spacing
 	cells                   []measuredCell
 	innerWidth, innerHeight float64
 	extraWidth, extraHeight float64
@@ -48,8 +49,16 @@ func (p *Placement) Fill(ctx context.Context, g *d2graph.Graph, container *d2gra
 	if !p.CanFill() {
 		return nil
 	}
+	if ports := portLayout(ctx); ports != nil && ports.Frame == container {
+		ports.placement = p
+		return nil
+	}
+	return p.fillFrame(ctx, g, container, 0, 0)
+}
+
+func (p *Placement) fillFrame(ctx context.Context, g *d2graph.Graph, container *d2graph.Object, dx, dy float64) error {
 	var changed changedRoutes
-	p.fill(container, 0, 0, &changed)
+	p.fill(container, dx, dy, &changed)
 	if len(changed.edges) == 0 {
 		return nil
 	}
@@ -98,18 +107,15 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 	gd := p.gd
 	f := gd.frame
 	inner := container.LayoutInnerBox()
-	var x, y []float64
-	var shiftX, shiftY float64
-	// Shape- or title-induced slack stays centered unless this dimension
-	// is explicitly set or subsequently enlarged by the enclosing grid.
-	if extra := inner.Width - f.innerWidth; extra > 0 || container.WidthAttr != nil {
-		x, shiftX = gd.growth(max(0, extra)+f.extraWidth, gd.columns, gd.widths, gd.sharedWidth, true)
-		shiftX -= f.extraWidth / 2
-	}
-	if extra := inner.Height - f.innerHeight; extra > 0 || container.HeightAttr != nil {
-		y, shiftY = gd.growth(max(0, extra)+f.extraHeight, gd.rows, gd.heights, gd.sharedHeight, false)
-		shiftY -= f.extraHeight / 2
-	}
+	// Give flexible tracks the whole surplus in one pass, whether it
+	// came from the title, an explicit minimum or a larger parent slot.
+	// Undo the initial centering only to the extent the tracks can grow.
+	width := max(0, inner.Width-f.innerWidth) + f.extraWidth
+	height := max(0, inner.Height-f.innerHeight) + f.extraHeight
+	x, shiftX := gd.growth(width, gd.columns, gd.widths, gd.sharedWidth, true)
+	y, shiftY := gd.growth(height, gd.rows, gd.heights, gd.sharedHeight, false)
+	shiftX -= f.extraWidth / 2
+	shiftY -= f.extraHeight / 2
 	dx, dy = dx+shiftX, dy+shiftY
 	resized := x != nil || y != nil
 	if !resized && dx == 0 && dy == 0 && len(p.children) == 0 {

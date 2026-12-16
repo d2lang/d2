@@ -676,6 +676,7 @@ type Node struct {
 	HierarchyKeyword bool
 	// GridFrame identifies a placed grid while routing across its boundary.
 	GridFrame bool
+	GridCell  bool // External labels can use the space between sibling cells.
 	// KeepsDirection marks a container whose source writes `shape: hierarchy`
 	// (HierarchyKeyword) or a direction: its ranks run along its direction
 	// whatever it holds.

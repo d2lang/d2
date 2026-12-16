@@ -340,3 +340,52 @@ func TestGridMapWildcardEndpoints(t *testing.T) {
 		t.Fatal("expected links from a to x and y only")
 	}
 }
+func TestGridClearedMapOrder(t *testing.T) {
+	t.Parallel()
+	const defaults = "*.layout: grid {map: | db logs api |}\n"
+	const header = "vars.tmpl: {API; Cache; DB; Logs}\n"
+	files := fstest.MapFS{"cells.d2": {Data: []byte("API; Cache; DB; Logs")}, "links.d2": {Data: []byte("API -> DB; Logs")}}
+	for _, body := range []string{
+		"API; Cache; DB; Logs",
+		"API -> DB -> Logs; Cache",
+		"Cache; API -> DB; Logs",
+		"API; Cache -> DB; Logs",
+		"API -> Cache; DB -> Logs",
+		"API: A; Cache; DB: B; Logs",
+		"API.style.fill: red; Cache; DB; Logs",
+		"Cache; API -> *; DB; Logs",
+		"Cache; * -> DB; API; Logs",
+		"API: {worker}; API.worker -> DB; Cache; Logs",
+		"...${tmpl}",
+		"First; ...${tmpl}; Last",
+		"...@cells",
+		"First; ...@links; Last",
+	} {
+		t.Run(body, func(t *testing.T) {
+			local := "p: {layout: grid {map: null; columns: 2}; " + body + "}\n"
+			names := func(src string) []string {
+				m := compileIRTest(t, header+src, files)
+				return gridAreaNames(fieldAt(m, "p").Map())
+			}
+			want := names(local)
+			for _, src := range []string{defaults + local, local + defaults} {
+				if got := names(src); !slices.Equal(got, want) {
+					t.Errorf("%s: got %v, want %v", src, got, want)
+				}
+			}
+		})
+	}
+}
+func TestGridReplacedMapSpelling(t *testing.T) {
+	for _, src := range []string{
+		"*.layout: grid {map: | api db |}; p.layout: grid {map: | API DB |}",
+		"*.layout: grid {map: | db api |}; p.layout: grid {map: | API DB |}",
+		"p.layout: grid {map: | db api |}; p.layout.map: | API DB |",
+		"*.layout: grid {map: | db api |}; p.grid-map: | API DB |",
+	} {
+		m := compileIRTest(t, src, nil)
+		if names := gridAreaNames(fieldAt(m, "p").Map()); !slices.Equal(names, []string{"API", "DB"}) {
+			t.Errorf("%s: got %v", src, names)
+		}
+	}
+}

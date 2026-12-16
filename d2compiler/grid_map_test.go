@@ -124,3 +124,31 @@ func TestGridMapBoardRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestGridLocalMapOverridesPlacementDefaults(t *testing.T) {
+	const local = "p.layout: grid {map: | API Queue Logs |}"
+	for _, source := range []string{
+		"*.layout: grid {columns: 2; flow: column; gap: 12}; " + local,
+		local + "; *.layout: grid {columns: 2; flow: column; gap: 12}",
+		"*.grid-rows: 2; *.grid-gap: 12; " + local,
+		"classes.panel.layout: grid {rows: 2; flow: column; gap: 12}; p.class: panel; " + local,
+		"classes.panel.layout: grid {rows: 2; flow: column; gap: 12}; p.class: panel; p.layout.map: | API Queue Logs |",
+	} {
+		g, _, err := d2compiler.Compile("grid.d2", strings.NewReader(source), nil)
+		if err != nil {
+			t.Errorf("%s: %v", source, err)
+			continue
+		}
+		p := g.Root.Children["p"]
+		if len(p.GridMap) != 3 || p.GridRows.Value != "1" || p.GridColumns.Value != "3" || p.GridGap == nil || p.GridGap.Value != "12" || !*p.GridRowsFirst {
+			t.Errorf("%s: expected a one-row, three-column map with inherited gap", source)
+		}
+	}
+	for _, conflict := range []string{"p.layout.rows: 1", "p.layout.columns: 3", "p.layout.flow: column", "p.grid-rows: 1", "p.grid-columns: 3", "p.grid-map: | API Queue Logs |"} {
+		for _, src := range []string{local + "; " + conflict, conflict + "; " + local} {
+			if _, _, err := d2compiler.Compile("grid.d2", strings.NewReader("*.layout: grid {columns: 2; gap: 12}; "+src), nil); err == nil {
+				t.Errorf("allowed conflicting local placement: %s", src)
+			}
+		}
+	}
+}

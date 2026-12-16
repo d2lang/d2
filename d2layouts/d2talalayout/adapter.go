@@ -204,6 +204,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		intID := objectIDs[obj]
 		bindings.objectIDs[obj] = intID
 		n := layoutgraph.NewNode(intID, obj.Width, obj.Height)
+		n.GridCell = loadExistingLayout && obj.Parent.IsGridDiagram()
 		n.GridFrame = loadExistingLayout && obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid
 		if obj.Top != nil && obj.Left != nil {
 			top, _ := parseD2IntegerAttribute(obj.ID, "top", obj.Top, -maxResultCoordinate, maxResultCoordinate)

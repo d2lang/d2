@@ -82,6 +82,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 	}
 
 	var cellMap, flow, widths, heights, padding *d2ir.Field
+	var flowSource gridPriority
 	for _, entry := range entries {
 		m := entry.field.Map()
 		if m == nil {
@@ -154,6 +155,9 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				continue
 			}
 			if obj.GridMap != nil && (spec.Name == "rows" || spec.Name == "columns") {
+				if gridSource(entry.fromClass, f.Primary().FromGlob()) > c.gridDefaults[obj.GridRows] {
+					continue
+				}
 				c.errorf(fieldErrorNode(f), mixedGridPlacement)
 				continue
 			}
@@ -184,6 +188,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				obj.Sequence.Mirrored = value == "true"
 			case "flow":
 				flow = f
+				flowSource = gridSource(entry.fromClass, f.Primary().FromGlob())
 			case "widths":
 				widths = f
 			case "heights":
@@ -201,11 +206,14 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 		return
 	}
 	if cellMap != nil {
-		if obj.GridMap != nil || obj.GridRows != nil || obj.GridColumns != nil {
+		if obj.GridMap != nil || c.mapConflictsWithCounts(obj, cellMap) {
 			c.errorf(fieldErrorNode(cellMap), "layout.map cannot be combined with rows, columns or grid-map")
 			return
 		}
 		c.compileGridMap(obj, cellMap)
+	}
+	if obj.GridMap != nil && flow != nil && flowSource > c.gridDefaults[obj.GridRows] {
+		flow = nil
 	}
 	if obj.GridMap != nil && flow != nil {
 		c.errorf(fieldErrorNode(flow), "layout.flow cannot be combined with a grid map. The map determines placement.")

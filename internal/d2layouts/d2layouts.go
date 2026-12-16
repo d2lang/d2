@@ -129,8 +129,10 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 	}
 
 	var childGrids gridChildren
+	var labels []d2grid.CrossLabel
 	if graphInfo.DiagramType == GridDiagram {
 		childGrids.shared = d2grid.ShareTracks(g)
+		labels = d2grid.CrossLabels(ctx, g)
 	}
 
 	// Before we can layout these nodes, we need to handle all nested diagrams first.
@@ -347,7 +349,7 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 			if parentGrid != nil {
 				shared = parentGrid.shared
 			}
-			if grid, err = d2grid.PlaceCells(ctx, g, shared, edgeRouter); err != nil {
+			if grid, err = d2grid.PlaceCells(ctx, g, shared, labels, edgeRouter); err != nil {
 				return err
 			}
 

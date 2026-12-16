@@ -113,8 +113,13 @@ func ShareTracks(g *d2graph.Graph) SharedTracks {
 		p := &lines[a.panel]
 		switch {
 		case a.panel == b.panel:
-			// Internal routes can change the panel's gaps and outer bounds.
-			p.cells = nil
+			// A short link that fits the existing gap does not change the
+			// panel's bounds. Detours and captions can add space, though.
+			if a.track+1 != b.track && b.track+1 != a.track ||
+				e.Label.Value != "" || e.HasIcon() || e.SrcArrowhead != nil || e.DstArrowhead != nil ||
+				float64(p.gap) < minimumLinkGap(e, 0, false) {
+				p.cells = nil
+			}
 		case a.panel+1 != b.panel:
 			continue
 		case a.track != b.track:

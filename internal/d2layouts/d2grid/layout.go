@@ -21,7 +21,7 @@ const (
 
 // Layout places the grid and routes connections using straight joins between cells.
 func Layout(ctx context.Context, g *d2graph.Graph) error {
-	p, err := PlaceCells(ctx, g, nil, RouteEdges)
+	p, err := PlaceCells(ctx, g, nil, nil, RouteEdges)
 	if err != nil {
 		return err
 	}
@@ -42,12 +42,12 @@ type Placement struct {
 
 // PlaceCells positions the cells and routes their direct edges. Call Fit
 // after restoring nested diagrams and routing cross-cell connections.
-func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, router d2graph.RouteEdges) (*Placement, error) {
+func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, labels []CrossLabel, router d2graph.RouteEdges) (*Placement, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	obj := g.Root
-	gd, err := layoutGrid(g, shared)
+	gd, err := layoutGrid(g, shared, portLayout(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +59,10 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, rout
 		if e.Src.Parent == obj && e.Dst.Parent == obj {
 			p.direct = append(p.direct, e)
 		}
+	}
+	ctx = gd.withClearance(ctx, p.direct, labels)
+	if err := checkExtent(gd.width, gd.height); err != nil {
+		return nil, err
 	}
 	if len(p.direct) != 0 {
 		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
@@ -200,6 +204,14 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 			}
 		}
 
+		// Port labels and markers share the frame's existing padding.
+		if gd.frame != nil {
+			m := gd.frame.insets
+			padding.Top = max(padding.Top, m.Top)
+			padding.Bottom = max(padding.Bottom, m.Bottom)
+			padding.Left = max(padding.Left, m.Left)
+			padding.Right = max(padding.Right, m.Right)
+		}
 		padding.Top = math.Max(padding.Top, float64(verticalPadding))
 		padding.Bottom = math.Max(padding.Bottom, float64(verticalPadding))
 		padding.Left = math.Max(padding.Left, float64(horizontalPadding))
@@ -252,7 +264,7 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 	}
 }
 
-func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
+func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*gridDiagram, error) {
 	obj := g.Root
 	gd, err := newGridDiagram(obj)
 	if err != nil {
@@ -261,6 +273,9 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
 
 	if g.RootLevel > 0 && obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid {
 		gd.frame = &gridFrame{}
+		if ports != nil && ports.Frame == obj {
+			gd.frame.insets = ports.Insets
+		}
 	}
 
 	// Position labels and icons before checking the outside margins.
@@ -321,6 +336,7 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
 	} else if gd.rows != 0 && gd.columns != 0 {
 		gd.layoutEvenly(g, obj)
 	} else {
+		ports.spaceStaggered(gd)
 		gd.layoutDynamic(g, obj)
 	}
 
