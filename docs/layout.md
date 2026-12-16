@@ -79,9 +79,10 @@ layout: grid {
 Web: Merchant dashboard
 ```
 
-The map determines both dimensions and fill order. Leave out `rows`,
-`columns` and `flow`. Put `map` directly on the container because it declares
-objects. A class can still supply the layout mode, gaps and sizing.
+Put `map` directly on the container because it declares objects. The map
+sets both dimensions and the fill order, so leave out `rows`, `columns` and
+`flow` on that container. A local map replaces those three settings inherited
+from a class or wildcard. Inherited gaps and sizing still apply.
 
 ### Size columns and rows
 
