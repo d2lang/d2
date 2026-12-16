@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2ir"
+	"github.com/d2lang/d2/internal/gridmap"
 )
 
 func (s *Server) definition(doc document, snap *snapshot, pos lspPosition) *location {
@@ -200,18 +201,24 @@ func (s *Server) rename(ctx context.Context, doc document, snap *snapshot, pos l
 		if root := snap.unresolvedSources[use.rng.Path]; root != "" {
 			return nil, &rpcError{-32803, fmt.Sprintf("cannot resolve references in %s", root)}
 		}
+		if use.computedGrid {
+			return nil, &rpcError{-32803, "cannot rename a shape in a computed grid map"}
+		}
 		if use.near != nil && use.near.computed {
 			return nil, &rpcError{-32803, "cannot rename this shape because a near value referring to it is computed"}
 		}
-		if use.sqlKey != nil && use.sqlKey.computed {
+		if use.idOption != nil && use.idOption.computed {
+			if use.idOption.center {
+				return nil, &rpcError{-32803, "cannot rename this hub because the cycle center is computed or shared"}
+			}
 			return nil, &rpcError{-32803, "cannot rename this column because its composite primary key is computed or shared"}
 		}
 	}
 	if snap.sharedNearTarget(sym) {
 		return nil, &rpcError{-32803, "a shared near value refers to different shapes on different boards"}
 	}
-	if snap.sharedSQLKey(sym) {
-		return nil, &rpcError{-32803, "a shared composite primary key refers to different columns"}
+	if snap.sharedIDOption(sym) {
+		return nil, &rpcError{-32803, "a shared option refers to different objects"}
 	}
 	if reason := s.renameConflict(ctx, doc, snap, sym, newName); reason != "" {
 		return nil, &rpcError{-32803, reason}
@@ -245,8 +252,16 @@ func (s *Server) rename(ctx context.Context, doc document, snap *snapshot, pos l
 		if o.near != nil {
 			change = o.near.rename(name)
 		}
-		if o.sqlKey != nil {
-			change.NewText = sqlKeyRename(newName)
+		if o.gridCell {
+			if strings.Contains(newName, "|") || strings.Contains(newName, "${") || strings.TrimSpace(newName) == "" {
+				return nil, &rpcError{-32803, "invalid grid cell name"}
+			}
+			if _, err := gridmap.CellName(replacement, o.rng); err != nil {
+				change.NewText = d2format.Format(d2ast.FlatDoubleQuotedString(newName))
+			}
+		}
+		if o.idOption != nil {
+			change.NewText = idOptionRename(newName)
 		}
 		changes[uri] = append(changes[uri], change)
 	}

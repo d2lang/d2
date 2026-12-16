@@ -6,6 +6,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -60,6 +61,20 @@ func TestDenseFallbackSelectsOrthoForSparseAndSplineForDense(t *testing.T) {
 	}
 	if style, ok := eligibleForDenseDirected(srcDense, gDense, true); !ok || style != hierarchy.DenseRouteSpline {
 		t.Fatalf("dense fallback = (%v, %v), want (DenseRouteSpline, true)", style, ok)
+	}
+
+	// Dense placement ranks every scope, including its orthogonal-route
+	// fallback. Neither path may override explicit ordinary placement.
+	frame := &d2graph.Object{Graph: srcDense, Parent: srcDense.Root}
+	srcDense.Objects = []*d2graph.Object{frame}
+	for _, scope := range []*d2graph.Object{srcDense.Root, frame} {
+		scope.Layout = &d2graph.Scalar{Value: d2target.LayoutOrthogonal}
+		for _, fallback := range []bool{false, true} {
+			if _, ok := eligibleForDenseDirected(srcDense, gDense, fallback); ok {
+				t.Fatalf("dense layout overrode layout: orthogonal (fallback %v)", fallback)
+			}
+		}
+		scope.Layout = nil
 	}
 
 	// Planar 1 -> 68 -> 1 diamond fan (70 nodes, 136 edges, Cyc=67, E/N=1.94,

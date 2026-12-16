@@ -41,7 +41,7 @@ func PlaceCompound(ctx context.Context, g *layoutgraph.Graph, random *rand.Rand)
 	if err := layoutgraph.Validate(ctx, "PlaceCompound", g); err != nil {
 		return false, err
 	}
-	if len(g.Containers[nil]) < 3 || len(g.Containers[nil]) > maxCompoundBlocks {
+	if g.IsRootOrthogonal || len(g.Containers[nil]) < 3 || len(g.Containers[nil]) > maxCompoundBlocks {
 		return false, nil
 	}
 	ctx, guard, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "PlaceCompoundTransactions")

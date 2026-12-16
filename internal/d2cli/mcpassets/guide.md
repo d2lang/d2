@@ -212,7 +212,12 @@ to another branch, a sequence message or a legend entry.
 
 `direction` at the top sets the flow: `right`, `down`, `left` or `up`.
 
-Choose the layout engine in the `render` call, or in the source:
+Use `layout` at the top level or inside a container. Omit it for `auto`.
+Use `hierarchical` to force ranks, `orthogonal` for regular TALA placement,
+or `grid` to fill cells in order. A container can also have a shape such as
+`package`. Quote the name `"layout"` when it identifies a node.
+
+Hierarchical, orthogonal and cycle modes select TALA. You can also choose an engine in the `render` call or in the source.
 
 ```d2
 vars: {
@@ -240,17 +245,31 @@ A grid:
 
 ```d2
 regions: "Regions" {
-  grid-columns: 3
+  layout: grid {columns: 3}
   us: "us-east-1"
   eu: "eu-west-1"
   ap: "ap-south-1"
 }
 ```
 
-Use `grid-map` to place objects explicitly. Each line is a row. Repeat a name to span a rectangle and use `_` for an empty cell. The map declares its children and determines both dimensions. Omit `grid-rows` and `grid-columns`. D2 sizes the cells from their contents.
+Use `layout: cycle` on a board or container for a clockwise ring. D2 selects TALA.
+Add `center` with a direct child ID for a hub. Declare connections explicitly.
+Omit `start` to let TALA rotate the ring toward outside callers.
 
 ```d2
-grid-map: |
+layout: cycle {center: bus; start: top}
+Orders
+Shipping
+Search
+Billing
+bus -> *
+```
+
+Use `layout.map` to place objects explicitly. Each line is a row. Repeat a name to span a rectangle and use `_` for an empty cell. The map declares its children and determines both dimensions. Omit `rows`, `columns` and `flow`. D2 sizes the cells from their contents.
+
+```d2
+layout: grid
+layout.map: |
   Web  Mobile  Logs
   API  API     Logs
   DB   _       Logs
@@ -260,7 +279,7 @@ Web: Merchant dashboard
 
 ## Sequence diagrams
 
-Use `shape: sequence-diagram` for new diagrams. The deprecated
+Use `layout: sequence` for new diagrams. The deprecated
 `shape: sequence_diagram` still uses the original sequence rules until the
 planned D2 1.0 cutover. When migrating an implicit message group to v2, give
 it `shape: edge-group`.
@@ -268,7 +287,7 @@ it `shape: edge-group`.
 The order of the lines is the order of the messages. Declare the actors first to fix their order from left to right.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -279,8 +298,8 @@ db -> api: "ok"
 api -> client: "201 Created"
 ```
 
-Arrows are numbered in send order by default. Use `shape.numbered: false`
-to hide numbers or `shape.numbered: inline` for text prefixes. A wait such as
+Arrows are numbered in send order by default. Use `layout.numbered: false`
+to hide numbers or `layout.numbered: inline` for text prefixes. A wait such as
 `client -- api: 2 seconds` skips the counter. Use `style.stroke-dash: 3` for
 a dashed reply with an open arrowhead.
 
@@ -298,7 +317,7 @@ is placed automatically. Set `annotation.near` to `center-left` or
 An activation span is a name under the actor. Use `shape: edge-group` to group messages.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -359,6 +378,7 @@ layers: {
 
 ```d2
 a -> b
+
 scenarios: {
   failover: {
     b.style.opacity: 0.3

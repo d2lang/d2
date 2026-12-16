@@ -31,7 +31,7 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 	}
 	if start == nil || end == nil || start.Root == end.Root || len(end.TweenFrames) == 0 || len(end.TweenFrames) > d2target.MaxTweenFrames ||
 		!validBoardGeometry(start, true) || !validBoardGeometry(end, true) ||
-		start.Root.Direction.Value != end.Root.Direction.Value ||
+		start.Root.Direction.Value != end.Root.Direction.Value || !sameBoardLayout(start.Root, end.Root) ||
 		!reflect.DeepEqual(start.Data["tala-seeds"], end.Data["tala-seeds"]) ||
 		len(start.Objects) != len(end.Objects) || len(start.Edges) != len(end.Edges) {
 		return false, nil
@@ -68,7 +68,7 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 		}
 		if f == nil || roots[f.Root] || !validResizeSample(f) ||
 			len(f.Objects) != len(first) || len(f.Edges) != len(wires) ||
-			f.Root.Direction.Value != start.Root.Direction.Value || !reflect.DeepEqual(f.Data["tala-seeds"], start.Data["tala-seeds"]) {
+			f.Root.Direction.Value != start.Root.Direction.Value || !sameBoardLayout(f.Root, start.Root) || !reflect.DeepEqual(f.Data["tala-seeds"], start.Data["tala-seeds"]) {
 			return false, nil
 		}
 		roots[f.Root] = true
@@ -138,7 +138,7 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 func validResizeSample(g *d2graph.Graph) bool {
 	r := g.Root
 	if !g.IsWholeLayout() || r == nil || r.Parent != nil || r.Top != nil || r.Left != nil || r.NearKey != nil || r.WidthAttr != nil || r.HeightAttr != nil ||
-		r.GridRows != nil || r.GridColumns != nil || r.IsSequenceDiagram() || g.Legend != nil ||
+		r.IsGridDiagram() || r.IsSequenceDiagram() || g.Legend != nil ||
 		len(g.Objects) == 0 || len(g.Objects) > 256 || len(g.Edges) > 256 {
 		return false
 	}
@@ -563,7 +563,7 @@ func (s resizeFrame) restore() {
 }
 func sameResizeObject(a, b *d2graph.Object) bool {
 	if a == nil || b == nil || a.Shape.Value != b.Shape.Value || a.Language != b.Language ||
-		a.Label.Value != b.Label.Value || a.Direction.Value != b.Direction.Value ||
+		a.Label.Value != b.Label.Value || a.Direction.Value != b.Direction.Value || !sameBoardLayout(a, b) ||
 		a.Is3D() || b.Is3D() || a.IsMultiple() || b.IsMultiple() ||
 		!sameBoardScalar(a.Attributes.LabelPosition, b.Attributes.LabelPosition) ||
 		!sameBoardScalar(a.Attributes.IconPosition, b.Attributes.IconPosition) ||

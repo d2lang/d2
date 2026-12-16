@@ -142,6 +142,7 @@ func ExportInto(ctx context.Context, diagram *d2target.Diagram, g *d2graph.Graph
 	}
 	diagram.Name = g.Name
 	diagram.IsFolderOnly = g.IsFolderOnly
+	diagram.HasCycleLayout = g.Root.IsCycle()
 	diagram.Root.Annotation = toAnnotation(g.Root.Annotation, "")
 	if fontFamily == nil {
 		fontFamily = go2.Pointer(d2fonts.SourceSansPro)
@@ -168,6 +169,7 @@ func ExportInto(ctx context.Context, diagram *d2target.Diagram, g *d2graph.Graph
 	var obstacles []captionObstacle
 	for i, obj := range objects {
 		diagram.Shapes[i] = toShape(obj, g)
+		diagram.HasCycleLayout = diagram.HasCycleLayout || obj.IsCycle()
 		s := &diagram.Shapes[i]
 		// Preserve the text backdrop on author-tinted and C4 frames. Their
 		// fill can be much darker than the theme's normal sequence fill.
@@ -757,6 +759,7 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 	connection.WrappedLabel = edge.WrappedLabel
 	connection.SequenceNumberWidth = edge.SequenceNumberWidth
 	connection.SequenceEndpointSide = edge.SequenceEndpointSide
+	connection.FlipEndpointLabels = edge.FlipEndpointLabels
 	connection.SequenceLabelOffsetY = edge.SequenceLabelOffsetY
 	connection.SrcIsConnection = edge.SrcEdge != nil
 	connection.DstIsConnection = edge.DstEdge != nil
@@ -918,6 +921,17 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 	}
 
 	connection.IsCurve = edge.IsCurve
+	// The last turn of a wire between scopes may be closer to its
+	// endpoint than the corner radius. Keep both terminal tangents
+	// pointing forward after the renderer applies its stroke insets.
+	if !edge.IsCurve && len(route) > 2 {
+		if edge.Src.InCycle() || edge.Dst.InCycle() {
+			connection.MotionCorners = true
+		} else if edge.Src.ClosestGridDiagram() != nil || edge.Dst.ClosestGridDiagram() != nil {
+			src, dst := edge.EndpointStrokeWidths()
+			connection.MotionCorners = connection.NeedsMotionCorners(connection.Route, src, dst)
+		}
+	}
 
 	if theme != nil && theme.SpecialRules.C4 {
 		// Sequence messages use dashes to distinguish replies and waits.

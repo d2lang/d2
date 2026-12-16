@@ -13,8 +13,17 @@ import (
 
 const mixedGridPlacement = "grid-map cannot be combined with grid-rows or grid-columns. The map determines both dimensions."
 
+// A local map supplies both axes. It supersedes default counts and
+// flow while preserving inherited spacing. Equal-priority placements
+// still conflict, regardless of which spelling was compiled first.
+func (c *compiler) mapConflictsWithCounts(obj *d2graph.Object, f *d2ir.Field) bool {
+	priority := gridSource(false, f.Primary().FromGlob())
+	return obj.GridRows != nil && priority >= c.gridDefaults[obj.GridRows] ||
+		obj.GridColumns != nil && priority >= c.gridDefaults[obj.GridColumns]
+}
+
 func (c *compiler) compileGridMap(obj *d2graph.Object, f *d2ir.Field) {
-	if obj.GridMap == nil && obj.IsGridDiagram() {
+	if obj.GridMap == nil && c.mapConflictsWithCounts(obj, f) {
 		c.errorf(fieldErrorNode(f), mixedGridPlacement)
 		return
 	}
@@ -51,6 +60,13 @@ func (c *compiler) compileGridMap(obj *d2graph.Object, f *d2ir.Field) {
 	obj.GridRows = &d2graph.Scalar{Value: strconv.Itoa(m.Rows), MapKey: key}
 	obj.GridColumns = &d2graph.Scalar{Value: strconv.Itoa(m.Columns), MapKey: key}
 	obj.GridRowsFirst = go2.Pointer(true)
+	if f.Primary().FromGlob() {
+		if c.gridDefaults == nil {
+			c.gridDefaults = make(map[*d2graph.Scalar]gridPriority)
+		}
+		c.gridDefaults[obj.GridRows] = gridGlob
+		c.gridDefaults[obj.GridColumns] = gridGlob
+	}
 	obj.GridMap = make(map[string]d2graph.GridArea, len(m.Areas))
 	for _, a := range m.Areas {
 		obj.GridMap[gridmap.Fold(a.Name.ScalarString())] = d2graph.GridArea{

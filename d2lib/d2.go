@@ -196,6 +196,19 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 	if config == nil {
 		config = &d2target.Config{}
 	}
+	// One engine handles the entire board set. Honor forced modes even
+	// when the only declaration is inside a container or a later board.
+	if mode := forcedTALAMode(g); mode != "" {
+		engine := compileOpts.Layout
+		if engine == nil {
+			engine = config.LayoutEngine
+		}
+		if engine == nil {
+			compileOpts.Layout = go2.Pointer("tala")
+		} else if strings.EqualFold(*engine, "dagre") || strings.EqualFold(*engine, "elk") {
+			return nil, nil, fmt.Errorf("layout: %s requires TALA, but %q was selected. Remove the engine setting or use tala", mode, *engine)
+		}
+	}
 	applyCompileConfig(config, compileOpts)
 	// Resolve this once, before layout, so every renderer and language binding
 	// inherits the same margin. A board set keeps a common canvas policy.
@@ -295,6 +308,35 @@ func standaloneSequence(g *d2graph.Graph, path []string) *d2graph.Graph {
 	return g
 }
 
+func forcedTALAMode(g *d2graph.Graph) string {
+	requiresTALA := func(l *d2graph.Scalar) bool {
+		if l == nil {
+			return false
+		}
+		switch l.Value {
+		case d2target.LayoutHierarchical, d2target.LayoutOrthogonal, d2target.LayoutCycle:
+			return true
+		}
+		return false
+	}
+	if requiresTALA(g.Root.Layout) {
+		return g.Root.Layout.Value
+	}
+	for _, obj := range g.Objects {
+		if requiresTALA(obj.Layout) {
+			return obj.Layout.Value
+		}
+	}
+	for _, boards := range [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps, g.TweenFrames} {
+		for _, board := range boards {
+			if mode := forcedTALAMode(board); mode != "" {
+				return mode
+			}
+		}
+	}
+	return ""
+}
+
 func applyGraphData(g *d2graph.Graph, data map[string]interface{}) {
 	if g == nil {
 		return
@@ -362,8 +404,8 @@ func looksLikeResizeTween(start, end *d2graph.Graph) bool {
 		len(start.Objects) == 0 || len(start.Objects) > 256 || len(start.Edges) > 256 ||
 		len(start.Objects) != len(end.Objects) || len(start.Edges) != len(end.Edges) ||
 		start.Root.Top != nil || start.Root.Left != nil || end.Root.Top != nil || end.Root.Left != nil ||
-		start.Root.GridRows != nil || start.Root.GridColumns != nil || start.Root.IsSequenceDiagram() ||
-		end.Root.GridRows != nil || end.Root.GridColumns != nil || end.Root.IsSequenceDiagram() ||
+		start.Root.IsGridDiagram() || start.Root.IsSequenceDiagram() ||
+		end.Root.IsGridDiagram() || end.Root.IsSequenceDiagram() ||
 		start.Legend != nil || end.Legend != nil {
 		return false
 	}

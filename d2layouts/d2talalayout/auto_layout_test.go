@@ -116,6 +116,9 @@ func TestAutomaticPlacementEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(guarded, "aggregate work guard", seeds)
+	input.graph.IsRootOrthogonal = true
+	check(ctx, "orthogonal root", seeds)
+	input.graph.IsRootOrthogonal = false
 	input.graph.IsRootHierarchy = true
 	check(ctx, "ranked root", seeds)
 	input.graph.IsRootHierarchy = false

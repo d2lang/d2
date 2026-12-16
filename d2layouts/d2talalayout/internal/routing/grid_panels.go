@@ -1,0 +1,328 @@
+package routing
+
+import (
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+// Nested grid cells often have a clear path through the same opening
+// in each panel. Try the whole set together. If any link would cross
+// another wire, cell, or heading, let the ordinary router plan them all.
+func tryGridPanelRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *routeWorkGuard) (bool, error) {
+	if len(edges) == 0 || len(edges) != len(g.Edges) || !panelLink(edges[0]) {
+		return false, nil
+	}
+	p := panelPlan{guard: guard, remaining: min(guard.limit-guard.used, guard.limit/10, maxRouteStageWorkUnits/10)}
+	for _, e := range edges {
+		if !p.check(1) || !panelLink(e) {
+			return false, p.err
+		}
+	}
+	p.cells = make(map[*layoutgraph.Node]layoutgraph.Nodes)
+	for _, n := range g.Nodes {
+		if !p.check(1) || n.Icon != nil || n.Shape == nil || !ordinaryRectangle(n) || n.Width <= 0 || n.Height <= 0 {
+			return false, p.err
+		}
+		p.add(n.Box, n)
+		if n.IsContainer() {
+			if n.Container != nil || !n.GridFrame {
+				return false, nil
+			}
+			if title, ok := nodeLabelObstacleBox(n); ok {
+				p.add(title, nil)
+			}
+		} else {
+			p.cells[n.Container] = append(p.cells[n.Container], n)
+			if n.Label != nil && (n.Label.Position.IsOutside() || n.Label.Position.IsBorder() || n.Label.Width > n.Width || n.Label.Height > n.Height) {
+				return false, nil
+			}
+		}
+	}
+
+	paths := make([][]*geo.Point, len(edges))
+	// Reserve aligned links before wrapping from one row or column to
+	// the next. This leaves both ends of a shared face available even
+	// if the source lists the wrapping connection first.
+	hasSharedGap := false
+	for _, wrap := range []bool{false, true} {
+		if !p.check(len(edges)) {
+			return false, p.err
+		}
+		for i, e := range edges {
+			left, right := e.From.Container, e.To.Container
+			dx, dy := panelSeparation(left, right)
+			if wrap != (min(dx, dy) >= 0) {
+				continue
+			}
+			// At most four choices of side at the two endpoints.
+			if !p.check(1 + 4*(len(p.cells[left])+len(p.cells[right]))) {
+				return false, p.err
+			}
+			path := p.link(e, dx, dy)
+			if len(path) == 0 || p.err != nil {
+				return false, p.err
+			}
+			hasSharedGap = hasSharedGap || len(path) == 4
+			paths[i] = path
+			for j := 1; j < len(path); j++ {
+				p.add(panelStrip(path[j-1], path[j]), nil)
+			}
+		}
+		// Straight links alone and isolated diagonals already have
+		// simpler options in the ordinary router.
+		if !hasSharedGap {
+			return false, nil
+		}
+	}
+	if !p.check(len(edges)) {
+		return false, p.err
+	}
+	for i, e := range edges {
+		e.Points = paths[i]
+	}
+	return true, nil
+}
+
+func panelLink(e *layoutgraph.Edge) bool {
+	a, b := e.From.Container, e.To.Container
+	return a != nil && b != nil && a != b && a.GridCell && b.GridCell && a.GridFrame && b.GridFrame &&
+		e.From.GridCell && e.To.GridCell && !e.From.IsContainer() && !e.To.IsContainer() &&
+		!e.IsInvisible && !e.IsCurve && !e.HasTableColumn() && !e.IsNestedProxy && !e.HasNestedAnchor() && !e.KeepExplicit &&
+		e.MovingIcon.Footprint == 0 && e.JunctionSpan == 0 &&
+		e.SourceArrowheadLabel == nil && e.TargetArrowheadLabel == nil &&
+		(e.Label == nil || !e.Label.PositionFixed() && e.LabelPercentage == 0 && e.Label.StaticIcon.Left == 0) &&
+		standardConnectionStroke(e.Style.StrokeWidth) && standardConnectionRadius(e.Style.BorderRadius) &&
+		movableFanMarker(e.SourceArrowhead) && movableFanMarker(e.TargetArrowhead)
+}
+
+type panelPlan struct {
+	guard     *routeWorkGuard
+	remaining uint64
+	err       error
+
+	cells     map[*layoutgraph.Node]layoutgraph.Nodes
+	obstacles []panelObstacle
+	blocks    []layoutgraph.RouteBounds
+}
+
+const panelBlockSize = 64
+
+type panelObstacle struct {
+	box  geo.Box
+	body *layoutgraph.Node // only the endpoint bodies and their frames can be touched
+}
+
+// Charge trials to the same guard as the general router. Stop trying
+// shortcuts before they can consume the rest of a large graph's budget.
+func (p *panelPlan) check(units int) bool {
+	if p.err != nil || uint64(units) > p.remaining {
+		p.remaining = 0
+		return false
+	}
+	p.remaining -= uint64(units)
+	p.err = p.guard.add(uint64(units))
+	return p.err == nil
+}
+
+// Keep the obstacle blocks in graph order and append selected paths as
+// they are accepted. Each segment can skip whole rows of distant panels.
+func (p *panelPlan) add(box geo.Box, n *layoutgraph.Node) {
+	if len(p.obstacles)%panelBlockSize == 0 {
+		p.blocks = append(p.blocks, layoutgraph.NewRouteBounds())
+	}
+	last := &p.blocks[len(p.blocks)-1]
+	last.IncludeBox(box)
+	p.obstacles = append(p.obstacles, panelObstacle{box, n})
+}
+
+func panelStrip(a, b *geo.Point) geo.Box {
+	const pad = fanMarkerPitch / 2
+	return geo.Box{TopLeft: geo.NewPoint(min(a.X, b.X)-pad, min(a.Y, b.Y)-pad),
+		Width: math.Abs(a.X-b.X) + 2*pad, Height: math.Abs(a.Y-b.Y) + 2*pad}
+}
+
+func (p *panelPlan) clear(e *layoutgraph.Edge, path []*geo.Point) bool {
+	for i := 1; i < len(path); i++ {
+		a, b := path[i-1], path[i]
+		if math.Abs(a.X-b.X)+math.Abs(a.Y-b.Y) < fanMarkerPitch || !p.check(len(p.blocks)) {
+			return false
+		}
+		box := panelStrip(a, b)
+		for j, r := range p.blocks {
+			if !r.Intersects(box) {
+				continue
+			}
+			start := j * panelBlockSize
+			obstacles := p.obstacles[start:min(start+panelBlockSize, len(p.obstacles))]
+			if !p.check(len(obstacles)) {
+				return false
+			}
+			for _, ob := range obstacles {
+				n := ob.body
+				if n == e.From.Container || n == e.To.Container || i == 1 && n == e.From || i == len(path)-1 && n == e.To {
+					continue
+				}
+				if box.Overlaps(ob.box) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+func panelXY(along, across float64, horizontal bool) *geo.Point {
+	if horizontal {
+		return geo.NewPoint(along, across)
+	}
+	return geo.NewPoint(across, along)
+}
+
+// Find a straight run in the padding or between adjacent tracks. Project
+// all siblings so the opening is available along the entire panel.
+func (p *panelPlan) gap(n *layoutgraph.Node, x, positive bool) (float64, float64) {
+	lo, hi := corridorSideRange(n, x)
+	l, r := corridorSideRange(n.Container, x)
+	for _, s := range p.cells[n.Container] {
+		start, end := corridorSideRange(s, x)
+		if start >= hi {
+			r = min(r, start)
+		}
+		if end <= lo {
+			l = max(l, end)
+		}
+	}
+	if positive {
+		return hi, (hi + r) / 2
+	}
+	return lo, (lo + l) / 2
+}
+
+func panelFaces(a, b *layoutgraph.Node, x, forward bool) (float64, float64) {
+	lo, hi := corridorSideRange(a, x)
+	start, end := corridorSideRange(b, x)
+	if forward {
+		return hi, start
+	}
+	return lo, end
+}
+
+// Use the nearer third of the face to leave separate ports for
+// neighbors on opposite sides and stay away from centered headings.
+func panelPort(center, face float64) float64 {
+	return center + math.Copysign(max(fanMarkerPitch/2, math.Abs(face-center)/3), face-center)
+}
+
+func panelSeparation(left, right *layoutgraph.Node) (float64, float64) {
+	dx := max(left.TopLeft.X, right.TopLeft.X) - min(left.TopLeft.X+left.Width, right.TopLeft.X+right.Width)
+	dy := max(left.TopLeft.Y, right.TopLeft.Y) - min(left.TopLeft.Y+left.Height, right.TopLeft.Y+right.Height)
+	return dx, dy
+}
+
+// Leave title-only detours and duplicate straight links to the general
+// router. They can often use a different point on the same face.
+func (p *panelPlan) crossesSibling(n *layoutgraph.Node, route geo.Box) bool {
+	for _, s := range p.cells[n.Container] {
+		if s != n && route.Overlaps(s.Box) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *panelPlan) link(e *layoutgraph.Edge, dx, dy float64) []*geo.Point {
+	a, b := e.From, e.To
+	horizontal := dx > dy
+	ac, bc := a.Center(), b.Center()
+	u, v := channelCoordinate(ac, horizontal), channelCoordinate(bc, horizontal)
+	m, n := channelCoordinate(ac, !horizontal), channelCoordinate(bc, !horizontal)
+	xy := func(x, y float64) *geo.Point { return panelXY(x, y, horizontal) }
+	if min(dx, dy) < 0 {
+		if m != n || max(dx, dy) < 0 {
+			return nil
+		}
+		start, end := panelFaces(a, b, horizontal, u < v)
+		path := []*geo.Point{xy(start, m), xy(end, n)}
+		if math.Abs(end-start) >= 2*fanMarkerPitch && p.clear(e, path) {
+			return path
+		}
+		strip := panelStrip(path[0], path[1])
+		if !p.crossesSibling(a, strip) && !p.crossesSibling(b, strip) {
+			return nil
+		}
+		if min(math.Abs(start-u), math.Abs(v-end)) < fanMarkerPitch {
+			return nil
+		}
+		x, y := panelPort(u, start), panelPort(v, end)
+		for _, side := range []bool{true, false} {
+			exit, lane := p.gap(a, !horizontal, side)
+			entry, peer := p.gap(b, !horizontal, side)
+			if exit != entry || lane != peer {
+				continue
+			}
+			path := []*geo.Point{xy(x, exit), xy(x, lane), xy(y, lane), xy(y, entry)}
+			if p.clear(e, path) {
+				return path
+			}
+		}
+		return nil
+	}
+
+	// Wrap in the gap between panels. Try facing the gap
+	// directly before turning through a free lane in each panel.
+	if min(dx, dy) < 2*fanMarkerPitch {
+		return nil
+	}
+	left, right := a.Container, b.Container
+	lo, hi := panelFaces(left, right, !horizontal, m < n)
+	lane := (lo + hi) / 2
+	start, end := panelFaces(a, b, !horizontal, m < n)
+	path := []*geo.Point{xy(u, start), xy(u, lane), xy(v, lane), xy(v, end)}
+	if p.clear(e, path) {
+		return path
+	}
+	// For a diagonal across one corner, prefer the ordinary router
+	// over committing to a four-turn detour through both frames.
+	if dx < min(left.Width, right.Width) && dy < min(left.Height, right.Height) {
+		return nil
+	}
+	// At the end of a row or column one side can often reach the
+	// gap directly, leaving only the other panel to turn through.
+	ways := func(cell *layoutgraph.Node, along, across, face float64, positive bool) [][]*geo.Point {
+		lo, hi := corridorSideRange(cell, horizontal)
+		outer := lo
+		if !positive {
+			outer = hi
+		}
+		var legs [][]*geo.Point
+		if hi-lo >= 2*fanMarkerPitch {
+			port := panelPort(along, outer)
+			legs = append(legs, []*geo.Point{xy(port, face), xy(port, lane)})
+		}
+		if math.Abs(face-across) >= fanMarkerPitch {
+			across = panelPort(across, face)
+		}
+		for _, side := range []bool{positive, !positive} {
+			exit, turn := p.gap(cell, horizontal, side)
+			legs = append(legs, []*geo.Point{xy(exit, across), xy(turn, across), xy(turn, lane)})
+		}
+		return legs
+	}
+	sources := ways(a, u, m, start, u < v)
+	targets := ways(b, v, n, end, v < u)
+	for _, src := range sources {
+		for _, dst := range targets {
+			path := make([]*geo.Point, 0, len(src)+len(dst))
+			path = append(path, src...)
+			for i := len(dst) - 1; i >= 0; i-- {
+				path = append(path, dst[i])
+			}
+			if p.clear(e, path) {
+				return path
+			}
+		}
+	}
+	return nil
+}

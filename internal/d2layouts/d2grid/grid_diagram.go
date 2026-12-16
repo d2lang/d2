@@ -2,13 +2,25 @@ package d2grid
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
 type gridDiagram struct {
+	fitted          bool
+	titleGap        float64
+	slots           []slotBounds
+	frame           *gridFrame
+	widths, heights d2graph.GridTracks
+	// The natural amount of space assigned to proportional tracks, excluding
+	// fitted tracks and gutters. Used to round the final boundaries only once.
+	sharedWidth, sharedHeight float64
+	sharedGaps                SharedTracks // Set only if a matching panel needs a larger gap.
+
 	objects []*d2graph.Object
 	edges   []*d2graph.Edge
 	mapped  *mappedGrid
@@ -60,6 +72,26 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 		return nil, fmt.Errorf("grid object count %d exceeds the limit of %d cells", len(gd.objects), d2graph.MaxGridCells)
 	}
 
+	// Explicit grids use a regular matrix even when only one axis is
+	// given. Count actual cells here, after extracting ports and near shapes.
+	// Legacy single-axis grids retain their dynamic track sizing.
+	if root.GridMap == nil && root.Layout != nil && root.Layout.Value == d2target.LayoutGrid {
+		n := max(len(gd.objects), 1)
+		if gd.rows == 0 && gd.columns == 0 {
+			side := int(math.Ceil(math.Sqrt(float64(n))))
+			if root.GridRowsFirst != nil && !*root.GridRowsFirst {
+				gd.rows = side
+			} else {
+				gd.columns = side
+			}
+		}
+		if gd.rows == 0 {
+			gd.rows = divideRoundUp(n, gd.columns)
+		} else if gd.columns == 0 {
+			gd.columns = divideRoundUp(n, gd.rows)
+		}
+	}
+
 	if root.GridMap != nil {
 		m, err := gd.readMap(root.GridMap)
 		if err != nil {
@@ -79,6 +111,8 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 		// .  └───────┘    └───────┘
 		if root.GridRowsFirst != nil {
 			gd.rowDirected = *root.GridRowsFirst
+		} else if root.GridRows == nil || root.GridColumns == nil {
+			gd.rowDirected = true
 		} else {
 			// Older graphs only have source positions (and serialized ones omit them).
 			gd.rowDirected = root.GridRows.MapKey == nil || root.GridColumns.MapKey == nil || root.GridRows.MapKey.Range.Before(root.GridColumns.MapKey.Range)
@@ -116,6 +150,23 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 		}
 	}
 
+	if s := root.GridSizing; s != nil {
+		if (len(s.Widths) != 0 || len(s.Heights) != 0 || s.Padding != nil) &&
+			(root.Layout == nil || root.Layout.Value != d2target.LayoutGrid) {
+			return nil, fmt.Errorf("grid sizing requires layout: grid")
+		}
+		if s.Padding != nil && (*s.Padding < 0 || *s.Padding > maxGridExtent/2) {
+			return nil, fmt.Errorf("invalid grid padding %d", *s.Padding)
+		}
+		if err := validateTracks("widths", s.Widths, gd.columns); err != nil {
+			return nil, err
+		}
+		if err := validateTracks("heights", s.Heights, gd.rows); err != nil {
+			return nil, err
+		}
+		gd.widths, gd.heights = s.Widths, s.Heights
+	}
+
 	// grid gap sets both, but can be overridden
 	invalidGap := false
 	readGap := func(v *d2graph.Scalar) int {
@@ -138,8 +189,14 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 		return nil, fmt.Errorf("grid-map gaps must be nonnegative integers")
 	}
 
-	for _, o := range gd.objects {
-		o.TopLeft = geo.NewPoint(0, 0)
+	// Cell positions have the same lifetime. Give each its own point
+	// without allocating a separate heap object for each grid cell.
+	positions := make([]geo.Point, len(gd.objects))
+	for i, o := range gd.objects {
+		if o == nil || o.Box == nil {
+			return nil, fmt.Errorf("grid cell has no bounds")
+		}
+		o.TopLeft = &positions[i]
 	}
 
 	return &gd, nil

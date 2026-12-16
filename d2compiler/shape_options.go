@@ -73,12 +73,7 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			continue
 		}
 		if spec.Name == "numbered" && obj.IsSequenceDiagramV2() {
-			style := d2target.CanonicalSequenceNumbering(value)
-			obj.Sequence.Numbered = style != "false"
-			obj.Sequence.NumberStyle = ""
-			if obj.Sequence.Numbered {
-				obj.Sequence.NumberStyle = style
-			}
+			setSequenceNumbering(obj, value)
 			continue
 		}
 		if obj.Shape.Value == d2target.ShapePort {
@@ -96,5 +91,14 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			continue
 		}
 		*flag = value == "true"
+	}
+}
+
+func setSequenceNumbering(obj *d2graph.Object, value string) {
+	style := d2target.CanonicalSequenceNumbering(value)
+	obj.Sequence.Numbered = style != "false"
+	obj.Sequence.NumberStyle = ""
+	if obj.Sequence.Numbered {
+		obj.Sequence.NumberStyle = style
 	}
 }

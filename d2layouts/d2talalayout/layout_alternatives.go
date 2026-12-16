@@ -40,7 +40,7 @@ func canTryPlacement(ctx context.Context, source *d2graph.Graph, g *layoutgraph.
 		}
 	}
 	for _, n := range source.Objects {
-		if n.Top != nil || n.Left != nil || n.NearKey != nil || n.GridRows != nil || n.GridColumns != nil || n.IsSequenceDiagram() {
+		if n.Top != nil || n.Left != nil || n.NearKey != nil || n.IsGridDiagram() || n.IsSequenceDiagram() {
 			return false
 		}
 	}

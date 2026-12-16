@@ -9,6 +9,8 @@ import (
 	"github.com/d2lang/d2/lib/shape"
 )
 
+const gridContentConflict = 8
+
 type edgeLabelLocation struct {
 	position   label.Position
 	percentage float64
@@ -55,7 +57,7 @@ func syncEdgeArrowheadNodes(edge *layoutgraph.Edge, ahBoxes [2]*layoutgraph.Node
 	}
 }
 
-func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles, shared []*layoutgraph.Node, arrowheadNodes map[*layoutgraph.Edge][2]*layoutgraph.Node, guard *labelPlacementWorkGuard) error {
+func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles, shared []*layoutgraph.Node, arrowheadNodes map[*layoutgraph.Edge][2]*layoutgraph.Node, guard *labelPlacementWorkGuard, detour GridLabelDetour) error {
 	edges, err := sortLabelPlacementEdges(edges, guard)
 	if err != nil {
 		return err
@@ -63,14 +65,60 @@ func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obs
 	fixed := len(obstacles)
 	hints := make([]edgeLabelLocation, len(edges))
 	var collisions []int
+	var grid *gridLabelIndex
+	remaining := guard.limit / 100
 	for i, edge := range edges {
 		if err := guard.step(); err != nil {
 			return err
 		}
+		if grid == nil && len(arrowheadNodes) == 0 && len(g.Nodes) >= layoutgraph.MinIndexedGridNodes &&
+			len(edges)-i >= labelBlockSize && (edge.From.GridCell || edge.To.GridCell) {
+			grid, err = newGridLabelIndex(g, obstacles, guard)
+			if err != nil {
+				return err
+			}
+		}
 		hints[i] = locationOf(edge)
-		best, err := findBestEdgeLabelPosition(edge, g, obstacles, shared, arrowheadNodes, nil, guard)
+		best, err := findBestEdgeLabelPosition(edge, g, obstacles, shared, arrowheadNodes, nil, grid, guard)
+		if err == errOutsideGridWindow {
+			hints[i].apply(edge)
+			best, err = findBestEdgeLabelPosition(edge, g, obstacles, shared, arrowheadNodes, nil, nil, guard)
+		}
 		if err != nil {
 			return err
+		}
+		// Ask for another route only when the original caption would
+		// hide a service or text. Score it against the same obstacles.
+		if detour != nil && best.conflicts >= gridContentConflict && edge.From.GridCell && edge.To.GridCell && remaining > 0 && guard.used < guard.limit/2 {
+			path, err := detour(edge, obstacles)
+			if err != nil {
+				return err
+			}
+			if path != nil {
+				original := edge.Points
+				edge.Points = path
+				hints[i].apply(edge)
+				trial := *guard
+				trial.limit = guard.used + remaining
+				trial.exhaustion = errors.New("grid label retry exhausted")
+				next, err := findBestEdgeLabelPosition(edge, g, obstacles, shared, arrowheadNodes, nil, nil, &trial)
+				remaining -= trial.used - guard.used
+				guard.used = trial.used
+				if err == trial.exhaustion {
+					remaining = 0
+				} else if err != nil {
+					return err
+				}
+				if err == nil && next.conflicts < gridContentConflict {
+					best = next
+					grid = nil // the previous edge bounds no longer apply
+				} else {
+					edge.Points = original
+				}
+			}
+		}
+		if grid != nil {
+			nextLabelBlock(&grid.labels, len(obstacles)).IncludeBox(best.box.Box)
 		}
 		obstacles = append(obstacles, best.box)
 		best.apply(edge)
@@ -132,7 +180,7 @@ func (r *edgeLabelRepair) choices(index, conflicts int, partner *layoutgraph.Nod
 		}
 	}
 	alternatives := edgeLabelAlternatives{conflicts: conflicts}
-	best, err := findBestEdgeLabelPosition(edge, r.graph, obstacles, r.shared, r.arrowheadNodes, &alternatives, r.guard)
+	best, err := findBestEdgeLabelPosition(edge, r.graph, obstacles, r.shared, r.arrowheadNodes, &alternatives, nil, r.guard)
 	return best, alternatives.choices, err
 }
 

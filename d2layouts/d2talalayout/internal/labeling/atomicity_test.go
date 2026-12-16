@@ -189,7 +189,7 @@ func TestPlaceNewEdgeLabelsWorkLimitDuringOverlapRestoresExactLabelState(t *test
 		changed: func() bool { return want.changed(g, edges) },
 	}
 
-	err := placeNewEdges(ctx, g, edges, 320)
+	err := placeNewEdges(ctx, g, edges, 320, nil)
 	if err == nil || !strings.Contains(err.Error(), "PlaceNewEdgeLabels work exceeds limit 320") {
 		t.Fatalf("error = %v, want deterministic PlaceNewEdgeLabels work-limit error", err)
 	}
@@ -379,5 +379,55 @@ func TestMovingIconCaptionChargesActualCurveWork(t *testing.T) {
 	}
 	if point, err := edgeLabelTopLeft(edge, label.UnlockedTop, 76, 22, limited); err == nil || point != nil {
 		t.Fatalf("expected exhaustion before returning a caption, got %v, %v", point, err)
+	}
+}
+
+func TestGridLabelDetour(t *testing.T) {
+	for _, mode := range []string{"clear", "still blocked", "canceled", "fixed"} {
+		t.Run(mode, func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			a, b := layoutgraph.NewNode(1, 80, 80), layoutgraph.NewNode(2, 80, 80)
+			a.GridCell, b.GridCell = true, true
+			a.TopLeft, b.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(90, 0)
+			g.AddNodeUnchecked(a)
+			g.AddNodeUnchecked(b)
+			e := g.Connect(a, b)
+			e.Label = &layoutgraph.Label{Text: "replication", Width: 86, Height: 20, Position: label.Unset}
+			e.Points = []*geo.Point{geo.NewPoint(80, 40), geo.NewPoint(90, 40)}
+			before := e.Points
+			var ctx context.Context = t.Context()
+			if mode == "canceled" {
+				ctx = &labelMutationContext{Context: context.Background(), changed: func() bool { return len(e.Points) == 4 }, result: context.Canceled}
+			}
+			if mode == "fixed" {
+				e.Label.Position = label.UnlockedMiddle
+				e.Label.FixPosition()
+			}
+			calls := 0
+			err := PlaceNewEdgesWithDetour(ctx, g, g.Edges, func(edge *layoutgraph.Edge, _ layoutgraph.Nodes) ([]*geo.Point, error) {
+				calls++
+				if mode == "still blocked" {
+					return []*geo.Point{geo.NewPoint(80, 42), geo.NewPoint(90, 42)}, nil
+				}
+				return []*geo.Point{geo.NewPoint(40, 0), geo.NewPoint(40, -50), geo.NewPoint(130, -50), geo.NewPoint(130, 0)}, nil
+			})
+			if mode == "canceled" {
+				if !errors.Is(err, context.Canceled) || e.Label.Position != label.Unset || e.LabelPercentage != 0 {
+					t.Fatalf("canceled retry did not restore label, err=%v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "fixed" && calls != 0 || mode != "fixed" && calls != 1 {
+				t.Fatalf("got %d detour calls", calls)
+			}
+			if mode == "clear" {
+				if len(e.Points) != 4 || e.RenderedLabelTopLeft().Y >= 0 {
+					t.Fatalf("expected unobstructed label above the cells, got %v", e.Points)
+				}
+			} else if &e.Points[0] != &before[0] {
+				t.Fatal("expected original points")
+			}
+		})
 	}
 }

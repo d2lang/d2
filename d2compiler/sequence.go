@@ -505,15 +505,14 @@ func (c *compiler) compileSequenceDiagrams(g, base *d2graph.Graph) {
 				obj.Shape = d2graph.Scalar{}
 			}
 		}
-		switch obj.Shape.Value {
-		case d2target.ShapeSequenceDiagramV2:
-			if obj.Direction.MapKey != nil && obj.Direction.Value != "down" {
-				if c.isImplicitDirection(&obj.Attributes) {
-					obj.Direction = d2graph.Scalar{}
-				} else {
-					c.errorf(obj.Direction.MapKey, "sequence-diagram lays out messages from top to bottom; direction must be down")
-				}
+		if obj.IsSequenceDiagramV2() && obj.Direction.MapKey != nil && obj.Direction.Value != "down" {
+			if c.isImplicitDirection(&obj.Attributes) {
+				obj.Direction = d2graph.Scalar{}
+			} else {
+				c.errorf(obj.Direction.MapKey, "sequence-diagram lays out messages from top to bottom; direction must be down")
 			}
+		}
+		switch obj.Shape.Value {
 		case d2target.ShapeSequenceDiagramEdgeGroup:
 			if obj.WidthAttr != nil {
 				if c.isImplicitScalar(obj.WidthAttr) {

@@ -10,7 +10,7 @@ import (
 
 func TestSequenceWidthPrintedAppendix(t *testing.T) {
 	const link = "https://example.org/this-is-a-long-unbreakable-link-that-will-overflow"
-	const src = "shape: sequence-diagram\nClient: {link: " + link + "}\nClient -> API: Pay"
+	const src = "layout: sequence\nClient: {link: " + link + "}\nClient -> API: Pay"
 	opts := CompileOptions{SequenceWidth: go2.Pointer(int64(280))}
 	for _, tc := range []struct {
 		config string
@@ -41,7 +41,7 @@ func TestSequenceWidthPrintedAppendix(t *testing.T) {
 	opts.SequenceAppendix.Enabled = go2.Pointer(true)
 	for _, native := range []bool{false, true} {
 		opts.SequenceAppendix.Native = native
-		_, _, warnings := sequenceAtWidth(t, "shape: sequence-diagram\nClient -> API: Pay {tooltip: "+link+"}", opts)
+		_, _, warnings := sequenceAtWidth(t, "layout: sequence\nClient -> API: Pay {tooltip: "+link+"}", opts)
 		if native != (len(warnings) == 1 && warnings[0].Code == "sequence-width-overflow") {
 			t.Fatalf("native %t, warnings %v", native, warnings)
 		}
@@ -49,7 +49,7 @@ func TestSequenceWidthPrintedAppendix(t *testing.T) {
 }
 
 func TestSequenceWidthMarkdownLinkTitle(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 Client -> API: |md
   [Pay](https://example.org "unbreakable-link-title-is-too-long-to-fit-in-the-printed-footnotes")
 | {style.opacity: %d}`

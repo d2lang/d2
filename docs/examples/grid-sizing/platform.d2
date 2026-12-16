@@ -1,0 +1,21 @@
+layout: grid {
+  map: |
+    Web     Mobile   _
+    API     API      Logs
+    Orders  Billing  Logs
+    DB      DB       Logs
+  |
+}
+Web -> API
+Mobile -> API
+API -> Orders -> DB
+API -> Billing -> DB
+API -> Logs
+Billing -> Logs
+DB -> Logs
+
+# Appearance
+*.style: {fill: "#E8EEFF"; stroke: "#839CE3"; font-color: "#223E86"; border-radius: 8; stroke-width: 2; bold: true}
+API.style: {fill: "#334E99"; stroke: "#334E99"; font-color: white}
+DB.style: {fill: "#FFF0CF"; stroke: "#D3AC5B"; font-color: "#745211"}
+Logs.style: {fill: "#DCFBF1"; stroke: "#5BB49C"; font-color: "#0C5C50"}

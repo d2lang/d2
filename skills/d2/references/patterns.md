@@ -108,23 +108,62 @@ Inputs face upstream and outputs face downstream. Set `shape.side` to `left`, `r
 
 The index selects a connection in declaration order, starting at zero. D2 chooses where to attach the branch. You can connect two distinct lines with `(a -> b)[0] -> (c -> d)[0]`. The recursive connection glob `(** -> **)[*]` skips branches. To style all branches from the selected line to Audit, use `((orders.created -> Fulfillment)[0] -> Audit)[*].style.stroke: navy`.
 
+### Cycles and hubs
+
+Use `layout: cycle` on a board or container for a clockwise ring. D2 selects TALA.
+Add `center` with a direct child ID for a hub. Declare connections explicitly.
+Omit `start` to let TALA rotate the ring toward outside callers.
+
+```d2
+layout: cycle {center: bus; start: top}
+Orders
+Shipping
+Search
+Billing
+bus -> *
+```
+
 ---
 
 ## 3. Grids & Legends
 
-Use `grid-columns` / `grid-rows` for **unordered peer catalogs** or to break a wide >3:1 strip. The first key (`grid-columns` vs. `grid-rows`) sets whether cells fill row-by-row or column-by-column. Do not use grids for ordered edge-heavy pipelines.
+Use `layout: grid` for peer catalogs. Set `columns` or `rows` to control the dimensions and `flow: column` to fill down each column. The default is row order. Use `layout: hierarchical` for ranked pipelines, `layout: orthogonal` for regular TALA placement, or omit `layout` for `auto`. A package can use any of these layouts.
 
-For explicit placement, use `grid-map` alone. Each line is a row, repeated names span a rectangle, and `_` leaves a hole. D2 infers the dimensions and sizes tracks from their contents. Names declare ordinary children, so labels, styles and edges can refer to them directly. Run `d2 fmt` to align the columns.
+For explicit placement use `layout: grid` with `map`. Omit `rows`, `columns` and `flow`. Each line is a row, repeated names span a rectangle, and `_` leaves a hole. D2 infers the dimensions and sizes tracks from their contents. Names declare ordinary children, so labels, styles and edges can refer to them directly. Run `d2 fmt` to align the columns.
 
 ```d2
-grid-map: |
-  Web  Mobile  Logs
-  API  API     Logs
-  DB   _       Logs
-|
+layout: grid {
+  gap: 12
+  map: |
+    Web  Mobile  Logs
+    API  API     Logs
+    DB   _       Logs
+  |
+}
 Web: Merchant dashboard
-grid-gap: 12
 ```
+
+Use `widths` for columns and `heights` for rows. A list sets the count. Here `fit` keeps the region column at its natural width, and the service column gets twice the width of the status column. Set `width: fit` on a cell to center it at its natural width.
+
+```d2
+rollout: Checkout {
+  layout: grid {
+    widths: fit 2 1
+    gap: 8
+    padding: 20
+  }
+  East
+  Payments
+  Live
+  West
+  Search
+  Queued
+}
+```
+
+This leaves 8 px between cells and at least 20 px inside the frame. Without `padding`, the left and right insets follow `horizontal-gap`, and the top and bottom follow `vertical-gap`. Both gaps default to 40 px.
+
+When six cells need four rows, use `layout: grid {heights: 1 1 1 4; flow: column}` to put the fourth cell in the tall row. Row flow leaves the fourth row empty.
 
 Declare legends with `vars.d2-legend`. Because `a -> b` adds three entries (two shapes + one edge), set `style.opacity: 0` on dummy endpoints when you only want a connection style in the legend:
 
@@ -140,8 +179,7 @@ vars: {
 }
 
 services: "Microservices" {
-  grid-columns: 2
-  grid-gap: 24
+  layout: grid {columns: 2; gap: 24}
   auth: "Auth"
   billing: "Billing"
   orders: "Orders"
@@ -159,7 +197,7 @@ services.billing -> ledger: "event" {style.stroke-dash: 4}
 Actors appear in order of first use. Declare them first to choose their order. Use `shape: actor-group` to group participants and `shape: edge-group` to frame messages. Frames share actors. Keep each alternative's messages together.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 
 client: "Web client"
 api: "API"
@@ -182,9 +220,9 @@ result: "Insert result" {
 }
 ```
 
-In v0.12, `shape.numbered` defaults to `paired` (filled requests and outlined dashed replies). Choose `filled`, `tinted`, `inline` or `false` on the diagram. On a branched frame, `numbered: true` starts both paths at the same number, here `3a` and `3b`. To edit the first reply in Saved, use `result.saved.(db -> api.handle)[0]`.
+In v0.12, `layout.numbered` defaults to `paired` (filled requests and outlined dashed replies). Choose `filled`, `tinted`, `inline` or `false` on the diagram. On a branched frame, `numbered: true` starts both paths at the same number, here `3a` and `3b`. To edit the first reply in Saved, use `result.saved.(db -> api.handle)[0]`.
 
-- Use `api.handle` for an activation, `api.note: "Queued" {shape: page}` for a note and `api -- api: "2 seconds"` for a local wait. For a long exchange, repeat headers midway with `checkpoint.shape: sequence-diagram-checkpoint` or at the bottom with `shape.mirrored: true`.
+- Use `api.handle` for an activation, `api.note: "Queued" {shape: page}` for a note and `api -- api: "2 seconds"` for a local wait. For a long exchange, repeat headers midway with `checkpoint.shape: sequence-diagram-checkpoint` or at the bottom with `layout.mirrored: true`.
 - Send to `worker.create` and `worker.delete` to start and end a lifeline. For a worker used in only one alternative, keep both events in that branch. To keep an ordinary activation named `create` or `delete`, quote the key (e.g. `worker."create"`) or declare the span explicitly.
 - Set `vertical-gap: 0` to share a row where wires can fit. On a one-way message between actors, `height: 120` slants the arrow down 120 pixels. Adding `vertical-gap: -40` starts the next item 40 pixels before delivery.
 - To show a lost reply, use `api -> client: "201" {target-arrowhead.shape: cross; width: 90}`. Without `width`, the cross lands on the recipient.
@@ -275,5 +313,5 @@ gateway -> billing: "charge"
 
 1. Discard source coordinates, inline CSS hacks, and Mermaid `classDef` rainbow colors.
 2. Preserve all real components, grouping boundaries, edge directions, and semantic labels.
-3. Map Mermaid `subgraph` -> D2 containers; `sequenceDiagram` -> `shape: sequence-diagram` + `edge-group`; `erDiagram` -> `shape: sql-table`; huge draw.io canvases -> overview root + `layers.*`.
+3. Map Mermaid `subgraph` -> D2 containers; `sequenceDiagram` -> `layout: sequence` + `edge-group`; `erDiagram` -> `shape: sql-table`; huge draw.io canvases -> overview root + `layers.*`.
 4. Collapse identical numbered replicas (`worker-1..4` -> `"Worker x4"` with `style.multiple: true`) when simplifying for docs, and briefly note what was merged or moved to a layer.

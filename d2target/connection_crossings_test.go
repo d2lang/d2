@@ -137,3 +137,25 @@ func TestCrossingGapDoesNotCutFoldedRouteTwice(t *testing.T) {
 		t.Fatalf("gap radius %v must leave the 2-unit stroke centered at y=5 intact", r)
 	}
 }
+
+func TestCoincidentCrossingsKeepDiscoveryOrder(t *testing.T) {
+	// Two parallel strokes each cross the back route twice. Calculating
+	// the same intersection from different segments can change the
+	// accumulated distance by one floating-point step.
+	gaps := []ConnectionGap{
+		{Center: geo.Point{X: 10, Y: 20}, Radius: 5},
+		{Center: geo.Point{X: 10, Y: 60}, Radius: 5},
+		{Center: geo.Point{X: 10, Y: 20}, Radius: 7},
+		{Center: geo.Point{X: 10, Y: 60}, Radius: 7},
+	}
+	locations := []locatedGap{
+		{index: 0, distance: 20, maxRadius: 5},
+		{index: 1, distance: 60, maxRadius: 5},
+		{index: 2, distance: math.Nextafter(20, 0), maxRadius: 7},
+		{index: 3, distance: 60, maxRadius: 7},
+	}
+	got := spaceCrossingGaps(gaps, locations, 2)
+	if len(got) != 2 || got[0].Center.Y != 20 || got[1].Center.Y != 60 || got[0].Radius != 7 || got[1].Radius != 7 {
+		t.Fatalf("expected the widest openings in discovery order, got %v", got)
+	}
+}

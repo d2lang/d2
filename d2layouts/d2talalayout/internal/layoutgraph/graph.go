@@ -27,13 +27,15 @@ type Graph struct {
 	RootHierarchyKeyword bool
 	// RootKeepsDirection is Node.KeepsDirection for the diagram root.
 	RootKeepsDirection bool
-	// Unfortunate, but because we represent root as nil, we need to indicate root hierarchy as a field in graph
-	IsRootHierarchy bool
-	HasRootNear     bool
-	IsTweenSample   bool
-	Nodes           []*Node
-	Edges           []*Edge
-	CellSize        float64
+	// The root has no node to carry the two placement flags.
+	IsRootOrthogonal bool
+	IsRootHierarchy  bool
+
+	HasRootNear   bool
+	IsTweenSample bool
+	Nodes         []*Node
+	Edges         []*Edge
+	CellSize      float64
 
 	// ovg
 	crossingCost      float64
@@ -1442,6 +1444,7 @@ func (g *Graph) CopyEntitiesFrom(other *Graph) {
 	g.CommonUncleSiblings = other.CommonUncleSiblings
 	// TODO maybe not
 	g.IsRootHierarchy = other.IsRootHierarchy
+	g.IsRootOrthogonal = other.IsRootOrthogonal
 	g.RootHierarchyKeyword = other.RootHierarchyKeyword
 	g.RootKeepsDirection = other.RootKeepsDirection
 }

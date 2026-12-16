@@ -13,16 +13,22 @@ import (
 // Place captions after routing so that even the last wire is visible to the
 // first caption. Keep the layout engine's labels on ordinary edges fixed.
 func (p *plan) placeWireLabels(ctx context.Context, g *d2graph.Graph) error {
-	moving := make(map[*d2graph.Edge]bool)
+	// A moving caption can only cover a segment of its own wire.
+	// Keep the corresponding obstacle pointers for internal grid links.
+	moving := make(map[*d2graph.Edge][]*geo.Box)
 	for _, e := range p.wires {
 		if e.Label.Value != "" {
-			moving[e] = true
+			moving[e] = nil
 		}
 	}
 	if len(moving) == 0 {
 		return nil
 	}
 	var occupied []*geo.Box
+	inside := func(a, b *d2graph.Object) bool {
+		pin := p.pins[a]
+		return pin != nil && pin.innerW > 0 && b != nil && b.IsDescendantOf(a.Parent)
+	}
 	for _, o := range g.Objects {
 		if o.IsContainer() {
 			// A wire can run inside a container, but its label shouldn't
@@ -44,11 +50,17 @@ func (p *plan) placeWireLabels(ctx context.Context, g *d2graph.Graph) error {
 			continue
 		}
 		r := e.StrokeWidth() / 2
-		for i, b := range e.Route[1:] {
-			a := e.Route[i]
+		line := p.track(e)
+		start := len(occupied)
+		for i, b := range line[1:] {
+			a := line[i]
 			occupied = append(occupied, geo.NewBox(geo.NewPoint(min(a.X, b.X)-r, min(a.Y, b.Y)-r), math.Abs(a.X-b.X)+2*r, math.Abs(a.Y-b.Y)+2*r))
 		}
-		if !moving[e] && e.Label.Value != "" && e.LabelPosition != nil {
+		_, movable := moving[e]
+		if p.refine && movable && (inside(e.Src, e.Dst) || inside(e.Dst, e.Src)) {
+			moving[e] = occupied[start:len(occupied):len(occupied)]
+		}
+		if !movable && e.Label.Value != "" && e.LabelPosition != nil {
 			var fraction float64
 			if e.LabelPercentage != nil {
 				fraction = *e.LabelPercentage
@@ -67,13 +79,13 @@ func (p *plan) placeWireLabels(ctx context.Context, g *d2graph.Graph) error {
 	}
 	var captions []caption
 	for _, e := range p.wires {
-		if !moving[e] {
+		if _, ok := moving[e]; !ok {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if box := p.placeWireLabel(e, occupied, nil); box != nil {
+		if box := p.placeWireLabel(e, occupied, nil, nil); box != nil {
 			occupied = append(occupied, box)
 			if p.refine {
 				captions = append(captions, caption{e, box})
@@ -89,7 +101,7 @@ func (p *plan) placeWireLabels(ctx context.Context, g *d2graph.Graph) error {
 		}
 		for _, b := range occupied {
 			if b != c.box && c.box.Overlaps(*b) {
-				if clear := p.placeWireLabel(c.edge, occupied, c.box); clear != nil {
+				if clear := p.placeWireLabel(c.edge, occupied, c.box, moving[c.edge]); clear != nil {
 					*c.box = *clear
 				}
 				break
@@ -111,7 +123,7 @@ func paintedCaption(e *d2graph.Edge, pt *geo.Point) geo.Box {
 // the most room on either side of the caption along that run.
 // When revisiting an existing label, accept only a completely clear
 // alternative, using the entire painted area for all captions.
-func (p *plan) placeWireLabel(e *d2graph.Edge, occupied []*geo.Box, current *geo.Box) *geo.Box {
+func (p *plan) placeWireLabel(e *d2graph.Edge, occupied []*geo.Box, current *geo.Box, own []*geo.Box) *geo.Box {
 	route := geo.Route(e.Route)
 	// Score the same coordinates the exporter will paint. Rounding a
 	// route and its fraction can move a caption across a pixel boundary.
@@ -143,7 +155,13 @@ func (p *plan) placeWireLabel(e *d2graph.Edge, occupied []*geo.Box, current *geo
 			span = h
 		}
 		// Prefer the same physical side of a row even for return signals.
-		sides := [...]label.Position{label.UnlockedTop, label.UnlockedBottom}
+		order := [...]label.Position{label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle}
+		sides := order[:2]
+		// When neither side fits between adjacent wires, center the text
+		// on its own vertical segment. Never mask a turn or another wire.
+		if len(own) == len(route)-1 && a.X == b.X && length >= span+2*shapeGap {
+			sides = order[:]
+		}
 		if p.refine && len(e.Route) == 2 && (a.X > b.X || a.Y > b.Y) {
 			sides[0], sides[1] = sides[1], sides[0]
 		}
@@ -156,6 +174,18 @@ func (p *plan) placeWireLabel(e *d2graph.Edge, occupied []*geo.Box, current *geo
 			f := (span/2 + shapeGap) / length
 			fractions = append(fractions, f, 1-f)
 		}
+		// A shallow jog splits a long channel into two short segments.
+		// Try a caption near the turn if the ordinary samples would put
+		// it under the port or over the destination.
+		if len(own) > 0 && length > 2*shapeGap && length < span+2*shapeGap {
+			f := shapeGap / 2 / length
+			if i > 0 {
+				fractions = append(fractions, f)
+			}
+			if i+2 < len(route) {
+				fractions = append(fractions, 1-f)
+			}
+		}
 		for _, f := range fractions {
 			fraction := (distance + length*f) / total
 			if p.refine {
@@ -166,6 +196,13 @@ func (p *plan) placeWireLabel(e *d2graph.Edge, occupied []*geo.Box, current *geo
 				continue
 			}
 			for _, side := range sides {
+				var skip *geo.Box
+				if side == label.UnlockedMiddle {
+					if room < shapeGap {
+						continue
+					}
+					skip = own[i]
+				}
 				pt, _ := side.GetPointOnRoute(route, e.StrokeWidth(), fraction, w, h)
 				area := geo.Box{TopLeft: geo.NewPoint(pt.X-2, pt.Y-2), Width: w + 4, Height: h + 4}
 				if current != nil {
@@ -173,7 +210,7 @@ func (p *plan) placeWireLabel(e *d2graph.Edge, occupied []*geo.Box, current *geo
 				}
 				hits := 0
 				for _, other := range occupied {
-					if other != current && area.Overlaps(*other) {
+					if other != current && other != skip && area.Overlaps(*other) {
 						hits++
 						if current != nil || hits > minHits {
 							break

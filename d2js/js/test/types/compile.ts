@@ -73,6 +73,17 @@ for (const layout of ["dagre", "elk", "tala"] as const) {
 
 configured.then((response) => {
   response.diagram.shapes[0]?.portMarker satisfies PortMarker | undefined;
+  const cycle = response.graph.objects[0]?.attributes.cycle;
+  if (cycle) {
+    cycle.center satisfies string | undefined;
+    cycle.start = "top";
+    // @ts-expect-error Rotation is automatic or fixed to one of four sides.
+    cycle.start = "north";
+  }
+  response.graph.objects[0]?.attributes.layout?.value satisfies string | undefined;
+  response.graph.objects[0]?.attributes.hierarchy?.orthogonal satisfies
+    | boolean
+    | undefined;
   const port = response.graph.objects[0]?.attributes.port;
   if (port) {
     port.side satisfies PortSide;

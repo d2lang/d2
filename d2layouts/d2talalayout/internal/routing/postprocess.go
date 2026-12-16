@@ -85,20 +85,25 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 			fixedPortPoints[point] = true
 		}
 	}
-	isConnectedToUnitNode := func(point *geo.Point) (bool, error) {
-		for _, node := range g.Nodes {
-			if err := guard.step(); err != nil {
-				return false, err
-			}
-			if node.Width == 1 && node.Height == 1 {
-				// Check if point is on the node's border
-				if (point.X == node.TopLeft.X || point.X == node.TopLeft.X+1) &&
-					(point.Y == node.TopLeft.Y || point.Y == node.TopLeft.Y+1) {
-					return true, nil
-				}
-			}
+	// A segment touching a unit node is fixed. The four possible contacts
+	// never move, so index them once instead of scanning all nodes at both
+	// ends of every segment, even on boards with no unit nodes.
+	var fixedCorners map[geo.Point]bool
+	for _, n := range g.Nodes {
+		if err := guard.step(); err != nil {
+			return err
 		}
-		return false, nil
+		if n.Width != 1 || n.Height != 1 || n.TopLeft == nil {
+			continue
+		}
+		if fixedCorners == nil {
+			fixedCorners = make(map[geo.Point]bool)
+		}
+		x, y := n.TopLeft.X, n.TopLeft.Y
+		fixedCorners[*n.TopLeft] = true
+		fixedCorners[geo.Point{X: x + 1, Y: y}] = true
+		fixedCorners[geo.Point{X: x, Y: y + 1}] = true
+		fixedCorners[geo.Point{X: x + 1, Y: y + 1}] = true
 	}
 
 	getSharedCluster := func(edgeA, edgeB *layoutgraph.Edge) *layoutgraph.Cluster {
@@ -162,6 +167,18 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				)
 			}
 		}
+		// Frame, label and icon boundaries stay fixed while the edge
+		// segments change. Index only complete blocks of that stable prefix.
+		var blocks []layoutgraph.RouteBounds
+		if largeGrid(g.Nodes) {
+			blocks, err = gridBlocks(len(lockedSegments)/gridBlockSize*gridBlockSize, guard.step, func(i int, b *layoutgraph.RouteBounds) {
+				b.Include(lockedSegments[i].segment.Start)
+				b.Include(lockedSegments[i].segment.End)
+			})
+			if err != nil {
+				return err
+			}
+		}
 		lockedEdgeSegments := make(map[layoutgraph.EdgeSegment]bool)
 		// When we balance vertical segments horizontally, we get the vertical segments
 		allEdgeSegments, err := edgeSegmentsGuarded(layoutgraph.Edges(regularEdges), !isHorizontal, guard)
@@ -176,15 +193,10 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				fixedSegments = append(fixedSegments, makeBalanceBoundSegment(segment, isHorizontal))
 				continue
 			}
-			startConnected, err := isConnectedToUnitNode(segment.Start)
-			if err != nil {
+			if err := guard.step(); err != nil {
 				return err
 			}
-			endConnected, err := isConnectedToUnitNode(segment.End)
-			if err != nil {
-				return err
-			}
-			if !startConnected && !endConnected {
+			if !fixedCorners[*segment.Start] && !fixedCorners[*segment.End] {
 				edgeSegments = append(edgeSegments, segment)
 			}
 		}
@@ -260,7 +272,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				if _, ok := lockedEdgeSegments[*es]; ok {
 					continue
 				}
-				floor, ceil, err := bounds[i].updateBound(makeBalanceBoundSegment(es, isHorizontal), lockedSegments, known, guard)
+				floor, ceil, err := bounds[i].updateBound(makeBalanceBoundSegment(es, isHorizontal), lockedSegments, known, blocks, guard)
 				if err != nil {
 					return err
 				}

@@ -18,7 +18,16 @@ func (obj *Object) IsSequenceDiagram() bool {
 
 //go:noinline
 func (obj *Object) IsSequenceDiagramV2() bool {
-	return obj != nil && obj.Shape.Value == d2target.ShapeSequenceDiagramV2
+	return obj != nil && (obj.Shape.Value == d2target.ShapeSequenceDiagramV2 ||
+		obj.Layout != nil && obj.Layout.Value == d2target.LayoutSequence)
+}
+
+// HasSequenceFrame reports whether an authored shape or stroke requests
+// a visible frame around a timeline. A plain timeline has no outline.
+func (obj *Object) HasSequenceFrame() bool {
+	return obj != nil && obj.Layout != nil && obj.Layout.Value == d2target.LayoutSequence &&
+		(obj.Shape.MapKey != nil || obj.Shape.Value != "" && obj.Shape.Value != d2target.ShapeRectangle ||
+			obj.Style.Stroke != nil || obj.Style.StrokeDash != nil)
 }
 
 // Actors are the direct children of a v2 diagram or an actor group. Descendants

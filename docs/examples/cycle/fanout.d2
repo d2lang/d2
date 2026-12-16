@@ -1,0 +1,17 @@
+vars.d2-config.pad: 28
+layout: cycle {center: bus; start: top}
+
+# Each consumer subscribes independently.
+bus: Event bus
+Billing
+Search
+Warehouse
+Shipping
+Analytics
+Archive
+bus -> *
+
+# Appearance
+*.style: {fill: "#F0F4FF"; stroke: "#617BB3"; font-color: "#253F77"; border-radius: 10}
+bus.style: {fill: "#344989"; stroke: "#344989"; font-color: white; font-size: 20}
+(bus -> *)[*].style: {stroke: "#5675AC"; stroke-width: 2.5}

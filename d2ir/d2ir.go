@@ -152,8 +152,9 @@ func (r *FieldReference) DueToLazyGlob() bool  { return r.dueToLazyGlob }
 func (r *EdgeReference) DueToLazyGlob() bool   { return r.dueToLazyGlob }
 
 type Scalar struct {
-	order    fieldOrder // Occurrence that supplied this primary value.
-	implicit implicitKind
+	order     fieldOrder // Occurrence that supplied this primary value.
+	implicit  implicitKind
+	gridMapID uint32 // Shared with the cell references this map declares, including copies.
 	// binding retains a step expression for interpolation after its endpoint resolves.
 	binding  *tweenBinding
 	markdown *markdownBinding
@@ -1180,6 +1181,7 @@ func (er *EdgeReference) Primary() bool {
 type RefContext struct {
 	importedPlaybackRoot bool
 	importedVarsEscape   bool
+	gridMapID            uint32
 	order                fieldOrder  // Original key position, including its lazy glob applications.
 	Edge                 *d2ast.Edge `json:"edge"`
 	Key                  *d2ast.Key  `json:"key"`
@@ -1969,10 +1971,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 		shape := ParentShape(m)
 		if shape == d2target.ShapeClass || shape == d2target.ShapeSQLTable ||
 			shape == d2target.ShapeSequenceDiagramCheckpoint || shape == d2target.ShapePort ||
-			(shape == d2target.ShapeImage && !inSequenceDiagram(m)) {
-			// A reserved shape map holds options, not fields or columns.
-			owner, ok := m.parent.(*Field)
-			if !ok || d2ast.Keyword(owner.Name) != "shape" {
+			(shape == d2target.ShapeImage && !c.inSequenceDiagram(m)) {
+			// Shape and layout maps hold options, not fields or columns.
+			if !isTypedOptionMap(m) {
 				return nil
 			}
 		}
@@ -2704,7 +2705,14 @@ func (f *Field) AST() d2ast.Node {
 	}
 
 	if f.primary != nil {
-		k.Primary = d2ast.MakeValueBox(f.primary.AST().(d2ast.Value)).ScalarBox()
+		value := d2ast.MakeValueBox(f.primary.AST().(d2ast.Value))
+		// A standalone block belongs in Value, as in the parsed AST. The
+		// formatter uses its key context there to keep grid maps untagged.
+		if value.BlockString != nil && f.Composite == nil {
+			k.Value = value
+		} else {
+			k.Primary = value.ScalarBox()
+		}
 	}
 	if f.Composite != nil {
 		value := f.Composite.AST().(d2ast.Value)
@@ -2938,19 +2946,15 @@ func ParentEdge(n Node) *Edge {
 	}
 }
 
-func inSequenceDiagram(n Node) bool {
+func (c *compiler) inSequenceDiagram(n Node) bool {
 	for cur := n; cur != nil; cur = cur.Parent() {
 		f, ok := cur.(*Field)
 		if !ok {
 			continue
 		}
-		if f.Map() != nil {
-			if shapef := f.Map().GetField(d2ast.FlatUnquotedString("shape")); shapef != nil && shapef.Primary() != nil {
-				switch d2target.CanonicalShape(shapef.Primary().Value.ScalarString()) {
-				case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
-					return true
-				}
-			}
+		switch c.sequenceShapeValue(f.Map(), false) {
+		case d2target.ShapeSequenceDiagram, d2target.ShapeSequenceDiagramV2:
+			return true
 		}
 		if NodeBoardKind(f) != "" {
 			return false
@@ -3002,10 +3006,9 @@ func checkEdgeKeyword(kp *d2ast.KeyPath, path []d2ast.String) error {
 	if k := len(kp.Path) - len(path) + ij; k >= 0 {
 		n = kp.Path[k].Unbox()
 	}
-	if d2ast.Keyword(path[ij]) == "annotation" {
-		// The name was an ordinary one before it became a keyword, so an
-		// existing diagram can have a shape called annotation in an edge.
-		return d2parser.Errorf(n, `reserved keywords are prohibited in edges. If "annotation" is the name of a shape here, quote it`)
+	if keyword := d2ast.Keyword(path[ij]); keyword == "annotation" || keyword == "layout" {
+		// Existing diagrams may use names that became reserved later.
+		return d2parser.Errorf(n, fmt.Sprintf(`reserved keywords are prohibited in edges. If %q is the name of a shape here, quote it`, keyword))
 	}
 	return d2parser.Errorf(n, "reserved keywords are prohibited in edges")
 }

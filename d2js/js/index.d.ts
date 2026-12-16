@@ -231,6 +231,8 @@ export interface Diagram {
   /** Exclusive millisecond end offsets for nonuniform samples. Omitted for uniform timing. */
   tweenFrameEndsMS?: number[];
   gridMotion?: boolean;
+  /** The board contains at least one scope placed on a circle. */
+  hasCycleLayout?: boolean;
   layoutContinuity?: boolean;
   tweenDurationMS?: number;
   /** A box the board's bounds always include. Shared by the boards of an annotated animation. */
@@ -461,6 +463,8 @@ export interface Connection extends Text {
   dst: string;
   dstArrow: Arrowhead;
   dstLabel?: Text;
+  /** Place arrowhead labels on the opposite side of the route to avoid a collision. */
+  flipEndpointLabels?: boolean;
   opacity: number /* float64 */;
   strokeDash: number /* float64 */;
   strokeWidth: number /* float64 */;
@@ -646,12 +650,16 @@ export interface Edge {
    */
   dst_arrow: boolean;
   dstArrowhead?: Attributes;
+  /** Place arrowhead labels on the opposite side of the route to avoid a collision. */
+  flipEndpointLabels?: boolean;
   references?: EdgeReference[];
   attributes?: Attributes;
   zIndex: number /* int */;
 }
 
 export interface Attributes {
+  /** Ordered circular placement in TALA. Center names one direct child by ID. */
+  cycle?: { center?: string; start?: "auto" | "top" | "right" | "bottom" | "left" };
   /** Declared port options including defaults. An automatically placed port retains "auto". */
   port?: { side: PortSide; marker: PortMarker };
   sequence?: {
@@ -700,6 +708,14 @@ export interface Attributes {
   shape: Scalar;
   direction: Scalar;
   constraint: string[];
+  /** Placement of this object's children. Omitted layout means auto. */
+  layout?: Scalar;
+  hierarchy?: { orthogonal: boolean };
+  /** Zero-based cell positions and spans keyed by case-folded child ID. */
+  gridMap?: Record<
+    string,
+    { row: number; column: number; rows: number; columns: number }
+  >;
   gridRows?: Scalar;
   gridColumns?: Scalar;
   gridRowsFirst?: boolean;

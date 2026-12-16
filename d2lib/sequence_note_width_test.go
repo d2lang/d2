@@ -26,7 +26,7 @@ func TestSequenceNoteWidth(t *testing.T) {
 		{"many words", "Shop.expiry: " + strings.Repeat("wait a minute ", 14) + "and try again {shape: page}", strings.Repeat("wait a minute ", 14) + "and try again"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			src := "shape: sequence-diagram\nShop -> Bank: Reserve $40\n" + tc.body + "\nBank -> Shop: Held {style.stroke-dash: 3}"
+			src := "layout: sequence\nShop -> Bank: Reserve $40\n" + tc.body + "\nBank -> Shop: Held {style.stroke-dash: 3}"
 			natural, _, _ := sequenceAtWidth(t, src, CompileOptions{})
 			opts := CompileOptions{SequenceWidth: go2.Pointer(int64(320))}
 			d, g, warnings := sequenceAtWidth(t, src, opts)
@@ -93,7 +93,7 @@ func TestSequenceNoteWidthHonorsExplicitGeometryAndRichLabels(t *testing.T) {
 		"|md\n  A very **long note** about the order\n| {shape: page}",
 		"|go\n  fmt.Println(orderNumber, orderTotal)\n| {shape: page}",
 	} {
-		src := "shape: sequence-diagram\nShop -> Bank: Hold\nShop.memo: " + body
+		src := "layout: sequence\nShop -> Bank: Hold\nShop.memo: " + body
 		d, _, warn := sequenceAtWidth(t, src, CompileOptions{SequenceWidth: go2.Pointer(int64(180))})
 		if len(warn) != 1 || warn[0].Code != "sequence-width-overflow" {
 			t.Errorf("expected one honest overflow for %q, got %v", body, warn)
@@ -107,7 +107,7 @@ func TestSequenceNoteWidthHonorsExplicitGeometryAndRichLabels(t *testing.T) {
 }
 
 func TestSequenceNoteWidthPremeasured(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 App -> API: Request a new billing statement for the customer
 API.memo: Please confirm delivery before closing the request {shape: page; style.bold: true}
 API -> App: Done`

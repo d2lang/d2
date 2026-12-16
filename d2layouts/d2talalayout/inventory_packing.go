@@ -20,7 +20,7 @@ func inventoryPackingCandidate(ctx context.Context, source *d2graph.Graph, input
 		}
 		packable := true
 		for frame := obj; frame != nil && frame != source.Root; frame = frame.Parent {
-			if frame.Direction.Value != "" || frame.Shape.Value != "" && frame.Shape.Value != d2target.ShapeRectangle ||
+			if frame.IsHierarchical() || frame.Direction.Value != "" || frame.Shape.Value != "" && frame.Shape.Value != d2target.ShapeRectangle ||
 				frame.WidthAttr != nil || frame.HeightAttr != nil || frame.Icon != nil || frame.Attributes.LabelPosition != nil ||
 				frame.Is3D() || frame.IsMultiple() {
 				packable = false

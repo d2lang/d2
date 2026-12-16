@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // A loop needs space outside its owner, even on a grid with no gutter.
@@ -58,12 +59,21 @@ func (gd *gridDiagram) spaceLoops(loops []*d2graph.Edge) {
 	for _, o := range gd.objects {
 		margins[o] = o.GetMargin()
 	}
+	// A loop can extend past one or two sides of a cell. Leave a
+	// little room around its stroke and any painted label, as in
+	// spaceMapLoops. Other sides keep their requested gap.
+	clearance := func(overhang float64) float64 {
+		if overhang > 0 {
+			return math.Ceil(overhang + label.PADDING)
+		}
+		return 0
+	}
 	for _, e := range loops {
 		x1, y1, x2, y2 := routeBounds(e)
 		o := e.Src
 		m := margins[o]
-		m.Left, m.Right = max(m.Left, o.TopLeft.X-x1), max(m.Right, x2-o.TopLeft.X-o.Width)
-		m.Top, m.Bottom = max(m.Top, o.TopLeft.Y-y1), max(m.Bottom, y2-o.TopLeft.Y-o.Height)
+		m.Left, m.Right = max(m.Left, clearance(o.TopLeft.X-x1)), max(m.Right, clearance(x2-o.TopLeft.X-o.Width))
+		m.Top, m.Bottom = max(m.Top, clearance(o.TopLeft.Y-y1)), max(m.Bottom, clearance(y2-o.TopLeft.Y-o.Height))
 		margins[o] = m
 	}
 	tracks := gd.tracks

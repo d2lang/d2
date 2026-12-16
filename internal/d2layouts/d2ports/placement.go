@@ -30,6 +30,7 @@ type pin struct {
 	lane            float64 // normal coordinate of a proposed turn
 	hasLane         bool
 	labelW, labelH  float64
+	innerW, innerH  float64 // Captions on the side facing the grid body.
 }
 
 var sides = [...]string{"left", "right", "top", "bottom"}
@@ -92,6 +93,11 @@ func (p *plan) collect(g *d2graph.Graph) {
 			if b.IsDescendantOf(a.Parent) {
 				incoming = !incoming
 				pin.inside = append(pin.inside, b)
+				if e.Label.Value != "" && a.Parent.Layout != nil && a.Parent.Layout.Value == d2target.LayoutGrid &&
+					(b.Port == nil || b.Parent != a.Parent) {
+					pin.innerW = max(pin.innerW, float64(e.LabelDimensions.Width))
+					pin.innerH = max(pin.innerH, float64(e.LabelDimensions.Height))
+				}
 			} else {
 				pin.outside = append(pin.outside, b)
 			}
@@ -177,11 +183,24 @@ func (pin *pin) footprint() (depth, span float64) {
 // Measure the along-side span and the space occupied inside the boundary.
 func (h *host) measureSide(side string) (span, inset float64) {
 	ports := h.sides[side]
-	var pitch float64
+	var pitch, channel float64
 	for _, pin := range ports {
 		depth, ht := pin.footprint()
 		inset = max(inset, depth+16)
 		pitch = max(pitch, ht+20)
+		if pin.innerW > 0 {
+			// Leave enough straight wire between the port and the first
+			// cell for the caption, even if the host also has outer links.
+			if lateral(side) {
+				channel = max(channel, depth+pin.innerW+2*shapeGap)
+				pitch = max(pitch, pin.innerH+20)
+			} else {
+				// A vertical entry can turn halfway to the first row. Make
+				// the first run long enough for a centered caption.
+				channel = max(channel, 2*(depth+pin.innerH+shapeGap)+shapeGap)
+				pitch = max(pitch, pin.innerW+20)
+			}
+		}
 		// A wire between two others needs room for its caption on
 		// at least one side. Bound the allowance for very long labels.
 		if len(ports) >= 3 {
@@ -212,12 +231,95 @@ func (h *host) measureSide(side string) (span, inset float64) {
 		return 0, 20
 	}
 	if h.body != nil {
-		inset = max(inset+32, 80)
+		inset = max(inset+32, 80, math.Ceil(channel))
 	}
 	return float64(len(ports)) * max(46, pitch), inset
 }
 
+// A named grid owns its frame, including the title, shape and padding.
+// A node with only ports is still a leaf and has no nested grid body.
+func (h *host) gridFrame() bool {
+	return h != nil && h.node.Layout != nil && h.node.Layout.Value == d2target.LayoutGrid && h.node.IsContainer()
+}
+
+// A title can share a horizontal face with ports. Keep the bank
+// together, on the free side of a centered or corner title.
+func gridTitle(o *d2graph.Object, side string) (width float64, centered, right bool) {
+	if o.LabelPosition == nil || !o.HasLabel() {
+		return 0, false, false
+	}
+	pos := label.FromString(*o.LabelPosition)
+	bottom := side == "bottom"
+	if bottom {
+		pos = pos.Mirrored()
+	}
+	w := float64(o.LabelDimensions.Width) + 24
+	switch pos {
+	case label.InsideTopLeft, label.BorderTopLeft, label.OutsideTopLeft:
+		return w, false, bottom
+	case label.InsideTopRight, label.BorderTopRight, label.OutsideTopRight:
+		return w, false, !bottom
+	case label.InsideTopCenter, label.BorderTopCenter, label.OutsideTopCenter:
+		return w, true, false
+	}
+	return 0, false, false
+}
+
+func (h *host) prepareGrid() {
+	root := h.body.graph.Root
+	layout := h.body.gridLayout()
+	layout.Frame = root
+	side := func(name string, inset *float64) float64 {
+		span, depth := h.measureSide(name)
+		if span > 0 {
+			*inset = math.Ceil(depth)
+		}
+		return span
+	}
+	left, right := side("left", &layout.Insets.Left), side("right", &layout.Insets.Right)
+	top, bottom := side("top", &layout.Insets.Top), side("bottom", &layout.Insets.Bottom)
+	if root.HasLabel() {
+		h.header = float64(root.LabelDimensions.Height) + 16
+		if top > 0 && root.Attributes.LabelPosition == nil {
+			root.LabelPosition = new(label.InsideTopLeft.String())
+		}
+	}
+	minimum := func(attr **d2graph.Scalar, span float64) {
+		current := 0
+		if *attr != nil {
+			current, _ = strconv.Atoi((*attr).Value)
+		}
+		if span > float64(current) {
+			*attr = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(span)))}
+		}
+	}
+	bankWidth := func(side string, span float64) float64 {
+		if span == 0 {
+			return 0
+		}
+		title, centered, _ := gridTitle(root, side)
+		if centered {
+			span *= 2
+		}
+		return span + title
+	}
+	minimum(&root.WidthAttr, max(bankWidth("top", top), bankWidth("bottom", bottom)))
+	if span := max(left, right); span > 0 {
+		minimum(&root.HeightAttr, span+h.header+12)
+	}
+}
+
 func (h *host) measure(o *d2graph.Object) {
+	if h.gridFrame() {
+		root := h.body.graph.Root
+		o.Width, o.Height = root.Width, root.Height
+		o.ContentAspectRatio = root.ContentAspectRatio
+		o.LabelPosition, o.IconPosition = root.LabelPosition, root.IconPosition
+		if len(h.sides) > 0 && !o.Parent.IsGridDiagram() {
+			h.sizeProxy(o, o.Width, o.Height)
+		}
+		return
+	}
 	l, left := h.measureSide("left")
 	r, right := h.measureSide("right")
 	t, top := h.measureSide("top")
@@ -229,6 +331,12 @@ func (h *host) measure(o *d2graph.Object) {
 	}
 	if o.HasLabel() && ((l+r > 0 && t == 0 && !diamond) || h.body != nil) {
 		h.header = float64(o.LabelDimensions.Height) + 16
+	}
+	if h.isCycleBody() {
+		// Keep the axis of the ring on the centerline used by outer
+		// placement. A title at the top should not skew every spoke.
+		bottom = max(bottom, h.header+8)
+		top = bottom - h.header
 	}
 	if t > 0 && h.header > 0 {
 		h.titleWidth = float64(o.LabelDimensions.Width) + 24
@@ -287,6 +395,24 @@ func (h *host) measure(o *d2graph.Object) {
 	if o.Shape.Value == d2target.ShapeSquare {
 		w, ht = max(w, ht), max(w, ht)
 	}
+	// Each projected container in a ring has a measured body. For
+	// shaped containers reserve the same usable rectangle that D2
+	// uses for grids, e.g. below a package tab or inside an oval.
+	// A diamond with ports already has its own fit above.
+	if h.isCycleBody() {
+		fitted := *h.node
+		fitted.Box = geo.NewBox(geo.NewPoint(0, 0), 0, 0)
+		fitted.SizeToContent(max(innerW+left+right+40, float64(o.LabelDimensions.Width)+48, 144), innerH+top+bottom+h.header, 0, 0)
+		w, ht = fitted.Width, fitted.Height
+		o.ContentAspectRatio = fitted.ContentAspectRatio
+	}
+	if h.body != nil {
+		h.body.inset = geo.Point{X: (w - innerW + left - right) / 2, Y: (ht - innerH + top + h.header - bottom) / 2}
+	}
+	h.sizeProxy(o, w, ht)
+}
+
+func (h *host) sizeProxy(o *d2graph.Object, w, ht float64) {
 	// Reserve the halves of tabs that protrude beyond the owner and
 	// space for parallel tracks. Keep explicit coordinates and grid cells fixed.
 	gridCell := o.Parent != nil && o.Parent.IsGridDiagram()
@@ -316,9 +442,6 @@ func (h *host) measure(o *d2graph.Object) {
 	// still shrink the original when a port is removed or renamed.
 	o.WidthAttr = &d2graph.Scalar{Value: strconv.Itoa(int(o.Width))}
 	o.HeightAttr = &d2graph.Scalar{Value: strconv.Itoa(int(o.Height))}
-	if h.body != nil {
-		h.body.inset = geo.Point{X: (w - innerW + left - right) / 2, Y: (ht - innerH + top + h.header - bottom) / 2}
-	}
 }
 
 func (h *host) tabProtrusion(side string) float64 {
@@ -338,7 +461,9 @@ func (h *host) tabProtrusion(side string) float64 {
 
 func (h *host) place() {
 	o := h.node
-	if o.Attributes.LabelPosition == nil && o.HasLabel() {
+	if h.gridFrame() {
+		o.LabelPosition, o.IconPosition = h.body.graph.Root.LabelPosition, h.body.graph.Root.IconPosition
+	} else if o.Attributes.LabelPosition == nil && o.HasLabel() {
 		pos := label.InsideMiddleCenter
 		if h.header > 0 {
 			pos = label.InsideTopCenter
@@ -371,6 +496,12 @@ func (h *host) place() {
 				}
 			}
 			desired[i] = v - float64(i)*gap
+		}
+		// One side port needs to clear the header, but needs no
+		// inter-port spacing. Let the wire line up with its grid cell.
+		if n == 1 && lateral(side) && len(pins[0].inside) == 1 && pins[0].innerW > 0 {
+			_, onFace := pins[0].footprint()
+			gap = min(gap, onFace+2)
 		}
 		loBound := base + gap/2
 		hiBound := base + length - gap*(float64(n)-.5)
@@ -445,12 +576,26 @@ func (pin *pin) caption() label.Position {
 func (h *host) slotRange(side string) (base, length float64) {
 	o := h.node
 	base, length = o.TopLeft.X, o.Width
-	if side == "top" {
+	if h.gridFrame() && !lateral(side) {
+		title, centered, right := gridTitle(o, side)
+		length -= title
+		if centered {
+			length /= 2
+		}
+		if !right {
+			base += o.Width - length
+		}
+	} else if side == "top" {
 		base += h.titleWidth
 		length -= h.titleWidth
 	}
 	if lateral(side) {
 		base, length = o.TopLeft.Y+h.header, o.Height-h.header
+		if h.gridFrame() {
+			if width, _, _ := gridTitle(o, "bottom"); width > 0 {
+				base = o.TopLeft.Y
+			}
+		}
 		if h.body == nil && (len(h.sides["top"]) > 0 || len(h.sides["bottom"]) > 0) && o.Shape.Value != d2target.ShapeDiamond {
 			var top, bottom float64
 			if len(h.sides["top"]) > 0 {

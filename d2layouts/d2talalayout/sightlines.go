@@ -15,12 +15,12 @@ import (
 func considerSightlines(ctx context.Context, d *d2graph.Graph, input seedInput, best, preElastic seedResult) (seedResult, error) {
 	g := best.graph
 	if len(g.Nodes) < 6 || len(g.Nodes) > 64 || len(g.Edges) < len(g.Nodes) || len(g.Edges) > 128 ||
-		d.Root.GridRows != nil || d.Root.GridColumns != nil || g.IsTweenSample || g.IsRootHierarchy || d.Root.Direction.Value != "" || d.Root.WidthAttr != nil || d.Root.HeightAttr != nil ||
+		d.Root.IsGridDiagram() || g.IsTweenSample || g.IsRootHierarchy || d.Root.Direction.Value != "" || d.Root.WidthAttr != nil || d.Root.HeightAttr != nil ||
 		!canFinishSpacing(d) || !supportsRouteRefinements(d) {
 		return best, nil
 	}
 	for _, o := range d.Objects {
-		if o.Shape.Value != "" && o.Shape.Value != d2target.ShapeRectangle || o.NearKey != nil || o.Left != nil || o.Top != nil || o.GridRows != nil || o.GridColumns != nil || o.IsContainer() {
+		if o.Shape.Value != "" && o.Shape.Value != d2target.ShapeRectangle || o.NearKey != nil || o.Left != nil || o.Top != nil || o.IsGridDiagram() || o.IsContainer() {
 			return best, nil
 		}
 	}

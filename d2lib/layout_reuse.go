@@ -185,15 +185,15 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 
 func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revision bool) (layoutInputSignature, bool, error) {
 	engine = strings.ToLower(engine)
-	reusable, hasPorts := layoutReuseSupport(g, engine, revision)
+	reusable, projected := layoutReuseSupport(g, engine, revision)
 	if !reusable {
 		return "", false, nil
 	}
 
-	// The port router lays wires in graph order and only keeps the first
+	// Port and cycle projections lay wires in graph order and only keep the first
 	// constraint between two owners. A union signature sorts edges and
 	// ignores endpoint labels, so use exact signatures only on these boards.
-	if hasPorts && ignoreEndpointLabels {
+	if projected && ignoreEndpointLabels {
 		return "", false, nil
 	}
 	talaFlags := talaSignatureFlags{
@@ -223,9 +223,9 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		b.writeBool(g.IsPartialLayout)
 		_, hasSeeds := g.Data["tala-seeds"]
 		b.writeBool(hasSeeds)
-		// A port board is measured before projection. Use the same
+		// Port and cycle boards are measured before projection. Use the same
 		// body and ancestor checks as exact board replay in that case.
-		if !hasPorts {
+		if !projected {
 			talaFlags.visibility = talapaint.New(g)
 		}
 	}
@@ -294,7 +294,7 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		}
 		// Port captions account for the stroke of every routed edge, even
 		// when the placement engine itself ignores it.
-		if (hasPorts || elkLoop) && !talaFlags.enabled {
+		if (projected || elkLoop) && !talaFlags.enabled {
 			b.writeFloat(edge.StrokeWidth())
 		}
 		if elkLoop {
@@ -310,7 +310,7 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 // Sequence diagrams, grids and constant-near layouts can rewrite graph
 // topology. Only editor revisions also record which step transitions were
 // fused and can replay those changes.
-func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusable, hasPorts bool) {
+func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusable, projected bool) {
 	// The built-in Dagre, ELK, and TALA adapters consume the geometry inputs
 	// encoded below. Custom layout functions receive the whole graph and may
 	// choose to make render-only styling affect geometry, so they remain
@@ -327,18 +327,18 @@ func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusabl
 	objects = append(objects, g.Root)
 	objects = append(objects, g.Objects...)
 	for _, obj := range objects {
-		hasPorts = hasPorts || obj.Port != nil
+		projected = projected || obj.Port != nil || obj.IsCycle()
 		if obj.IsSequenceDiagram() || obj.IsGridDiagram() || obj.IsConstantNear() {
 			return false, false
 		}
 		hasSteps = hasSteps || (tala && strings.EqualFold(obj.Shape.Value, d2target.ShapeStep))
 	}
 	// Only the core layout can replay fusion of step transitions. Port
-	// projection creates temporary edges inside a different graph.
-	if hasSteps && (!revision || hasPorts) {
+	// and cycle projection creates temporary edges inside a different graph.
+	if hasSteps && (!revision || projected) {
 		return false, false
 	}
-	return true, hasPorts
+	return true, projected
 }
 
 func isZeroOpacityScalar(s *d2graph.Scalar) bool {
@@ -563,7 +563,12 @@ func (b *layoutSignatureBuilder) writeAttributes(attrs *d2graph.Attributes) {
 	b.writeInt(attrs.LabelDimensions.Width)
 	b.writeInt(attrs.LabelDimensions.Height)
 	b.writeString(attrs.Shape.Value)
+	b.writeOptionalScalar(attrs.Layout)
 	b.writeBool(attrs.Hierarchy != nil && !attrs.Hierarchy.Orthogonal)
+	if attrs.Cycle != nil {
+		b.writeString(attrs.Cycle.Center)
+		b.writeString(attrs.Cycle.Start)
+	}
 	b.writeString(attrs.Direction.Value)
 	b.writeStrings(attrs.Constraint)
 	b.writeString(attrs.Language)
@@ -573,6 +578,19 @@ func (b *layoutSignatureBuilder) writeAttributes(attrs *d2graph.Attributes) {
 	b.writeOptionalScalar(attrs.Left)
 	b.writeOptionalScalar(attrs.GridRows)
 	b.writeOptionalScalar(attrs.GridColumns)
+	b.writeBool(attrs.GridRowsFirst != nil && *attrs.GridRowsFirst)
+	b.writeBool(attrs.GridSizing != nil)
+	if s := attrs.GridSizing; s != nil {
+		b.writeOptionalInt(s.Padding)
+		b.writeBool(s.FitWidth)
+		b.writeBool(s.FitHeight)
+		for _, tracks := range []d2graph.GridTracks{s.Widths, s.Heights} {
+			b.writeInt(len(tracks))
+			for _, share := range tracks {
+				b.writeInt(share)
+			}
+		}
+	}
 	b.writeOptionalScalar(attrs.GridGap)
 	b.writeOptionalScalar(attrs.VerticalGap)
 	b.writeOptionalScalar(attrs.HorizontalGap)
@@ -715,14 +733,15 @@ type objectGeometry struct {
 }
 
 type edgeGeometry struct {
-	srcEdgePosition float64
-	dstEdgePosition float64
-	route           []*geo.Point
-	labelPosition   *string
-	labelPercentage *float64
-	labelDimensions d2target.TextDimensions
-	reserved        endpointLabelBounds
-	isCurve         bool
+	srcEdgePosition    float64
+	dstEdgePosition    float64
+	route              []*geo.Point
+	labelPosition      *string
+	labelPercentage    *float64
+	labelDimensions    d2target.TextDimensions
+	reserved           endpointLabelBounds
+	isCurve            bool
+	flipEndpointLabels bool
 }
 
 func captureLayoutGeometry(g *d2graph.Graph, signature layoutInputSignature, ignoreEndpointLabels bool, reserved []endpointLabelBounds) *layoutGeometry {
@@ -764,13 +783,14 @@ func captureObjectGeometry(obj *d2graph.Object) objectGeometry {
 
 func captureEdgeGeometry(edge *d2graph.Edge) edgeGeometry {
 	return edgeGeometry{
-		srcEdgePosition: edge.SrcEdgePosition,
-		dstEdgePosition: edge.DstEdgePosition,
-		route:           copyPoints(edge.Route),
-		labelPosition:   copyString(edge.LabelPosition),
-		labelPercentage: copyFloat(edge.LabelPercentage),
-		labelDimensions: edge.LabelDimensions,
-		isCurve:         edge.IsCurve,
+		srcEdgePosition:    edge.SrcEdgePosition,
+		dstEdgePosition:    edge.DstEdgePosition,
+		route:              copyPoints(edge.Route),
+		labelPosition:      copyString(edge.LabelPosition),
+		labelPercentage:    copyFloat(edge.LabelPercentage),
+		labelDimensions:    edge.LabelDimensions,
+		isCurve:            edge.IsCurve,
+		flipEndpointLabels: edge.FlipEndpointLabels,
 	}
 }
 
@@ -844,6 +864,7 @@ func applyEdgeGeometry(edge *d2graph.Edge, geometry edgeGeometry) {
 	edge.LabelPercentage = copyFloat(geometry.labelPercentage)
 	edge.LabelDimensions = geometry.labelDimensions
 	edge.IsCurve = geometry.isCurve
+	edge.FlipEndpointLabels = geometry.flipEndpointLabels
 }
 
 type endpointLabelReservationEntry struct {

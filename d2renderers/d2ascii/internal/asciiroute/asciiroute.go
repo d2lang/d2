@@ -51,7 +51,7 @@ type RouteDrawer interface {
 	GetContext() context.Context
 }
 
-func DrawRoute(rd RouteDrawer, conn d2target.Connection) {
+func (g *Grid) DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 	routes := conn.Route
 	label := conn.Label
 	ctx := rd.GetContext()
@@ -65,7 +65,16 @@ func DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 	frmShapeBoundary, toShapeBoundary := getConnectionBoundaries(rd, conn.Src, conn.Dst)
 	log.Debug(ctx, "boundaries", slog.Int("srcTLX", frmShapeBoundary.TL.X), slog.Int("srcTLY", frmShapeBoundary.TL.Y), slog.Int("srcBRX", frmShapeBoundary.BR.X), slog.Int("srcBRY", frmShapeBoundary.BR.Y), slog.Int("dstTLX", toShapeBoundary.TL.X), slog.Int("dstTLY", toShapeBoundary.TL.Y), slog.Int("dstBRX", toShapeBoundary.BR.X), slog.Int("dstBRY", toShapeBoundary.BR.Y))
 
-	routes = processRoute(ctx, rd, routes, frmShapeBoundary, toShapeBoundary)
+	grid := g.gridRoute(rd, &conn, frmShapeBoundary, toShapeBoundary)
+	if grid != nil {
+		// Inserting an elbow changes both the last segment and label indices.
+		routes, conn.Route = grid, grid
+		if _, ok := g.hosts[conn.ID]; ok {
+			g.hosts[conn.ID] = grid
+		}
+	} else {
+		routes = processRoute(ctx, rd, routes, frmShapeBoundary, toShapeBoundary)
+	}
 
 	turnDir := calculateTurnDirections(routes)
 	log.Debug(ctx, "turn directions calculated", slog.Int("count", len(turnDir)))
@@ -76,6 +85,18 @@ func DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 	var labelPos *RouteLabelPosition
 	if strings.TrimSpace(label) != "" {
 		labelPos = calculateBestLabelPosition(rd, routes, label)
+		if grid != nil && labelPos != nil {
+			i := labelPos.I
+			width, height := (asciicanvas.Caption{Text: label}).Size()
+			if math.Abs(grid[i].X-grid[i+1].X) <= float64(width) || height > 1 {
+				// A vertical or short span has no caption space. Inserting
+				// a row also keeps parallel captions out of one another.
+				y := int(math.Round((grid[i].Y + grid[i+1].Y) / 2))
+				x := max(0, min(labelPos.X, rd.GetCanvas().Width()-width))
+				rd.GetCanvas().DrawLabelAbove(x, y, label)
+				labelPos = nil
+			}
+		}
 		if labelPos != nil {
 			log.Debug(ctx, "label position calculated", slog.Int("segmentIndex", labelPos.I), slog.Int("x", labelPos.X), slog.Int("y", labelPos.Y), slog.Float64("maxDiff", labelPos.MaxDiff))
 		}

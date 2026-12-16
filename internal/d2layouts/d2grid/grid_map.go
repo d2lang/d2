@@ -59,82 +59,6 @@ func (gd *gridDiagram) readMap(areas map[string]d2graph.GridArea) (*mappedGrid, 
 	return m, nil
 }
 
-// Size single tracks first, then satisfy successively longer spans. Each
-// spanning cell needs only the space not already provided by its tracks and
-// internal gaps. Plan equal-length spans together so declaration order cannot
-// affect the result when their projections overlap.
-func (gd *gridDiagram) mapTracks(n, gap int, horizontal bool) []mapTrack {
-	type span struct {
-		start int
-		size  float64
-	}
-	spans := make([][]span, n+1)
-	sizes := make([]float64, n)
-	used := make([]bool, n)
-	for i, area := range gd.mapped.areas {
-		start, length, size := area.Row, area.Rows, gd.objects[i].Height
-		if horizontal {
-			start, length, size = area.Column, area.Columns, gd.objects[i].Width
-		}
-		for j := start; j < start+length; j++ {
-			used[j] = true
-		}
-		if length == 1 {
-			sizes[start] = max(sizes[start], math.Ceil(size))
-		} else {
-			spans[length] = append(spans[length], span{start, math.Ceil(size)})
-		}
-	}
-	growth := make([]float64, n)
-	for length, cells := range spans {
-		for _, c := range cells {
-			extra := c.size - float64(length-1)*float64(gap)
-			for _, size := range sizes[c.start : c.start+length] {
-				extra -= size
-			}
-			if extra <= 0 {
-				continue
-			}
-			// Round cumulative shares so the last pixel lands on the far edge.
-			var prev float64
-			for j := range length {
-				next := math.Round(extra * float64(j+1) / float64(length))
-				growth[c.start+j] = max(growth[c.start+j], next-prev)
-				prev = next
-			}
-		}
-		for _, c := range cells {
-			for j := c.start; j < c.start+length; j++ {
-				sizes[j] += growth[j]
-				growth[j] = 0
-			}
-		}
-	}
-	tracks := make([]mapTrack, n)
-	var cursor float64
-	for i, size := range sizes {
-		if !used[i] {
-			// A whole row or column of holes has no natural measurement.
-			size = DEFAULT_GAP
-		}
-		tracks[i] = mapTrack{start: cursor, end: cursor + size}
-		cursor += size + float64(gap)
-	}
-	return tracks
-}
-
-func (gd *gridDiagram) placeMap() {
-	m := gd.mapped
-	for i, a := range m.areas {
-		o := gd.objects[i]
-		x, y := m.x[a.Column].start, m.y[a.Row].start
-		o.Width = m.x[a.Column+a.Columns-1].end - x
-		o.Height = m.y[a.Row+a.Rows-1].end - y
-		o.MoveWithDescendantsTo(x, y)
-	}
-	gd.width, gd.height = m.x[gd.columns-1].end, m.y[gd.rows-1].end
-}
-
 // Reserve space only at the outer boundaries of each loop's area. A bar that
 // crosses an expanded gutter must still cover the entire run of tracks.
 func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []*d2graph.Edge) bool {
@@ -164,7 +88,7 @@ func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []
 		changed = changed || shift > 0
 	}
 	if changed {
-		gd.placeMap()
+		gd.placeTracks(m.x, m.y)
 		m.fit()
 	}
 	return changed

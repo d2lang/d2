@@ -109,20 +109,20 @@ type iconPositionSnapshot struct {
 	position label.Position
 }
 
-type edgeLabelPercentageSnapshot struct {
+type edgePlacementSnapshot struct {
+	points     []*geo.Point
 	edge       *layoutgraph.Edge
 	percentage float64
 }
 
 type labelPlacementSnapshot struct {
-	labels          []labelPositionSnapshot
-	icons           []iconPositionSnapshot
-	edgePercentages []edgeLabelPercentageSnapshot
+	labels []labelPositionSnapshot
+	icons  []iconPositionSnapshot
+	edges  []edgePlacementSnapshot
 }
 
-// captureLabelPlacement records only the state this algorithm owns. Keeping
-// the original label/icon objects (rather than copying or replacing them)
-// preserves pointer identity for callers that retain aliases.
+// Keep the original label and icon objects for callers that retain
+// aliases. A caption detour replaces the point slice as a whole.
 func captureLabelPlacement(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge) labelPlacementSnapshot {
 	snapshot := labelPlacementSnapshot{}
 	seenLabels := make(map[*layoutgraph.Label]struct{})
@@ -164,9 +164,10 @@ func captureLabelPlacement(g *layoutgraph.Graph, extraEdges []*layoutgraph.Edge)
 			return
 		}
 		seenEdges[edge] = struct{}{}
-		snapshot.edgePercentages = append(snapshot.edgePercentages, edgeLabelPercentageSnapshot{
+		snapshot.edges = append(snapshot.edges, edgePlacementSnapshot{
 			edge:       edge,
 			percentage: edge.LabelPercentage,
+			points:     edge.Points,
 		})
 	}
 
@@ -195,8 +196,9 @@ func (snapshot labelPlacementSnapshot) restore() {
 	for _, state := range snapshot.icons {
 		state.icon.Position = state.position
 	}
-	for _, state := range snapshot.edgePercentages {
+	for _, state := range snapshot.edges {
 		state.edge.LabelPercentage = state.percentage
+		state.edge.Points = state.points
 	}
 }
 
@@ -241,6 +243,7 @@ func partialNodeOverlapCounts(node *layoutgraph.Node, nodes layoutgraph.Nodes, d
 }
 
 type nodeOverlapStats struct {
+	frames       int // exact intersections with container frames
 	area         float64
 	count, exact int
 }
@@ -276,6 +279,9 @@ func nodeOverlapArea(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta floa
 		}
 		if delta == 0 || node.DoesOverlapExact(otherNode) {
 			overlaps.exact++
+			if otherNode.IsContainer() {
+				overlaps.frames++
+			}
 			overlaps.area += node.LabelOverlapArea(otherNode)
 			overlaps.count++
 		}
@@ -406,6 +412,22 @@ func collectLabelPlacementAncestorsInto(node *layoutgraph.Node, ancestors layout
 	return ancestors, nil
 }
 
+// Include the endpoint itself and follow the full ancestry relation,
+// including group vessels. The same path is queried for every shape.
+func labelPlacementPath(endpoint *layoutgraph.Node, guard *labelPlacementWorkGuard) (map[*layoutgraph.Node]bool, error) {
+	path := make(map[*layoutgraph.Node]bool)
+	for n, depth := endpoint, 0; n != nil; n, depth = n.AncestryParent(), depth+1 {
+		if depth >= maxLabelPlacementAncestryDepth {
+			return nil, fmt.Errorf("TALA %s ancestry depth exceeds limit %d", guard.location, maxLabelPlacementAncestryDepth)
+		}
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		path[n] = true
+	}
+	return path, nil
+}
+
 func isLabelPlacementDescendantOf(maybeDescendant, maybeAncestor *layoutgraph.Node, guard *labelPlacementWorkGuard) (bool, error) {
 	for depth := 0; ; depth++ {
 		if maybeAncestor == maybeDescendant {
@@ -420,16 +442,7 @@ func isLabelPlacementDescendantOf(maybeDescendant, maybeAncestor *layoutgraph.No
 		if err := guard.step(); err != nil {
 			return false, err
 		}
-		switch {
-		case maybeDescendant.Container != nil:
-			maybeDescendant = maybeDescendant.Container
-		case maybeDescendant.Cluster != nil:
-			maybeDescendant = maybeDescendant.Cluster.Vessel
-		case maybeDescendant.Sequence != nil:
-			maybeDescendant = maybeDescendant.Sequence.Vessel
-		default:
-			maybeDescendant = nil
-		}
+		maybeDescendant = maybeDescendant.AncestryParent()
 	}
 }
 

@@ -89,10 +89,10 @@ func considerHandoffs(ctx context.Context, source *d2graph.Graph, input seedInpu
 // ordinary pipeline; leaf dimensions and ordinary paint styles can be retained.
 func supportsHandoffs(source *d2graph.Graph) bool {
 	root := source.Root
-	if len(root.ChildrenArray) != 2 ||
+	if root.IsOrthogonal() || len(root.ChildrenArray) != 2 ||
 		(root.Direction.Value != "right" && root.Direction.Value != "left") ||
-		root.Shape.Value != "" && root.Shape.Value != d2target.ShapeRectangle ||
-		root.WidthAttr != nil || root.HeightAttr != nil || root.GridColumns != nil || root.GridRows != nil {
+		root.IsHierarchical() || root.Shape.Value != "" && root.Shape.Value != d2target.ShapeRectangle ||
+		root.WidthAttr != nil || root.HeightAttr != nil || root.IsGridDiagram() {
 		return false
 	}
 	rows := len(root.ChildrenArray[0].ChildrenArray)
@@ -111,10 +111,10 @@ func supportsHandoffs(source *d2graph.Graph) bool {
 // compatible with the two forward ranks. Child scopes retain their constraints.
 func supportsGroupedHandoffs(source *d2graph.Graph) bool {
 	r := source.Root
-	if len(r.ChildrenArray) != 2 || r.Direction.Value != "" && r.Direction.Value != "right" && r.Direction.Value != "left" ||
-		r.Shape.Value == d2target.ShapeHierarchy && r.Direction.Value == "" ||
+	if r.IsOrthogonal() || len(r.ChildrenArray) != 2 || r.Direction.Value != "" && r.Direction.Value != "right" && r.Direction.Value != "left" ||
+		r.IsHierarchical() && r.Direction.Value == "" ||
 		r.Shape.Value != "" && r.Shape.Value != d2target.ShapeRectangle && r.Shape.Value != d2target.ShapeHierarchy ||
-		r.WidthAttr != nil || r.HeightAttr != nil || r.GridRows != nil || r.GridColumns != nil || len(source.Objects) > hierarchy.MaxGroupedHandoffItems || len(source.Edges) > hierarchy.MaxGroupedHandoffItems {
+		r.WidthAttr != nil || r.HeightAttr != nil || r.IsGridDiagram() || len(source.Objects) > hierarchy.MaxGroupedHandoffItems || len(source.Edges) > hierarchy.MaxGroupedHandoffItems {
 		return false
 	}
 	grouped := false
@@ -134,9 +134,9 @@ func supportsHandoffShapes(source *d2graph.Graph, captions bool) bool {
 		return false
 	}
 	for _, n := range source.Objects {
-		if n.Shape.Value != "" && n.Shape.Value != d2target.ShapeRectangle ||
+		if n.IsOrthogonal() || n.IsHierarchical() || n.Shape.Value != "" && n.Shape.Value != d2target.ShapeRectangle ||
 			n.Left != nil || n.Top != nil || n.NearKey != nil || n.Attributes.LabelPosition != nil ||
-			n.Direction.Value != "" || n.GridColumns != nil || n.GridRows != nil ||
+			n.Direction.Value != "" || n.IsGridDiagram() ||
 			n.Language != "" || defaultNumber(n.Style.Opacity, 1) != nil || n.ZIndex != 0 {
 			return false
 		}
