@@ -353,14 +353,6 @@ func tweenRouteCornerRadius(edge *d2target.Connection, route []*geo.Point, now t
 	return max(0, available/2)
 }
 
-// tweenRouteNeedsMotionCorners reports whether either terminal leg is shorter
-// than its corner radius plus endpoint stroke/arrowhead inset.
 func tweenRouteNeedsMotionCorners(edge *d2target.Connection, route []*geo.Point, now tweenRouteShapePair) bool {
-	if edge.IsCurve || len(route) < 3 {
-		return false
-	}
-	insets := edge.EndpointInsets(now.src.StrokeWidth, now.dst.StrokeWidth)
-	last := len(route) - 1
-	return route[0].VectorTo(route[1]).Length() < edge.BorderRadius+insets[0] ||
-		route[last].VectorTo(route[last-1]).Length() < edge.BorderRadius+insets[1]
+	return edge.NeedsMotionCorners(route, now.src.StrokeWidth, now.dst.StrokeWidth)
 }
