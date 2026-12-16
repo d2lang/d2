@@ -242,6 +242,65 @@ B `+op+` A: refresh`, nil)
 	}
 }
 
+func TestCycleParallelEndpointLabels(t *testing.T) {
+	for _, src := range []string{
+		`layout: cycle {center: API}
+API -> DB: {target-arrowhead: insert}
+API -> DB: {target-arrowhead: update}`,
+		`layout: cycle
+West -> Central -> East -> West
+West <- Central <- East <- West
+(* -> *)[*].target-arrowhead: replica`,
+		`layout: cycle
+A -> B -> C -> D -> E -> F -> A
+A <- B <- C <- D <- E <- F <- A
+(* -> *)[*].target-arrowhead: replica`,
+		`layout: cycle {center: Bus}
+A; B; C; D; E; F
+A -> B -> C -> D -> E -> F -> A
+Bus -> *
+Bus <- *
+(* -> *)[*]: copy {source-arrowhead: from; target-arrowhead: to}`,
+	} {
+		d, _ := compileContinuity(t, src, nil)
+		var boxes []*geo.Box
+		for _, c := range d.Connections {
+			if c.DstLabel == nil {
+				t.Fatalf("%s: missing endpoint label", c.ID)
+			}
+			for i, text := range [2]*d2target.Text{c.SrcLabel, c.DstLabel} {
+				if text == nil {
+					continue
+				}
+				pos := c.GetArrowheadLabelPosition(i == 1)
+				box := geo.NewBox(pos, float64(text.LabelWidth), float64(text.LabelHeight))
+				for _, other := range boxes {
+					if box.Overlaps(*other) {
+						t.Fatalf("%s: endpoint labels overlap at %v and %v", c.ID, pos, other.TopLeft)
+					}
+				}
+				boxes = append(boxes, box)
+			}
+		}
+	}
+}
+
+func TestCycleEndpointLabelReuse(t *testing.T) {
+	const src = `layout: cycle {center: API}
+API -> DB: {target-arrowhead: insert}
+API -> DB: {target-arrowhead: update}
+DB.style.fill: blue
+scenarios: {
+  highlight: {DB.style.fill: green}
+}`
+	d, calls := compilePortReplay(t, src, "tala", true)
+	fresh, all := compilePortReplay(t, src, "tala", false)
+	assertExactDiagramAndSVG(t, d, fresh)
+	if calls >= all {
+		t.Errorf("paint-only change did not reuse layout: %d/%d", calls, all)
+	}
+}
+
 func TestCycleHubAndBranch(t *testing.T) {
 	const src = `edge: {
   layout: cycle {center: Origin}
@@ -268,6 +327,48 @@ Deploy -> edge.Origin.release
 	tap := continuityWire(t, d, host.ID, "Audit")
 	verifyBranchContact(t, d, host.ID, tap.Route[0], 0, .1)
 	checkBranchSVG(t, d, 1)
+}
+
+func TestCycleBranchContacts(t *testing.T) {
+	const ring = `direction: right
+X: {layout: cycle; A -> B -> C -> D -> E -> F -> A}
+`
+	t.Run("bridge", func(t *testing.T) {
+		d, _ := compileContinuity(t, ring+`Y: {layout: cycle; A -> B -> C -> D -> E -> F -> A}
+(X.B -> X.C)[0] -> (Y.E -> Y.F)[0]: sync`, nil)
+		a := continuityWire(t, d, "X.B", "X.C")
+		b := continuityWire(t, d, "Y.E", "Y.F")
+		bridge := continuityWire(t, d, a.ID, b.ID)
+		if len(bridge.Route) != 2 || bridge.Route[0].Y != bridge.Route[1].Y {
+			t.Fatalf("expected a straight bridge between arcs, got %s", geo.Points(bridge.Route).ToString())
+		}
+		verifyBranchContact(t, d, a.ID, bridge.Route[0], 0, .1)
+		verifyBranchContact(t, d, b.ID, bridge.Route[1], 1, 10)
+	})
+	t.Run("row", func(t *testing.T) {
+		d, _ := compileContinuity(t, ring+`Audit: {shape: sql-table; id: int; actor: text}
+(X.B -> X.C)[0] -> Audit.actor: sync`, nil)
+		a := continuityWire(t, d, "X.B", "X.C")
+		tap := continuityWire(t, d, a.ID, "Audit")
+		table := shapeByID(t, d, "Audit")
+		y := float64(table.Pos.Y) + float64(table.Height)*2.5/3
+		if len(tap.Route) != 2 || tap.Route[0].Y != tap.Route[1].Y || math.Abs(tap.Route[1].Y-y) > .5 {
+			t.Fatalf("expected a straight tap to the actor row at y=%g, got %s", y, geo.Points(tap.Route).ToString())
+		}
+		verifyBranchContact(t, d, a.ID, tap.Route[0], 0, .1)
+	})
+	t.Run("occupied face", func(t *testing.T) {
+		d, _ := compileContinuity(t, ring+`Audit.trace: "" {shape: port {side: left; marker: square}}
+(X.B -> X.C)[0] -> Audit: sync`, nil)
+		a := continuityWire(t, d, "X.B", "X.C")
+		tap := continuityWire(t, d, a.ID, "Audit")
+		pin := portOnSide(t, d, "Audit", "trace", "left")
+		center := cycleCenter(pin)
+		end := tap.Route[len(tap.Route)-1]
+		if math.Hypot(end.X-center.X, end.Y-center.Y) < float64(pin.Width)/2+tap.StrokeWidth {
+			t.Fatalf("branch to Audit incorrectly terminates at its trace port: %v", end)
+		}
+	})
 }
 
 func TestCycleReuse(t *testing.T) {
@@ -454,6 +555,35 @@ func TestCycleSharedDestinations(t *testing.T) {
 		name, src, dst string
 		want           int
 	}{
+		{"pinned ring", `direction: right
+ring: {layout: cycle {start: top}; A -> B -> C -> D -> A}
+Orders -> ring.A
+Reports -> ring.A`, "ring.A", 3},
+		{"shared entry", `direction: right
+ring: {layout: cycle; A -> B -> C -> D -> A}
+Orders -> ring.A
+Reports -> ring.A
+Worker -> ring.A`, "ring.A", 4},
+		{"crowded diamond", `ring: {layout: cycle {start: right}; A -> B -> C -> D -> A; A.shape: diamond}
+Client0 -> ring.A
+Client1 -> ring.A
+Client2 -> ring.A
+Client3 -> ring.A
+Client4 -> ring.A
+Client5 -> ring.A
+Client6 -> ring.A
+Client7 -> ring.A`, "ring.A", 9},
+		{"tapered face", `direction: down
+ring: {layout: cycle {start: right}; A -> B -> C -> D -> A; A.shape: diamond}
+Client0 -> ring.A
+Client1 -> ring.A
+Client2 -> ring.A
+Client3 -> ring.A
+Client4 -> ring.A`, "ring.A", 6},
+		{"thick callers", `ring: {layout: cycle; A -> B -> C -> D -> A}
+Orders -> ring.A: {style.stroke-width: 5}
+Reports -> ring.A: {style.stroke-width: 5}
+Worker -> ring.A: {style.stroke-width: 5}`, "ring.A", 4},
 		{"nested callers", `ring: {layout: cycle {center: H}; A; B; C; D; H -> *; A -> B -> C -> D -> A}
 ring -> store
 ring.H -> store
@@ -513,6 +643,19 @@ func TestCycleFixedHubDensity(t *testing.T) {
 			}
 		}
 		shoulders = append(shoulders, pt)
+	}
+}
+
+func TestCycleEntryAvoidsPort(t *testing.T) {
+	d, _ := compileContinuity(t, `ring: {layout: cycle; A -> B -> C -> D -> A}
+ring.A.rx: "" {shape: port {side: top; marker: square}}
+Client -> ring.A`, nil)
+	pin := portOnSide(t, d, "ring.A", "rx", "top")
+	c := continuityWire(t, d, "Client", "ring.A")
+	end := c.Route[len(c.Route)-1]
+	_, width := c.DstArrow.Dimensions(c.StrokeWidth)
+	if math.Abs(end.X-cycleCenter(pin).X) < (float64(pin.Width)+width)/2 {
+		t.Fatalf("ordinary caller lands on top of rx at %v", end)
 	}
 }
 

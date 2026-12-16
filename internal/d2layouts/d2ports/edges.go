@@ -125,7 +125,6 @@ func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*g
 		}
 		return pt, side
 	}
-	// Match the renderer's header row and one row per SQL column.
 	if !lateral(side) {
 		side = "left"
 		if peer.Center().X > o.Center().X {
@@ -133,8 +132,13 @@ func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*g
 		}
 	}
 	pt := boundary(o.Box, side)
-	pt.Y = o.TopLeft.Y + o.Height*(float64(*column)+1.5)/float64(1+len(o.SQLTable.Columns))
+	pt.Y = sqlRowY(o, *column)
 	return pt, side
+}
+
+// Match the renderer's header row and one row per SQL column.
+func sqlRowY(o *d2graph.Object, column int) float64 {
+	return o.TopLeft.Y + o.Height*(float64(column)+1.5)/float64(1+len(o.SQLTable.Columns))
 }
 
 func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) error {
@@ -229,7 +233,12 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 					if lateral(side) {
 						span = o.Height
 					}
-					step := min(18.0, max(10.0, (span-16)/float64(len(fg.edges))))
+					count := len(fg.edges)
+					if cycles && count > 2 {
+						// N contacts need N-1 intervals across the usable face.
+						count--
+					}
+					step := min(18.0, max(10.0, (span-16)/float64(count)))
 					return (float64(i) - float64(len(fg.edges)-1)/2) * step
 				}
 			}
@@ -326,10 +335,10 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 		if cycles {
 			a, b := e.Arrowheads()
 			if e.SrcTableColumnIndex == nil {
-				p.clearCycleContact(e.Src, e.Dst, start, from, a, e.StrokeWidth(), routed)
+				from = p.clearCycleContact(e.Src, e.Dst, start, from, a, e.StrokeWidth(), routed)
 			}
 			if e.DstTableColumnIndex == nil {
-				p.clearCycleContact(e.Dst, e.Src, end, to, b, e.StrokeWidth(), routed)
+				to = p.clearCycleContact(e.Dst, e.Src, end, to, b, e.StrokeWidth(), routed)
 			}
 		}
 		// Exported markers use integer coordinates. Absorb their rounding

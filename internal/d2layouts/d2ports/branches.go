@@ -210,7 +210,11 @@ func (end *branchEnd) center() geo.Point {
 	if end.wire != nil {
 		return end.wire.path.PointAt(end.wire.path.Length() / 2)
 	}
-	return *end.node.Center()
+	pt := *end.node.Center()
+	if end.column != nil && end.node.SQLTable != nil {
+		pt.Y = sqlRowY(end.node, *end.column)
+	}
+	return pt
 }
 
 // project returns the nearest location along the painted path. A projection
@@ -283,15 +287,18 @@ func (end *branchEnd) distances(peer *branchEnd, guide *geo.Point) []float64 {
 		}
 		return nil
 	}
-	distances := []float64{end.preferred, w.project(peer.center()), length / 2}
+	anchor := peer.center()
+	distances := []float64{end.preferred, w.project(anchor), length / 2}
 	if peer.wire != nil {
 		// On partially overlapping runs the two midpoints may both
 		// project outside the opposite wire. Include matching coordinates
 		// near both ends of their overlap to admit a straight bridge.
 		other := peer.wire
 		distances = append(distances, w.project(other.path.PointAt(peer.preferred)),
-			w.approach(peer.center()), w.project(other.path.PointAt(other.approach(end.center()))))
-	} else if d := w.alignedProjection(peer.center()); d > 0 {
+			w.approach(anchor), w.project(other.path.PointAt(other.approach(end.center()))))
+	}
+	// For a bridge, either curved host can provide the aligned tap.
+	if d := w.alignedProjection(anchor); d > 0 {
 		distances = append(distances, d)
 	}
 	// Bound the number of pairs considered even on very long routes.
@@ -326,6 +333,16 @@ func (board *branchBoard) sites(p *plan, end, peer *branchEnd, guide *geo.Point)
 			// Prefer an unused face to doubling back along its shaft.
 			if end.node.Port == nil {
 				site.cost = board.proximity(nil, pt)
+				// On a short face the socket bank can leave no room for
+				// a separate attachment. Prefer another face of the owner.
+				if h := p.owners[end.node]; h != nil {
+					for _, pin := range h.sides[side] {
+						if pin.node.Contains(pt) {
+							site.cost += 1e5
+							break
+						}
+					}
+				}
 			}
 			choices = append(choices, site)
 		}
