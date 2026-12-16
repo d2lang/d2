@@ -303,29 +303,48 @@ func (gd *gridDiagram) fitRoutes(edges []*d2graph.Edge) {
 	}
 }
 
-// routeBounds includes the rendered captions and icon as well as the path.
+// routeBounds includes captions, icons and markers as well as the path.
 func routeBounds(e *d2graph.Edge) (left, top, right, bottom float64) {
 	left, top, right, bottom = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for _, p := range e.Route {
 		left, top = min(left, p.X), min(top, p.Y)
 		right, bottom = max(right, p.X), max(bottom, p.Y)
 	}
-	// The outside bends of a loop can be flush against another
-	// cell, even if both endpoints have plenty of clearance.
-	radius := 0.0
-	if e.Src == e.Dst {
-		radius = e.StrokeWidth() / 2
-		left, top, right, bottom = left-radius, top-radius, right+radius, bottom+radius
-	}
-	if len(e.Route) < 2 || (e.Label.Value == "" && !e.HasIcon() && e.SrcArrowhead == nil && e.DstArrowhead == nil) {
+	if len(e.Route) < 2 {
 		return
 	}
-	// Use the renderer's positions for all decorations. Arrowhead labels
-	// depend on the shape and size of the arrow as well as the route.
-	c := d2exporter.ToConnection(e, nil)
-	if c.IconAnimation != nil {
-		extra := max(0, float64(c.IconSize())/2-radius)
-		left, top, right, bottom = left-extra, top-extra, right+extra, bottom+extra
+	// A loop or a turn around touching cells can sit on the panel
+	// boundary. Reserve the stroke or a moving icon, whichever is wider.
+	radius := 0.0
+	if e.Src == e.Dst || len(e.Route) > 2 {
+		radius = e.StrokeWidth() / 2
+	}
+	decorated := e.Label.Value != "" || e.HasIcon() || e.SrcArrowhead != nil || e.DstArrowhead != nil
+	var c d2target.Connection
+	if decorated {
+		c = d2exporter.ToConnection(e, nil)
+		if c.IconAnimation != nil {
+			radius = max(radius, float64(c.IconSize())/2)
+		}
+	}
+	left, top, right, bottom = left-radius, top-radius, right+radius, bottom+radius
+	// A marker can be the outermost part of a short or heavy
+	// connection. Include it when placing a nested grid or a loop.
+	if e.SrcArrow || e.DstArrow {
+		src, dst := e.Arrowheads()
+		stroke := e.StrokeWidth()
+		extend := func(head d2target.Arrowhead, a, b *geo.Point, width float64) {
+			if lo, hi, ok := head.MarkerBounds(a, b, stroke, width); ok {
+				left, top = min(left, lo.X), min(top, lo.Y)
+				right, bottom = max(right, hi.X), max(bottom, hi.Y)
+			}
+		}
+		last := len(e.Route) - 1
+		extend(src, e.Route[1], e.Route[0], e.Src.StrokeWidth())
+		extend(dst, e.Route[last-1], e.Route[last], e.Dst.StrokeWidth())
+	}
+	if !decorated {
+		return
 	}
 	include := func(p *geo.Point, w, h int) {
 		if p != nil {

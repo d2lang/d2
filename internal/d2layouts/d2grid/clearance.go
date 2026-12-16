@@ -5,6 +5,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strconv"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
@@ -225,6 +226,37 @@ func minimumTurnGap(e *d2graph.Edge) float64 {
 	left, right, shaft := wireDimensions(e)
 	a, b := e.EndpointStrokeWidths()
 	return math.Ceil(2 * (max(left+a/2, right+b/2) + shaft))
+}
+
+// A link around two touching cells uses the outside gutter. Its
+// terminal runs must clear the corners, and the two markers must fit
+// between the cell centers. Otherwise use a direct gap instead.
+func outsideMarkersFit(a, b *d2graph.Object, e *d2graph.Edge, horizontal bool) bool {
+	left, right, _ := wireDimensions(e)
+	if left == 0 && right == 0 {
+		return true
+	}
+	lw, rw := e.EndpointStrokeWidths()
+	radius := d2target.BaseConnection().BorderRadius
+	if e.Style.BorderRadius != nil {
+		radius, _ = strconv.ParseFloat(e.Style.BorderRadius.Value, 64)
+	}
+	if max(left+lw/2, right+rw/2)+radius > CONTAINER_PADDING {
+		return false
+	}
+	if left == 0 || right == 0 {
+		return true
+	}
+	src, dst := e.Arrowheads()
+	stroke := e.StrokeWidth()
+	_, sh := src.Dimensions(stroke)
+	_, dh := dst.Dimensions(stroke)
+	// The outside ports are at the centers of the two cells.
+	span := a.Height + b.Height
+	if horizontal {
+		span = a.Width + b.Width
+	}
+	return span/2 >= (sh+dh)/2+4
 }
 
 // CrossLinks remembers which panels a connection joins before their
@@ -608,7 +640,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			if e.Label.Value == "" {
 				extent = 0
 			}
-			if gap <= 0 && extent == 0 && group.count < 2 {
+			if gap <= 0 && extent == 0 && group.count < 2 && outsideMarkersFit(a, b, e, horizontal) {
 				u, v := across.slots[a], across.slots[b]
 				if gd.rows == 0 || gd.columns == 0 || u.track == v.track && u.last == v.last && (u.track == 0 || u.last+1 == len(across.extra)) {
 					// A later connection or a tab can open this gap by less
