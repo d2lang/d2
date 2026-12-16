@@ -19,7 +19,7 @@ type edgeLabelObstacles struct {
 // changes as captions are appended. Repair and moving endpoint labels
 // use fresh scans because an earlier box can move in those passes.
 type gridLabelIndex struct {
-	nodes, labels, edges []layoutgraph.RouteBounds
+	nodes, labels, edges labelBins
 }
 
 const labelBlockSize = 32
@@ -33,40 +33,57 @@ func nextLabelBlock(blocks *[]layoutgraph.RouteBounds, i int) *layoutgraph.Route
 
 func newGridLabelIndex(g *layoutgraph.Graph, labels layoutgraph.Nodes, guard *labelPlacementWorkGuard) (*gridLabelIndex, error) {
 	index := &gridLabelIndex{}
-	for i, n := range g.Nodes {
+	for _, n := range g.Nodes {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		nextLabelBlock(&index.nodes, i).IncludeBox(n.Box)
+		index.nodes.addNode(n)
 	}
-	for i, n := range labels {
+	for _, n := range labels {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		nextLabelBlock(&index.labels, i).IncludeBox(n.Box)
+		index.labels.addNode(n)
 	}
-	for i, e := range g.Edges {
+	for _, e := range g.Edges {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		block := nextLabelBlock(&index.edges, i)
+		block := layoutgraph.NewRouteBounds()
 		for _, p := range e.Points {
 			if err := guard.step(); err != nil {
 				return nil, err
 			}
 			block.Include(p)
 		}
+		index.edges.add(block)
 	}
 	return index, nil
 }
 
 // Skip distant blocks, then use the same exact checks in original order.
-func nearBlocks[T any, S ~[]T](items S, blocks []layoutgraph.RouteBounds, box layoutgraph.RouteBounds, filter func(S, func() error) (S, error), guard *labelPlacementWorkGuard) (S, error) {
-	if len(blocks) == 0 {
+func nearBlocks[T any, S ~[]T](items S, idx *labelBins, box layoutgraph.RouteBounds, filter func(S, func() error) (S, error), guard *labelPlacementWorkGuard) (S, error) {
+	// Count the largest possible tile rectangle, including the extra
+	// neighbors and two partially covered tiles. A wide, shallow caption
+	// can still be local. Use blocks for large windows or short lists.
+	columns := (box.Right-box.Left)/labelBinSize + 3
+	rows := (box.Bottom-box.Top)/labelBinSize + 3
+	if len(items) >= 4*labelBlockSize && len(idx.blocks) != 0 && !idx.blocksOnly && binRange(box) && columns*rows <= 128 {
+		ids, err := idx.query(box, guard)
+		if err != nil {
+			return nil, err
+		}
+		near := make(S, 0, len(ids))
+		for _, i := range ids {
+			near = append(near, items[i])
+		}
+		return filter(near, guard.step)
+	}
+	if len(idx.blocks) == 0 {
 		return filter(items, guard.step)
 	}
 	var near S
-	for j, b := range blocks {
+	for j, b := range idx.blocks {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
@@ -112,15 +129,15 @@ func (all edgeLabelObstacles) nearRoute(edge *layoutgraph.Edge, index *gridLabel
 	if index == nil {
 		index = &gridLabelIndex{}
 	}
-	near.nodes, err = nearBlocks(all.nodes, index.nodes, box, box.Nodes, guard)
+	near.nodes, err = nearBlocks(all.nodes, &index.nodes, box, box.Nodes, guard)
 	if err != nil {
 		return box, near, err
 	}
-	near.labels, err = nearBlocks(all.labels, index.labels, box, box.Nodes, guard)
+	near.labels, err = nearBlocks(all.labels, &index.labels, box, box.Nodes, guard)
 	if err != nil {
 		return box, near, err
 	}
-	near.edges, err = nearBlocks(all.edges, index.edges, box, box.Edges, guard)
+	near.edges, err = nearBlocks(all.edges, &index.edges, box, box.Edges, guard)
 	if err != nil {
 		return box, near, err
 	}

@@ -22,7 +22,7 @@ func tryGridPanelRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *
 	}
 	p.cells = make(map[*layoutgraph.Node]layoutgraph.Nodes)
 	for _, n := range g.Nodes {
-		if !p.check(1) || n.Icon != nil || n.Shape == nil || !ordinaryRectangle(n) || n.Width <= 0 || n.Height <= 0 {
+		if !p.check(1) || !plainPanelBox(n) {
 			return false, p.err
 		}
 		p.add(n.Box, n)
@@ -35,7 +35,7 @@ func tryGridPanelRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *
 			}
 		} else {
 			p.cells[n.Container] = append(p.cells[n.Container], n)
-			if n.Label != nil && (n.Label.Position.IsOutside() || n.Label.Position.IsBorder() || n.Label.Width > n.Width || n.Label.Height > n.Height) {
+			if !interiorGridLabel(n) {
 				return false, nil
 			}
 		}
@@ -83,6 +83,15 @@ func tryGridPanelRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *
 		e.Points = paths[i]
 	}
 	return true, nil
+}
+
+func plainPanelBox(n *layoutgraph.Node) bool {
+	return n.Icon == nil && n.Shape != nil && ordinaryRectangle(n) && n.Width > 0 && n.Height > 0
+}
+
+func interiorGridLabel(n *layoutgraph.Node) bool {
+	l := n.Label
+	return l == nil || !l.Position.IsOutside() && !l.Position.IsBorder() && l.Width <= n.Width && l.Height <= n.Height
 }
 
 func panelLink(e *layoutgraph.Edge) bool {

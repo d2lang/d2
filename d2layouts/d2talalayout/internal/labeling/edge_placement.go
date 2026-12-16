@@ -118,7 +118,7 @@ func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obs
 			}
 		}
 		if grid != nil {
-			nextLabelBlock(&grid.labels, len(obstacles)).IncludeBox(best.box.Box)
+			grid.labels.addNode(best.box)
 		}
 		obstacles = append(obstacles, best.box)
 		best.apply(edge)

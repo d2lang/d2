@@ -11,6 +11,20 @@ import (
 
 // Leave margin at the two corners for the marker and rounded border.
 const parallelInset = 12
+const maxParallelGridLinks = 6
+
+// Use the same lane order on either side of the visibility-graph cutoff.
+func gridLane(first, last float64, horizontal bool, i, count int) float64 {
+	if count == 1 {
+		return (first + last) / 2
+	}
+	span := last - first
+	inset := span / (2 * float64(count))
+	if !horizontal && count >= 3 {
+		inset = min(parallelInset, inset)
+	}
+	return first + inset + float64(i)*(span-2*inset)/float64(count-1)
+}
 
 // Route requests and responses as a set. Independently balancing them
 // can put both arrows on the same port or leave both captions trapped
@@ -58,7 +72,7 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 		if n.GridCell && !n.IsContainer() {
 			bounds.IncludeBox(n.Box)
 		}
-		if n.IsContainer() || n.Label != nil && (n.Label.Position.IsOutside() || n.Label.Position.IsBorder() || n.Label.Width > n.Width || n.Label.Height > n.Height) {
+		if n.IsContainer() || !interiorGridLabel(n) {
 			if box, ok := nodeLabelObstacleBox(n); ok {
 				p.add(box, nil)
 			}
@@ -82,7 +96,7 @@ func parallelFace(n *layoutgraph.Node) bool {
 
 func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges) {
 	n := len(edges)
-	if n < 2 || n > 6 || !parallelFace(a) || !parallelFace(b) {
+	if n < 2 || n > maxParallelGridLinks || !parallelFace(a) || !parallelFace(b) {
 		return
 	}
 	dx, dy := panelSeparation(a, b)
@@ -105,16 +119,12 @@ func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges) {
 	if span < fanMarkerPitch*float64(n) {
 		return
 	}
-	var paths [6][]*geo.Point
-	inset := span / (2 * float64(n))
-	if !h && n >= 3 {
-		inset = min(parallelInset, inset)
-	}
+	var paths [maxParallelGridLinks][]*geo.Point
 	for j, e := range edges {
 		if !automaticGridLink(e) || !canDetourGridEdge(e) {
 			return
 		}
-		pos := first + inset + float64(j)*(span-2*inset)/float64(n-1)
+		pos := gridLane(first, last, h, j, n)
 		start, end := panelXY(u, pos, h), panelXY(v, pos, h)
 		if e.From == b {
 			start, end = end, start
