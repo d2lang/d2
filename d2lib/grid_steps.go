@@ -233,7 +233,14 @@ func samplePlannedTransitions(ctx context.Context, root *d2target.Diagram, durat
 				if from != previous {
 					from = nil
 				}
-				if err := stabilizeTweenRoutes(ctx, from, board, &routeBudget, p.tweenPlanned); err != nil {
+				measured := from != nil && p.motion.canUseStrokeFrames(board)
+				if measured {
+					// These samples still share a viewport in raster playback.
+					board.GridMotion = true
+					p.motion = nil
+					p.cost = 0
+				}
+				if err := stabilizeTweenRoutes(ctx, from, board, &routeBudget, p.tweenPlanned || measured); err != nil {
 					return err
 				}
 				if err := stabilizeTweenCaptions(ctx, from, board, p.tweenGraph, &captionBudget); err != nil {
