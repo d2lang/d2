@@ -323,7 +323,7 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 		if pair[0] == r.hub {
 			pair[1].spokeWidth += span
 			if pair[1].spokeLabel != 0 {
-				pair[1].spokeLabel += span/2
+				pair[1].spokeLabel += span / 2
 			}
 		} else {
 			arcSpace = max(arcSpace, span/2+8)
