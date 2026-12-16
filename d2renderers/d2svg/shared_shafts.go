@@ -60,6 +60,20 @@ func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2tar
 	return shafts
 }
 
+// writeSolidShaft paints the portion of an animated crow's foot that the
+// dashes no longer cover. It has no dash and no animation, so a marker
+// attached to it stays solid.
+func writeSolidShaft(writer *objectWriter, c *d2target.Connection, d string, theme *d2themes.Theme, attrs []svg.Attribute) {
+	if d == "" {
+		return
+	}
+	el := connectionPath(c, d, theme)
+	el.ClassName = "connection"
+	el.Style = "stroke-width:" + svg.FormatFloat(c.StrokeWidth) + ";"
+	el.AddAttributes(attrs...)
+	writer.element(el)
+}
+
 func connectionPath(c *d2target.Connection, d string, theme *d2themes.Theme) *svgtheme.ThemableElement {
 	el := svgtheme.NewThemableElement("path", theme)
 	el.D = d

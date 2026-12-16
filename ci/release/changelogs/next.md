@@ -38,6 +38,7 @@ D2 now lets you attach wires to named ports or directly to other connections. Se
 
 #### Bugfixes ⛑️
 
+- **Animated crow's feet.** `style.animated: true` keeps the moving dashes on the shaft. The circle, bar, and claws stay solid, and the animation starts after the arrowhead instead of running through it. [#653](https://github.com/d2lang/d2/issues/653)
 - **Port alignment.** TALA keeps facing ports aligned when a branch can connect directly to an outer wire without crossing the other connections. [#3403](https://github.com/d2lang/d2/pull/3403)
 - The CLI rejects output paths ending in `.d2` regardless of case. Running `d2 --watch first.d2 second.d2` now leaves the second source file untouched. [#774](https://github.com/d2lang/d2/issues/774)
 - **Imports and classes.** Shared imports and repeated class applications have a separate work allowance so they no longer exhaust the default variable substitution budget. This restores diagrams that stopped compiling after v0.9.0. [#3198](https://github.com/d2lang/d2/issues/3198) · [#3281](https://github.com/d2lang/d2/pull/3281)
