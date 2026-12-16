@@ -32,7 +32,8 @@ type OVG struct {
 
 	// Only populated after the parallel route searches have joined. Let
 	// standalone routing check side entries against the final set of links.
-	gridFallback map[*layoutgraph.Edge][]*geo.Point
+	gridFallback  map[*layoutgraph.Edge][]*geo.Point
+	gridShortcuts map[*layoutgraph.Edge][]*geo.Point
 
 	fixedOverlapsMu    sync.Mutex
 	fixedOverlapsCache []fixedOverlapsCacheEntry

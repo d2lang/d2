@@ -92,3 +92,22 @@ func TestGridDetour(t *testing.T) {
 		})
 	}
 }
+
+// Leave the middle region intact but keep a horizontal sync in the gap
+// directly below that row. The nearest visible ports used to send the link
+// around all three regions of the bottom row.
+func TestGridSyncStaysNearItsRow(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("layout: grid {columns: 3; gap: 12}\n")
+	for i := 0; i < 9; i++ {
+		fmt.Fprintf(&src, "P%d: Region {layout: grid {columns: 2; padding: 24; gap: 12}; API; Queue; DB: SQL {shape: cylinder}; Log: Audit}\n", i)
+	}
+	src.WriteString("P3.DB -> P5.DB: sync")
+	d, g := compileSizedGrid(t, src.String())
+	checkGridRoutes(t, g)
+	middle, next := shapeByID(t, d, "P4"), shapeByID(t, d, "P7")
+	c := d.Connections[0]
+	if len(c.Route) != 4 || c.Route[1].Y != c.Route[2].Y || c.Route[1].Y <= float64(middle.Pos.Y+middle.Height) || c.Route[1].Y >= float64(next.Pos.Y) {
+		t.Fatalf("expected two bends in the gap below the middle region, got %v", c.Route)
+	}
+}

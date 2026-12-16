@@ -139,6 +139,7 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 			return err
 		}
 	}
+	var pending []*Route
 	for _, r := range routes {
 		if err := router.work.step(); err != nil {
 			return err
@@ -168,9 +169,20 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 			}
 			r.OVGNodes = path
 			r.FromPort, r.ToPort = *path[1].Point, *path[len(path)-2].Point
+		} else if !r.blind && len(r.OVGNodes) >= 6 && canDetourGridEdge(e) &&
+			e.From.Container != nil && e.To.Container != nil && e.From.Container != e.To.Container &&
+			e.SourceArrowheadLabel == nil && e.TargetArrowheadLabel == nil {
+			pending = append(pending, r)
 		}
 	}
-	return nil
+	return router.findGridShortcuts(pending)
+}
+
+func canDetourGridEdge(e *layoutgraph.Edge) bool {
+	a, b := e.From, e.To
+	return !(a == b || a.IsContainer() || b.IsContainer() || a.Hierarchy != nil || b.Hierarchy != nil ||
+		a.IsTable() || b.IsTable() || a.IsInvisible || b.IsInvisible ||
+		e.IsInvisible || e.IsCurve || e.KeepExplicit || e.HasTableColumn() || e.IsNestedProxy || e.HasNestedAnchor())
 }
 
 // A grid can surround a cell with panels that have no connections of
@@ -179,13 +191,10 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 // a path along the open gaps before resorting to a blind straight line.
 // Keep this local to the failed edge and charge the normal search budget.
 func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, blind bool, blocks []layoutgraph.RouteBounds) ([]*OVGNode, error) {
-	a, b := e.From, e.To
-	if a == b || a.IsContainer() || b.IsContainer() || a.Hierarchy != nil || b.Hierarchy != nil ||
-		a.IsTable() || b.IsTable() || a.IsInvisible || b.IsInvisible ||
-		e.IsInvisible || e.IsCurve || e.KeepExplicit || e.HasTableColumn() || e.IsNestedProxy || e.HasNestedAnchor() {
+	if !canDetourGridEdge(e) {
 		return nil, nil
 	}
-
+	a, b := e.From, e.To
 	var grid detourGrid
 	guard := router.work
 	if !blind {
@@ -207,6 +216,19 @@ func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, b
 				return nil, err
 			}
 		}
+	}
+	return router.searchGridLanes(e, &grid)
+}
+
+func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGrid) ([]*OVGNode, error) {
+	a, b := e.From, e.To
+	guard := router.work
+	grid.walls = grid.walls[:0]
+	grid.xs, grid.ys = grid.xs[:0], grid.ys[:0]
+	if grid.walls == nil {
+		n := len(router.graph.Nodes)
+		grid.walls = make([]detourWall, 0, n)
+		grid.xs, grid.ys = make([]float64, 0, 2*n+4), make([]float64, 0, 2*n+4)
 	}
 	for _, n := range router.graph.Nodes {
 		if err := guard.step(); err != nil {
@@ -299,11 +321,14 @@ type detourWall struct {
 }
 
 type detourGrid struct {
-	cramped bool
-	xs, ys  []float64
-	walls   []detourWall
+	shortcut bool // A shorter route must stay outside unrelated panels.
+	cramped  bool
+	xs, ys   []float64
+	walls    []detourWall
 	// Cost per unit distance for the step to the right and down.
 	steps [][2]float64
+	seen  []detourVisit
+	queue searchPriorityQueue
 }
 
 func (g *detourGrid) add(n *layoutgraph.Node, box geo.Box) {
@@ -320,12 +345,16 @@ func (g *detourGrid) add(n *layoutgraph.Node, box geo.Box) {
 func detourLanes(sides []float64, from, to float64) []float64 {
 	xsort.Ordered(sides)
 	const pad = layoutgraph.MinPortClearance
-	lanes := []float64{from, to, sides[0] - pad, sides[len(sides)-1] + pad}
+	lo, hi := sides[0]-pad, sides[len(sides)-1]+pad
+	// At most one midpoint per adjacent pair. Reuse the prefix that
+	// has already been consumed, including for the next link.
+	lanes := sides[:0]
 	for i := 1; i < len(sides); i++ {
 		if sides[i]-sides[i-1] > 2*detourClearance {
 			lanes = append(lanes, (sides[i]+sides[i-1])/2)
 		}
 	}
+	lanes = append(lanes, from, to, lo, hi)
 	xsort.Ordered(lanes)
 	return slices.Compact(lanes)
 }
@@ -362,7 +391,13 @@ func (g *detourGrid) mark(e *layoutgraph.Edge, guard *routeSearchWorkGuard) erro
 		captionX, captionY = l.Width/2+float64(l.PadX), l.Height/2+float64(l.PadY)
 	}
 	w := len(g.xs)
-	g.steps = make([][2]float64, w*len(g.ys))
+	count := w * len(g.ys)
+	if cap(g.steps) < count {
+		g.steps = make([][2]float64, count)
+	} else {
+		g.steps = g.steps[:count]
+		clear(g.steps)
+	}
 	for _, wall := range g.walls {
 		// Four binary searches in arrays shorter than 4096.
 		if err := guard.add(4 * 12); err != nil {
@@ -372,7 +407,7 @@ func (g *detourGrid) mark(e *layoutgraph.Edge, guard *routeSearchWorkGuard) erro
 		if n != nil && (n == e.From.Container || n == e.To.Container) {
 			continue
 		}
-		frame := n.IsContainer()
+		frame := n.IsContainer() && !g.shortcut
 		dx, dy := float64(near), float64(near)
 		cx, cy := captionX, captionY
 		if frame || g.cramped {
@@ -461,7 +496,7 @@ func (g *detourGrid) protectMarker(e *layoutgraph.Edge, n *layoutgraph.Node, cen
 			if err := guard.step(); err != nil {
 				return err
 			}
-			if wall.owner == n || wall.owner.IsContainer() {
+			if wall.owner == n || wall.owner.IsContainer() && (!g.shortcut || wall.owner == e.From.Container || wall.owner == e.To.Container) {
 				continue
 			}
 			left, right, top, bottom := wall.Left, wall.Right, wall.Top, wall.Bottom
@@ -503,8 +538,17 @@ func (g *detourGrid) search(e *layoutgraph.Edge, from, to *OVGNode, turn float64
 	// Even a lap around the layout through other frames is better than a
 	// turn through a marker. Still allow one if all exits are short.
 	penalty := 2*detourFrameCost*(g.xs[w-1]-g.xs[0]+g.ys[len(g.ys)-1]-g.ys[0]) + 8*turn
-	seen := make([]detourVisit, 2*len(g.steps))
-	var q searchPriorityQueue
+	count := 2 * len(g.steps)
+	if cap(g.seen) < count {
+		g.seen = make([]detourVisit, count)
+	} else {
+		g.seen = g.seen[:count]
+		clear(g.seen)
+	}
+	seen := g.seen
+	q := &g.queue
+	q.reset()
+	q.ensureCap(len(g.steps))
 	if _, err := q.push(0, int32(2*start), true, guard); err != nil {
 		return nil, err
 	}
