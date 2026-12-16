@@ -463,3 +463,86 @@ g -> b`},
 		})
 	}
 }
+
+// Class and marker styling should not turn two lanes into one.
+// Exercise both direct routing and a grid with an unrelated turn.
+func TestGridStyledLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name, src string
+		lanes     int
+	}{
+		{"border", `layout: grid {columns: 2; gap: 0}
+a: Edge {style.stroke-width: 15}
+b: API {style.stroke-width: 1.5}
+a <- b: ID {style.stroke-width: 1; source-arrowhead.shape: triangle}`, 1},
+		{"payment", `layout: grid {columns: 2; gap: 16}
+shop: Checkout {style.stroke-width: 3}
+gateway: Payments {style.stroke-width: 3}
+shop -> gateway: authorize {style.stroke-width: 3; target-arrowhead.shape: diamond}
+gateway -> shop: approved {style.stroke-width: 4; target-arrowhead.shape: triangle}
+shop -> gateway: capture {style.stroke-width: 2; target-arrowhead.shape: box}
+gateway -> shop: receipt {style.stroke-width: 3; target-arrowhead.shape: circle}`, 4},
+		{"class", `classes.exchange: {style.stroke-dash: 3}
+layout: grid {columns: 2; gap: 12}
+a: Edge
+b: API
+a <-> b: events {class: exchange; style.stroke-width: 4; source-arrowhead.shape: diamond; target-arrowhead.shape: circle}
+b <-> a: traces {class: exchange; style.stroke-width: 4; source-arrowhead.shape: diamond; target-arrowhead.shape: circle}`, 2},
+		{"unrelated", `layout: grid {columns: 2; gap: 24}
+a: Edge
+b: API
+c; d; e; f
+a <-> b: events {style.stroke-width: 5; source-arrowhead.shape: diamond; target-arrowhead.shape: circle}
+b <-> a: traces {style.stroke-width: 5; source-arrowhead.shape: diamond; target-arrowhead.shape: circle}
+c -> f: write audit log`, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _ := compileSizedGrid(t, tc.src)
+			checkStyledLanes(t, d, tc.lanes)
+		})
+	}
+}
+
+func checkStyledLanes(t *testing.T, d *d2target.Diagram, n int) {
+	t.Helper()
+	if len(d.Connections) < n {
+		t.Fatalf("missing links: %d of %d", len(d.Connections), n)
+	}
+	shapes := gridEdgeShapeMap(d.Shapes)
+	var last, radius float64
+	for i, c := range d.Connections[:n] {
+		if len(c.Route) != 2 || c.Route[0].Y != c.Route[1].Y {
+			t.Fatalf("%s did not stay on its own horizontal lane: %v", c.ID, c.Route)
+		}
+		r := c.StrokeWidth / 2
+		p := c.GetLabelTopLeft()
+		x, _, w, _ := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+		for j, head := range []d2target.Arrowhead{c.SrcArrow, c.DstArrow} {
+			size, h := head.Dimensions(c.StrokeWidth)
+			if size == 0 {
+				continue
+			}
+			if head == d2target.DiamondArrowhead {
+				size += .9 * c.StrokeWidth
+			}
+			r = max(r, h/2)
+			at := c.Route[j].X
+			id := c.Src
+			if j == 1 {
+				id = c.Dst
+			}
+			size += shapes[id].StrokeWidth / 2
+			if at < c.Route[1-j].X && at+size > x || at > c.Route[1-j].X && at-size < x+w {
+				t.Fatalf("%q covers its %s marker at %v (reach %v, label %v..%v)", c.Label, id, at, size, x, x+w)
+			}
+		}
+		y := c.Route[0].Y
+		if i > 0 && math.Abs(y-last) < radius+r {
+			t.Fatalf("%q shares a port or marker with the preceding link at y=%v..%v", c.Label, last, y)
+		}
+		if i > 0 && y < last {
+			t.Fatalf("%q changed the declaration order of the lanes", c.Label)
+		}
+		last, radius = y, r
+	}
+}

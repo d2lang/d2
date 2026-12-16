@@ -14,14 +14,14 @@ const parallelInset = 12
 const maxParallelGridLinks = 6
 
 // Use the same lane order on either side of the visibility-graph cutoff.
-func gridLane(first, last float64, horizontal bool, i, count int) float64 {
+func gridLane(first, last float64, horizontal bool, i, count int, pitch float64) float64 {
 	if count == 1 {
 		return (first + last) / 2
 	}
 	span := last - first
 	inset := span / (2 * float64(count))
 	if !horizontal && count >= 3 {
-		inset = min(parallelInset, inset)
+		inset = min(max(parallelInset, pitch/2), inset)
 	}
 	return first + inset + float64(i)*(span-2*inset)/float64(count-1)
 }
@@ -108,7 +108,15 @@ func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges) {
 	lo, hi := corridorSideRange(a, !h)
 	l, r := corridorSideRange(b, !h)
 	lo, hi = max(lo, l), min(hi, r)
-	if hi-lo < fanMarkerPitch*float64(n) {
+	pitch := fanMarkerPitch
+	for _, e := range edges {
+		if !straightGridLink(e) {
+			return
+		}
+		_, _, minPitch := e.GridLinkSize()
+		pitch = max(pitch, minPitch)
+	}
+	if hi-lo < pitch*float64(n) {
 		return
 	}
 
@@ -117,17 +125,14 @@ func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges) {
 	turns, first, last := p.gridApproaches(edges[0], h, u, v, lo, hi)
 	first, last = gridLinkRange(edges, h, lo, hi, first, last)
 	span := last - first
-	if span < fanMarkerPitch*float64(n) {
+	if span < pitch*float64(n) {
 		return
 	}
 	var paths [maxParallelGridLinks][]*geo.Point
 	for j, e := range edges {
-		if !automaticGridLink(e) || !canDetourGridEdge(e) {
-			return
-		}
-		pos := gridLane(first, last, h, j, n)
+		pos := gridLane(first, last, h, j, n, pitch)
 		// Give the outside text room to face an incoming turn.
-		if !h && n == 2 && e.Label != nil {
+		if !h && n == 2 && e.Label != nil && pitch == fanMarkerPitch {
 			pad := e.Label.Width/2 + label.PADDING
 			if span >= 3*pad {
 				if j == 0 && first > lo {
@@ -143,7 +148,7 @@ func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges) {
 			start, end = end, start
 		}
 		paths[j] = []*geo.Point{start, end}
-		if !gridEndsFit(e, paths[j]) || !p.clear(e, paths[j]) {
+		if !gridEndsFit(e, paths[j]) || !p.clearLanes(e, paths[j], pitch) {
 			return
 		}
 	}
@@ -157,7 +162,7 @@ func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges) {
 	}
 	for j, e := range edges {
 		e.Points = paths[j]
-		p.add(panelStrip(paths[j][0], paths[j][1]), nil)
+		p.add(gridStrip(paths[j][0], paths[j][1], pitch), nil)
 	}
 }
 

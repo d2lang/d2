@@ -64,7 +64,7 @@ func newGridLabelIndex(g *layoutgraph.Graph, labels layoutgraph.Nodes, guard *la
 		for _, head := range [...]layoutgraph.Arrowhead{e.SourceArrowhead, e.TargetArrowhead} {
 			length, height := e.MarkerSize(head)
 			if length > 0 {
-				index.markerReach = max(index.markerReach, length+1+height/2)
+				index.markerReach = max(index.markerReach, length+max(1, e.From.GridBorder, e.To.GridBorder)+height/2)
 			}
 		}
 	}
@@ -182,11 +182,11 @@ func (obs *edgeLabelObstacles) excludeOwner(edge *layoutgraph.Edge, guard *label
 		}
 		if grid && e != nil && !e.IsInvisible && len(e.Points) > 1 {
 			if e.HasSourceArrow() {
-				obs.markers = append(obs.markers, e.MarkerBounds(e.SourceArrowhead, e.Points[0], e.Points[1]))
+				obs.markers = append(obs.markers, e.MarkerBounds(e.From, e.SourceArrowhead, e.Points[0], e.Points[1]))
 			}
 			if e.HasTargetArrow() {
 				last := len(e.Points) - 1
-				obs.markers = append(obs.markers, e.MarkerBounds(e.TargetArrowhead, e.Points[last], e.Points[last-1]))
+				obs.markers = append(obs.markers, e.MarkerBounds(e.To, e.TargetArrowhead, e.Points[last], e.Points[last-1]))
 			}
 		}
 		if e != edge {
@@ -202,7 +202,7 @@ func (obs *edgeLabelObstacles) excludeOwner(edge *layoutgraph.Edge, guard *label
 // Score these hints against the same obstacles as every other position.
 func parallelCaption(e *layoutgraph.Edge, guard *labelPlacementWorkGuard) (label.Position, float64, error) {
 	if !e.From.GridCell || !e.To.GridCell || e.From.Container != e.To.Container || e.From == e.To ||
-		e.HasTableColumn() || e.KeepExplicit || e.Label.StaticIcon.Left != 0 ||
+		e.HasTableColumn() || e.KeepExplicit && !e.GridStyleOnly || e.Label.StaticIcon.Left != 0 ||
 		(len(e.Points) != 2 && len(e.Points) != 4) || e.LabelPercentage != 0 || e.Label.PositionFixed() || len(e.From.Edges) < 2 || len(e.To.Edges) < 2 {
 		return label.Unset, 0, nil
 	}

@@ -42,7 +42,7 @@ func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgr
 	if e.HasSourceArrow() && shallowGridArrow(e, e.SourceArrowhead, e.From, a, b) || e.HasTargetArrow() && shallowGridArrow(e, e.TargetArrowhead, e.To, c, d) {
 		return false, nil
 	}
-	src, dst := e.MarkerBounds(e.SourceArrowhead, a, b), e.MarkerBounds(e.TargetArrowhead, c, d)
+	src, dst := e.MarkerBounds(e.From, e.SourceArrowhead, a, b), e.MarkerBounds(e.To, e.TargetArrowhead, c, d)
 	for i := 0; i < len(nodes); i++ {
 		if err := guard.step(); err != nil {
 			return false, err
@@ -99,10 +99,10 @@ func tightGridEnd(e *layoutgraph.Edge, head layoutgraph.Arrowhead, n *layoutgrap
 	for j := i + step; j > 1 && j < len(nodes)-2; j += step {
 		a, b := nodes[j], nodes[j+step]
 		if port.Y == next.Y {
-			if a.X == b.X && math.Abs(a.X-port.X) < length+1 && min(a.Y, b.Y) <= port.Y && port.Y <= max(a.Y, b.Y) {
+			if a.X == b.X && math.Abs(a.X-port.X) < length+max(1, n.GridBorder) && min(a.Y, b.Y) <= port.Y && port.Y <= max(a.Y, b.Y) {
 				return true
 			}
-		} else if a.Y == b.Y && math.Abs(a.Y-port.Y) < length+1 && min(a.X, b.X) <= port.X && port.X <= max(a.X, b.X) {
+		} else if a.Y == b.Y && math.Abs(a.Y-port.Y) < length+max(1, n.GridBorder) && min(a.X, b.X) <= port.X && port.X <= max(a.X, b.X) {
 			return true
 		}
 	}
@@ -112,12 +112,11 @@ func tightGridEnd(e *layoutgraph.Edge, head layoutgraph.Arrowhead, n *layoutgrap
 // The candidate is orthogonal. Keep the turn beyond the tip and
 // the body of each marker, including custom arrowhead styles.
 func gridEndsFit(e *layoutgraph.Edge, points []*geo.Point) bool {
-	source, _ := e.MarkerSize(e.SourceArrowhead)
-	target, _ := e.MarkerSize(e.TargetArrowhead)
+	source, target, _ := e.GridLinkSize()
 	if len(points) == 2 {
-		return shortcutLength(points) >= source+target+2
+		return shortcutLength(points) >= source+target
 	}
-	return shortcutLength(points[:2]) >= source+1 && shortcutLength(points[len(points)-2:]) >= target+1
+	return shortcutLength(points[:2]) >= source && shortcutLength(points[len(points)-2:]) >= target
 }
 
 func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Route, selected map[*layoutgraph.Edge]struct{}) error {
@@ -515,7 +514,7 @@ func (g *detourGrid) protectMarker(e *layoutgraph.Edge, n *layoutgraph.Node, cen
 			continue
 		}
 		a, b := center.X, center.Y
-		face, extent := n.Width/2, length+1
+		face, extent := n.Width/2, length+max(1, n.GridBorder)
 		if dir >= 2 {
 			a, b = b, a
 			face = n.Height / 2
@@ -656,9 +655,9 @@ func shortGridApproach(p geo.Point, center *OVGNode, n *layoutgraph.Node, horizo
 		return false
 	}
 	if horizontal {
-		return p.Y == center.Y && math.Abs(p.X-center.X) < n.Width/2+length+1
+		return p.Y == center.Y && math.Abs(p.X-center.X) < n.Width/2+length+max(1, n.GridBorder)
 	}
-	return p.X == center.X && math.Abs(p.Y-center.Y) < n.Height/2+length+1
+	return p.X == center.X && math.Abs(p.Y-center.Y) < n.Height/2+length+max(1, n.GridBorder)
 }
 
 func detourPort(n *layoutgraph.Node, center, turn *OVGNode) *OVGNode {

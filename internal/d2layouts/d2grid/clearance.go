@@ -209,12 +209,11 @@ func minimumLinkGap(e *d2graph.Edge, caption int, centered bool) float64 {
 		if centered {
 			// A centered label also needs a visible shaft beyond the marker.
 			space += 2 * max(left, right)
-		} else {
-			// An outside caption clears the shaft but its background
-			// can still hide a wing. Include the wider end and round out.
-			reach := math.Ceil(max(left+a/2, right+b/2))
-			space = max(space, float64(caption)+2*(label.PADDING+reach+1))
 		}
+		// Even an outside caption can cover a wing. Account for
+		// the cell stroke on the same side as each marker.
+		reach := math.Ceil(max(left+a/2, right+b/2))
+		space = max(space, float64(caption)+2*(label.PADDING+reach+1))
 		need = max(need, space)
 	}
 	return math.Ceil(need)

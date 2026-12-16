@@ -12,11 +12,21 @@ import (
 // Measure a request and its response together, in either declaration order.
 type parallelLinks struct {
 	count, labels           int
+	markerHeight            float64
 	labelWidth, labelHeight float64
 }
 
 func (p *parallelLinks) add(e *d2graph.Edge) {
 	p.count++
+	// The default triangle fits the usual 16px pitch. Only custom
+	// paint can increase the distance between parallel centerlines.
+	if e.Style.StrokeWidth != nil || e.SrcArrowhead != nil || e.DstArrowhead != nil {
+		stroke := e.StrokeWidth()
+		src, dst := e.Arrowheads()
+		_, sh := src.Dimensions(stroke)
+		_, dh := dst.Dimensions(stroke)
+		p.markerHeight = max(p.markerHeight, sh, dh, stroke)
+	}
 	if e.Label.Value != "" {
 		p.labels++
 		p.labelWidth = max(p.labelWidth, float64(e.LabelDimensions.Width))
@@ -86,7 +96,7 @@ func (gd *gridDiagram) measureLinks(g *d2graph.Graph) {
 		busy := a.neighbors > 1 || b.neighbors > 1
 		// Bound the contribution to track minima on heavily linked boards.
 		n := float64(min(p.count, 6))
-		const pitch = 16
+		pitch := max(16, p.markerHeight+4)
 		switch {
 		case (a.Column+a.Columns == b.Column || b.Column+b.Columns == a.Column) && a.Row < b.Row+b.Rows && b.Row < a.Row+a.Rows:
 			h := n * max(pitch, p.labelHeight+3*label.PADDING)
@@ -99,7 +109,7 @@ func (gd *gridDiagram) measureLinks(g *d2graph.Graph) {
 			// wires need only half a caption width between them.
 			w := n * pitch
 			if n > 2 && p.labels > 0 {
-				w = max(w, 24+(p.labelWidth/2+2*label.PADDING)*(n-1))
+				w = max(w, max(pitch, 24)+(p.labelWidth/2+2*label.PADDING)*(n-1))
 			}
 			if busy {
 				w = max(w, p.labelWidth+24) + 2*pitch + p.labelWidth/2

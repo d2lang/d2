@@ -81,13 +81,16 @@ func tryAdjacentGridRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guar
 		return false, err
 	}
 
-	type laneGroup struct{ count, used int }
+	type laneGroup struct {
+		count, used int
+		pitch       float64
+	}
 	groups := make(map[unorderedNodePair]laneGroup, len(edges))
 	for _, e := range edges {
 		if err := guard.step(); err != nil {
 			return false, err
 		}
-		if !automaticGridLink(e) || !canDetourGridEdge(e) {
+		if !straightGridLink(e) {
 			return false, nil
 		}
 		a, b := e.From, e.To
@@ -104,13 +107,13 @@ func tryAdjacentGridRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guar
 		if next, ok := gaps[lo]; !ok || next != hi {
 			return false, nil
 		}
-		src, _ := e.MarkerSize(e.SourceArrowhead)
-		dst, _ := e.MarkerSize(e.TargetArrowhead)
+		src, dst, pitch := e.GridLinkSize()
 		key := adjacentPair(a, b)
 		group := groups[key]
 		group.count++
+		group.pitch = max(group.pitch, pitch)
 		first, last := corridorSideRange(a, !h)
-		if group.count > maxParallelGridLinks || last-first < fanMarkerPitch*float64(group.count) || hi-lo < max(fanMarkerPitch, src+dst+2) {
+		if group.count > maxParallelGridLinks || last-first < group.pitch*float64(group.count) || hi-lo < max(fanMarkerPitch, src+dst) {
 			return false, nil
 		}
 		groups[key] = group
@@ -130,7 +133,7 @@ func tryAdjacentGridRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guar
 		h := a.TopLeft.Y == b.TopLeft.Y
 		u, v := panelFaces(a, b, h, channelCoordinate(a.TopLeft, h) < channelCoordinate(b.TopLeft, h))
 		first, last := corridorSideRange(a, !h)
-		pos := gridLane(first, last, h, group.used, group.count)
+		pos := gridLane(first, last, h, group.used, group.count, group.pitch)
 		e.Points = []*geo.Point{panelXY(u, pos, h), panelXY(v, pos, h)}
 		group.used++
 		groups[key] = group
