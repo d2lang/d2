@@ -188,6 +188,33 @@ func minimumLinkGap(e *d2graph.Edge, caption int, centered bool) float64 {
 	return math.Ceil(need)
 }
 
+// CrossLabel associates a nested connection with the two cells it crosses.
+// The nested endpoints will be detached by the time we place these cells.
+type CrossLabel struct {
+	a, b *d2graph.Object
+	edge *d2graph.Edge
+}
+
+func CrossLabels(g *d2graph.Graph) []CrossLabel {
+	cell := func(o *d2graph.Object) *d2graph.Object {
+		for o != nil && o.Parent != g.Root {
+			o = o.Parent
+		}
+		return o
+	}
+	var labels []CrossLabel
+	for _, e := range g.Edges {
+		if e.Label.Value == "" || e.Src.Parent == g.Root && e.Dst.Parent == g.Root || e.IsBranch() {
+			continue
+		}
+		a, b := cell(e.Src), cell(e.Dst)
+		if a != nil && b != nil && a != b {
+			labels = append(labels, CrossLabel{a, b, e})
+		}
+	}
+	return labels
+}
+
 // Most grids have only short, unlabeled links. Skip indexing them entirely.
 func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 	for _, e := range edges {
@@ -212,8 +239,8 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 // Measure from the unmodified positions. A wider gap benefits every row or
 // column that crosses it. TALA and custom routers use the new positions but
 // keep their own paths. The fallback router also uses the reserved lanes.
-func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge) context.Context {
-	if !gd.needsClearance(edges) {
+func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge, labels []CrossLabel) context.Context {
+	if len(labels) == 0 && !gd.needsClearance(edges) {
 		return ctx
 	}
 	for _, o := range gd.objects {
@@ -302,6 +329,39 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 		}
 		offset := across.bypass(across.slots[a].track, float64(thickness), float64(gutterSize))
 		lanes[e] = clearanceLane{offset, slots[e.Src]}
+	}
+	// Route cross-panel links only after restoring both nested graphs.
+	// Reserve clearance now so spans and unrelated rows share the same
+	// boundaries. Skip detached near shapes and non-facing panels.
+	for _, link := range labels {
+		a, b, e := link.a, link.b, link.edge
+		if _, ok := x.slots[a]; !ok {
+			continue
+		}
+		if _, ok := x.slots[b]; !ok {
+			continue
+		}
+		axis, extent := x, e.LabelDimensions.Width
+		horizontal := y.overlap(a, b)
+		if !horizontal {
+			if !x.overlap(a, b) {
+				continue
+			}
+			axis, extent = y, e.LabelDimensions.Height
+		}
+		if axis.slots[a].track > axis.slots[b].track {
+			a, b = b, a
+		}
+		i := axis.slots[b].track
+		if axis.slots[a].last+1 != i && axis.slots[b].prev != a {
+			continue
+		}
+		gap := b.TopLeft.X - a.TopLeft.X - a.Width
+		if !horizontal {
+			gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
+			captions[a] = max(captions[a], float64(e.LabelDimensions.Width)/2+2*label.PADDING)
+		}
+		axis.extra[i] = max(axis.extra[i], minimumLinkGap(e, extent, !horizontal)-gap)
 	}
 	// Long captions centered on adjacent vertical links also need enough
 	// horizontal space between their centers.

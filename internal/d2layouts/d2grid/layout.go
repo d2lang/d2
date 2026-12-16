@@ -21,7 +21,7 @@ const (
 
 // Layout places the grid and routes connections using straight joins between cells.
 func Layout(ctx context.Context, g *d2graph.Graph) error {
-	p, err := PlaceCells(ctx, g, nil, RouteEdges)
+	p, err := PlaceCells(ctx, g, nil, nil, RouteEdges)
 	if err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ type Placement struct {
 
 // PlaceCells positions the cells and routes their direct edges. Call Fit
 // after restoring nested diagrams and routing cross-cell connections.
-func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, router d2graph.RouteEdges) (*Placement, error) {
+func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, labels []CrossLabel, router d2graph.RouteEdges) (*Placement, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -59,6 +59,10 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, rout
 		if e.Src.Parent == obj && e.Dst.Parent == obj {
 			p.direct = append(p.direct, e)
 		}
+	}
+	ctx = gd.withClearance(ctx, p.direct, labels)
+	if err := checkExtent(gd.width, gd.height); err != nil {
+		return nil, err
 	}
 	if len(p.direct) != 0 {
 		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {

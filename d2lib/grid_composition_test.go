@@ -66,3 +66,44 @@ East.Store -> West.Store
 		}
 	}
 }
+
+func TestGridCrossPanelClearance(t *testing.T) {
+	const text = "record settled transaction"
+	for _, tc := range []struct {
+		name, opts, link string
+		vertical         bool
+	}{
+		{"three columns", "columns: 3", "Orders.Events -> Billing.Ledger", false},
+		{"three rows", "rows: 3", "Billing.Ledger -> Orders.Events", true},
+		{"span", "map: |\nOrders Billing Spare\nOrders Invoice Spare\n|", "Orders.Events -> Billing.Ledger", false},
+		{"nested to panel", "columns: 3", "Orders.Events -> Billing", false},
+		{"panel to nested", "columns: 3", "Orders -> Billing.Ledger", false},
+		{"reverse", "columns: 3", "Billing.Ledger -> Orders.Events", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := fmt.Sprintf(`layout: grid {gap: 12; %s}
+Orders: {layout: grid; Events}
+Billing: {layout: grid; Ledger}
+Spare
+%s: %s`, tc.opts, tc.link, text)
+			d, g := compileSizedGrid(t, src)
+			a, b, c := shapeByID(t, d, "Orders"), shapeByID(t, d, "Billing"), shapeByID(t, d, "Spare")
+			edge := d.Connections[0]
+			pt := edge.GetLabelTopLeft()
+			x, y, w, h := edge.LabelFillBounds(pt.X, pt.Y)
+			gap := c.Pos.X - b.Pos.X - b.Width
+			if tc.vertical {
+				gap = c.Pos.Y - b.Pos.Y - b.Height
+				if y < float64(a.Pos.Y+a.Height) || y+h > float64(b.Pos.Y) {
+					t.Errorf("caption Y [%v,%v] outside [%d,%d]", y, y+h, a.Pos.Y+a.Height, b.Pos.Y)
+				}
+			} else if x < float64(a.Pos.X+a.Width) || x+w > float64(b.Pos.X) {
+				t.Errorf("caption X [%v,%v] outside [%d,%d]", x, x+w, a.Pos.X+a.Width, b.Pos.X)
+			}
+			if gap != 12 {
+				t.Errorf("unrelated gap changed to %d", gap)
+			}
+			checkGridRoutes(t, g)
+		})
+	}
+}

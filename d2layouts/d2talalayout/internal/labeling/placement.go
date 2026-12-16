@@ -756,6 +756,38 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard)
 }
 
+// Unequal padding inside adjacent panels shifts the midpoint of a
+// straight connection away from the middle of the reserved gap. Try
+// that exact gap center before sampling fractions along the route.
+func gridGapFraction(edge *layoutgraph.Edge, fromCell, toCell *layoutgraph.Node) float64 {
+	if fromCell == nil || toCell == nil || fromCell.Container != toCell.Container ||
+		fromCell == edge.From && toCell == edge.To || edge.LabelPercentage != 0 || len(edge.Points) != 2 {
+		return 0
+	}
+	a, b := edge.Points[0], edge.Points[1]
+	gapCenter := func(start, end, lo, hi, extent float64) float64 {
+		if hi-lo < extent+2*label.PADDING || end == start {
+			return 0
+		}
+		return ((lo+hi)/2 - start) / (end - start)
+	}
+
+	if a.Y == b.Y {
+		left, right := fromCell, toCell
+		if a.X > b.X {
+			left, right = right, left
+		}
+		return gapCenter(a.X, b.X, left.TopLeft.X+left.Width, right.TopLeft.X, edge.Label.Width)
+	} else if a.X == b.X {
+		top, bottom := fromCell, toCell
+		if a.Y > b.Y {
+			top, bottom = bottom, top
+		}
+		return gapCenter(a.Y, b.Y, top.TopLeft.Y+top.Height, bottom.TopLeft.Y, edge.Label.Height)
+	}
+	return 0
+}
+
 func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, placedFakeNodes, sharedSegmentFakeNodes []*layoutgraph.Node, arrowheadNodes map[*layoutgraph.Edge][2]*layoutgraph.Node, alternatives *edgeLabelAlternatives, guard *labelPlacementWorkGuard) (edgeLabelPlacement, error) {
 	// we don't want to count the edge itself as overlapping, we already prefer outside labels
 	otherEdges := make([]*layoutgraph.Edge, 0, len(g.Edges))
@@ -852,6 +884,7 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		positions = append(positions, label.UnlockedMiddle)
 	}
 
+	var fromCell, toCell *layoutgraph.Node
 	var ancestors, nonAncestors layoutgraph.Nodes
 	for _, n := range g.Nodes {
 		if err := guard.step(); err != nil {
@@ -867,6 +900,17 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		}
 		if n != edge.From && n != edge.To && n.IsInvisible {
 			continue
+		}
+		// For nested links keep the outermost distinct cell at each end.
+		// Only their common gap is available for a caption.
+		if n.GridCell && fromDescendant != toDescendant {
+			cell := &fromCell
+			if toDescendant {
+				cell = &toCell
+			}
+			if *cell == nil || n.Area() > (*cell).Area() {
+				*cell = n
+			}
 		}
 		// An endpoint that contains the other endpoint encloses the whole route,
 		// so its label belongs inside it like inside any other ancestor.
@@ -1112,6 +1156,20 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 			}
 		}
 		return nil
+	}
+
+	if fraction := gridGapFraction(edge, fromCell, toCell); fraction > 0 && fraction < 1 && fraction != .5 {
+		edge.LabelPercentage = fraction
+		for _, pos := range []label.Position{label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
+			if err := checkPosition(pos); err != nil {
+				edge.LabelPercentage = 0
+				return edgeLabelPlacement{}, err
+			}
+			if alternatives == nil && best.conflicts == 0 && best.score == 0 {
+				break
+			}
+		}
+		edge.LabelPercentage = 0
 	}
 
 	// On a horizontal wire the renderer anchors the text, not the combined
