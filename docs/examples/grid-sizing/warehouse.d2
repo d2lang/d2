@@ -1,0 +1,48 @@
+# Rejected profile updates go to quarantine and alert the feed owner.
+layout: grid {
+  widths: fit 1 1 1
+  heights: fit 1 1 1 fit
+  horizontal-gap: 38
+  vertical-gap: 30
+  map: |
+    feed      collect  transform   serve
+    events    kafka    sessionize  live
+    payments  export   close       ledger
+    profiles  cdc      merge       snapshot
+    _         _        quarantine  report
+  |
+}
+feed: Sources {class: heading}
+collect: Intake {class: heading}
+transform: Validation {class: heading}
+serve: Published {class: heading}
+
+events: Clickstream
+kafka: Kafka\n30 s windows {class: intake}
+sessionize: Sessionize\nDrop bot traffic {class: check}
+live: Realtime funnel {class: data}
+payments: Card processor
+export: Settlement files\nDaily at 02:00 {class: intake}
+close: Reconcile\nCheck net totals {class: check}
+ledger: Finance ledger {class: data}
+profiles: Profile service
+cdc: Change feed\nEvery 5 min {class: intake}
+merge: Upsert by ID\nCheck consent {class: check}
+snapshot: Customer view {class: data}
+quarantine: Rejected records {class: bad}
+report: Owner alert {class: bad}
+
+events -> kafka -> sessionize -> live
+payments -> export -> close -> ledger
+profiles -> cdc -> merge -> snapshot
+merge -> quarantine: {style.stroke-dash: 4}
+quarantine -> report
+
+*.style: {font-size: 16; bold: true; border-radius: 7; stroke-width: 1; fill: "#EFF3FA"; stroke: "#A1B4CA"; font-color: "#2A4465"}
+classes: {
+  heading.style: {fill: "#233956"; stroke: "#233956"; font-color: white}
+  intake.style: {fill: "#E3EAFF"; stroke: "#809AE3"; font-color: "#233F93"}
+  check.style: {fill: "#FFF1D4"; stroke: "#D6AA57"; font-color: "#784D0B"}
+  data.style: {fill: "#D9F6EE"; stroke: "#57AF96"; font-color: "#0C6050"}
+  bad.style: {fill: "#FFE8E1"; stroke: "#D6907B"; font-color: "#8E3A2B"}
+}

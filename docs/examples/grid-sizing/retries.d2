@@ -1,0 +1,34 @@
+# A webhook can be redelivered. Keep its event ID stable across attempts.
+layout: grid {
+  widths: 1 1 1
+  horizontal-gap: 132
+  vertical-gap: 76
+  map: |
+    ready  send    done
+    timer  decide  dead
+    _      _       inspect
+  |
+}
+ready: Ready queue\nSigned event ID {class: queue}
+send: Delivery worker\nPOST with timeout {class: worker}
+done: Acknowledged\nRecord delivery {class: good}
+decide: Retryable? {shape: diamond; class: worker; height: fit}
+timer: Delay queue\nBackoff and jitter {class: queue}
+dead: Dead letter\nKeep payload and trace {class: bad}
+inspect: Operator review\nFix target before replay {class: bad}
+
+ready -> send: Lease
+send -> done: HTTP 2xx
+send -> decide: Failure
+decide -> timer: Yes, under cap
+timer -> ready: Due
+decide -> dead: No or at cap
+dead -> inspect: Alert
+
+*.style: {stroke-width: 1; font-size: 16; bold: true; border-radius: 8}
+classes: {
+  queue: {shape: queue; height: fit; style: {fill: "#FFEDCB"; stroke: "#D3A548"; font-color: "#765016"}}
+  worker.style: {fill: "#E8EEFF"; stroke: "#829ADE"; font-color: "#27418D"}
+  good.style: {fill: "#D7F8EC"; stroke: "#68B79E"; font-color: "#155F4D"}
+  bad.style: {fill: "#FDE4DF"; stroke: "#D49282"; font-color: "#8C3730"}
+}

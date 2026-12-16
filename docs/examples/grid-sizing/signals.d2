@@ -1,0 +1,40 @@
+# Each link joins peers at the same position in the next panel.
+layout: grid {rows: 1; widths: 2 3 2 2; gap: 32}
+*.layout: grid {columns: 1; gap: 10; padding: 14}
+
+sources: Instrumentation {
+  traces: Checkout\nspans
+  metrics: Node\nmetrics
+  logs: App logs
+  events: Deploy\nevents
+}
+collect: Collectors {
+  traces: Tail sample errors\nRetain slow traces\nSample the rest
+  metrics: Scrape every 15 s\nDrop pod IDs
+  logs: Redact tokens\nParse JSON
+  events: Tag revision\nand region
+}
+storage: Retention {
+  traces: Tempo\n7 days
+  metrics: Prometheus\n30 days
+  logs: Loki\n14 days
+  events: Postgres\n1 year
+}
+use: On call {
+  traces: Trace\nwaterfall
+  metrics: SLO burn\nalert
+  logs: Error\nsearch
+  events: Release\ntimeline
+}
+
+sources.traces -> collect.traces -> storage.traces -> use.traces
+sources.metrics -> collect.metrics -> storage.metrics -> use.metrics
+sources.logs -> collect.logs -> storage.logs -> use.logs
+sources.events -> collect.events -> storage.events -> use.events
+
+*.style: {fill: "#F6F8FD"; stroke: "#BDCADE"; font-color: "#253A5A"; stroke-width: 1; border-radius: 12; font-size: 17; bold: true}
+*.*.style: {font-size: 16; stroke-width: 1; border-radius: 6; bold: true}
+*.traces.style: {fill: "#E9EDFF"; stroke: "#879BE4"; font-color: "#304599"}
+*.metrics.style: {fill: "#DEF6F0"; stroke: "#5CB6A1"; font-color: "#0D5F52"}
+*.logs.style: {fill: "#FFF1D0"; stroke: "#D2AB5C"; font-color: "#7D5514"}
+*.events.style: {fill: "#F2E9FD"; stroke: "#B094DA"; font-color: "#60358A"}

@@ -1,0 +1,63 @@
+# Each layer sizes its own contents. The widest layer determines the stack.
+layout: grid {
+  widths: 4 1
+  horizontal-gap: 34
+  vertical-gap: 14
+  map: |
+    clients  telemetry
+    edge     telemetry
+    compute  telemetry
+    state    telemetry
+  |
+}
+
+clients: Clients {
+  class: tier
+  browser: Web app
+  phone: iOS
+  robot: Warehouse scanner
+  kiosk: Store kiosk
+  partner: Partner SDK
+}
+edge: Traffic management {
+  class: tier
+  layout.widths: equal
+  auth: Identity gateway
+  router: Regional routing
+}
+compute: Domain services {
+  class: tier
+  orders: Orders
+  catalog: Product catalog
+  pricing: Pricing
+  shipping: Dispatch
+}
+state: Persistence {
+  class: tier
+  layout.widths: 2 1 1
+  sql: Postgres   /   orders and stock
+  cache: Redis
+  search: Search index
+}
+telemetry: Telemetry {
+  layout: grid {columns: 1; heights: equal; gap: 12; padding: 12}
+  rum: Browser\nsessions
+  access: Request\nlogs
+  traces: Service\ntraces
+  health: Database\nmetrics
+}
+clients -> telemetry
+edge -> telemetry
+compute -> telemetry
+state -> telemetry
+
+classes: {
+  tier.layout: grid {rows: 1; gap: 10; padding: 14}
+}
+*.style: {fill: "#F5F8FC"; stroke: "#B6C6DC"; font-color: "#253C5E"; font-size: 17; stroke-width: 1; bold: true; border-radius: 11}
+*.*.style: {font-size: 16; stroke-width: 1; border-radius: 6; bold: true}
+clients.*.style: {fill: "#E4EDF8"; stroke: "#A4B6D3"; font-color: "#344D74"}
+edge.*.style: {fill: "#334E99"; stroke: "#334E99"; font-color: white}
+compute.*.style: {fill: "#E5EBFF"; stroke: "#859AE0"; font-color: "#284793"}
+state.*.style: {fill: "#FFF0CF"; stroke: "#D3AC5B"; font-color: "#745211"}
+telemetry.*.style: {fill: "#DCFBF1"; stroke: "#5BB49C"; font-color: "#0C5C50"}

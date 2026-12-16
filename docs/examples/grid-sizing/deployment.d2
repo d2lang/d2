@@ -1,0 +1,46 @@
+# Each share represents one minute. Gaps exist only between job lanes.
+layout: grid {
+  widths: fit 2 3 4 3 2
+  heights: equal
+  horizontal-gap: 0
+  vertical-gap: 7
+  map: |
+    lane    t0     t2       t5     t9     t12
+    source  fetch  _        _      _      _
+    build   _      compile  image  _      _
+    tests   _      unit     e2e    e2e    _
+    review  _      deps     scan   scan   _
+    stage   _      _        _      smoke  _
+    deploy  _      _        _      _      shift
+  |
+}
+lane: Minutes {class: time}
+t0: 0 – 2 {class: time}
+t2: 2 – 5 {class: time}
+t5: 5 – 9 {class: time}
+t9: 9 – 12 {class: time}
+t12: 12 – 14 {class: time}
+
+source: Source {class: job}
+fetch: Checkout
+build: Artifact {class: job}
+compile: Compile
+image: Sign and push
+tests: Tests {class: job}
+unit: Unit tests {class: check}
+e2e: Integration suite   /   7 min {class: check}
+review: Policy {class: job}
+deps: Lockfile {class: check}
+scan: Dependency and license checks {class: check}
+stage: Staging {class: job}
+smoke: Smoke tests {class: release}
+deploy: Production {class: job}
+shift: Canary {class: release}
+
+*.style: {font-size: 16; stroke-width: 1; fill: "#DCE6FF"; stroke: "#829FEA"; font-color: "#214293"; bold: true}
+classes: {
+  time.style: {fill: "#223957"; stroke: "#456080"; font-color: white}
+  job.style: {fill: "#ECF1F7"; stroke: "#FFFFFF"; font-color: "#25405D"}
+  check.style: {fill: "#D6F4ED"; stroke: "#7ABEA9"; font-color: "#105D4E"}
+  release.style: {fill: "#FFE8BD"; stroke: "#E7AE53"; font-color: "#764609"}
+}

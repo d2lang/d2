@@ -1,0 +1,31 @@
+# One broker per column. Each partition has one leader and two followers.
+layout: grid {
+  flow: column
+  heights: fit 1 1 1 1
+  widths: equal
+  gap: 8
+}
+a: Broker A   /   Zone 1 {class: broker}
+a0: P0   /   Leader\n12,406 records {class: lead}
+a1: P1   /   In sync
+a2: P2   /   In sync
+a3: P3   /   Leader\n9,341 records {class: lead}
+
+b: Broker B   /   Zone 2 {class: broker}
+b0: P0   /   In sync
+b1: P1   /   Leader\n28,502 records {class: lead}
+b2: P2   /   In sync
+b3: P3   /   In sync
+
+c: Broker C   /   Zone 3 {class: broker}
+c0: P0   /   In sync
+c1: P1   /   Catching up\n814 records behind {class: lag}
+c2: P2   /   Leader\n7,892 records {class: lead}
+c3: P3   /   In sync
+
+*.style: {font-size: 16; bold: true; border-radius: 7; stroke-width: 1; fill: "#EAF0F9"; stroke: "#BBC9DE"; font-color: "#395371"}
+classes: {
+  broker.style: {fill: "#233956"; stroke: "#233956"; font-color: white}
+  lead.style: {fill: "#D9F6EE"; stroke: "#57AF96"; font-color: "#0C6050"}
+  lag.style: {fill: "#FFE8E1"; stroke: "#D6907B"; font-color: "#8E3A2B"}
+}

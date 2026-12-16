@@ -3,6 +3,7 @@ package d2grid
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 
 	"github.com/d2lang/d2/d2graph"
@@ -31,8 +32,16 @@ type axisTracks struct {
 
 // Index the actual rectangles, including sparse maps and grids with only one
 // dimension specified. Staggered or spanning cells need their own routing.
-func indexTracks(cells []*d2graph.Object, horizontal bool) axisTracks {
+func indexTracks(cells []*d2graph.Object, horizontal bool, slots map[*d2graph.Object]*slotBounds) axisTracks {
 	bounds := func(o *d2graph.Object) (float64, float64, float64) {
+		if slots != nil {
+			s := slots[o]
+			x, y := o.TopLeft.X-s.insetX, o.TopLeft.Y-s.insetY
+			if horizontal {
+				return x, s.width, y
+			}
+			return y, s.height, x
+		}
 		if horizontal {
 			return o.TopLeft.X, o.Width, o.TopLeft.Y
 		}
@@ -85,6 +94,13 @@ func (t axisTracks) bypass(line int, thickness, gap float64) float64 {
 
 type clearanceKey struct{}
 
+// Keep a reference to the source slot. A later resize can change the
+// distance from a fitted shape to the edge of its row or column.
+type clearanceLane struct {
+	offset float64
+	slot   *slotBounds
+}
+
 // Most grids have only short, unlabeled links. Skip indexing them entirely.
 func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 	for _, e := range edges {
@@ -95,14 +111,14 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 		if e.Label.Value != "" {
 			return true
 		}
-		if a.TopLeft.Y == b.TopLeft.Y {
+		if a.TopLeft.Y+a.Height/2 == b.TopLeft.Y+b.Height/2 {
 			if a.TopLeft.X > b.TopLeft.X {
 				a, b = b, a
 			}
 			if b.TopLeft.X-a.TopLeft.X-a.Width > float64(gd.horizontalGap) {
 				return true
 			}
-		} else if a.TopLeft.X == b.TopLeft.X {
+		} else if a.TopLeft.X+a.Width/2 == b.TopLeft.X+b.Width/2 {
 			if a.TopLeft.Y > b.TopLeft.Y {
 				a, b = b, a
 			}
@@ -126,8 +142,17 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 			return ctx
 		}
 	}
+	// Index the allocated cells when a smaller fitted object is centered
+	// inside one. Measure the available caption gap between the actual faces.
+	var slots map[*d2graph.Object]*slotBounds
+	if gd.fitted {
+		slots = make(map[*d2graph.Object]*slotBounds, len(gd.objects))
+		for i, o := range gd.objects {
+			slots[o] = &gd.slots[i]
+		}
+	}
 	cells := slices.Clone(gd.objects)
-	x, y := indexTracks(cells, true), indexTracks(cells, false)
+	x, y := indexTracks(cells, true, slots), indexTracks(cells, false, slots)
 	if x.slots == nil || y.slots == nil {
 		return ctx
 	}
@@ -135,25 +160,25 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 	for _, e := range edges {
 		a, b := e.Src, e.Dst
 		count[cellPair{a, b}]++
-		if a.TopLeft.Y == b.TopLeft.Y {
+		if y.slots[a].track == y.slots[b].track {
 			x.gutters[max(x.slots[a].track, x.slots[b].track)].crossing++
-		} else if a.TopLeft.X == b.TopLeft.X {
+		} else if x.slots[a].track == x.slots[b].track {
 			y.gutters[max(y.slots[a].track, y.slots[b].track)].crossing++
 		}
 	}
-	lanes := make(map[*d2graph.Edge]float64)
+	lanes := make(map[*d2graph.Edge]clearanceLane)
 	captions := make(map[*d2graph.Object]float64)
 	for _, e := range edges {
 		a, b := e.Src, e.Dst
-		if count[cellPair{a, b}]+count[cellPair{b, a}] != 1 || e.HasIcon() ||
+		if a == b || count[cellPair{a, b}]+count[cellPair{b, a}] != 1 || e.HasIcon() ||
 			e.SrcArrowhead != nil || e.DstArrowhead != nil || e.SrcEdge != nil || e.DstEdge != nil {
 			continue
 		}
 		along, across, gutterSize := x, y, gd.verticalGap
 		extent, thickness := e.LabelDimensions.Width, e.LabelDimensions.Height
-		horizontal := a.TopLeft.Y == b.TopLeft.Y
+		horizontal := y.slots[a].track == y.slots[b].track
 		if !horizontal {
-			if a.TopLeft.X != b.TopLeft.X {
+			if x.slots[a].track != x.slots[b].track {
 				continue
 			}
 			along, across, gutterSize = y, x, gd.horizontalGap
@@ -180,10 +205,11 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 			}
 			i := along.slots[b].track
 			along.extra[i] = max(along.extra[i], need-gap)
-			lanes[e] = 0
+			lanes[e] = clearanceLane{}
 			continue
 		}
-		lanes[e] = across.bypass(across.slots[a].track, float64(thickness), float64(gutterSize))
+		offset := across.bypass(across.slots[a].track, float64(thickness), float64(gutterSize))
+		lanes[e] = clearanceLane{offset, slots[e.Src]}
 	}
 	// Long captions centered on adjacent vertical links also need enough
 	// horizontal space between their centers.
@@ -210,12 +236,16 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge)
 	}
 	gd.width += x.extra[len(x.extra)-1]
 	gd.height += y.extra[len(y.extra)-1]
+	if gd.frame != nil {
+		gd.frame.lanes = lanes
+	}
 	return context.WithValue(ctx, clearanceKey{}, lanes)
 }
 
 // A zero offset is a straight connection with a widened caption gap. Signed
 // offsets place the bend and its caption on the same side of the cell.
-func routeWithClearance(e *d2graph.Edge, offset float64) {
+func routeWithClearance(e *d2graph.Edge, lane clearanceLane) {
+	offset := lane.offset
 	a, b := e.Src.Center(), e.Dst.Center()
 	path := []*geo.Point{a, b}
 	pos := label.InsideMiddleCenter
@@ -225,6 +255,9 @@ func routeWithClearance(e *d2graph.Edge, offset float64) {
 			pos = label.OutsideBottomCenter
 		}
 		if offset != 0 {
+			if lane.slot != nil {
+				offset += math.Copysign(lane.slot.insetY, offset)
+			}
 			y := e.Src.TopLeft.Y + offset
 			if offset > 0 {
 				y += e.Src.Height
@@ -232,6 +265,9 @@ func routeWithClearance(e *d2graph.Edge, offset float64) {
 			path = []*geo.Point{a, geo.NewPoint(a.X, y), geo.NewPoint(b.X, y), b}
 		}
 	} else if offset != 0 {
+		if lane.slot != nil {
+			offset += math.Copysign(lane.slot.insetX, offset)
+		}
 		x := e.Src.TopLeft.X + offset
 		if offset > 0 {
 			x += e.Src.Width

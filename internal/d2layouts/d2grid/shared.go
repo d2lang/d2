@@ -1,27 +1,37 @@
 package d2grid
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/gridmap"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
+
+// SharedTracks holds slot minima independently of the measured shapes.
+// A compact badge still occupies its natural size inside a taller shared row.
+type SharedTracks map[*d2graph.Object]geo.Box
 
 // ShareTracks runs after measurement, while the parent can still see the links
 // between panels. Once extracted, each panel will lay out its own cells using
 // the common row heights (or column widths for vertically stacked panels).
-func ShareTracks(g *d2graph.Graph) {
+func ShareTracks(g *d2graph.Graph) SharedTracks {
 	if len(g.Edges) < 2 || len(g.Root.ChildrenArray) < 2 {
-		return
+		return nil
 	}
-	rows := g.Root.GridRows != nil && g.Root.GridRows.Value == "1"
-	panels := singleLine(g.Root, rows)
+	panels := singleLine(g.Root, true)
+	rows := panels != nil
+	if !rows {
+		panels = singleLine(g.Root, false)
+	}
 	type position struct{ panel, track int } // tracks are one-based
 	type panel struct {
-		cells  []*d2graph.Object
-		gap    string
-		header int
+		cells                []*d2graph.Object
+		gap, padding, header int
+		policy               d2graph.GridTracks
 		// Evidence of correspondence with the next panel.
 		first            int
 		matched, crossed bool
@@ -49,9 +59,19 @@ func ShareTracks(g *d2graph.Graph) {
 		if gap == nil {
 			gap = p.GridGap
 		}
+		line.gap, line.padding = DEFAULT_GAP, CONTAINER_PADDING
 		if gap != nil {
-			// An omitted gap has different outer padding than an explicit 40.
-			line.gap = gap.Value
+			line.gap, _ = strconv.Atoi(gap.Value)
+			line.padding = line.gap
+		}
+		if s := p.GridSizing; s != nil {
+			if s.Padding != nil {
+				line.padding = *s.Padding
+			}
+			line.policy = s.Widths
+			if rows {
+				line.policy = s.Heights
+			}
 		}
 		var width float64
 		for j, cell := range cells {
@@ -66,12 +86,7 @@ func ShareTracks(g *d2graph.Graph) {
 			line.header = p.LabelDimensions.Height
 		} else {
 			// An overhanging title adds left padding, shifting every column.
-			spacing, padding := DEFAULT_GAP, CONTAINER_PADDING
-			if gap != nil {
-				spacing, _ = strconv.Atoi(gap.Value)
-				padding = spacing
-			}
-			width += float64(len(cells)-1)*float64(spacing) + 2*float64(padding)
+			width += float64(len(cells)-1)*float64(line.gap) + 2*float64(line.padding)
 			if float64(p.LabelDimensions.Width+2*label.PADDING) > width {
 				line.cells = nil
 			}
@@ -79,7 +94,7 @@ func ShareTracks(g *d2graph.Graph) {
 	}
 
 	if len(positions) == 0 {
-		return
+		return nil
 	}
 
 	// Two distinct corresponding tracks establish a pattern. A single
@@ -111,33 +126,40 @@ func ShareTracks(g *d2graph.Graph) {
 
 	// Size an entire connected run together, so a tall cell in the last
 	// panel also moves the first panel's subsequent rows.
-	size := func(cell *d2graph.Object) *float64 {
-		if rows {
-			return &cell.Height
-		}
-		return &cell.Width
-	}
+	var shared SharedTracks
 	for i, j := 0, 1; j <= len(lines); j++ {
 		if j < len(lines) {
 			a, b := &lines[j-1], &lines[j]
 			if a.matched && !a.crossed && a.cells != nil && len(a.cells) == len(b.cells) &&
-				a.gap == b.gap && a.header == b.header {
+				a.gap == b.gap && a.padding == b.padding && a.header == b.header && slices.Equal(a.policy, b.policy) {
 				continue
 			}
 		}
 		if j > i+1 {
 			for k := range lines[i].cells {
-				var largest float64
+				var minimum geo.Box
 				for _, line := range lines[i:j] {
-					largest = max(largest, *size(line.cells[k]))
+					cell := line.cells[k]
+					if rows {
+						minimum.Height = max(minimum.Height, cell.Height)
+					} else {
+						minimum.Width = max(minimum.Width, cell.Width)
+					}
 				}
 				for _, line := range lines[i:j] {
-					*size(line.cells[k]) = largest
+					cell := line.cells[k]
+					if minimum.Height > cell.Height || minimum.Width > cell.Width {
+						if shared == nil {
+							shared = make(SharedTracks)
+						}
+						shared[cell] = minimum
+					}
 				}
 			}
 		}
 		i = j
 	}
+	return shared
 }
 
 // A full row or column has a single unambiguous ordering. For grid-map this
@@ -148,7 +170,16 @@ func singleLine(o *d2graph.Object, horizontal bool) []*d2graph.Object {
 		across, along = along, across
 	}
 	n := len(o.ChildrenArray)
-	if n < 2 || across == nil || across.Value != "1" || along != nil && along.Value != strconv.Itoa(n) {
+	if n < 2 || along != nil && along.Value != strconv.Itoa(n) {
+		return nil
+	}
+	if across == nil {
+		// A list or count can imply one full line in a matrix, but
+		// legacy single-axis declarations use dynamic tracks.
+		if along == nil || o.Layout == nil || o.Layout.Value != d2target.LayoutGrid {
+			return nil
+		}
+	} else if across.Value != "1" {
 		return nil
 	}
 	if o.GridMap == nil {

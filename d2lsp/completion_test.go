@@ -1163,7 +1163,7 @@ func TestLayoutCompletions(t *testing.T) {
 	modes := []string{"auto", "cycle", "grid", "hierarchical", "orthogonal", "sequence"}
 	sequence := []string{"gap", "horizontal-gap", "mirrored", "numbered", "vertical-gap"}
 	numbering := []string{"false", "filled", "inline", "paired", "tinted", "true"}
-	grid := []string{"columns", "flow", "gap", "horizontal-gap", "map", "rows", "vertical-gap"}
+	grid := []string{"columns", "flow", "gap", "heights", "horizontal-gap", "map", "padding", "rows", "vertical-gap", "widths"}
 	for _, tc := range []struct {
 		source string
 		want   []string
@@ -1174,7 +1174,7 @@ func TestLayoutCompletions(t *testing.T) {
 		{"layout: grid { | }", grid},
 		{"layout: sequence { | }", sequence},
 		{"layout: sequence\nscenarios: {other: {layout.|}}", sequence},
-		{"layout.|", []string{"center", "columns", "flow", "gap", "horizontal-gap", "map", "mirrored", "numbered", "orthogonal", "rows", "start", "vertical-gap"}},
+		{"layout.|", []string{"center", "columns", "flow", "gap", "heights", "horizontal-gap", "map", "mirrored", "numbered", "orthogonal", "padding", "rows", "start", "vertical-gap", "widths"}},
 		{"layout: cycle { | }", []string{"center", "start"}},
 		{"layout: cycle {center: |}", []string{"(child ID)"}},
 		{"ring.layout: cycle\nring.layout.start: |", []string{"auto", "bottom", "left", "right", "top"}},
@@ -1194,6 +1194,13 @@ func TestLayoutCompletions(t *testing.T) {
 		{"layout: hierarchical\nlayout.orthogonal: |", []string{"false", "true"}},
 		{"a.layout: grid {flow: |}", []string{"column", "row"}},
 		{"a.layout: grid\na.layout.flow: |", []string{"column", "row"}},
+		{"layout: grid {widths: |}", []string{"1 2", "auto", "equal", "fit", "fit 2 1"}},
+		{"a.layout: grid\na.layout.heights: |", []string{"1 2", "auto", "equal", "fit", "fit 2 1"}},
+		{"a.layout: grid {padding: |}", []string{"(nonnegative pixels)"}},
+		{"layout: grid\na.width: |", []string{"(pixels)", "fit"}},
+		{"p: {layout: grid; a: {height: |}}", []string{"(pixels)", "fit"}},
+		{"grid-columns: 2\na.height: |", []string{"(pixels)", "fit"}},
+		{"a.width: |", []string{"(pixels)"}},
 		{"layout: grid {map: |}", []string{"(grid map)"}},
 		{"a.layout: grid\na.layout.map: |", []string{"(grid map)"}},
 		{"grid-map: |", []string{"(grid map)"}},

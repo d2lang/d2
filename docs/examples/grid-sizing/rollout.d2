@@ -1,0 +1,61 @@
+# An operator's view during a staged rollout.
+release: Checkout   /   Production rollout   /   v2.18.0 {
+  layout: grid {
+    widths: fit 2 1 1 1
+    heights: equal
+    gap: 6
+    padding: 18
+    map: |
+      area  service  users  errors  state
+      na    api      naPct  naErr   tagNA
+      eu    orders   euPct  euErr   tagEU
+      ap    pay      apPct  apErr   tagAP
+      sa    worker   saPct  saErr   tagSA
+      next  note     note   note    note
+    |
+  }
+  area: Region {class: head}
+  service: Deployment {class: head}
+  users: Traffic {class: head}
+  errors: 5xx rate {class: head}
+  state: Gate {class: head}
+
+  na: US East
+  api: Checkout API
+  naPct: 100%
+  naErr: 0.03%
+  tagNA: Passed {class: pass}
+
+  eu: Europe
+  orders: Order writer
+  euPct: 50%
+  euErr: 0.06%
+  tagEU: Soaking {class: wait}
+
+  ap: Asia
+  pay: Payment adapter\nv2.18.0-rc2
+  apPct: 5%
+  apErr: 1.42% {class: stop}
+  tagAP: Halted {class: stop}
+
+  sa: Brazil
+  worker: Receipt worker
+  saPct: 0%
+  saErr: —
+  tagSA: Queued
+
+  next: Action {class: head}
+  note: Pause promotion above 0.50%   /   Roll back the Asia canary {class: stop}
+  tag*.width: fit
+  tag*.height: fit
+}
+
+release.style: {font-color: "#173354"; fill: "#F9FBFF"; stroke: "#B6C7DC"; font-size: 19; bold: true; border-radius: 14; stroke-width: 1}
+release.*.style: {font-size: 16; stroke-width: 0; fill: "#EAF0F8"; font-color: "#284365"; border-radius: 5}
+release.tag*.style: {border-radius: 24; bold: true; font-size: 14}
+classes: {
+  head.style: {fill: "#223857"; font-color: white; bold: true}
+  pass.style: {fill: "#C9F3E4"; font-color: "#075F4B"}
+  wait.style: {fill: "#FEE9B7"; font-color: "#744A00"}
+  stop.style: {fill: "#FCE0DB"; font-color: "#983632"}
+}

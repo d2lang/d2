@@ -1,0 +1,68 @@
+# One active writer. Promote the replica before moving writes to the standby.
+layout: grid {
+  widths: equal
+  horizontal-gap: 106
+  vertical-gap: 38
+  map: |
+    entry  entry
+    east   west
+  |
+}
+entry: Global traffic manager   /   health checks every 10 s
+entry -> east
+entry -> west: {style.stroke-dash: 4}
+
+east: US EAST   /   Active {
+  class: region
+  layout.map: |
+    lb     lb
+    zoneA  zoneB
+    pool   pool
+    db     db
+    vault  vault
+  |
+  lb: Regional load balancer
+  zoneA: Zone A\n6 API pods
+  zoneB: Zone B\n6 API pods
+  pool: Connection pool   /   read and write
+  db: Postgres primary\nAccepts writes {class: store}
+  vault: Encrypted snapshots   /   daily {class: archive}
+  lb -> zoneA -> pool
+  lb -> zoneB -> pool
+  pool -> db -> vault
+}
+west: US WEST   /   Warm standby {
+  class: region
+  layout.map: |
+    lb     lb
+    zoneA  zoneB
+    pool   pool
+    db     db
+    vault  vault
+  |
+  lb: Standby load balancer
+  zoneA: Zone A\n2 API pods
+  zoneB: Zone B\n2 API pods
+  pool: Connection pool   /   reads only
+  db: Postgres replica\nAwaiting promotion {class: store}
+  vault: Recovery bucket   /   retain 30 d {class: archive}
+  lb -> zoneA -> pool
+  lb -> zoneB -> pool
+  pool -> db
+}
+
+east.db -> west.db: WAL
+east.vault -> west.vault: Copy
+
+classes: {
+  region: {
+    layout: grid {widths: equal; padding: 18; vertical-gap: 26; horizontal-gap: 14}
+    style: {fill: "#F6F8FC"; stroke: "#B9C6DB"; stroke-width: 1; border-radius: 14; font-color: "#283C5E"; font-size: 17; bold: true}
+  }
+  store: {shape: cylinder; style: {fill: "#FFF1CE"; stroke: "#CA9B3E"; font-color: "#795315"}}
+  archive.style: {fill: "#EAEFF6"; stroke: "#95A7C1"; font-color: "#2F496B"}
+}
+entry.style: {fill: "#243959"; stroke: "#243959"; font-color: white; font-size: 17; bold: true; border-radius: 24}
+*.*.style: {font-size: 16; bold: true; stroke-width: 1; border-radius: 6}
+east.*.style: {fill: "#E4F7F2"; stroke: "#51AE98"; font-color: "#105E50"}
+west.*.style: {fill: "#E8EDFF"; stroke: "#8396DB"; font-color: "#2D458D"}

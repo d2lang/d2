@@ -1,0 +1,62 @@
+# Foreign keys connect actual SQL rows. A fitted table keeps its own row height.
+layout: grid {
+  widths: equal
+  heights: fit
+  horizontal-gap: 74
+  vertical-gap: 52
+  map: |
+    charges  orders  buyers
+    refunds  lines   products
+  |
+}
+
+orders: Orders {
+  shape: sql-table
+  order_id: uuid {constraint: primary-key}
+  buyer_id: uuid {constraint: foreign-key}
+  currency: char(3)
+  total_cents: bigint
+  placed_at: timestamp
+}
+buyers: Customers {
+  shape: sql-table
+  buyer_id: uuid {constraint: primary-key}
+  email: text {constraint: unique}
+  region: text
+}
+charges: Charges {
+  shape: sql-table
+  charge_id: uuid {constraint: primary-key}
+  order_id: uuid {constraint: foreign-key}
+  amount_cents: bigint
+  processor_ref: text
+}
+refunds: Refunds {
+  shape: sql-table
+  refund_id: uuid {constraint: primary-key}
+  charge_id: uuid {constraint: foreign-key}
+  reason: text
+  amount_cents: bigint
+}
+lines: Line items {
+  shape: sql-table {primary-key: [order_id; item_no]}
+  order_id: uuid {constraint: foreign-key}
+  item_no: int
+  sku: text {constraint: foreign-key}
+  quantity: int
+  unit_cents: bigint
+}
+products: Catalog {
+  shape: sql-table
+  sku: text {constraint: primary-key}
+  title: text
+  active: bool
+}
+
+orders.buyer_id -> buyers.buyer_id
+charges.order_id -> orders.order_id
+refunds.charge_id -> charges.charge_id
+lines.order_id -> orders.order_id
+lines.sku -> products.sku
+*.height: fit
+*.style: {stroke-width: 1; font-size: 15}
