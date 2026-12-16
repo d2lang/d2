@@ -85,7 +85,7 @@ func TestGridDetourWork(t *testing.T) {
 			case "pinned":
 				e.KeepExplicit = true
 			}
-			path, err := r.gridDetour(e, nil, true)
+			path, err := r.gridDetour(e, nil, true, nil)
 			if !errors.Is(err, want) {
 				t.Fatalf("got %v, want %v", err, want)
 			}
@@ -164,5 +164,66 @@ func TestGridDetourAfterWorkersJoin(t *testing.T) {
 	cancel()
 	if err := r.repairGridRoutes(ctx, nil, selected); !errors.Is(err, context.Canceled) {
 		t.Fatalf("caller cancellation lost: %v", err)
+	}
+}
+
+func TestGridDetourNarrowSeam(t *testing.T) {
+	// The centerline y=100 fits between the two cells. The two wings
+	// of a 12px arrow do not fit through an 8px seam.
+	for _, vertical := range []bool{false, true} {
+		point := func(x, y float64) *geo.Point {
+			if vertical {
+				x, y = y, x
+			}
+			return geo.NewPoint(x, y)
+		}
+		g := layoutgraph.NewGraph()
+		box := func(x, y, w, h float64) *layoutgraph.Node {
+			if vertical {
+				w, h = h, w
+			}
+			n := layoutgraph.NewNode(layoutgraph.EntityID(len(g.Nodes)+1), w, h)
+			n.GridCell = true
+			n.TopLeft = point(x, y)
+			g.AddNewNodeToContainer(nil, n)
+			return n
+		}
+		src, dst := box(0, 80, 60, 40), box(200, 40, 80, 120)
+		for j := 0; j < 2*gridBlockSize; j++ {
+			box(300+float64(j)*40, 0, 20, 40)
+		}
+		box(100, 40, 92, 56)
+		box(100, 104, 92, 56)
+		e := g.Connect(src, dst)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		ovg, err := buildOVGFromGraph(t.Context(), g, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := newOVGEdgeRouter(t.Context(), Default, ovg, g, nil, g.Edges)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.releaseSearchScratch()
+		route := &Route{GEdge: e, OVGNodes: []*OVGNode{
+			ovg.Centers[src], NewOVGNode(point(60, 100)), NewOVGNode(point(200, 100)), ovg.Centers[dst],
+		}}
+		blocks, err := gridBlocks(len(g.Nodes), r.work.step, func(i int, b *layoutgraph.RouteBounds) { b.IncludeBox(g.Nodes[i].Box) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, index := range [][]layoutgraph.RouteBounds{nil, blocks} {
+			path, err := r.gridDetour(e, route.OVGNodes, false, index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(path) < 5 {
+				t.Fatal("kept a marker inside the narrow seam")
+			}
+			tip := path[len(path)-2].Point
+			if tip.Equals(point(200, 100)) {
+				t.Errorf("detour returned to blocked marker port %v", tip)
+			}
+		}
 	}
 }

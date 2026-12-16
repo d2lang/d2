@@ -400,30 +400,34 @@ func (edge *Edge) LabelTopLeft(labelPosition label.Position, width, height float
 
 func (edge *Edge) LabelTopLeftWithWork(labelPosition label.Position, width, height float64, charge func(int64) bool) *geo.Point {
 	static := edge.Label != nil && edge.Label.StaticIcon != (StaticIcon{})
-	if static || (edge.MovingIcon.Footprint != 0 && !labelPosition.IsOnEdge()) {
-		route, fraction := edge.Points, edge.LabelPercentage
-		if edge.ReversedForLayout {
-			route = slices.Clone(route)
-			slices.Reverse(route)
-			labelPosition, fraction = labelPosition.Mirrored(), 1-fraction
+	moving := edge.MovingIcon.Footprint != 0 && !labelPosition.IsOnEdge()
+	painted := edge.Label != nil && (edge.Label.PadX != 0 || edge.Label.PadY != 0)
+	route, fraction := edge.Points, edge.LabelPercentage
+	if edge.ReversedForLayout && (static || moving || painted) {
+		// At a bend the incoming segment determines the normal. Test a
+		// reversed grid caption in the direction the renderer will use,
+		// without mutating the route or allocating for ordinary elbows.
+		if charge != nil && !charge(int64(len(route))) {
+			return nil
 		}
-		if static {
-			return edge.Label.StaticIcon.TopLeft(route, edge.labelStrokeWidth(), labelPosition, fraction, width, height)
-		}
+		var buf [12]*geo.Point
+		route = append(buf[:0], route...)
+		slices.Reverse(route)
+		labelPosition, fraction = labelPosition.Mirrored(), 1-fraction
+	}
+	if static {
+		return edge.Label.StaticIcon.TopLeft(route, edge.labelStrokeWidth(), labelPosition, fraction, width, height)
+	}
+	if moving {
 		return edge.MovingIcon.LabelTopLeft(route, edge.IsCurve, labelPosition, fraction, width, height, charge)
 	}
 	stroke := edgeStrokeWidth
-	if edge.Label != nil && (edge.Label.PadX != 0 || edge.Label.PadY != 0) {
-		// A painted grid caption must clear the cell after rendering.
+	if painted {
+		// Match both the exported percentage and the painted offset.
+		fraction = float64(float32(fraction))
 		stroke = edge.labelStrokeWidth()
 	}
-	point, _ := labelPosition.GetPointOnRoute(
-		edge.Points,
-		stroke,
-		edge.LabelPercentage,
-		width,
-		height,
-	)
+	point, _ := labelPosition.GetPointOnRoute(route, stroke, fraction, width, height)
 	return point
 }
 
@@ -432,7 +436,7 @@ func (edge *Edge) LabelTopLeftWithWork(labelPosition label.Position, width, heig
 // outside caption is offset by half its actual stroke width.
 func (edge *Edge) RenderedLabelTopLeft() *geo.Point {
 	l := edge.Label
-	if edge.MovingIcon.Footprint != 0 || l.StaticIcon != (StaticIcon{}) {
+	if edge.MovingIcon.Footprint != 0 || l.StaticIcon != (StaticIcon{}) || l.PadX != 0 || l.PadY != 0 {
 		return edge.LabelTopLeft(l.Position, l.Width, l.Height)
 	}
 	point, _ := l.Position.GetPointOnRoute(edge.Points, edge.labelStrokeWidth(), edge.LabelPercentage, l.Width, l.Height)

@@ -1179,11 +1179,12 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		) + ahExtraScore
 
 		conflicts := ancestorOverlaps.exact + nodeOverlaps.exact + overlaps.exact + edgeExactConflicts + ahExactConflicts
-		// Several wires may share a grid lane. Treat that as one obstruction
-		// so that crossing a bundle cannot outweigh covering a cell. The
-		// overlap score still distinguishes the individual wires.
-		if edge.From.GridCell && edge.To.GridCell && edgeExactConflicts > 1 {
-			conflicts -= edgeExactConflicts - 1
+		// A grid label can sit on a wire or straddle its own frame
+		// when the only alternative would obscure a cell or other text.
+		// The score still distinguishes individual wires in a bundle.
+		if edge.From.GridCell && edge.To.GridCell {
+			conflicts = 4*(nodeOverlaps.exact+overlaps.exact+ahExactConflicts) +
+				2*ancestorOverlaps.exact + min(1, edgeExactConflicts)
 		}
 		beatsBest := conflicts < best.conflicts || (conflicts == best.conflicts && score < best.score)
 		wantAlt := alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+edgeExactConflicts+ahExactConflicts == 0 && overlaps.exact == alternatives.conflicts

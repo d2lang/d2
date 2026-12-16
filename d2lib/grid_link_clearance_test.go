@@ -235,3 +235,91 @@ cache -> audit: trace hit
 		t.Fatal("missing clearance below cache")
 	}
 }
+
+func TestGridEnclosedLinks(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"outside bar", `layout: grid {gap: 0; map: |
+trace ingress edge
+trace api     queue
+trace store   queue
+logs  logs    logs
+|}
+trace: Metrics
+ingress: Web
+edge: CDN
+api: Checkout
+queue: Events
+store: Orders
+logs: Logging
+ingress <- trace
+edge <- store`},
+		{"blocked by span", `layout: grid {gap: 0; map: |
+auth auth auth auth
+edge api  api   telemetry
+edge jobs cache telemetry
+logs logs logs  logs
+|}
+cache -> auth: validate`},
+		{"interior", `layout: grid {gap: 0; columns: 5}
+a;b;c;d;e;f;g;h;i;j;k;l;m;n;o;p;q;r;s;t;u;v;w;x;y
+g -> s`},
+		{"caption beside hole", `layout: grid {gap: 0; map: |
+Q0 Q1 Q2
+Q3 Q4 Q5
+Q6 Q7 Q8
+_ Q10 Q11
+Q12 Q13 Q14
+Q15 Q16 Q17
+Q18 Q19 Q20
+|}
+Q16 -> Q20
+Q10 -> Q16: auth`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkGridRoutes(t, g)
+			if tc.name == "outside bar" {
+				// Both wires fit in vertical lanes. No horizontal
+				// seam in the stack needs to open.
+				for _, pair := range [][2]string{{"ingress", "api"}, {"api", "store"}, {"store", "logs"}} {
+					a, b := shapeByID(t, d, pair[0]), shapeByID(t, d, pair[1])
+					if a.Pos.Y+a.Height != b.Pos.Y {
+						t.Errorf("unnecessary gap between %s and %s", a.ID, b.ID)
+					}
+				}
+			}
+			for _, c := range d.Connections {
+				points := c.Route
+				if len(points) < 2 {
+					t.Fatal("missing route")
+				}
+				if len(points) == 2 {
+					src, _ := c.SrcArrow.Dimensions(c.StrokeWidth)
+					dst, _ := c.DstArrow.Dimensions(c.StrokeWidth)
+					if math.Hypot(points[0].X-points[1].X, points[0].Y-points[1].Y) <= src+dst {
+						t.Errorf("%s has no room for its markers", c.ID)
+					}
+				}
+				var paint *geo.Box
+				if c.Label != "" {
+					p := c.GetLabelTopLeft()
+					x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+					paint = geo.NewBox(geo.NewPoint(x, y), w, h)
+				}
+				for _, o := range g.Objects {
+					if paint != nil && o.Box.Overlaps(*paint) {
+						t.Errorf("caption of %s covers %s", c.ID, o.ID)
+					}
+					if o.ID == c.Src || o.ID == c.Dst {
+						continue
+					}
+					for i, b := range points[1:] {
+						if o.Box.Intersects(geo.Segment{Start: points[i], End: b}, -1) || o.Box.Contains(points[i]) {
+							t.Errorf("%s crosses %s", c.ID, o.ID)
+						}
+					}
+				}
+			}
+		})
+	}
+}

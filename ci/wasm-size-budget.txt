@@ -177,5 +177,7 @@
 # Checking grid obstacles, finding clear lanes and protecting both
 # markers take paired TinyGo d2.3 builds with the same version string
 # from 13,802,575 / 4,662,258 on 2fd272f to 13,819,570 / 4,671,385.
-raw 13823000
-brotli 4675000
+# Span lanes, marker envelopes and label placement take paired d2.3
+# builds from 13,819,670 / 4,670,773 on 1d77f97 to 13,828,016 / 4,675,353.
+raw 13832000
+brotli 4678000
