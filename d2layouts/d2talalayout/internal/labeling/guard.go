@@ -243,6 +243,7 @@ func partialNodeOverlapCounts(node *layoutgraph.Node, nodes layoutgraph.Nodes, d
 }
 
 type nodeOverlapStats struct {
+	touches      bool
 	frames       int // exact intersections with container frames
 	area         float64
 	count, exact int
@@ -286,6 +287,11 @@ func nodeOverlapArea(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta floa
 			overlaps.count++
 		}
 		if !otherNode.IsContainer() {
+			// A fractional translation can move a rounded caption by one
+			// pixel relative to a shape touching its background.
+			if !overlaps.touches && delta >= 1 && node.LabelBoxesOverlap(otherNode, 1) {
+				overlaps.touches = true
+			}
 			overlaps.area += node.Area()
 			overlaps.count++
 		}
@@ -323,6 +329,7 @@ func edgeOverlapCounts(node *layoutgraph.Node, edges layoutgraph.Edges, delta fl
 }
 
 type edgeOverlapStats struct {
+	brushesText     bool
 	paddingOverlaps int
 	exactOverlaps   int
 	exactConflicts  int
@@ -381,6 +388,12 @@ func edgeLabelEdgeOverlaps(
 				continue
 			}
 			stats.paddingOverlaps += weight
+			// Keep a stroke and a rounding allowance off the text. A
+			// near miss is still preferable to routing through a label.
+			if !stats.brushesText && edge != ownerEdge && ownerEdge != nil && ownerEdge.From != nil && ownerEdge.To != nil &&
+				ownerEdge.From.GridCell && ownerEdge.To.GridCell && node.OverlapsLine(p0, p1, min(delta, 1.5)) {
+				stats.brushesText = true
+			}
 			if delta == 0 || node.OverlapsLine(p0, p1, 0) {
 				stats.exactOverlaps += weight
 				hitExact = true

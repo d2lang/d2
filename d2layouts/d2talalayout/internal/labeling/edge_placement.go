@@ -9,7 +9,15 @@ import (
 	"github.com/d2lang/d2/lib/shape"
 )
 
-const gridContentConflict = 8
+// A caption may obscure several things at once. Give each kind of
+// conflict priority over any combination of the less serious ones.
+const (
+	gridWireConflict = 1 << iota
+	gridMarkerConflict
+	gridAncestorConflict
+	gridFrameConflict
+	gridContentConflict
+)
 
 type edgeLabelLocation struct {
 	position   label.Position
@@ -87,9 +95,13 @@ func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obs
 		if err != nil {
 			return err
 		}
-		// Ask for another route only when the original caption would
-		// hide a service or text. Score it against the same obstacles.
-		if detour != nil && best.conflicts >= gridContentConflict && edge.From.GridCell && edge.To.GridCell && remaining > 0 && guard.used < guard.limit/2 {
+		// Try another lane when the caption hides a service, text or
+		// arrowhead. A marker retry must uncover the arrow as well.
+		threshold := gridContentConflict
+		if edge.From.Container == edge.To.Container && best.conflicts&gridMarkerConflict != 0 && best.conflicts < gridAncestorConflict {
+			threshold = gridMarkerConflict
+		}
+		if detour != nil && best.conflicts >= threshold && edge.From.GridCell && edge.To.GridCell && remaining > 0 && guard.used < guard.limit/2 {
 			path, err := detour(edge, obstacles)
 			if err != nil {
 				return err
@@ -109,7 +121,7 @@ func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obs
 				} else if err != nil {
 					return err
 				}
-				if err == nil && next.conflicts < gridContentConflict {
+				if err == nil && next.conflicts < threshold {
 					best = next
 					grid = nil // the previous edge bounds no longer apply
 				} else {
@@ -220,9 +232,9 @@ func (r *edgeLabelRepair) resolve(index int) error {
 		if err != nil {
 			return err
 		}
-		// Only accept a new wire overlap to uncover grid content.
+		// A wire can pass behind text to uncover an arrowhead, a cell or another caption.
 		e := r.edges[index]
-		covered := e.From.GridCell && e.To.GridCell && best.conflicts >= gridContentConflict
+		covered := e.From.GridCell && e.To.GridCell && (best.conflicts >= gridContentConflict || best.conflicts&gridMarkerConflict != 0)
 		if a.box != nil && (a.conflicts+b.conflicts == 0 || covered) {
 			a.apply(r.edges[index])
 			b.apply(r.edges[j])

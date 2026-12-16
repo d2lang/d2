@@ -26,26 +26,7 @@ func shallowGridArrow(e *layoutgraph.Edge, head layoutgraph.Arrowhead, n *layout
 // only if it would otherwise win. The far corners of its marker may
 // cross a neighboring service even with a clear approach to its face.
 func gridLineMarkersClear(e *layoutgraph.Edge, a, b *geo.Point, nodes layoutgraph.Nodes, guard workBudget) (bool, error) {
-	return gridMarkersClear(e, a, b, b, a, nodes, nil, guard)
-}
-
-func gridMarkerBounds(e *layoutgraph.Edge, arrow layoutgraph.Arrowhead, tip, next *geo.Point) layoutgraph.RouteBounds {
-	box := layoutgraph.NewRouteBounds()
-	length, height := e.MarkerSize(arrow)
-	if length == 0 {
-		return box
-	}
-	dx, dy := next.X-tip.X, next.Y-tip.Y
-	span := math.Hypot(dx, dy)
-	if span == 0 {
-		return box
-	}
-	dx, dy = dx/span, dy/span
-	x, y := tip.X+dx*(length+1), tip.Y+dy*(length+1)
-	box.Include(tip)
-	box.Include(&geo.Point{X: x - dy*height/2, Y: y + dx*height/2})
-	box.Include(&geo.Point{X: x + dy*height/2, Y: y - dx*height/2})
-	return box
+	return gridMarkersClear(e, a, b, b, a, nodes, nil, nil, guard)
 }
 
 func gridBoundsMeet(a, b layoutgraph.RouteBounds) bool {
@@ -54,14 +35,14 @@ func gridBoundsMeet(a, b layoutgraph.RouteBounds) bool {
 
 // A centerline can fit in the seam between two cells even when the
 // arrowhead cannot. Test the terminal segments independently.
-func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgraph.Nodes, blocks []layoutgraph.RouteBounds, guard workBudget) (bool, error) {
+func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgraph.Nodes, blocks []layoutgraph.RouteBounds, labels *routeLabelBoxes, guard workBudget) (bool, error) {
 	if !e.HasSourceArrow() && !e.HasTargetArrow() {
 		return true, nil
 	}
 	if e.HasSourceArrow() && shallowGridArrow(e, e.SourceArrowhead, e.From, a, b) || e.HasTargetArrow() && shallowGridArrow(e, e.TargetArrowhead, e.To, c, d) {
 		return false, nil
 	}
-	src, dst := gridMarkerBounds(e, e.SourceArrowhead, a, b), gridMarkerBounds(e, e.TargetArrowhead, c, d)
+	src, dst := e.MarkerBounds(e.SourceArrowhead, a, b), e.MarkerBounds(e.TargetArrowhead, c, d)
 	for i := 0; i < len(nodes); i++ {
 		if err := guard.step(); err != nil {
 			return false, err
@@ -79,6 +60,25 @@ func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgr
 		}
 		if src.Intersects(n.Box) || dst.Intersects(n.Box) {
 			return false, nil
+		}
+	}
+	// A loop or another fixed connection may already have a caption
+	// before this route is chosen. Its mask must clear both arrowheads.
+	if labels != nil {
+		for i := labels.edgeBoxStart; i < len(labels.boxes); i++ {
+			if err := guard.step(); err != nil {
+				return false, err
+			}
+			if len(labels.blocks) > 0 && i%gridBlockSize == 0 {
+				block := labels.blocks[i/gridBlockSize]
+				if !gridBoundsMeet(src, block) && !gridBoundsMeet(dst, block) {
+					i += gridBlockSize - 1
+					continue
+				}
+			}
+			if labels.appliesTo(i, e) && (src.Intersects(labels.boxes[i]) || dst.Intersects(labels.boxes[i])) {
+				return false, nil
+			}
 		}
 	}
 	return true, nil
@@ -204,7 +204,7 @@ func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, b
 			return nil, err
 		}
 		last := len(nodes) - 2
-		clear, err := gridMarkersClear(e, nodes[1].Point, nodes[2].Point, nodes[last].Point, nodes[last-1].Point, router.graph.Nodes, blocks, guard)
+		clear, err := gridMarkersClear(e, nodes[1].Point, nodes[2].Point, nodes[last].Point, nodes[last-1].Point, router.graph.Nodes, blocks, router.labelBoxes, guard)
 		if err != nil {
 			return nil, err
 		}

@@ -1186,17 +1186,36 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		) + ahExtraScore
 
 		conflicts := ancestorOverlaps.exact + nodeOverlaps.exact + overlaps.exact + edgeExactConflicts + ahExactConflicts
-		// A wire or frame can pass behind a caption. Covering a cell
-		// or another label is worse than any combination of those.
+		// Prefer a wire behind text to an unreadable arrow. Solid cells
+		// and other captions take priority over every softer conflict.
+		markerHit := 0
 		if edge.From.GridCell && edge.To.GridCell {
+			if err := guard.add(int64(len(obstacles.markers))); err != nil {
+				return err
+			}
+			for _, b := range obstacles.markers {
+				if b.Intersects(paint) {
+					markerHit = gridMarkerConflict
+					break
+				}
+			}
 			solid := nodeOverlaps.exact - nodeOverlaps.frames
 			conflicts = gridContentConflict*(solid+overlaps.exact+ahExactConflicts) +
-				4*min(1, nodeOverlaps.frames) + 2*min(1, ancestorOverlaps.exact) + min(1, edgeExactConflicts)
+				gridFrameConflict*min(1, nodeOverlaps.frames) + gridAncestorConflict*min(1, ancestorOverlaps.exact) +
+				markerHit + min(gridWireConflict, edgeExactConflicts)
+			// Prefer a full pixel at the border, then space for the
+			// stroke. Neither can outweigh an actual intersection.
+			if nodeOverlaps.touches {
+				score += 30
+			}
+			if edgeStats.brushesText {
+				score += 20
+			}
 		}
 		beatsBest := conflicts < best.conflicts || (conflicts == best.conflicts && score < best.score)
 		// A grid wire can run behind the caption as a last resort.
 		// Never allow this exception for a marker or fixed content.
-		wantAlt := alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+ahExactConflicts == 0 &&
+		wantAlt := alternatives != nil && markerHit == 0 && ancestorOverlaps.exact+nodeOverlaps.exact+ahExactConflicts == 0 &&
 			overlaps.exact == alternatives.conflicts && (edgeExactConflicts == 0 ||
 			edge.From.GridCell && edge.To.GridCell && edgeExactConflicts == edgeStats.exactConflicts)
 		if beatsBest || wantAlt {

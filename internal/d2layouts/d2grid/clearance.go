@@ -207,9 +207,13 @@ func minimumLinkGap(e *d2graph.Edge, caption int, centered bool) float64 {
 	if caption > 0 {
 		space := captionSpace(caption)
 		if centered {
-			// A centered label must leave room on both sides for the
-			// longer marker. Ordinary horizontal captions sit above.
+			// A centered label also needs a visible shaft beyond the marker.
 			space += 2 * max(left, right)
+		} else {
+			// An outside caption clears the shaft but its background
+			// can still hide a wing. Include the wider end and round out.
+			reach := math.Ceil(max(left+a/2, right+b/2))
+			space = max(space, float64(caption)+2*(label.PADDING+reach+1))
 		}
 		need = max(need, space)
 	}
@@ -411,6 +415,9 @@ func (t axisTracks) reserveTurn(i, gap, extent int, e *d2graph.Edge) {
 	if e.Label.Value != "" && extent > 0 {
 		g := &t.gutters[i]
 		size := captionSpace(extent)
+		// A lone turn may use the whole gap. Multiple captions can
+		// share the marker clearance at the two outside ends.
+		t.makeRoom(i, gap, minimumLinkGap(e, extent, false))
 		g.busy = g.second > 0
 		g.second = max(g.second, min(size, g.turn))
 		g.turn = max(g.turn, size)
@@ -627,7 +634,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 				half := float64(thickness)/2 + 2*label.PADDING
 				if group.count > 1 {
 					// Two levels for staggered captions, even with more than two wires.
-					need += group.labelHeight + 2*label.PADDING
+					need += group.labelHeight + 3*label.PADDING
 					w := min(a.Width, b.Width)
 					offset := w / 4
 					if group.count > 2 {

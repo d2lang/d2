@@ -115,6 +115,7 @@ func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges) {
 	// A turn entering from an adjacent row can use the end of the
 	// face. Defer moving it until every straight run has been checked.
 	turns, first, last := p.gridApproaches(edges[0], h, u, v, lo, hi)
+	first, last = gridLinkRange(edges, h, lo, hi, first, last)
 	span := last - first
 	if span < fanMarkerPitch*float64(n) {
 		return
@@ -125,6 +126,18 @@ func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges) {
 			return
 		}
 		pos := gridLane(first, last, h, j, n)
+		// Give the outside text room to face an incoming turn.
+		if !h && n == 2 && e.Label != nil {
+			pad := e.Label.Width/2 + label.PADDING
+			if span >= 3*pad {
+				if j == 0 && first > lo {
+					pos = max(pos, first+pad)
+				}
+				if j == 1 && last < hi {
+					pos = min(pos, last-pad)
+				}
+			}
+		}
 		start, end := panelXY(u, pos, h), panelXY(v, pos, h)
 		if e.From == b {
 			start, end = end, start
@@ -137,13 +150,57 @@ func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges) {
 	for _, t := range turns {
 		if channelCoordinate(t.port, !h) != t.at {
 			*t.port = *atCorridorCoordinate(t.port, !h, t.at)
-			*t.bend = *atCorridorCoordinate(t.bend, !h, t.at)
+			if len(t.edge.Points) > 2 {
+				*t.bend = *atCorridorCoordinate(t.bend, !h, t.at)
+			}
 		}
 	}
 	for j, e := range edges {
 		e.Points = paths[j]
 		p.add(panelStrip(paths[j][0], paths[j][1]), nil)
 	}
+}
+
+// Use spare space on busy faces to leave the turning connections
+// clear of the outside captions. Preserve the pitch of the staggered
+// interior labels, even when the two ends have different neighbors.
+func gridLinkRange(edges layoutgraph.Edges, h bool, lo, hi, first, last float64) (float64, float64) {
+	if len(edges) < 3 {
+		return first, last
+	}
+	n := float64(len(edges))
+	const extra = fanMarkerPitch/2 - label.PADDING
+	if last-first >= fanMarkerPitch*n+2*extra && (last-first)/(2*n) < fanMarkerPitch-label.PADDING {
+		if first > lo {
+			first += extra
+		}
+		if last < hi {
+			last -= extra
+		}
+	}
+	link := edges[0]
+	if h || len(link.From.Edges) <= len(edges) && len(link.To.Edges) <= len(edges) {
+		return first, last
+	}
+	pitch := float64(fanMarkerPitch)
+	for _, e := range edges {
+		if e.Label != nil {
+			pitch = max(pitch, e.Label.Width/2+label.PADDING)
+		}
+	}
+	// gridLane already provides the corner inset at both ends.
+	half := min(pitch, (last-first-pitch*(n-1))/2) - parallelInset
+	if half <= 0 {
+		return first, last
+	}
+	left := half
+	if first > lo && last == hi {
+		left = min(pitch-parallelInset, 2*half)
+	}
+	if first == lo && last < hi {
+		left = max(0, 2*half-(pitch-parallelInset))
+	}
+	return first + left, last - (2*half - left)
 }
 
 type gridApproach struct {
@@ -179,8 +236,8 @@ func (p *panelPlan) gridApproaches(link *layoutgraph.Edge, h bool, u, v, lo, hi 
 				return nil, 0, 0
 			}
 			t := gridApproach{edge: e, port: port, bend: bend, at: y, low: y <= (lo+hi)/2}
-			// Only shorten an existing perpendicular run. Sliding a
-			// diagonal, a fixed terminal or the far end is unsafe.
+			// Shorten an existing perpendicular run. A single direct
+			// approach can also pivot around its fixed far end below.
 			if len(e.Points) >= 4 && channelCoordinate(bend, !h) == y && canDetourGridEdge(e) && automaticGridLink(e) {
 				next := e.Points[i+2*d]
 				z := channelCoordinate(next, !h)
@@ -191,6 +248,26 @@ func (p *panelPlan) gridApproaches(link *layoutgraph.Edge, h bool, u, v, lo, hi 
 			turns = append(turns, t)
 		}
 	}
+	if len(turns) == 1 && len(turns[0].edge.Points) == 2 {
+		t := &turns[0]
+		e := t.edge
+		z := channelCoordinate(t.bend, !h)
+		if (z <= lo || z >= hi) && canDetourGridEdge(e) && automaticGridLink(e) && ordinaryRectangle(e.From) && ordinaryRectangle(e.To) {
+			at := min(t.at, lo+fanMarkerPitch)
+			if z >= hi {
+				at = max(t.at, hi-fanMarkerPitch)
+			}
+			a, b := atCorridorCoordinate(t.port, !h, at), t.bend
+			if t.port != e.Points[0] {
+				a, b = b, a
+			}
+			if at == t.at || p.clear(e, []*geo.Point{a, b}) &&
+				!shallowGridArrow(e, e.SourceArrowhead, e.From, a, b) && !shallowGridArrow(e, e.TargetArrowhead, e.To, b, a) {
+				t.at, t.low = at, z <= lo
+			}
+		}
+	}
+
 	// Preserve port order within each approach, starting at the outside.
 	for i := range turns {
 		for j := i + 1; j < len(turns); j++ {
