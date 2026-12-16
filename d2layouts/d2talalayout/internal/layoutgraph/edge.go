@@ -41,6 +41,7 @@ type Edge struct {
 	ReversedForLayout bool
 	// KeepExplicit retains decorations and interactions omitted from the geometry model.
 	KeepExplicit         bool
+	GridStyleOnly        bool // Only the class or an unlabeled marker requires KeepExplicit.
 	SourceArrowhead      Arrowhead
 	TargetArrowhead      Arrowhead
 	SourceArrowheadLabel *Label
@@ -455,6 +456,17 @@ func (edge *Edge) labelStrokeWidth() float64 {
 // MarkerSize measures the marker along and across the shaft.
 func (e *Edge) MarkerSize(head Arrowhead) (length, height float64) {
 	return labelgeom.MarkerSize(string(head), e.labelStrokeWidth())
+}
+
+// GridLinkSize gives the room needed at both ends of a straight lane
+// and the minimum distance between parallel centerlines. Include the
+// cell borders and leave four pixels between adjacent marker wings.
+func (e *Edge) GridLinkSize() (source, target, pitch float64) {
+	stroke := e.labelStrokeWidth()
+	src, sh := labelgeom.MarkerSize(string(e.SourceArrowhead), stroke)
+	dst, dh := labelgeom.MarkerSize(string(e.TargetArrowhead), stroke)
+	return src + max(1, e.From.GridBorder), dst + max(1, e.To.GridBorder),
+		max(FanCornerInset, max(stroke, sh, dh)+4)
 }
 
 // ArrowheadLabelTopLeft receives TALA's normalized endpoint and route. D2

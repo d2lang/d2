@@ -50,7 +50,7 @@ func TestGridAdjacentPaths(t *testing.T) {
 }
 
 func TestGridAdjacentFallback(t *testing.T) {
-	for _, problem := range []string{"partial", "touch", "overlap", "span", "same slot", "skip", "diagonal", "small gap", "caption", "locked", "loop", "budget"} {
+	for _, problem := range []string{"partial", "touch", "overlap", "span", "same slot", "skip", "diagonal", "small gap", "caption", "locked", "fixed", "wide marker", "thick border", "loop", "budget"} {
 		t.Run(problem, func(t *testing.T) {
 			g := adjacentCells()
 			a, b, c := g.Nodes[1], g.Nodes[0], g.Nodes[2]
@@ -83,6 +83,14 @@ func TestGridAdjacentFallback(t *testing.T) {
 				a.Label = &layoutgraph.Label{Text: "outside", Position: label.OutsideTopCenter}
 			case "locked":
 				edges[2].Label.FixPosition()
+			case "fixed":
+				edges[1].KeepExplicit = true
+			case "wide marker":
+				edges[1].Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "10"}
+			case "thick border":
+				// Enough room for a marker before the borders are painted.
+				c.TopLeft.Y = 71
+				c.GridBorder = 7.5
 			case "loop":
 				edges = append(edges, g.Connect(c, c))
 			case "budget":

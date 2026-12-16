@@ -275,21 +275,29 @@ func nodeOverlapArea(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta floa
 		if err := guard.step(); err != nil {
 			return nodeOverlapStats{}, err
 		}
-		if !node.LabelBoxesOverlap(otherNode, delta) || (partial && otherNode.Covers(node)) {
+		// Ordinary strokes fit in the one pixel rounding allowance.
+		// A thick outline can cover text outside the shape's box.
+		border := otherNode.GridBorder
+		if border <= 1 {
+			border = 0
+		}
+		if !node.LabelBoxesOverlap(otherNode, delta+border) || (partial && otherNode.Covers(node)) {
 			continue
 		}
-		if delta == 0 || node.DoesOverlapExact(otherNode) {
+		if node.DoesOverlapExact(otherNode) {
 			overlaps.exact++
 			if otherNode.IsContainer() {
 				overlaps.frames++
 			}
 			overlaps.area += node.LabelOverlapArea(otherNode)
 			overlaps.count++
+		} else if border > 0 && !otherNode.IsContainer() && node.LabelBoxesOverlap(otherNode, border) {
+			overlaps.exact++
 		}
 		if !otherNode.IsContainer() {
 			// A fractional translation can move a rounded caption by one
 			// pixel relative to a shape touching its background.
-			if !overlaps.touches && delta >= 1 && node.LabelBoxesOverlap(otherNode, 1) {
+			if !overlaps.touches && delta >= 1 && node.LabelBoxesOverlap(otherNode, 1+border) {
 				overlaps.touches = true
 			}
 			overlaps.area += node.Area()
