@@ -27,7 +27,7 @@ func (router *ovgEdgeRouter) findGridShortcuts(routes []*Route) error {
 		guard.limit = limit
 		guard.refreshFastCap()
 	}()
-	grid := detourGrid{shortcut: true}
+	grid := detourGrid{avoidPanels: true}
 	for _, r := range routes {
 		nodes := r.OVGNodes
 		if uint64(len(nodes)) > guard.limit-guard.used {

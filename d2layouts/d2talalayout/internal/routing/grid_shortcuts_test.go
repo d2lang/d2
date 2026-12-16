@@ -107,3 +107,60 @@ func TestGridShortcutCaptionRoom(t *testing.T) {
 		}
 	}
 }
+
+func TestGridCaptionRouteWork(t *testing.T) {
+	g := linkedGridPanels()
+	e := g.Edges[0]
+	e.Points = shortcutTestPoints(100, 60, 340, 60)
+	ovg, err := buildOVGFromGraph(t.Context(), g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"canceled", "pinned", "exhausted"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			guard, err := newRouteWorkGuard(ctx, "grid", 160)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.KeepExplicit = mode == "pinned"
+			if mode == "canceled" {
+				cancel()
+			}
+			retry := gridCaptionRoute(g, ovg, guard)
+			path, err := retry(e, nil)
+			if mode == "canceled" {
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("expected cancellation, got %v", err)
+				}
+				return
+			}
+			if path != nil || err != nil {
+				t.Fatalf("unexpected path %v or error %v", path, err)
+			}
+			if mode == "pinned" && guard.used != 0 || mode == "exhausted" && guard.used != 10 {
+				t.Fatalf("used %d post-routing units", guard.used)
+			}
+		})
+	}
+}
+
+func TestGridCaptionSplitsOccupiedLane(t *testing.T) {
+	const gap = 24
+	for _, busy := range []bool{false, true} {
+		lanes := detourLanes([]float64{0, gap, 2 * gap}, 0, 2*gap, map[float64]bool{gap / 2: busy})
+		found, side := false, 0
+		for _, lane := range lanes {
+			if lane == gap/2 {
+				found = true
+			}
+			if lane > 0 && lane < gap {
+				side++
+			}
+		}
+		if found == busy || busy && side != 2 || !busy && side != 1 {
+			t.Errorf("occupied=%v lanes=%v", busy, lanes)
+		}
+	}
+}

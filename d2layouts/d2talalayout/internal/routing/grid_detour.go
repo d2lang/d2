@@ -221,7 +221,6 @@ func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, b
 }
 
 func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGrid) ([]*OVGNode, error) {
-	a, b := e.From, e.To
 	guard := router.work
 	grid.walls = grid.walls[:0]
 	grid.xs, grid.ys = grid.xs[:0], grid.ys[:0]
@@ -267,15 +266,20 @@ func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGr
 		grid.add(nil, l.Box)
 	}
 
-	from, to := router.ovg.Centers[a], router.ovg.Centers[b]
+	return grid.routeLane(e, router.ovg, router.turnCost, guard)
+}
+
+func (grid *detourGrid) routeLane(e *layoutgraph.Edge, ovg *OVG, turn float64, guard *routeSearchWorkGuard) ([]*OVGNode, error) {
+	a, b := e.From, e.To
+	from, to := ovg.Centers[a], ovg.Centers[b]
 	if len(grid.xs) == 0 || from == nil || to == nil {
 		return nil, nil
 	}
 	if err := guard.reserveSort(len(grid.xs) * 4); err != nil {
 		return nil, err
 	}
-	grid.xs = detourLanes(grid.xs, from.X, to.X)
-	grid.ys = detourLanes(grid.ys, from.Y, to.Y)
+	grid.xs = detourLanes(grid.xs, from.X, to.X, grid.busyX)
+	grid.ys = detourLanes(grid.ys, from.Y, to.Y, grid.busyY)
 	// Bound the Cartesian product even for 10,000 distinct cells. On
 	// larger grids preserve the perimeter and the lanes local to each
 	// endpoint. A long step still tests every intervening wall.
@@ -294,7 +298,7 @@ func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGr
 	if err := grid.protectMarker(e, e.To, to, e.TargetArrowhead, guard); err != nil {
 		return nil, err
 	}
-	return grid.search(e, from, to, router.turnCost, guard)
+	return grid.search(e, from, to, turn, guard)
 }
 
 // A two-turn route can pass through a narrower gap than the one
@@ -321,10 +325,11 @@ type detourWall struct {
 }
 
 type detourGrid struct {
-	shortcut bool // A shorter route must stay outside unrelated panels.
-	cramped  bool
-	xs, ys   []float64
-	walls    []detourWall
+	busyX, busyY map[float64]bool // occupied midpoints during caption repair
+	avoidPanels  bool             // Alternative routes stay outside unrelated panels.
+	cramped      bool
+	xs, ys       []float64
+	walls        []detourWall
 	// Cost per unit distance for the step to the right and down.
 	steps [][2]float64
 	seen  []detourVisit
@@ -342,19 +347,28 @@ func (g *detourGrid) add(n *layoutgraph.Node, box geo.Box) {
 	g.walls = append(g.walls, detourWall{bounds, n})
 }
 
-func detourLanes(sides []float64, from, to float64) []float64 {
+func detourLanes(sides []float64, from, to float64, busy map[float64]bool) []float64 {
 	xsort.Ordered(sides)
 	const pad = layoutgraph.MinPortClearance
 	lo, hi := sides[0]-pad, sides[len(sides)-1]+pad
 	// At most one midpoint per adjacent pair. Reuse the prefix that
 	// has already been consumed, including for the next link.
 	lanes := sides[:0]
+	var extra []float64 // additional lanes must not overwrite unread sides
 	for i := 1; i < len(sides); i++ {
 		if sides[i]-sides[i-1] > 2*detourClearance {
-			lanes = append(lanes, (sides[i]+sides[i-1])/2)
+			mid := (sides[i] + sides[i-1]) / 2
+			// If another wire occupies the center, try the two sides.
+			if busy != nil && busy[mid] && sides[i]-sides[i-1] >= 4*detourClearance {
+				shift := min(6, (sides[i]-sides[i-1])/2-detourClearance)
+				extra = append(extra, mid-shift)
+				mid += shift
+			}
+			lanes = append(lanes, mid)
 		}
 	}
 	lanes = append(lanes, from, to, lo, hi)
+	lanes = append(lanes, extra...)
 	xsort.Ordered(lanes)
 	return slices.Compact(lanes)
 }
@@ -407,7 +421,7 @@ func (g *detourGrid) mark(e *layoutgraph.Edge, guard *routeSearchWorkGuard) erro
 		if n != nil && (n == e.From.Container || n == e.To.Container) {
 			continue
 		}
-		frame := n.IsContainer() && !g.shortcut
+		frame := n.IsContainer() && !g.avoidPanels
 		dx, dy := float64(near), float64(near)
 		cx, cy := captionX, captionY
 		if frame || g.cramped {
@@ -496,7 +510,7 @@ func (g *detourGrid) protectMarker(e *layoutgraph.Edge, n *layoutgraph.Node, cen
 			if err := guard.step(); err != nil {
 				return err
 			}
-			if wall.owner == n || wall.owner.IsContainer() && (!g.shortcut || wall.owner == e.From.Container || wall.owner == e.To.Container) {
+			if wall.owner == n || wall.owner.IsContainer() && (!g.avoidPanels || wall.owner == e.From.Container || wall.owner == e.To.Container) {
 				continue
 			}
 			left, right, top, bottom := wall.Left, wall.Right, wall.Top, wall.Bottom
