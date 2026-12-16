@@ -53,6 +53,14 @@ layout: grid {
 api -> db: fetch customer records
 `
 	for _, tc := range []struct{ name, source string }{
+		{"shared face with turns", `layout: grid {rows: 3; flow: column; gap: 8}
+a; b; c; d; e; f; g; h; i
+e -> b: acknowledge payment
+b <- e: expire entries
+e -> c: sync
+c -> e: acknowledge payment
+b -> a: poll for changes
+a <-> b: retry`},
 		{"wrapped pipeline", `layout: grid {columns: 4; gap: 8}
 s0 -> s1: store
 s1 -> s2: encode

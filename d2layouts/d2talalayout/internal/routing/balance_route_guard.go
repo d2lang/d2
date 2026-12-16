@@ -146,8 +146,8 @@ func openBalanceSideBounds(lo, hi float64) (float64, float64) {
 
 // balancePortSideBounds returns the open-side clamping bounds along the balance
 // axis for any port endpoint of es that slides along its owner node's face.
-// Returns bounded=false for interior corridor segments, table-row ports, and
-// diamond ports.
+// Interior segments are free except for the turn immediately behind
+// a grid arrowhead. Table rows and diamonds have fixed ports.
 func balancePortSideBounds(es *layoutgraph.EdgeSegment, isHorizontal bool) (minBound, maxBound float64, bounded bool) {
 	owner := es.Owner()
 	if owner == nil || len(owner.Points) < 2 {
@@ -200,6 +200,32 @@ func balancePortSideBounds(es *layoutgraph.EdgeSegment, isHorizontal bool) (minB
 	p0, pLast := owner.Points[0], owner.Points[len(owner.Points)-1]
 	apply(owner.From, p0, owner.FromTableColumnIndex != nil)
 	apply(owner.To, pLast, owner.ToTableColumnIndex != nil)
+	if len(owner.Points) > 2 && owner.From != nil && owner.To != nil && owner.From.GridCell && owner.To.GridCell {
+		// Sliding the next segment toward a marker shortens the approach.
+		// Measure from the box face because tracing a curved shape can
+		// move its port outward. Preserve a previously tighter bound.
+		limit := func(n *layoutgraph.Node, tip, bend *geo.Point, head layoutgraph.Arrowhead) {
+			if n.TopLeft == nil || es.Start != bend && es.End != bend || es.Start == tip || es.End == tip {
+				return
+			}
+			length, _ := owner.MarkerSize(head)
+			if length == 0 || channelCoordinate(tip, !isHorizontal) != channelCoordinate(bend, !isHorizontal) {
+				return
+			}
+			port, at := channelCoordinate(tip, isHorizontal), channelCoordinate(bend, isHorizontal)
+			lo, hi := corridorSideRange(n, isHorizontal)
+			if at > port {
+				minBound = max(minBound, min(at, hi+length+1))
+			} else if at < port {
+				maxBound = min(maxBound, max(at, lo-length-1))
+			} else {
+				return
+			}
+			bounded = true
+		}
+		limit(owner.From, p0, owner.Points[1], owner.SourceArrowhead)
+		limit(owner.To, pLast, owner.Points[len(owner.Points)-2], owner.TargetArrowhead)
+	}
 	return minBound, maxBound, bounded
 }
 

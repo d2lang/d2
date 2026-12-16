@@ -34,8 +34,8 @@ type edgeLabelPlacement struct {
 	blocker   *layoutgraph.Node
 }
 
-// Only positions clear of all shapes and edges are eligible. During repair look for a
-// position blocked by a single label, then a collision-free home for that label.
+// During repair, find positions blocked by a single label, then a
+// home for that label. All candidates must clear solid obstacles.
 type edgeLabelAlternatives struct {
 	conflicts int
 	choices   []edgeLabelPlacement
@@ -118,7 +118,7 @@ func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obs
 			}
 		}
 		if grid != nil {
-			nextLabelBlock(&grid.labels, len(obstacles)).IncludeBox(best.box.Box)
+			grid.labels.addNode(best.box)
 		}
 		obstacles = append(obstacles, best.box)
 		best.apply(edge)
@@ -220,7 +220,10 @@ func (r *edgeLabelRepair) resolve(index int) error {
 		if err != nil {
 			return err
 		}
-		if a.box != nil {
+		// Only accept a new wire overlap to uncover grid content.
+		e := r.edges[index]
+		covered := e.From.GridCell && e.To.GridCell && best.conflicts >= gridContentConflict
+		if a.box != nil && (a.conflicts+b.conflicts == 0 || covered) {
 			a.apply(r.edges[index])
 			b.apply(r.edges[j])
 			syncEdgeArrowheadNodes(r.edges[index], a.ahBoxes, r.arrowheadNodes)
@@ -259,6 +262,7 @@ func placementsExactOverlap(a, b edgeLabelPlacement) bool {
 
 func bestClearLabelPair(choices, other []edgeLabelPlacement, guard *labelPlacementWorkGuard) (a, b edgeLabelPlacement, err error) {
 	bestScore := math.Inf(1)
+	fewest := math.MaxInt
 	for _, prev := range other {
 		for _, next := range choices {
 			if err := guard.step(); err != nil {
@@ -271,7 +275,9 @@ func bestClearLabelPair(choices, other []edgeLabelPlacement, guard *labelPlaceme
 			if prev.box.LabelBoxesOverlap(next.box, label.PADDING) {
 				score++
 			}
-			if score < bestScore {
+			// Prefer a clear pair to one with a wire behind it.
+			if count := prev.conflicts + next.conflicts; count < fewest || count == fewest && score < bestScore {
+				fewest = count
 				bestScore, a, b = score, next, prev
 			}
 		}

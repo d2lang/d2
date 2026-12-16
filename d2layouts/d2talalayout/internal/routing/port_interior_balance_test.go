@@ -108,3 +108,39 @@ func TestBalanceFixedPortsPreservesCurves(t *testing.T) {
 		})
 	}
 }
+
+// The port can be inside the box before tracing a cylinder or queue.
+// Leave enough shaft between the final face and the first corner.
+func TestGridBendLeavesMarkerRoom(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	from := g.AddNode(layoutgraph.NewNode(1, 80, 60))
+	from.TopLeft = geo.NewPoint(0, 0)
+	to := g.AddNode(layoutgraph.NewNode(2, 80, 60))
+	to.TopLeft = geo.NewPoint(200, 100)
+	e := g.Connect(from, to)
+	e.SourceArrowhead, e.TargetArrowhead = layoutgraph.TriangleArrowhead, layoutgraph.TriangleArrowhead
+	e.Points = shortcutTestPoints(74, 30, 130, 30, 130, 130, 208, 130)
+	middle := layoutgraph.NewEdgeSegment(e.Points[1], e.Points[2], e)
+	if _, _, bounded := balancePortSideBounds(middle, true); bounded {
+		t.Error("constrained ordinary non-grid link")
+	}
+	from.GridCell, to.GridCell = true, true
+	for _, head := range []layoutgraph.Arrowhead{layoutgraph.TriangleArrowhead, "diamond"} {
+		e.TargetArrowhead = head
+		a, _ := e.MarkerSize(e.SourceArrowhead)
+		b, _ := e.MarkerSize(head)
+		low, high, ok := balancePortSideBounds(middle, true)
+		if !ok || low != 80+a+1 || high != 200-b-1 {
+			t.Errorf("unexpected bounds for %s: %v to %v", head, low, high)
+		}
+	}
+	e.Points = shortcutTestPoints(30, 57, 30, 88, 230, 88, 230, 103)
+	middle = layoutgraph.NewEdgeSegment(e.Points[1], e.Points[2], e)
+	e.SourceArrowhead = layoutgraph.NoArrowhead
+	e.TargetArrowhead = layoutgraph.TriangleArrowhead
+	low, high, ok := balancePortSideBounds(middle, false)
+	length, _ := e.MarkerSize(e.TargetArrowhead)
+	if !ok || low > 0 || high != 100-length-1 {
+		t.Errorf("vertical approach got %v to %v", low, high)
+	}
+}

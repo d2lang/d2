@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
 
@@ -18,7 +19,7 @@ type edgeLabelObstacles struct {
 // changes as captions are appended. Repair and moving endpoint labels
 // use fresh scans because an earlier box can move in those passes.
 type gridLabelIndex struct {
-	nodes, labels, edges []layoutgraph.RouteBounds
+	nodes, labels, edges labelBins
 }
 
 const labelBlockSize = 32
@@ -32,40 +33,57 @@ func nextLabelBlock(blocks *[]layoutgraph.RouteBounds, i int) *layoutgraph.Route
 
 func newGridLabelIndex(g *layoutgraph.Graph, labels layoutgraph.Nodes, guard *labelPlacementWorkGuard) (*gridLabelIndex, error) {
 	index := &gridLabelIndex{}
-	for i, n := range g.Nodes {
+	for _, n := range g.Nodes {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		nextLabelBlock(&index.nodes, i).IncludeBox(n.Box)
+		index.nodes.addNode(n)
 	}
-	for i, n := range labels {
+	for _, n := range labels {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		nextLabelBlock(&index.labels, i).IncludeBox(n.Box)
+		index.labels.addNode(n)
 	}
-	for i, e := range g.Edges {
+	for _, e := range g.Edges {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		block := nextLabelBlock(&index.edges, i)
+		block := layoutgraph.NewRouteBounds()
 		for _, p := range e.Points {
 			if err := guard.step(); err != nil {
 				return nil, err
 			}
 			block.Include(p)
 		}
+		index.edges.add(block)
 	}
 	return index, nil
 }
 
 // Skip distant blocks, then use the same exact checks in original order.
-func nearBlocks[T any, S ~[]T](items S, blocks []layoutgraph.RouteBounds, box layoutgraph.RouteBounds, filter func(S, func() error) (S, error), guard *labelPlacementWorkGuard) (S, error) {
-	if len(blocks) == 0 {
+func nearBlocks[T any, S ~[]T](items S, idx *labelBins, box layoutgraph.RouteBounds, filter func(S, func() error) (S, error), guard *labelPlacementWorkGuard) (S, error) {
+	// Count the largest possible tile rectangle, including the extra
+	// neighbors and two partially covered tiles. A wide, shallow caption
+	// can still be local. Use blocks for large windows or short lists.
+	columns := (box.Right-box.Left)/labelBinSize + 3
+	rows := (box.Bottom-box.Top)/labelBinSize + 3
+	if len(items) >= 4*labelBlockSize && len(idx.blocks) != 0 && !idx.blocksOnly && binRange(box) && columns*rows <= 128 {
+		ids, err := idx.query(box, guard)
+		if err != nil {
+			return nil, err
+		}
+		near := make(S, 0, len(ids))
+		for _, i := range ids {
+			near = append(near, items[i])
+		}
+		return filter(near, guard.step)
+	}
+	if len(idx.blocks) == 0 {
 		return filter(items, guard.step)
 	}
 	var near S
-	for j, b := range blocks {
+	for j, b := range idx.blocks {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
@@ -111,15 +129,15 @@ func (all edgeLabelObstacles) nearRoute(edge *layoutgraph.Edge, index *gridLabel
 	if index == nil {
 		index = &gridLabelIndex{}
 	}
-	near.nodes, err = nearBlocks(all.nodes, index.nodes, box, box.Nodes, guard)
+	near.nodes, err = nearBlocks(all.nodes, &index.nodes, box, box.Nodes, guard)
 	if err != nil {
 		return box, near, err
 	}
-	near.labels, err = nearBlocks(all.labels, index.labels, box, box.Nodes, guard)
+	near.labels, err = nearBlocks(all.labels, &index.labels, box, box.Nodes, guard)
 	if err != nil {
 		return box, near, err
 	}
-	near.edges, err = nearBlocks(all.edges, index.edges, box, box.Edges, guard)
+	near.edges, err = nearBlocks(all.edges, &index.edges, box, box.Edges, guard)
 	if err != nil {
 		return box, near, err
 	}
@@ -139,4 +157,88 @@ func (obs *edgeLabelObstacles) excludeOwner(edge *layoutgraph.Edge, guard *label
 		}
 	}
 	return nil
+}
+
+// With parallel horizontal runs, center each caption on its own wire.
+// On a vertical stack the outside captions can face away. Stagger the
+// inside ones in screen order, accounting for both directions of travel.
+// Score these hints against the same obstacles as every other position.
+func parallelCaption(e *layoutgraph.Edge, guard *labelPlacementWorkGuard) (label.Position, float64, error) {
+	if !e.From.GridCell || !e.To.GridCell || e.From.Container != e.To.Container || e.From == e.To ||
+		e.HasTableColumn() || e.KeepExplicit || e.Label.StaticIcon.Left != 0 ||
+		(len(e.Points) != 2 && len(e.Points) != 4) || e.LabelPercentage != 0 || e.Label.PositionFixed() || len(e.From.Edges) < 2 || len(e.To.Edges) < 2 {
+		return label.Unset, 0, nil
+	}
+	a, b := e.Points[0], e.Points[1]
+	// Compare the vertical runs, including a middle run reached
+	// after a horizontal turn.
+	run := 0
+	if len(e.Points) == 4 {
+		run = 1
+	}
+	total, left := 0, 0
+	incident := e.From.Edges
+	if len(incident) > len(e.To.Edges) {
+		incident = e.To.Edges
+	}
+	for _, other := range incident {
+		if err := guard.step(); err != nil {
+			return label.Unset, 0, err
+		}
+		if len(other.Points) == len(e.Points) && e.IsDuplicateOf(other) && !other.IsInvisible {
+			total++
+			if other.Points[run].X < e.Points[run].X {
+				left++
+			}
+		}
+	}
+	if run == 1 {
+		return turnCaption(e, total, left)
+	}
+	if total >= 2 && a.Y == b.Y {
+		return label.InsideMiddleCenter, 0, nil
+	}
+	if a.X != b.X || left == 0 || left == total-1 {
+		return label.Unset, 0, nil
+	}
+	if total == 3 {
+		return label.InsideMiddleCenter, 0, nil
+	}
+	if (left%2 == 0) != (a.Y > b.Y) {
+		return label.UnlockedMiddle, 2.0 / 3, nil
+	}
+	return label.UnlockedMiddle, 1.0 / 3, nil
+}
+
+// A four-point orthogonal route has one middle run between the two
+// terminal legs. Staggering is based on screen order, in either direction.
+func turnCaption(e *layoutgraph.Edge, total, left int) (label.Position, float64, error) {
+	a, b := e.Points[0], e.Points[1]
+
+	c, d := e.Points[2], e.Points[3]
+	if total < 2 || !(a.Y == b.Y && b.X == c.X && c.Y == d.Y || a.X == b.X && b.Y == c.Y && c.X == d.X) {
+		return label.Unset, 0, nil
+	}
+	// Unequal end legs move the midpoint off the shared run.
+	// Center on that run and stagger adjacent vertical captions.
+	first := geo.Route(e.Points[:2]).Length()
+	middle := geo.Route(e.Points[1:3]).Length()
+	last := geo.Route(e.Points[2:]).Length()
+	if middle == 0 {
+		return label.Unset, 0, nil
+	}
+	offset := 0.
+	if b.X == c.X && (a.X != d.X || total >= 3) {
+		offset = (e.Label.Height + 12) / 2
+		if (left%2 == 0) != (b.Y > c.Y) {
+			offset = -offset
+		}
+		if middle < e.Label.Height+12 {
+			return label.Unset, 0, nil
+		}
+	}
+	if offset == 0 && first == last {
+		return label.InsideMiddleCenter, 0, nil
+	}
+	return label.UnlockedMiddle, (first + middle/2 + offset) / (first + middle + last), nil
 }
