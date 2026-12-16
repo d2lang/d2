@@ -1950,7 +1950,10 @@ func (arrowhead Arrowhead) Dimensions(strokeWidth float64) (width, height float6
 	}
 
 	clippedStrokeWidth := go2.Max(MIN_ARROWHEAD_STROKE_WIDTH, strokeWidth)
-	return baseWidth + clippedStrokeWidth*widthMultiplier, baseHeight + clippedStrokeWidth*heightMultiplier
+	// Round the products explicitly before adding the base dimensions.
+	// A fused multiply-add can move a fractional lane across a pixel
+	// boundary on native targets but not in WebAssembly.
+	return baseWidth + float64(clippedStrokeWidth*widthMultiplier), baseHeight + float64(clippedStrokeWidth*heightMultiplier)
 }
 
 type Point struct {

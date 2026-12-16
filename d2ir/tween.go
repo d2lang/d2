@@ -316,6 +316,13 @@ func newTweenNumber(start, end string) (tweenNumericValue, bool) {
 		precision: max(precision, fromPrecision)}, true
 }
 
+// Round each product before the addition. Otherwise a fused multiply-add
+// on some native targets can change a pixel boundary relative to WebAssembly.
+// Use the same value for both the formatted sample and its fractional offset.
+func (v tweenNumericValue) interpolate(fraction float64) float64 {
+	return float64((1-fraction)*v.from) + float64(fraction*v.to)
+}
+
 func (v tweenNumericValue) at(fraction float64) string {
 	switch fraction {
 	case 0:
@@ -323,7 +330,7 @@ func (v tweenNumericValue) at(fraction float64) string {
 	case 1:
 		return v.end
 	}
-	number := (1-fraction)*v.from + fraction*v.to
+	number := v.interpolate(fraction)
 	sample := strconv.FormatFloat(number, 'f', v.precision, 64)
 	if strings.HasPrefix(sample, "-0") && strings.Trim(sample[1:], "0.") == "" {
 		sample = sample[1:]
@@ -340,7 +347,7 @@ func setTweenValue(s *Scalar, value tweenValue, fraction float64) {
 	if s.NumericTween && number.precision >= 0 && fraction != 0 && fraction != 1 {
 		// Labels preserve the authored precision. Continuous paint properties
 		// can recover the unrounded value, even through a variable alias.
-		exact := (1-fraction)*number.from + fraction*number.to
+		exact := number.interpolate(fraction)
 		rounded, _ := strconv.ParseFloat(sample, 64)
 		s.TweenOffset = exact - rounded
 	}

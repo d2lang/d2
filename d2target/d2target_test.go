@@ -282,3 +282,12 @@ func TestInkBoundsDiagonalMarker(t *testing.T) {
 		}
 	}
 }
+
+func TestFractionalMarkerHeight(t *testing.T) {
+	// Rounding the scaled stroke in the same place on every target
+	// keeps ten fractional markers at exactly 189px before padding.
+	_, h := DiamondArrowhead.Dimensions(2.2)
+	if h*10 != 189 {
+		t.Fatalf("ten markers need %.17gpx, want 189", h*10)
+	}
+}
