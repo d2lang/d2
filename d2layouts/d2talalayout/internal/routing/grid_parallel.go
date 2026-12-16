@@ -1,6 +1,8 @@
 package routing
 
 import (
+	"math"
+
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -44,6 +46,7 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 	if len(order) == 0 {
 		return nil
 	}
+	bounds := layoutgraph.NewRouteBounds()
 	for _, n := range g.Nodes {
 		if !p.check(1) {
 			return p.err
@@ -52,6 +55,9 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 			continue
 		}
 		p.add(n.Box, n)
+		if n.GridCell && !n.IsContainer() {
+			bounds.IncludeBox(n.Box)
+		}
 		if n.IsContainer() || n.Label != nil && (n.Label.Position.IsOutside() || n.Label.Position.IsBorder() || n.Label.Width > n.Width || n.Label.Height > n.Height) {
 			if box, ok := nodeLabelObstacleBox(n); ok {
 				p.add(box, nil)
@@ -62,7 +68,9 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 		if !p.check(len(sets[k])) {
 			return p.err
 		}
-		p.separate(k.a, k.b, sets[k])
+		if !p.turnGridLinks(k.a, k.b, sets[k], bounds) {
+			p.separate(k.a, k.b, sets[k])
+		}
 	}
 	return p.err
 }
@@ -202,4 +210,138 @@ func (p *panelPlan) gridApproaches(link *layoutgraph.Edge, h bool, u, v, lo, hi 
 	}
 
 	return turns, first, last
+}
+
+// A diagonal pair can use one shared gutter. An aligned pair blocked
+// by a sibling can use both sides of the skipped row or column. Keep
+// the general routes unless every member can be placed together.
+func (p *panelPlan) turnGridLinks(a, b *layoutgraph.Node, edges layoutgraph.Edges, bounds layoutgraph.RouteBounds) bool {
+	n := len(edges)
+	if n < 2 || n > 4 || !parallelFace(a) || !parallelFace(b) {
+		return false
+	}
+	dx, dy := panelSeparation(a, b)
+	if dx <= 0 && dy <= 0 {
+		return false
+	}
+	var width, height float64
+	for _, e := range edges {
+		if !automaticGridLink(e) || !canDetourGridEdge(e) {
+			return false
+		}
+		if e.Label != nil {
+			width = max(width, e.Label.Width)
+			height = max(height, e.Label.Height)
+		}
+	}
+	if dx >= 0 && dy >= 0 {
+		// Diagonal paths claim both facing sides. Preserve existing
+		// attachments on either face when other links share the cell.
+		if len(a.Edges) != n || len(b.Edges) != n {
+			return false
+		}
+		return p.diagonalLinks(a, b, edges, true, height) || p.diagonalLinks(a, b, edges, false, width)
+	}
+	h := dx > 0
+	if channelCoordinate(a.TopLeft, h) > channelCoordinate(b.TopLeft, h) {
+		a, b = b, a
+	}
+	lo, hi := corridorSideRange(a, !h)
+	if l, r := corridorSideRange(b, !h); l != lo || r != hi {
+		return false
+	}
+	u, v := panelFaces(a, b, h, true)
+	mid := (lo + hi) / 2
+	// Leave straight pairs to the facing-port pass. Only wrap when
+	// the original path turns and the center line is obstructed.
+	if len(edges[0].Points) <= 2 || v-u < fanMarkerPitch ||
+		p.clear(edges[0], []*geo.Point{panelXY(u, mid, h), panelXY(v, mid, h)}) {
+		return false
+	}
+	extent, outer := height, bounds.Bottom
+	if !h {
+		extent, outer = width, bounds.Right
+	}
+	start, end := channelCoordinate(a.Center(), h), channelCoordinate(b.Center(), h)
+	var paths [4][]*geo.Point
+	for i, e := range edges {
+		dir, edge := -1., lo
+		if (i%2 == 1) != (hi == outer) {
+			dir, edge = 1, hi
+		}
+		pitch, offset := max(22, extent/2+parallelInset), 0.
+		// Even and odd links leave on opposite sides.
+		if n == 4 || n == 3 && i%2 == 0 {
+			// The outer pair must also use the outer ports to avoid
+			// crossing the inner pair on its way out of the cell.
+			offset = fanMarkerPitch / 2
+			if u-start < fanMarkerPitch || end-v < fanMarkerPitch {
+				return false
+			}
+			if i >= 2 {
+				offset = -offset
+			}
+			if h {
+				pitch = max(22, extent+14)
+			}
+		}
+		at := edge + dir*float64(1+i/2)*pitch
+		paths[i] = gridTurn(a, e, h, start+offset, edge, end-offset, edge, at)
+	}
+	return p.applyGridTurns(edges, paths[:len(edges)])
+}
+
+// Consecutive middle segments meet the facing ports in reverse order.
+// This keeps all turns nested, including right-to-left responses.
+func (p *panelPlan) diagonalLinks(a, b *layoutgraph.Node, edges layoutgraph.Edges, h bool, extent float64) bool {
+	if channelCoordinate(a.TopLeft, !h) > channelCoordinate(b.TopLeft, !h) {
+		a, b = b, a
+	}
+	u, v := panelFaces(a, b, !h, true)
+	n := float64(len(edges))
+	pitch := (v - u) / n
+	if h {
+		if pitch < max(2*fanMarkerPitch, extent+6) {
+			return false
+		}
+	} else {
+		pitch = (v - u) / (n + 1)
+		if pitch < max(layoutgraph.MinPortClearance, extent/2+9) {
+			return false
+		}
+	}
+	x, y := channelCoordinate(a.Center(), h), channelCoordinate(b.Center(), h)
+	inset := (n-1)*fanMarkerPitch/2 + parallelInset
+	if x-channelCoordinate(a.TopLeft, h) < inset || y-channelCoordinate(b.TopLeft, h) < inset {
+		return false
+	}
+	var paths [4][]*geo.Point
+	for i, e := range edges {
+		rank := float64(i) - (n-1)/2
+		offset := -math.Copysign(fanMarkerPitch, y-x) * rank
+		paths[i] = gridTurn(a, e, h, x+offset, u, y+offset, v, (u+v)/2+rank*pitch)
+	}
+	return p.applyGridTurns(edges, paths[:len(edges)])
+}
+
+func gridTurn(a *layoutgraph.Node, e *layoutgraph.Edge, h bool, x, u, y, v, at float64) []*geo.Point {
+	if e.From != a {
+		x, u, y, v = y, v, x, u
+	}
+	return []*geo.Point{panelXY(x, u, h), panelXY(x, at, h), panelXY(y, at, h), panelXY(y, v, h)}
+}
+
+func (p *panelPlan) applyGridTurns(edges layoutgraph.Edges, paths [][]*geo.Point) bool {
+	for i, e := range edges {
+		if !gridEndsFit(e, paths[i]) || !p.clear(e, paths[i]) {
+			return false
+		}
+	}
+	for i, e := range edges {
+		e.Points = paths[i]
+		for j := 1; j < len(e.Points); j++ {
+			p.add(panelStrip(e.Points[j-1], e.Points[j]), nil)
+		}
+	}
+	return true
 }

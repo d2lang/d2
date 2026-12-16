@@ -280,6 +280,18 @@ func (grid *detourGrid) routeLane(e *layoutgraph.Edge, ovg *OVG, turn float64, g
 	}
 	grid.xs = detourLanes(grid.xs, from.X, to.X, grid.busyX)
 	grid.ys = detourLanes(grid.ys, from.Y, to.Y, grid.busyY)
+	// A perimeter retry must clear the painted caption as well as its
+	// wire. The outer lanes already include the ordinary port clearance.
+	if grid.cramped && a.Container == b.Container && e.Label != nil {
+		expand := func(lanes []float64, half float64) {
+			if d := half + 2*detourClearance - layoutgraph.MinPortClearance; d > 0 {
+				lanes[0] -= d
+				lanes[len(lanes)-1] += d
+			}
+		}
+		expand(grid.xs, e.Label.Width/2+float64(e.Label.PadX))
+		expand(grid.ys, e.Label.Height/2+float64(e.Label.PadY))
+	}
 	// Bound the Cartesian product even for 10,000 distinct cells. On
 	// larger grids preserve the perimeter and the lanes local to each
 	// endpoint. A long step still tests every intervening wall.
