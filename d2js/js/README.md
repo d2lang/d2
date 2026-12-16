@@ -230,9 +230,9 @@ resources are released. Calling `dispose()` more than once is safe.
 
 All [RenderOptions](#renderoptions) properties in addition to:
 
-- `layout`: Layout engine to use (`'dagre' | 'elk' | 'tala'`) [default: `'dagre'`]
+- `layout`: Engine for the whole document (`'dagre' | 'elk' | 'tala'`). By default D2 uses Dagre unless the source selects another engine. Set [placement](https://d2lang.com/tour/layouts/) in the D2 source. For example, `await d2.renderSVG("layout: cycle\nA -> B -> C -> A")` selects TALA automatically, as do `layout: hierarchical` and `layout: orthogonal`. Passing `{ layout: "cycle" }` as a JavaScript option rejects the promise.
 - Pass `layoutCache: true` on consecutive `compile` or `renderSVG` calls in a TALA editor to reuse up to four recent layouts in that D2 instance. Color edits can reuse geometry while still updating the source, graph and styling. Layout changes, grids, sequence diagrams and multi-board diagrams take the normal layout path. The cache is off by default. Omit the option on the next compile to release the history, or call `d2.dispose()` when the editing session ends.
-- `sequenceWidth`: Preferred width in pixels for a standalone `sequence-diagram`, including padding. Set a positive integer to wrap plain messages during compilation. Defaults to natural widths.
+- `sequenceWidth`: Preferred width in pixels for a standalone sequence (`layout: sequence`), including padding. Set a positive integer to wrap plain messages during compilation. Defaults to natural widths.
   To fit one board, set `target` at compile time, for example `{ target: "scenarios.delayed", sequenceWidth: 640 }`. Use `target: ""` for the root alone. Subtree and multi-board exports keep their shared canvas.
   The same width applies to plain auto-sized page notes, including shared notes. The `label` field keeps the original text. When D2 adds line breaks, `wrappedLabel` contains the display text.
 - `animateDuration`: Transition duration in milliseconds (0–600000, default 0). During playback, entering a linked layer zooms through its shape on the enclosing board. Returning to that board zooms out. A move between linked branches zooms out to their nearest common ancestor and into the destination within the same transition duration. Readers can also follow the links directly in a standalone SVG. Numeric properties, solid colors, compatible gradients, variables, and grid layouts animate across steps and scenarios. Each scenario inherits its parent. Its incoming tween starts at the parent or the previous sibling scenario when that board immediately precedes it in playback. Underlines and Markdown strikethroughs draw or retract when the same text gains or loses its decoration across boards. Set this in `compile()` or `renderSVG()` to override `vars.d2-config.animate-duration`. A shorter transition uses the rest of the board interval to hold its final value. A longer transition extends the board.
@@ -269,8 +269,20 @@ All [RenderOptions](#renderoptions) properties in addition to:
 
 - `diagram`: `Diagram`: Compiled D2 diagram
 - `renderOptions`: `RenderOptions`: Render options merged with configuration set in diagram
-- `fs`
-- `graph`
+- `fs`: Source files by path
+- `inputPath`: Entry file path
+- `graph`: Compiled graph, including placement settings in `graph.root.attributes` and each object's `attributes`
+
+For a grid, `attributes.gridMap` holds zero-based positions and spans for a
+named map. `attributes.gridSizing` holds the sizing rules. For example,
+`widths: fit 2 1` gives `widths: [0, 2, 1]`. Read `diagram.shapes` for
+the final sizes.
+
+When inspecting `diagram.connections`, check `srcIsConnection` and
+`dstIsConnection` independently. If a flag is true, the corresponding
+`src` or `dst` is an ID in the same board's `connections` array. A named
+port has its own shape ID and `portMarker`. Its declared side and marker
+are in the graph object's `attributes.port`.
 
 ## Development
 

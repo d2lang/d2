@@ -235,7 +235,7 @@ activations, lifetimes and branches. The options on an individual
 
 ## Compatibility
 
-- Quote an object named `"layout"` wherever you declare or reference it,
+- Quote an object named `"layout"` or `"grid-map"` wherever you declare or reference it,
   including in paths and connections such as `"layout".input -> render`.
 - Replace `shape: hierarchy` with `layout: hierarchical` and
   `shape: sequence-diagram` with `layout: sequence` ahead of D2 1.0.

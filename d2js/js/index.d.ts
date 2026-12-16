@@ -109,7 +109,7 @@ export interface CompileOptions extends RenderOptions {
   sequenceWidth?: number;
   /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
-  /** Layout engine to use [default: 'dagre'] */
+  /** Engine for the whole document. Set placement such as `layout: cycle` in the source. */
   layout?: "dagre" | "elk" | "tala";
   /** Reuse up to four recent TALA layouts for single-board edits in this instance. Disabled by default. */
   layoutCache?: boolean;
@@ -606,6 +606,12 @@ export interface GraphObject {
   sequenceBoundary?: boolean;
   /** Dock the activation's tooltip and link icons to the left. */
   sequenceAppendixLeft?: boolean;
+  /** Display-only wrapping for a sequence note. */
+  wrappedLabel?: string;
+  /** This page extends a shared note started on the previous actor. */
+  sequenceNoteContinuation?: boolean;
+  /** Original path of an imported sequence item before its actor was hoisted. */
+  sequencePath?: string[];
   references?: ObjectReference[];
   box?: {
     TopLeft?: { x: number; y: number } | null;
@@ -625,6 +631,13 @@ export interface GraphObject {
 }
 
 export interface Edge {
+  /** Fraction along the connection at the source or destination of a branch. */
+  srcEdgePosition?: number;
+  dstEdgePosition?: number;
+  /** Member suffixes and source index for a table or class connection used by a branch. */
+  memberAddress?: { Src: string; Dst: string; Index: number };
+  /** Display-only wrapping for a sequence message. */
+  wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
   /** Display ordinal in or after a numbered branch, such as "2b". Defaults to sequenceNumber. */
@@ -716,6 +729,16 @@ export interface Attributes {
     string,
     { row: number; column: number; rows: number; columns: number }
   >;
+  /** A nested grid can specify both track sizing and how it fits its parent cell. */
+  gridSizing?: {
+    /** Normalized column weights. Zero means fit. A single value applies to all columns. */
+    widths?: number[];
+    /** Same convention as widths, applied to rows. */
+    heights?: number[];
+    padding?: number;
+    fitWidth?: boolean;
+    fitHeight?: boolean;
+  };
   gridRows?: Scalar;
   gridColumns?: Scalar;
   gridRowsFirst?: boolean;

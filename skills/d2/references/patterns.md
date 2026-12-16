@@ -143,6 +143,8 @@ layout: grid {
 Web: Merchant dashboard
 ```
 
+For a narrow label column and two data columns, add `widths: fit 2 1` inside `layout: grid`. The last two columns divide the remaining width in a 2:1 ratio. Use `heights: equal` for equal rows or `width: fit` on an individual cell to center it at its natural width. Set `padding` inside the grid frame and `gap` between cells.
+
 Declare legends with `vars.d2-legend`. Because `a -> b` adds three entries (two shapes + one edge), set `style.opacity: 0` on dummy endpoints when you only want a connection style in the legend:
 
 ```d2

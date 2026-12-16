@@ -74,3 +74,31 @@ test("validation reports invalid port declarations before layout", async () => {
     await d2.dispose();
   }
 }, 20000);
+
+test("a branch links two connections and preserves the addressed table column", async () => {
+  const d2 = new D2();
+  try {
+    const { graph, diagram } = await d2.compile(
+      `orders: {shape: sql-table; customer: int}
+orders.customer -> customers
+publish -> queue
+(orders.customer -> customers)[0] -> (publish -> queue)[0]`,
+      { layout: "tala" }
+    );
+    expect(graph.edges[0].memberAddress).toEqual({ Src: ".customer", Dst: "", Index: 0 });
+    const { srcEdgePosition, dstEdgePosition } = graph.edges[2];
+    for (const position of [srcEdgePosition, dstEdgePosition]) {
+      expect(position).toBeGreaterThan(0);
+      expect(position).toBeLessThan(1);
+    }
+    const [source, destination, branch] = diagram.connections;
+    expect(branch).toMatchObject({
+      srcIsConnection: true,
+      src: source.id,
+      dstIsConnection: true,
+      dst: destination.id,
+    });
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
