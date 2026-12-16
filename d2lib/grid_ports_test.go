@@ -157,3 +157,57 @@ Service: Payment processor {
 		}
 	}
 }
+
+func TestGridInternalPortCaptions(t *testing.T) {
+	for _, side := range []string{"left", "right", "top", "bottom"} {
+		for _, marker := range []string{"tab", "square", "none"} {
+			for _, count := range []int{1, 3} {
+				t.Run(fmt.Sprintf("%s/%s/%d", side, marker, count), func(t *testing.T) {
+					axis := "rows"
+					if side == "left" || side == "right" {
+						axis = "columns"
+					}
+					var src strings.Builder
+					fmt.Fprintf(&src, "Service: {\n layout: grid {%s: 1; gap: 8; padding: 18}\n", axis)
+					for i := range count {
+						fmt.Fprintf(&src, " In%d.shape: port {side: %s; marker: %s}\n Job%d\n", i, side, marker, i)
+						if i%2 == 0 {
+							fmt.Fprintf(&src, " In%d -> Job%d: authenticate incoming requests\n", i, i)
+						} else {
+							fmt.Fprintf(&src, " Job%d -> In%d: authenticate incoming requests\n", i, i)
+						}
+					}
+					src.WriteString("}\n")
+					d, g := compileSizedGrid(t, src.String())
+					if len(d.Connections) != count {
+						t.Fatal("missing port wire")
+					}
+					h := g.Root.Children["service"]
+					var obstacles []*geo.Box
+					for _, o := range g.Objects {
+						if o != h {
+							obstacles = append(obstacles, o.Box)
+						}
+						if o.HasLabel() {
+							obstacles = append(obstacles, geo.NewBox(o.GetLabelTopLeft(), float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height)))
+						}
+					}
+					for _, e := range d.Connections {
+						pt := e.GetLabelTopLeft()
+						x, y, w, height := e.LabelFillBounds(pt.X, pt.Y)
+						bounds := geo.NewBox(geo.NewPoint(x, y), w, height)
+						if x < h.TopLeft.X || x+w > h.TopLeft.X+h.Width || y < h.TopLeft.Y || y+height > h.TopLeft.Y+h.Height {
+							t.Fatalf("%s: caption %v leaves frame %v", e.ID, bounds, h.Box)
+						}
+						for _, obstacle := range obstacles {
+							if bounds.Overlaps(*obstacle) {
+								t.Fatalf("%s: painted caption %v overlaps %v", e.ID, bounds, obstacle)
+							}
+						}
+						obstacles = append(obstacles, bounds)
+					}
+				})
+			}
+		}
+	}
+}

@@ -97,3 +97,31 @@ api -> worker: enqueue work`},
 		})
 	}
 }
+
+func TestGridRoundedTurnsKeepBothEndsForward(t *testing.T) {
+	for _, edge := range []string{"a -> f", "f -> a", "a <-> f"} {
+		source := fmt.Sprintf("layout: grid {columns: 3; gap: 8}\na; b; c; d; e; f\n%s: {style.stroke-width: 4; style.border-radius: 64}", edge)
+		d, g := compileSizedGrid(t, source)
+		c := d.Connections[0]
+		last := len(c.Route) - 1
+		if last < 2 {
+			t.Fatal("expected a turn around the intervening cells")
+		}
+		from, to := c.ArrowheadAdjustmentsForWidths(g.Edges[0].EndpointStrokeWidths())
+		direction := func(a, b *geo.Point, u, v geo.Point) float64 {
+			return (b.X-a.X)*(v.X-u.X) + (b.Y-a.Y)*(v.Y-u.Y)
+		}
+		var prev, end geo.Point
+		i := 0
+		for cmd := range c.PathCommands(from, to) {
+			prev, end = end, cmd.End
+			if i == 1 && direction(c.Route[0], c.Route[1], prev, end) <= 0 {
+				t.Fatalf("%s: reversed source tangent from %v to %v", edge, prev, end)
+			}
+			i++
+		}
+		if direction(c.Route[last-1], c.Route[last], prev, end) <= 0 {
+			t.Fatalf("%s: reversed destination tangent from %v to %v", edge, prev, end)
+		}
+	}
+}

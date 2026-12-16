@@ -247,7 +247,7 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 // keep their own paths. The fallback router also uses the reserved lanes.
 func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge, labels []CrossLabel) context.Context {
 	ports := portLayout(ctx)
-	if len(labels) == 0 && (ports == nil || len(ports.tabs) == 0) && !gd.needsClearance(edges) {
+	if gd.sharedGaps == nil && len(labels) == 0 && (ports == nil || len(ports.tabs) == 0) && !gd.needsClearance(edges) {
 		return ctx
 	}
 	for _, o := range gd.objects {
@@ -267,6 +267,14 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 	x, y := gd.clearanceTracks(slots)
 	if x.slots == nil || y.slots == nil {
 		return ctx
+	}
+	if gd.sharedGaps != nil {
+		for _, o := range gd.objects {
+			if minimum, ok := gd.sharedGaps[o]; ok {
+				x.extra[x.slots[o].track] = minimum.dx
+				y.extra[y.slots[o].track] = minimum.dy
+			}
+		}
 	}
 	ports.spaceTabs(gd, x, y)
 	count := make(map[cellPair]int, len(edges))

@@ -924,8 +924,13 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 	// The last turn of a wire between scopes may be closer to its
 	// endpoint than the corner radius. Keep both terminal tangents
 	// pointing forward after the renderer applies its stroke insets.
-	if !edge.IsCurve && len(route) > 2 && (edge.Src.InCycle() || edge.Dst.InCycle()) {
-		connection.MotionCorners = true
+	if !edge.IsCurve && len(route) > 2 {
+		if edge.Src.InCycle() || edge.Dst.InCycle() {
+			connection.MotionCorners = true
+		} else if edge.Src.ClosestGridDiagram() != nil || edge.Dst.ClosestGridDiagram() != nil {
+			src, dst := edge.EndpointStrokeWidths()
+			connection.MotionCorners = connection.NeedsMotionCorners(connection.Route, src, dst)
+		}
 	}
 
 	if theme != nil && theme.SpecialRules.C4 {

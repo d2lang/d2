@@ -82,6 +82,19 @@ func (c *Connection) arrowheadAdjustments(insets [2]float64) (src, dst *geo.Poin
 		inset(c.Route[last-1], c.Route[last], insets[1], TraceDestination)
 }
 
+// NeedsMotionCorners reports whether rounding can consume a terminal
+// segment once the shaft has been inset for the stroke and markers.
+// During a tween the tested route may differ from the stored route.
+func (c *Connection) NeedsMotionCorners(route []*geo.Point, srcWidth, dstWidth float64) bool {
+	if c.IsCurve || len(route) < 3 {
+		return false
+	}
+	insets := c.EndpointInsets(srcWidth, dstWidth)
+	last := len(route) - 1
+	return route[0].VectorTo(route[1]).Length() <= c.BorderRadius+insets[0] ||
+		route[last].VectorTo(route[last-1]).Length() <= c.BorderRadius+insets[1]
+}
+
 // PathCommands walks the final routed path, including arrowhead insets and
 // rounded polyline corners. Consumers must first validate the render target.
 func (c Connection) PathCommands(srcAdj, dstAdj *geo.Point) iter.Seq[ConnectionPathCommand] {
