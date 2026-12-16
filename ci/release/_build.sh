@@ -148,7 +148,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # macOS/amd64 from 49,760,464 to 49,781,520 bytes against b48c92b.
 # Bounded obstacle indexes let TALA route large linked grids. Paired
 # macOS/amd64 builds measure 49,781,488 on bf0492c and 49,810,272 here.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49817000}
+# Grid turns and painted label bounds take paired macOS/amd64 builds
+# from 49,814,640 on 8dd5c1f to 49,822,928 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49830000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -218,7 +220,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49817000}
 # from 20,627,662 to 20,637,316 bytes.
 # The same TALA grid routing builds take the libdeflate-gzip 1.26
 # archive from 20,636,758 to 20,647,983 bytes.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20654000}
+# Grid turns and painted labels take the same archive from 20,649,447
+# to 20,653,919 bytes. A second version string measures 20,654,114.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20660000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

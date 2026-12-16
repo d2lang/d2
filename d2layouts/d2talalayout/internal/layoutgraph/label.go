@@ -12,6 +12,8 @@ type Label struct {
 	Width      float64
 	Height     float64
 	KeepInBody bool
+	// Painted caption margins, excluded from text anchoring.
+	PadX, PadY uint8
 
 	// A static connector icon shares this obstacle with its caption. Width
 	// and Height cover both. Only the text anchors to the route.
@@ -57,4 +59,13 @@ func (l *Label) PositionFixed() bool {
 // FixPosition marks Position as supplied by the caller.
 func (l *Label) FixPosition() {
 	l.positionFixed = true
+}
+
+// CaptionBox returns the occupied area of the caption in the rendered diagram.
+func (l *Label) CaptionBox(topLeft *geo.Point) geo.Box {
+	if l.PadX == 0 && l.PadY == 0 {
+		return geo.Box{TopLeft: topLeft, Width: l.Width, Height: l.Height}
+	}
+	x, y := float64(l.PadX), float64(l.PadY)
+	return geo.Box{TopLeft: geo.NewPoint(topLeft.X-x, topLeft.Y-y), Width: l.Width + 2*x, Height: l.Height + 2*y}
 }

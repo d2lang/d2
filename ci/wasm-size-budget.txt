@@ -168,5 +168,8 @@
 # TALA indexes obstacles to route large linked grids within its work
 # limits. Paired TinyGo d2.3 builds with the same version string measure
 # 13,775,925 / 4,655,075 on bf0492c and 13,784,919 / 4,657,882 here.
-raw 13789000
-brotli 4660000
+# Grid turns and painted label bounds. Paired TinyGo d2.3 builds with
+# the same version string go from 13,787,547 / 4,658,593 on 8dd5c1f to
+# 13,790,593 / 4,661,359 bytes.
+raw 13795000
+brotli 4664000
