@@ -1538,6 +1538,9 @@ type Connection struct {
 	Dst      string    `json:"dst"`
 	DstArrow Arrowhead `json:"dstArrow"`
 	DstLabel *Text     `json:"dstLabel,omitempty"`
+	// FlipEndpointLabels uses the opposite side of the route when the
+	// ordinary endpoint label lane is occupied.
+	FlipEndpointLabels bool `json:"flipEndpointLabels,omitempty"`
 
 	Opacity      float64 `json:"opacity"`
 	StrokeDash   float64 `json:"strokeDash"`

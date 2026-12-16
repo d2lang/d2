@@ -153,5 +153,8 @@
 # Cycle placement and routing, including marker clearance and text output.
 # Paired TinyGo d2.3 builds with the same version string measure
 # 13,641,577 / 4,606,844 on cee7911 and 13,723,944 / 4,637,492 here.
-raw 13728000
+# Cycle contacts, socket clearance and endpoint label placement take paired
+# TinyGo d2.3 builds from 13,724,386 / 4,639,605 on 76e5cc0 to
+# 13,730,222 / 4,639,853 with the same version string.
+raw 13733000
 brotli 4642000

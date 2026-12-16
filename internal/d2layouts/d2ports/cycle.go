@@ -109,10 +109,38 @@ func (p *plan) track(e *d2graph.Edge) []*geo.Point {
 // A spoke or an outer layout can already own the middle of a face.
 // Move the free end of a remaining wire to the nearest interval that
 // clears the painted terminals. Port and column attachments stay fixed.
-func (p *plan) clearCycleContact(o, peer *d2graph.Object, pt *geo.Point, side string, head d2target.Arrowhead, stroke float64, routed []*d2graph.Edge) {
-	if o.Port != nil || peer.IsDescendantOf(o) {
-		return
+func (p *plan) clearCycleContact(o, peer *d2graph.Object, pt *geo.Point, side string, head d2target.Arrowhead, stroke float64, routed []*d2graph.Edge) string {
+	if o.Port != nil || peer.IsDescendantOf(o) || p.fitCycleContact(o, peer, pt, side, head, stroke, routed) {
+		return side
 	}
+	// An arc can leave too little room on the preferred face for all
+	// incoming markers. Try a free neighboring face before sharing a tip.
+	a, b := "top", "bottom"
+	if !lateral(side) {
+		a, b = "left", "right"
+	}
+	// Prefer the outside of the ring for external callers. Otherwise
+	// start on the side facing the peer.
+	_, along := axes(side)
+	center := along.center(o.Box)
+	delta := along.center(peer.Box) - center
+	if o.Parent.IsCycle() && !peer.IsDescendantOf(o.Parent) {
+		delta = center - along.center(o.Parent.Box)
+	}
+	if delta > 0 {
+		a, b = b, a
+	}
+	for _, other := range []string{a, b, opposite(side)} {
+		next, _ := p.attachment(o, peer, other, nil)
+		if p.fitCycleContact(o, peer, next, other, head, stroke, routed) {
+			*pt = *next
+			return other
+		}
+	}
+	return side
+}
+
+func (p *plan) fitCycleContact(o, peer *d2graph.Object, pt *geo.Point, side string, head d2target.Arrowhead, stroke float64, routed []*d2graph.Edge) bool {
 	var slots [][2]float64
 	w, h := head.Dimensions(stroke)
 	pad := max(h, stroke)/2 + 1.5
@@ -121,9 +149,16 @@ func (p *plan) clearCycleContact(o, peer *d2graph.Object, pt *geo.Point, side st
 	if !horizontal {
 		coord, near, lo, size = &pt.Y, peer.Center().Y, o.TopLeft.Y, o.Height
 	}
+	// On a sloped outline, tracing the bounding-box attachment can
+	// move a final tip as far as the centerline of the shape.
+	normal, _ := axes(side)
+	depth := w + pad
+	if o.Shape.Value != "" && !o.ToShape().IsRectangular() {
+		depth = max(depth, normal.size(o.Box)/2)
+	}
 	occupy := func(a, b geo.Point) {
-		if math.Max(a.X-pt.X, pt.X-b.X) > w+pad && !horizontal ||
-			math.Max(a.Y-pt.Y, pt.Y-b.Y) > w+pad && horizontal {
+		if math.Max(a.X-pt.X, pt.X-b.X) > depth && !horizontal ||
+			math.Max(a.Y-pt.Y, pt.Y-b.Y) > depth && horizontal {
 			return
 		}
 		if horizontal {
@@ -154,14 +189,14 @@ func (p *plan) clearCycleContact(o, peer *d2graph.Object, pt *geo.Point, side st
 			occupy(a, b)
 		}
 	}
-	if len(slots) == 0 {
-		return
-	}
 	if host := p.owners[o]; host != nil {
 		for _, pin := range host.sides[side] {
 			b := pin.node.Box
 			occupy(*b.TopLeft, geo.Point{X: b.TopLeft.X + b.Width, Y: b.TopLeft.Y + b.Height})
 		}
+	}
+	if len(slots) == 0 {
+		return true
 	}
 	xsort.StableFunc(slots, func(a, b [2]float64) int { return cmp.Compare(a[0], b[0]) })
 	inset := min(6., size/4)
@@ -186,4 +221,5 @@ func (p *plan) clearCycleContact(o, peer *d2graph.Object, pt *geo.Point, side st
 	}
 	consider(hi)
 	*coord = best
+	return !math.IsInf(distance, 1)
 }
