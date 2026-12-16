@@ -142,7 +142,7 @@ func TestParallelLabelRepairKeepsCompletedPlacementWhenBudgetRunsOut(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := placeMovableEdgeLabels(limited, limited.Edges, nil, nil, nil, limitedGuard); err != nil {
+	if err := placeMovableEdgeLabels(limited, limited.Edges, nil, nil, nil, limitedGuard, nil); err != nil {
 		t.Fatal(err)
 	}
 	for i, edge := range limited.Edges {

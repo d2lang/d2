@@ -541,16 +541,26 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 		sortedEdges = append(sortedEdges, e)
 	}
 
-	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard)
+	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard, nil)
 }
 
 // PlaceNewEdges chooses label positions only for edges, preserving all
 // existing label placements in graph as obstacles.
 func PlaceNewEdges(ctx context.Context, graph *layoutgraph.Graph, edges []*layoutgraph.Edge) error {
-	return placeNewEdges(ctx, graph, edges, maxLabelPlacementWorkUnits)
+	return placeNewEdges(ctx, graph, edges, maxLabelPlacementWorkUnits, nil)
 }
 
-func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgraph.Edge, workLimit int64) (err error) {
+// GridLabelDetour proposes a replacement if all positions for a movable
+// caption obscure content. The callback leaves the original route untouched.
+type GridLabelDetour func(*layoutgraph.Edge, layoutgraph.Nodes) ([]*geo.Point, error)
+
+// PlaceNewEdgesWithDetour can try one alternate route per obstructed
+// grid caption. A failed request restores both placement and routes.
+func PlaceNewEdgesWithDetour(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgraph.Edge, detour GridLabelDetour) error {
+	return placeNewEdges(ctx, g, edges, maxLabelPlacementWorkUnits, detour)
+}
+
+func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgraph.Edge, workLimit int64, detour GridLabelDetour) (err error) {
 	const location = "PlaceNewEdgeLabels"
 	if err := layoutgraph.ValidatePositionedGraphSelection(ctx, location, g, edges); err != nil {
 		return err
@@ -745,7 +755,7 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 		sortedEdges = append(sortedEdges, e)
 	}
 
-	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard)
+	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard, detour)
 }
 
 // The route midpoint often falls inside one panel. For direct links
@@ -1179,12 +1189,12 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		) + ahExtraScore
 
 		conflicts := ancestorOverlaps.exact + nodeOverlaps.exact + overlaps.exact + edgeExactConflicts + ahExactConflicts
-		// A grid label can sit on a wire or straddle its own frame
-		// when the only alternative would obscure a cell or other text.
-		// The score still distinguishes individual wires in a bundle.
+		// A wire or frame can pass behind a caption. Covering a cell
+		// or another label is worse than any combination of those.
 		if edge.From.GridCell && edge.To.GridCell {
-			conflicts = 4*(nodeOverlaps.exact+overlaps.exact+ahExactConflicts) +
-				2*ancestorOverlaps.exact + min(1, edgeExactConflicts)
+			solid := nodeOverlaps.exact - nodeOverlaps.frames
+			conflicts = gridContentConflict*(solid+overlaps.exact+ahExactConflicts) +
+				4*min(1, nodeOverlaps.frames) + 2*min(1, ancestorOverlaps.exact) + min(1, edgeExactConflicts)
 		}
 		beatsBest := conflicts < best.conflicts || (conflicts == best.conflicts && score < best.score)
 		wantAlt := alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+edgeExactConflicts+ahExactConflicts == 0 && overlaps.exact == alternatives.conflicts

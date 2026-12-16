@@ -100,7 +100,7 @@ func TestGridLabelPlacementRetriesOutsideWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	hint.apply(e)
-	if err := placeMovableEdgeLabels(g, g.Edges, nil, nil, nil, guard); err != nil {
+	if err := placeMovableEdgeLabels(g, g.Edges, nil, nil, nil, guard, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := locationOf(e); got != want.edgeLabelLocation {

@@ -256,6 +256,9 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		if err := balanceRegularEdgesGuarded(g, lockedEdges, regularEdges, balanceObstacles, guard); err != nil {
 			return err
 		}
+		if err := applyGridShortcuts(g, regularEdges, ovg.gridShortcuts, guard); err != nil {
+			return err
+		}
 		for _, edge := range edges {
 			if err := traceToShapeBorderGuarded(edge, guard); err != nil {
 				return err
@@ -267,7 +270,7 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		if err := guard.step(); err != nil {
 			return err
 		}
-		if err := labeling.PlaceNewEdges(ctx, g, edges); err != nil {
+		if err := labeling.PlaceNewEdgesWithDetour(ctx, g, edges, gridCaptionRoute(g, ovg, guard)); err != nil {
 			return err
 		}
 		return guard.finish()
