@@ -299,6 +299,15 @@ Browser executable that watch opens. Setting to 0 opens no browser
 .Ns .
 .It Fl l , -layout Ar engine
 Select the layout engine. TALA is the only built-in engine.
+Use TALA with
+.Li "layout: cycle"
+to arrange children clockwise on the board or in a container.
+Set
+.Li "layout.center: hub"
+to put the child named hub in the middle.
+Use
+.Li "layout.start: left"
+to keep the first peer on the left.
 .It Fl -tala-seeds Ar seeds
 Comma-separated integer seeds for TALA layout search.
 The default is 1,2,3.

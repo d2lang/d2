@@ -1,0 +1,25 @@
+vars.d2-config.pad: 28
+direction: right
+
+ensemble: ZooKeeper {
+  layout: cycle
+  A
+  B
+  C
+  D
+  E
+  *.shape: circle
+
+  # Five voting peers, ten distinct links.
+  A <-> B <-> C <-> D <-> E <-> A
+  A <-> C <-> E <-> B <-> D <-> A
+}
+Client -> ensemble.A: session
+
+# Appearance
+ensemble.style: {fill: "#F2F5FC"; stroke: "#C0CDE4"; font-color: "#273755"; border-radius: 16}
+ensemble.*.style: {fill: white; stroke: "#536DA4"; font-color: "#23375D"; font-size: 20}
+ensemble.(* <-> *)[*].style: {stroke: "#536DA4"; stroke-width: 1.5}
+ensemble.A.style: {fill: "#137969"; stroke: "#137969"; font-color: white}
+Client.style: {fill: "#E3F7EE"; stroke: "#137969"; font-color: "#07574C"}
+(Client -> ensemble.A)[0].style: {stroke: "#137969"; font-color: "#07574C"}

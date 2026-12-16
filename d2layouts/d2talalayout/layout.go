@@ -293,6 +293,9 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
+	if graph.HasCycles() {
+		return layoutCycles(ctx, graph, opts)
+	}
 	if graph.HasEdgeEndpoints() {
 		return layoutJunctions(ctx, graph, opts)
 	}

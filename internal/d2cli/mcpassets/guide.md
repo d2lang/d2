@@ -217,7 +217,7 @@ Use `hierarchical` to force ranks, `orthogonal` for regular TALA placement,
 or `grid` to fill cells in order. A container can also have a shape such as
 `package`. Quote the name `"layout"` when it identifies a node.
 
-Hierarchical and orthogonal modes select TALA. You can also choose an engine in the `render` call or in the source.
+Hierarchical, orthogonal and cycle modes select TALA. You can also choose an engine in the `render` call or in the source.
 
 ```d2
 vars: {
@@ -250,6 +250,19 @@ regions: "Regions" {
   eu: "eu-west-1"
   ap: "ap-south-1"
 }
+```
+
+Use `layout: cycle` on a board or container for a clockwise ring. D2 selects TALA.
+Add `center` with a direct child ID for a hub. Declare connections explicitly.
+Omit `start` to let TALA rotate the ring toward outside callers.
+
+```d2
+layout: cycle {center: bus; start: top}
+Orders
+Shipping
+Search
+Billing
+bus -> *
 ```
 
 Use `layout.map` to place objects explicitly. Each line is a row. Repeat a name to span a rectangle and use `_` for an empty cell. The map declares its children and determines both dimensions. Omit `rows`, `columns` and `flow`. D2 sizes the cells from their contents.

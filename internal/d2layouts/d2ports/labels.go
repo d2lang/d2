@@ -44,8 +44,9 @@ func (p *plan) placeWireLabels(ctx context.Context, g *d2graph.Graph) error {
 			continue
 		}
 		r := e.StrokeWidth() / 2
-		for i, b := range e.Route[1:] {
-			a := e.Route[i]
+		line := p.track(e)
+		for i, b := range line[1:] {
+			a := line[i]
 			occupied = append(occupied, geo.NewBox(geo.NewPoint(min(a.X, b.X)-r, min(a.Y, b.Y)-r), math.Abs(a.X-b.X)+2*r, math.Abs(a.Y-b.Y)+2*r))
 		}
 		if !moving[e] && e.Label.Value != "" && e.LabelPosition != nil {

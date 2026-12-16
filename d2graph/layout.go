@@ -393,7 +393,7 @@ func (obj *Object) ToShape() shape.Shape {
 // LayoutInnerBox is the usable interior for a container's children.
 func (obj *Object) LayoutInnerBox() *geo.Box {
 	s := obj.ToShape()
-	if obj.IsGridDiagram() || obj.IsSequenceDiagramV2() {
+	if obj.IsGridDiagram() || obj.IsSequenceDiagramV2() || obj.IsCycle() {
 		return shape.GridContentBox(s)
 	}
 	return s.GetInnerBox()

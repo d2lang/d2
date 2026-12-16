@@ -768,6 +768,8 @@ func getLayoutCompletions() []CompletionItem {
 			detail = "Arrange children in ranks along the direction of flow"
 		case d2target.LayoutOrthogonal:
 			detail = "Use standard TALA placement with right-angle routes"
+		case d2target.LayoutCycle:
+			detail = "Arrange peers clockwise, optionally around a central child"
 		case d2target.LayoutGrid:
 			detail = "Arrange children in rows and columns"
 		case d2target.LayoutSequence:
@@ -911,6 +913,9 @@ func getImagePositionCompletions() []CompletionItem {
 func getShapeOptionValues(values *d2target.ShapeOptionValues) []CompletionItem {
 	if values == nil {
 		return nil
+	}
+	if values.Type == "child ID" {
+		return []CompletionItem{{Label: "(child ID)", Kind: KeywordCompletion, Detail: "ID of the direct child to place at the center"}}
 	}
 	items := make([]CompletionItem, len(values.Allowed))
 	for i, value := range values.Allowed {

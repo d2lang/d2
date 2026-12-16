@@ -747,7 +747,13 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		c.compileShapeOptions(obj, options)
 	}
 	if obj.Layout != nil {
+		if obj.IsCycle() {
+			obj.Cycle = &d2graph.CycleOptions{}
+		}
 		c.compileLayoutOptions(obj, layoutOptions)
+		if obj.Cycle != nil {
+			c.resolveCycle(obj, m, layoutOptions)
+		}
 	}
 	if c.stopped() {
 		return
@@ -2432,7 +2438,13 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 		inHierarchy := o.Parent.IsHierarchical()
 		seqDiagram := o.OuterSequenceDiagram()
 		inGrid := o.Parent.IsGridDiagram()
-		if !inHierarchy && seqDiagram == nil && !inGrid {
+		if o.Parent.IsCycle() && o.NearKey != nil {
+			if !c.isImplicitNear(&o.Attributes) {
+				c.errorf(o.NearKey, `near cannot be used on a direct child of a cycle layout`)
+			}
+			o.NearKey = nil
+		}
+		if !inHierarchy && !o.Parent.IsCycle() && seqDiagram == nil && !inGrid {
 			continue
 		}
 		for _, field := range []**d2graph.Scalar{&o.Top, &o.Left} {
@@ -2446,6 +2458,9 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 			if c.isImplicitScalar(pos) {
 				*field = nil
 				continue
+			}
+			if o.Parent.IsCycle() {
+				c.errorf(pos.MapKey, "position keywords cannot be used with cycle layout")
 			}
 			if inHierarchy {
 				if o.Parent.Layout != nil {

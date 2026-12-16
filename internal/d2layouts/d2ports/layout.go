@@ -20,12 +20,12 @@ import (
 // NeedsProjection reports whether the layout engine needs a shape-only
 // view of the graph before we can attach the real connection endpoints.
 func NeedsProjection(g *d2graph.Graph) bool {
-	if g.HasEdgeEndpoints() {
+	if g.HasEdgeEndpoints() || g != nil && g.Root.IsCycle() {
 		return true
 	}
 	if g != nil {
 		for _, o := range g.Objects {
-			if o.Port != nil {
+			if o.Port != nil || o.IsCycle() {
 				return true
 			}
 		}
@@ -54,6 +54,7 @@ type plan struct {
 	owners   map[*d2graph.Object]*host
 	pins     map[*d2graph.Object]*pin
 	wires    []*d2graph.Edge
+	curves   map[*d2graph.Edge][]*geo.Point
 	branches []*d2graph.Edge
 	guide    BranchGuide
 	refine   bool // TALA can adjust the port placement and try direct routes.
@@ -89,10 +90,23 @@ type BranchGeometry struct {
 }
 
 func LayoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph, branches BranchLayout) error {
-	return layoutWithBranches(ctx, g, engine, layout, branches, nil)
+	return layoutWithBranches(ctx, g, engine, layout, branches, nil, nil)
 }
 
-func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph, branches BranchLayout, taps pipelineTaps) error {
+// CycleLayout lets TALA measure a circular scope bottom-up, then orient
+// its children once the enclosing layout has placed the callers. Route
+// runs on the real endpoints after port placement and before branch taps.
+type CycleLayout interface {
+	Measure(ctx context.Context, owner *d2graph.Object, part *d2graph.Graph) (*geo.Box, error)
+	Place(ctx context.Context, owner *d2graph.Object, offset geo.Point) error
+	Route(ctx context.Context, g *d2graph.Graph) error
+}
+
+func LayoutWithCycles(ctx context.Context, g *d2graph.Graph, layout d2graph.LayoutGraph, cycles CycleLayout) error {
+	return layoutWithBranches(ctx, g, "tala", layout, nil, nil, cycles)
+}
+
+func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph, branches BranchLayout, taps pipelineTaps, cycles CycleLayout) error {
 	p := &plan{
 		at:     make(map[*d2graph.Object]*scope),
 		proxy:  make(map[*d2graph.Object]*d2graph.Object),
@@ -100,11 +114,20 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 		pins:   make(map[*d2graph.Object]*pin),
 	}
 	p.collect(g)
+	if cycles != nil {
+		// Each cycle is atomic to its parent. Its container children in
+		// turn need a measured body before we can solve for the radius.
+		for _, o := range g.Objects {
+			if (o.IsCycle() || o.Parent.IsCycle() && o.IsContainer()) && p.owners[o] == nil {
+				p.owners[o] = &host{node: o}
+			}
+		}
+	}
 	p.project(g.Root, 0)
 	p.sanitizeNearKeys(g)
 	tala := strings.EqualFold(engine, "tala")
 	p.connect(g, tala && p.fixedPortBoard(g))
-	p.refine = taps != nil || tala && p.canRefine(g)
+	p.refine = taps != nil || cycles == nil && tala && p.canRefine(g)
 	for i := len(p.scopes) - 1; i >= 0; i-- {
 		s := p.scopes[i]
 		var stages []*host
@@ -119,7 +142,9 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 		var overhangs [][4]float64
 		for _, o := range s.graph.Objects {
 			if h := p.owners[s.objects[o.AbsID()]]; h != nil {
-				h.measure(o)
+				if cycles == nil || !h.singleSocket() {
+					h.measure(o)
+				}
 				if o.Parent != nil && o.Parent.IsGridDiagram() {
 					idx := slices.Index(grids, o.Parent)
 					if idx < 0 {
@@ -146,12 +171,25 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 				grid.VerticalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabV)) + 48)}
 			}
 		}
+		if cycles != nil && s.owner.IsCycle() {
+			var err error
+			s.bounds, err = cycles.Measure(ctx, s.owner, s.graph)
+			if err != nil {
+				return err
+			}
+			continue
+		}
 		if err := layout(ctx, s.graph); err != nil {
 			return err
 		}
 		s.bounds = bounds(s.graph)
 	}
 	for _, s := range p.scopes {
+		if cycles != nil && s.owner.IsCycle() {
+			if err := cycles.Place(ctx, s.owner, s.offset()); err != nil {
+				return err
+			}
+		}
 		s.restore(p)
 	}
 	// An outer port may align with a port on a nested child.
@@ -162,11 +200,25 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 			}
 		}
 	}
-	p.align(g)
+	if !g.Root.IsCycle() {
+		p.align(g)
+	}
+	if cycles != nil {
+		for _, e := range p.wires {
+			e.Route = nil
+		}
+		if err := cycles.Route(ctx, g); err != nil {
+			return err
+		}
+		p.wires = slices.DeleteFunc(p.wires, func(e *d2graph.Edge) bool { return len(e.Route) != 0 })
+		if len(p.wires) > 0 {
+			p.measureCurves(g)
+		}
+	}
 	for _, e := range p.branches {
 		e.Route = nil
 	}
-	if err := p.routeEdges(ctx, g); err != nil {
+	if err := p.routeEdges(ctx, g, cycles != nil); err != nil {
 		return err
 	}
 	if len(p.branches) != 0 {
@@ -245,6 +297,11 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 				continue
 			}
 			o := *child
+			if o.IsCycle() {
+				// This is the outside of a measured cycle. Only its
+				// inner scope should request circular placement.
+				o.Layout, o.Cycle = nil, nil
+			}
 			o.Box = &geo.Box{Width: child.Width, Height: child.Height}
 			o.Graph, o.Parent = part, parent
 			o.Children, o.ChildrenArray = make(map[string]*d2graph.Object), nil
@@ -428,6 +485,8 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 		}
 		if !wire {
 			s.edges[edge.AbsID()] = e
+		} else if a.IsCycle() || b.IsCycle() {
+			orientCycleContact(s.graph, &edge, e)
 		}
 		s.graph.Edges = append(s.graph.Edges, &edge)
 	}
@@ -449,12 +508,19 @@ func bounds(g *d2graph.Graph) *geo.Box {
 	return geo.NewBox(geo.NewPoint(x, y), right-x, bottom-y)
 }
 
-func (s *scope) restore(p *plan) {
-	var dx, dy float64
-	if s.depth > 0 {
-		dx = s.owner.TopLeft.X + s.inset.X - s.bounds.TopLeft.X
-		dy = s.owner.TopLeft.Y + s.inset.Y - s.bounds.TopLeft.Y
+func (s *scope) offset() geo.Point {
+	if s.depth == 0 {
+		return geo.Point{}
 	}
+	return geo.Point{
+		X: s.owner.TopLeft.X + s.inset.X - s.bounds.TopLeft.X,
+		Y: s.owner.TopLeft.Y + s.inset.Y - s.bounds.TopLeft.Y,
+	}
+}
+
+func (s *scope) restore(p *plan) {
+	offset := s.offset()
+	dx, dy := offset.X, offset.Y
 	for _, o := range s.graph.Objects {
 		orig := s.objects[o.AbsID()]
 		if orig == nil {
@@ -500,6 +566,15 @@ func (s *scope) restore(p *plan) {
 			}
 		}
 		orig.ZIndex, orig.ContentAspectRatio = o.ZIndex, o.ContentAspectRatio
+		if h := p.owners[orig]; h.isCycleBody() {
+			// The parent (especially a grid) may have enlarged the
+			// proxy. Center the measured body in its final interior.
+			box := orig.LayoutInnerBox()
+			h.body.inset = geo.Point{
+				X: box.TopLeft.X - orig.TopLeft.X + (box.Width-h.body.bounds.Width)/2,
+				Y: box.TopLeft.Y - orig.TopLeft.Y + (box.Height-h.body.bounds.Height)/2,
+			}
+		}
 		orig.MotionOffset = o.MotionOffset
 	}
 	for _, edge := range s.graph.Edges {
@@ -508,7 +583,7 @@ func (s *scope) restore(p *plan) {
 			delete(s.edges, id)
 			// The layout engine attached the route to the outer box.
 			// Reconnect it to the visible face, clear of protruding tabs.
-			if p.padded(e.Src) || p.padded(e.Dst) {
+			if s.owner.IsCycle() || p.padded(e.Src) || p.padded(e.Dst) {
 				e.Route = nil
 				p.wires = append(p.wires, e)
 				continue

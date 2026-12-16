@@ -185,15 +185,15 @@ func newLayoutInputSignature(g *d2graph.Graph, engine string, ignoreEndpointLabe
 
 func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revision bool) (layoutInputSignature, bool, error) {
 	engine = strings.ToLower(engine)
-	reusable, hasPorts := layoutReuseSupport(g, engine, revision)
+	reusable, projected := layoutReuseSupport(g, engine, revision)
 	if !reusable {
 		return "", false, nil
 	}
 
-	// The port router lays wires in graph order and only keeps the first
+	// Port and cycle projections lay wires in graph order and only keep the first
 	// constraint between two owners. A union signature sorts edges and
 	// ignores endpoint labels, so use exact signatures only on these boards.
-	if hasPorts && ignoreEndpointLabels {
+	if projected && ignoreEndpointLabels {
 		return "", false, nil
 	}
 	talaFlags := talaSignatureFlags{
@@ -223,9 +223,9 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		b.writeBool(g.IsPartialLayout)
 		_, hasSeeds := g.Data["tala-seeds"]
 		b.writeBool(hasSeeds)
-		// A port board is measured before projection. Use the same
+		// Port and cycle boards are measured before projection. Use the same
 		// body and ancestor checks as exact board replay in that case.
-		if !hasPorts {
+		if !projected {
 			talaFlags.visibility = talapaint.New(g)
 		}
 	}
@@ -288,7 +288,7 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		}
 		// Port captions account for the stroke of every routed edge, even
 		// when the placement engine itself ignores it.
-		if hasPorts && !talaFlags.enabled {
+		if projected && !talaFlags.enabled {
 			b.writeFloat(edge.StrokeWidth())
 		}
 		if err := b.writeEdge(edge, talaFlags, ignoreEndpointLabels, styleClass); err != nil {
@@ -301,7 +301,7 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 // Sequence diagrams, grids and constant-near layouts can rewrite graph
 // topology. Only editor revisions also record which step transitions were
 // fused and can replay those changes.
-func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusable, hasPorts bool) {
+func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusable, projected bool) {
 	// The built-in TALA adapter consumes the geometry inputs
 	// encoded below. Custom layout functions receive the whole graph and may
 	// choose to make render-only styling affect geometry, so they remain
@@ -314,18 +314,18 @@ func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusabl
 	objects = append(objects, g.Root)
 	objects = append(objects, g.Objects...)
 	for _, obj := range objects {
-		hasPorts = hasPorts || obj.Port != nil
+		projected = projected || obj.Port != nil || obj.IsCycle()
 		if obj.IsSequenceDiagram() || obj.IsGridDiagram() || obj.IsConstantNear() {
 			return false, false
 		}
 		hasSteps = hasSteps || (strings.EqualFold(obj.Shape.Value, d2target.ShapeStep))
 	}
 	// Only the core layout can replay fusion of step transitions. Port
-	// projection creates temporary edges inside a different graph.
-	if hasSteps && (!revision || hasPorts) {
+	// and cycle projection creates temporary edges inside a different graph.
+	if hasSteps && (!revision || projected) {
 		return false, false
 	}
-	return true, hasPorts
+	return true, projected
 }
 
 func isZeroOpacityScalar(s *d2graph.Scalar) bool {
@@ -552,6 +552,10 @@ func (b *layoutSignatureBuilder) writeAttributes(attrs *d2graph.Attributes) {
 	b.writeString(attrs.Shape.Value)
 	b.writeOptionalScalar(attrs.Layout)
 	b.writeBool(attrs.Hierarchy != nil && !attrs.Hierarchy.Orthogonal)
+	if attrs.Cycle != nil {
+		b.writeString(attrs.Cycle.Center)
+		b.writeString(attrs.Cycle.Start)
+	}
 	b.writeString(attrs.Direction.Value)
 	b.writeStrings(attrs.Constraint)
 	b.writeString(attrs.Language)

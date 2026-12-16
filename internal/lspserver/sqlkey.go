@@ -9,12 +9,13 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-type sqlKeyReference struct {
+type idOptionReference struct {
+	center   bool
 	computed bool
 }
 
 func (s *Server) sqlKeyOccurrences(doc document, table *d2ir.Map, lines map[string][]string) []occurrence {
-	key, inherited := sqlPrimaryKey(table)
+	key, inherited := idOptionField(table, "shape", d2target.ShapeSQLTable, "primary-key")
 	if key == nil {
 		return nil
 	}
@@ -33,7 +34,7 @@ func (s *Server) sqlKeyOccurrences(doc document, table *d2ir.Map, lines map[stri
 		if authored := ref.Context().Key.Value.Array; authored != nil && !inherited &&
 			!ref.DueToGlob() && !ref.DueToLazyGlob() && !d2ir.IsVar(ref.Context().ScopeMap) {
 			for _, box := range authored.Nodes {
-				if scalar, ok := box.Unbox().(d2ast.Scalar); ok && sqlKeyLiteral(scalar) {
+				if scalar, ok := box.Unbox().(d2ast.Scalar); ok && idOptionLiteral(scalar) {
 					literals[scalar.GetRange()] = scalar
 				}
 			}
@@ -68,13 +69,13 @@ func (s *Server) sqlKeyOccurrences(doc document, table *d2ir.Map, lines map[stri
 		}
 		out = append(out, occurrence{
 			rng: rng, field: column, kind: kindObject, name: column.Name,
-			sqlKey: &sqlKeyReference{computed: computed},
+			idOption: &idOptionReference{computed: computed},
 		})
 	}
 	return out
 }
 
-func sqlKeyLiteral(scalar d2ast.Scalar) bool {
+func idOptionLiteral(scalar d2ast.Scalar) bool {
 	var parts []d2ast.InterpolationBox
 	switch value := scalar.(type) {
 	case *d2ast.UnquotedString:
@@ -87,25 +88,33 @@ func sqlKeyLiteral(scalar d2ast.Scalar) bool {
 	return len(parts) == 1 && parts[0].StringRaw != nil
 }
 
-func sqlPrimaryKey(table *d2ir.Map) (_ *d2ir.Field, inherited bool) {
-	shapeKey := d2ast.FlatUnquotedString("shape")
-	optionKey := d2ast.FlatUnquotedString("primary-key")
-	shape := table.GetField(shapeKey)
-	if shape != nil && shape.Primary() != nil {
-		if d2target.CanonicalShape(shape.Primary().Value.ScalarString()) != d2target.ShapeSQLTable {
+// Object IDs can occur in both shape and layout options. Distinguish
+// literal local values from settings inherited from a shared class.
+func idOptionField(m *d2ir.Map, attribute, kind, option string) (_ *d2ir.Field, inherited bool) {
+	matches := func(v string) bool {
+		if attribute == "shape" {
+			return d2target.CanonicalShape(v) == kind
+		}
+		return strings.EqualFold(v, kind)
+	}
+	attrKey := d2ast.FlatUnquotedString(attribute)
+	optionKey := d2ast.FlatUnquotedString(option)
+	attr := m.GetField(attrKey)
+	if attr != nil && attr.Primary() != nil {
+		if !matches(attr.Primary().Value.ScalarString()) {
 			return nil, false
 		}
-		if options := shape.Map(); options != nil {
+		if options := attr.Map(); options != nil {
 			if key := options.GetField(optionKey); key != nil {
 				return key, false
 			}
 		}
 	}
-	class := table.GetField(d2ast.FlatUnquotedString("class"))
+	class := m.GetField(d2ast.FlatUnquotedString("class"))
 	if class == nil {
 		return nil, false
 	}
-	board := d2ir.ParentBoard(table)
+	board := d2ir.ParentBoard(m)
 	if board == nil {
 		return nil, false
 	}
@@ -119,41 +128,51 @@ func sqlPrimaryKey(table *d2ir.Map) (_ *d2ir.Field, inherited bool) {
 			}
 		}
 	}
-	var shapeType string
+	var value string
 	var key *d2ir.Field
 	classesKey := d2ast.FlatUnquotedString("classes")
 	for _, name := range names {
-		classShape := board.Map().GetField(classesKey, d2ast.FlatUnquotedString(name), shapeKey)
-		if classShape == nil {
+		classAttr := board.Map().GetField(classesKey, d2ast.FlatUnquotedString(name), attrKey)
+		if classAttr == nil {
 			continue
 		}
-		if scalar := classShape.Primary(); scalar != nil {
-			shapeType = scalar.Value.ScalarString()
+		if scalar := classAttr.Primary(); scalar != nil {
+			next := scalar.Value.ScalarString()
+			if value != "" && !strings.EqualFold(value, next) {
+				key = nil
+			}
+			value = next
 		}
-		if options := classShape.Map(); options != nil {
+		if options := classAttr.Map(); options != nil {
+			if options.HasClearedField(option) {
+				key = nil
+			}
 			if field := options.GetField(optionKey); field != nil {
 				key = field
 			}
 		}
 	}
-	if shape != nil && shape.Primary() != nil {
-		shapeType = shape.Primary().Value.ScalarString()
+	if attr != nil && attr.Primary() != nil {
+		value = attr.Primary().Value.ScalarString()
 	}
-	if d2target.CanonicalShape(shapeType) != d2target.ShapeSQLTable {
+	if !matches(value) {
 		return nil, false
 	}
-	if shape != nil && shape.Map() != nil {
-		if field := shape.Map().GetField(optionKey); field != nil {
+	if attr != nil && attr.Map() != nil {
+		if attr.Map().HasClearedField(option) {
+			return nil, false
+		}
+		if field := attr.Map().GetField(optionKey); field != nil {
 			return field, false
 		}
 	}
 	return key, true
 }
 
-func (snap *snapshot) sharedSQLKey(sym *symbol) bool {
+func (snap *snapshot) sharedIDOption(sym *symbol) bool {
 	sites := make(map[d2ast.Range]bool)
 	for _, use := range sym.occurrences {
-		if use.sqlKey != nil {
+		if use.idOption != nil {
 			sites[use.rng] = true
 		}
 	}
@@ -161,15 +180,15 @@ func (snap *snapshot) sharedSQLKey(sym *symbol) bool {
 		return false
 	}
 	for _, other := range snap.index {
-		if other.sqlKey != nil && other.group != sym.hit.group && sites[other.rng] {
+		if other.idOption != nil && other.group != sym.hit.group && sites[other.rng] {
 			return true
 		}
 	}
 	return false
 }
 
-func sqlKeyRename(name string) string {
-	// A name valid as a map key can be parsed as a typed array value. Keep
+func idOptionRename(name string) string {
+	// A name valid as a map key can be parsed as a typed option value. Keep
 	// its exact spelling in that case, including values like `01`.
 	if name[0] >= '0' && name[0] <= '9' || name[0] == '+' || name[0] == '-' || name[0] == '.' || name == "_" ||
 		strings.EqualFold(name, "true") || strings.EqualFold(name, "false") {
