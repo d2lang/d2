@@ -132,3 +132,82 @@ func TestGridSizingOverflow(t *testing.T) {
 		}
 	}
 }
+
+func TestGridOptionPrecedence(t *testing.T) {
+	t.Parallel()
+	for name, src := range map[string]string{
+		"flat over glob":         "*.layout: grid {columns: 3; gap: 30}; g: {grid-columns: 2; grid-gap: 20}",
+		"flat over later glob":   "g: {grid-columns: 2; grid-gap: 20}; *.layout: grid {columns: 3; gap: 30}",
+		"flat over class":        "classes.rack.layout: grid {columns: 3; gap: 30}; g: {class: rack; grid-columns: 2; grid-gap: 20}",
+		"flat class over glob":   "classes.rack: {grid-columns: 2; grid-gap: 20}; *.layout: grid {columns: 3; gap: 30}; g.class: rack",
+		"scoped over glob":       "*.grid-columns: 3; *.grid-gap: 30; g.layout: grid {columns: 2; gap: 20}",
+		"scoped over class":      "classes.rack: {grid-columns: 3; grid-gap: 30}; g: {class: rack; layout: grid {columns: 2; gap: 20}}",
+		"scoped class over glob": "classes.rack.layout: grid {columns: 2; gap: 20}; *.grid-columns: 3; *.grid-gap: 30; g.class: rack",
+		"glob clear":             "*.layout: grid {columns: null; gap: null}; g: {grid-columns: 2; grid-gap: 20}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("test.d2", strings.NewReader(src+"; g.a; g.b; g.c; g.d"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			obj := g.Root.Children["g"]
+			if obj.GridColumns == nil || obj.GridColumns.Value != "2" || obj.GridGap == nil || obj.GridGap.Value != "20" {
+				t.Fatalf("unexpected columns %+v, gap %+v", obj.GridColumns, obj.GridGap)
+			}
+		})
+	}
+}
+
+func TestGridNegativeCellDimensions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ src, dim string }{
+		{"layout: grid; a.width: -5; b", "width"},
+		{"layout: grid; a.height: -5; a -> b", "height"},
+		{"a.width: -5; b; grid-columns: 2", "width"},
+		{"classes.tall.height: -5; g: {a.class: tall; layout: grid {map: | a b |}}", "height"},
+	} {
+		_, _, err := d2compiler.Compile("test.d2", strings.NewReader(tc.src), nil)
+		if err == nil || !strings.Contains(err.Error(), tc.dim+" must be a non-negative integer") {
+			t.Fatalf("%s: expected a negative dimension diagnostic, got %v", tc.src, err)
+		}
+	}
+}
+
+func TestGridCellDimensionClears(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("grid.d2", strings.NewReader(`
+layout: grid
+classes.badge: {width: fit; height: fit}
+vars.clear: {height: null}
+a: {class: badge; width: null}
+b: {height: null; class: badge}
+c: {class: badge; width: null; ...${clear}}
+d: {class: badge; width: null; width: 60}
+e.class: badge
+*.width: 100
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cells := g.Root.Children
+	for _, tc := range []struct {
+		name          string
+		width, height bool
+		pixels        string
+	}{
+		{"a", false, true, ""},
+		{"b", true, false, ""},
+		{"c", false, false, ""},
+		{"d", false, true, "60"},
+		{"e", true, true, ""},
+	} {
+		cell := cells[tc.name]
+		s := cell.GridSizing
+		if (s != nil && s.FitWidth) != tc.width || (s != nil && s.FitHeight) != tc.height {
+			t.Fatalf("cell %s has unexpected sizing %+v", tc.name, s)
+		}
+		if cell.HeightAttr != nil || (cell.WidthAttr != nil) != (tc.pixels != "") || cell.WidthAttr != nil && cell.WidthAttr.Value != tc.pixels {
+			t.Fatalf("cell %s has unexpected dimensions %+v, %+v", tc.name, cell.WidthAttr, cell.HeightAttr)
+		}
+	}
+}

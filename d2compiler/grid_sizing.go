@@ -28,6 +28,9 @@ func (c *compiler) compileGridSizing(obj *d2graph.Object, widths, heights, paddi
 		}
 	}
 	obj.GridSizing = s
+	if c.authored != nil && (len(s.Widths) > 1 || len(s.Heights) > 1) {
+		c.recordGridLists(obj, widths, heights)
+	}
 }
 
 func (c *compiler) compileGridTracks(f *d2ir.Field, name, dimension string, count **d2graph.Scalar) d2graph.GridTracks {
@@ -86,10 +89,23 @@ func (c *compiler) compileGridTracks(f *d2ir.Field, name, dimension string, coun
 	return shares
 }
 
-// Fit is a placement instruction. Keep pixel attributes numeric so intrinsic
-// measurement (including icons, tables and nested layouts) is unchanged.
-func (c *compiler) compileCellFit(obj *d2graph.Object, attr **d2graph.Scalar, name string) {
+// Check cells after their parent has received all grid declarations, including
+// classes and counts written after the children.
+func (c *compiler) compileCellDimension(obj *d2graph.Object, attr **d2graph.Scalar, name string) {
 	v := *attr
+	if v == nil {
+		return
+	}
+	if v.Value != "fit" {
+		if obj.Parent.IsGridDiagram() && strings.HasPrefix(v.Value, "-") {
+			if n, _ := strconv.Atoi(v.Value); n < 0 {
+				c.errorf(v.MapKey, "%s must be a non-negative integer: %#v", name, v.Value)
+			}
+		}
+		return
+	}
+	// Fit is a placement instruction. Keep pixel attributes numeric so intrinsic
+	// measurement (including icons, tables and nested layouts) is unchanged.
 	*attr = nil
 	if !obj.Parent.IsGridDiagram() || obj.Port != nil || obj.IsConstantNear() {
 		if !c.isImplicitScalar(v) {
