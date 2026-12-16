@@ -2,9 +2,10 @@ package layoutgraph
 
 import (
 	"context"
-	"github.com/d2lang/d2/lib/geo"
 	"slices"
 	"testing"
+
+	"github.com/d2lang/d2/lib/geo"
 )
 
 func TestGridRouteBounds(t *testing.T) {
