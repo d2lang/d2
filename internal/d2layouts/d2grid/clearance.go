@@ -408,12 +408,17 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 	return false
 }
 
-func (axis axisTracks) adjacent(a, b *d2graph.Object) (int, bool) {
+// adjacentGap returns the interior boundary shared by two spans.
+// Zero is the edge of the grid, so it also signifies no shared gap.
+func (axis *axisTracks) adjacentGap(a, b *d2graph.Object) int {
 	s, t := axis.slots[a], axis.slots[b]
 	if s.track > t.track {
 		s, t = t, s
 	}
-	return t.track, s.last+1 == t.track
+	if s.last+1 == t.track {
+		return t.track
+	}
+	return 0
 }
 
 // A connector wrapping onto the next row or column uses that gutter.
@@ -424,30 +429,31 @@ func (gd *gridDiagram) spaceDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y
 	if gd.rows == 0 || gd.columns == 0 {
 		return // no fixed tracks in a staggered grid
 	}
-	if gd.spaceParallelDiagonal(a, b, e, x, y) {
+	// Reuse the same two boundaries for parallel links, spanning cells and captions.
+	col, row := x.adjacentGap(a, b), y.adjacentGap(a, b)
+	if gd.spaceParallelDiagonal(a, b, e, x, y, col, row) {
 		return
 	}
 	// A bar crossing the lane can pin a label between the terminals.
 	// Only open the gap on the inside of the rightmost cell.
-	if row, ok := y.adjacent(a, b); ok && e.Label.Value != "" && gd.mapped != nil && x.spans != nil && len(x.spans[row]) > 0 {
+	if row != 0 && e.Label.Value != "" && gd.mapped != nil && x.spans != nil && len(x.spans[row]) > 0 {
 		left, right := x.slots[a], x.slots[b]
 		if left.track > right.track {
 			left, right = right, left
 		}
-		cols := gd.mapped.x
-		available := (cols[right.last].end - cols[left.track].start) / 2
+		tracks := gd.mapped.x
+		available := (tracks[right.last].end - tracks[left.track].start) / 2
 		x.extra[right.track] = max(x.extra[right.track], math.Ceil(captionSpace(e.LabelDimensions.Width)-available))
 	}
-	if gd.spaceEnclosedDiagonal(a, b, e, x, y) {
+	if gd.spaceEnclosedDiagonal(a, b, e, x, y, col, row) {
 		return
 	}
-	c, cols := x.adjacent(a, b)
-	r, rows := y.adjacent(a, b)
+
 	w, h := e.LabelDimensions.Width, e.LabelDimensions.Height
 	alongRow := gd.mapped != nil || gd.rowDirected
 	// A long diagonal between flush panels can leave the destination
 	// completely surrounded. Open just its facing gutter for the caption.
-	if !rows && !cols && e.Label.Value != "" && gd.horizontalGap == 0 && gd.verticalGap == 0 {
+	if row == 0 && col == 0 && e.Label.Value != "" && gd.horizontalGap == 0 && gd.verticalGap == 0 {
 		axis, extent := x, w
 		if !alongRow {
 			axis, extent = y, h
@@ -461,7 +467,7 @@ func (gd *gridDiagram) spaceDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y
 		}
 		return
 	}
-	if rows && cols {
+	if row != 0 && col != 0 {
 		across := alongRow
 		if (gd.horizontalGap == 0) != (gd.verticalGap == 0) {
 			across = gd.verticalGap > 0
@@ -472,11 +478,11 @@ func (gd *gridDiagram) spaceDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y
 			h = 0
 		}
 	}
-	if rows {
-		y.reserveTurn(r, gd.verticalGap, h, e)
+	if row != 0 {
+		y.reserveTurn(row, gd.verticalGap, h, e)
 	}
-	if cols {
-		x.reserveTurn(c, gd.horizontalGap, w, e)
+	if col != 0 {
+		x.reserveTurn(col, gd.horizontalGap, w, e)
 	}
 }
 

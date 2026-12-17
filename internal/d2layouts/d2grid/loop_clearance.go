@@ -13,8 +13,9 @@ import (
 // Keep loops and ordinary arrivals clear of one another after the
 // router has chosen their sides and placed their labels.
 type loopPlan struct {
-	inner    *geo.Box // Bounds for a final pass over projected routes or exterior names.
-	final    bool     // Tracks have their final sizes. No more rerouting for spacing.
+	frame    *d2graph.Object // Include the panel heading when moving a caption.
+	inner    *geo.Box        // Bounds for a final pass over projected routes or exterior names.
+	final    bool            // Tracks have their final sizes. No more rerouting for spacing.
 	objects  []*d2graph.Object
 	edges    []*d2graph.Edge
 	captions []captionMove
@@ -31,6 +32,53 @@ func (p *loopPlan) bounded() bool {
 		}
 	}
 	return true
+}
+
+// Only the final positions show which arrivals still share a port.
+// A nested panel can change size again, so defer this check until Fill.
+// Grids with outside names handle both jobs together in placeNames.
+func (p *Placement) finishRoutes(container *d2graph.Object) {
+	if len(p.gd.names) > 0 {
+		p.placeNames(container)
+		return
+	}
+	if !p.moveTips || len(p.direct) > 32 || container == nil && p.gd.frame != nil {
+		return
+	}
+	plan := loopPlan{objects: p.gd.objects, edges: p.direct, final: true, frame: container}
+	if !plan.bounded() {
+		return
+	}
+	_, height := d2target.DefaultArrowhead.Dimensions(p.direct[0].StrokeWidth())
+	half := height / 2
+	for _, e := range p.direct {
+		pt := plan.crowdedTip(e, half)
+		if pt == nil {
+			continue
+		}
+		// Measure the available room only for grids that need it. Use
+		// the existing extent so a caption cannot grow the panel again.
+		if plan.inner == nil {
+			plan.inner = p.routeBounds(container)
+		}
+		if len(e.Route) == 2 {
+			plan.slideLink(e, loopStrip(pt, pt, half), true)
+		}
+	}
+	if plan.inner != nil {
+		plan.separateTips(p.direct)
+	}
+}
+
+func (p *loopPlan) crowdedTip(e *d2graph.Edge, half float64) *geo.Point {
+	var q *geo.Point
+	if e.SrcArrow {
+		q, _ = p.neighbor(e, e.Src, e.Route[0], half)
+	}
+	if q == nil && e.DstArrow {
+		q, _ = p.neighbor(e, e.Dst, e.Route[len(e.Route)-1], half)
+	}
+	return q
 }
 
 // A terminal can slide along a face if the next segment
@@ -344,10 +392,10 @@ func (t tipTurn) preservesCrossing(s geo.Segment, a, b *geo.Point, marker geo.Bo
 
 	x, y := s.Start.X, s.Start.Y
 	u, v := s.End.X, s.End.Y
-	lane, tip := b.X, b.Y
+	lane, tip, front := b.X, b.Y, a.X
 	if vertical {
 		x, y, u, v = y, x, v, u
-		lane, tip = b.Y, b.X
+		lane, tip, front = b.Y, b.X, a.Y
 	}
 	if !hitsLoopStrip(loopStrip(a, b, 2), s) {
 		if !extension {
@@ -357,7 +405,12 @@ func (t tipTurn) preservesCrossing(s geo.Segment, a, b *geo.Point, marker geo.Bo
 		return (s.Start.Equals(t.old) || s.End.Equals(t.old)) && math.Abs(y-was) < 1 && math.Abs(v-was) < 1
 	}
 	// Arrivals sharing a lane may branch off along the old junction.
-	return !extension && shared && x == u && math.Abs(x-lane) <= .5 && (min(y, v) <= was && was <= max(y, v) || min(y, v) < tip && tip < max(y, v))
+	// Half-pixel differences can put the neighboring lane on the
+	// way to the cell. Do not introduce a crossing there.
+	if extension || !shared || x != u || math.Abs(x-lane) > .5 || (x-lane)*(front-lane) > 0 {
+		return false
+	}
+	return min(y, v) <= was && was <= max(y, v) || min(y, v) < tip && tip < max(y, v)
 }
 
 // Two arrivals sometimes share the same last bend. Let them separate
@@ -651,13 +704,7 @@ next:
 		}
 		if p.inner != nil {
 			_, h := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
-			var pt *geo.Point
-			if e.SrcArrow {
-				pt, _ = p.neighbor(e, e.Src, a, h/2)
-			}
-			if pt == nil && e.DstArrow {
-				pt, _ = p.neighbor(e, e.Dst, b, h/2)
-			}
+			pt := p.crowdedTip(e, h/2)
 			// If a projected line runs along the edge of a rounded face,
 			// its marker lands tangent to the outline. Treat the rim as
 			// an occupied port and try the adjacent lane.
@@ -708,7 +755,7 @@ func (p *loopPlan) acceptCaption(e *d2graph.Edge, path geo.Route) bool {
 	labels := p.labels()
 	saved := e.Route
 	e.Route = path
-	occupied := captionObstacles(p.objects, p.edges, nil, 0)
+	occupied := captionObstacles(p.objects, p.edges, p.frame, 0)
 	b := m.place(p.inner, occupied, labels, p.edges)
 	e.Route = saved
 	if b.TopLeft == nil {

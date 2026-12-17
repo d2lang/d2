@@ -96,7 +96,7 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 				p.spaceCaptions()
 			}
 		}
-		p.placeNames(nil)
+		p.finishRoutes(nil)
 		if err := checkExtent(gd.width, gd.height); err != nil {
 			return nil, err
 		}

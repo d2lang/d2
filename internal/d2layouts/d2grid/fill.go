@@ -131,7 +131,7 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 	resized := x != nil || y != nil
 	if !resized && dx == 0 && dy == 0 && len(p.children) == 0 {
 		p.checkCaptions(container)
-		p.placeNames(container)
+		p.finishRoutes(container)
 		return false
 	}
 	// The track boundaries must be sampled before the cells move.
@@ -221,7 +221,7 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 	// Only inspect the final routes. If one has to be routed again,
 	// the previous panel coordinates are no longer comparable.
 	if stretch != nil && p.moveTips && len(changed.edges) == prior {
-		plan := loopPlan{objects: gd.objects, edges: p.direct, final: true, inner: container.LayoutInnerBox()}
+		plan := loopPlan{frame: container, objects: gd.objects, edges: p.direct, final: true, inner: container.LayoutInnerBox()}
 		if plan.bounded() {
 			plan.freeStraight(p.direct)
 			plan.separateTips(p.direct)
@@ -233,7 +233,7 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 	}
 	p.checkCaptions(container)
 	if len(changed.edges) == prior {
-		p.placeNames(container)
+		p.finishRoutes(container)
 	}
 	if resized || nestedChanged {
 		changed.edges = append(changed.edges, p.cross...)
