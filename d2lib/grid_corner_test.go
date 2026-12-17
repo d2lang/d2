@@ -170,6 +170,50 @@ MQ <-> Agent: write events`)
 
 func TestGridTurnAroundBlockedCell(t *testing.T) {
 	for _, tc := range []struct{ name, source string }{
+		{"above the cap of a cylinder", `Zone: {
+  height: 900
+  layout: grid {
+    gap: 10
+    padding: 0
+    heights: equal
+    map: |
+      Registry  Worker  Worker  Git
+      Registry  Logs    _       Git
+      Registry  Runner  Runner  Git
+    |
+  }
+  Git.shape: cylinder
+  Git.height: fit
+  Registry.shape: diamond
+  Registry.width: fit
+  Worker.shape: square
+  Worker.width: fit
+  Logs.shape: cylinder
+  Logs.width: fit
+  Runner.shape: hexagon
+  Git <-> Registry: list bundles
+  Git <-> Logs: invalidate
+  Registry -> Git: received
+}`},
+		{"two calls above an inset row", `Cluster: {
+  height: 1000
+  layout: grid {
+    gap: 0
+    padding: 0
+    heights: equal
+    map: |
+      Router  Billing  Clients
+      Router  Watcher  Clients
+      Router  API      Clients
+    |
+  }
+  Clients.height: fit
+  Router.shape: circle
+  Router.height: fit
+  Billing.shape: oval
+  Clients <- Router: publish event
+  Clients <-> Router: reserve
+}`},
 		{"caption beside the middle row", `Plane: {
   width: 723
   layout: grid {gap: 1; padding: 48; map: |
@@ -384,6 +428,55 @@ func TestGridPairBesideCell(t *testing.T) {
   UI <-> Notifications: record payment received
   Notifications <-> UI
 }`, "Plane.UI", 2},
+		{"return facing a long label", `layout: grid {
+  gap: 1
+  heights: equal
+  map: |
+    Notifications  Viewer  Viewer
+    Cache          Cache   Cache
+    UI             Jobs    Jobs
+  |
+}
+Jobs.shape: hexagon
+UI.shape: diamond
+UI.height: fit
+Cache.shape: square
+Viewer.height: fit
+UI <-> Notifications: record payment received
+Notifications <-> UI`, "UI", 2},
+		{"two labeled returns", `layout: grid {
+  gap: 4
+  heights: equal
+  map: |
+    Viewer  Viewer  Notifications
+    Cache   Cache   Cache
+    Jobs    Jobs    UI
+  |
+}
+Jobs.shape: hexagon
+UI.shape: diamond
+UI.height: fit
+Cache.shape: square
+Viewer.height: fit
+Notifications.shape: queue
+UI <-> Notifications: record payment received
+Notifications <-> UI: lookup`, "UI", 2},
+		{"four calls through a hole", `layout: grid {
+  gap: 1
+  map: |
+    MQ  Backup  Backup  Backup
+    MQ  _       _       Agent
+    MQ  Auth    Logs    Agent
+    MQ  DB      DB      DB
+  |
+}
+Agent.shape: circle
+Auth.shape: circle
+Logs.shape: hexagon
+Agent <-> MQ: send update
+Agent -> MQ: retry
+MQ <-> Agent: apply change
+Agent <- MQ: issue credit`, "MQ", 3},
 		{"parallel above a square", `layout: grid {
   gap: 6
   widths: 3 2 1 2
@@ -432,6 +525,50 @@ Writer <-> Reader`, "Writer", 2},
 				t.Error("both calls still detour around the grid")
 			}
 		})
+	}
+}
+
+func TestGridPairPrefersClearGap(t *testing.T) {
+	d, g := compileSizedGrid(t, `Zone: {
+  width: 1450
+  layout: grid {
+    gap: 4
+    padding: 60
+    widths: equal
+    map: |
+      DB       Scheduler  Scheduler
+      Poll     Scheduler  Scheduler
+      Webhook  Relay      Relay
+      Webhook  Queue      Dead
+    |
+  }
+  Webhook.shape: queue
+  Webhook.width: fit
+  Scheduler.shape: diamond
+  Scheduler.height: fit
+  Dead.shape: cylinder
+  Relay.shape: queue
+  Poll.shape: hexagon
+  DB.width: fit
+  DB -> Relay
+  Scheduler <-> Webhook: retry
+  Webhook <- Scheduler: schedule job
+}`)
+	checkTurnClearance(t, d, g)
+	checkGridCornerMarkers(t, d, g)
+	checkGridCaptionWires(t, d)
+	// Both calls can use the gap between Poll and Relay. Moving the
+	// second one around Poll instead would cross the retry.
+	if len(d.Connections) != 3 {
+		t.Fatalf("got %d connections, want 3", len(d.Connections))
+	}
+	a, b := d.Connections[1].Route, d.Connections[2].Route
+	for i, v := range a[1:] {
+		for j, w := range b[1:] {
+			if p := geo.IntersectionPoint(a[i], v, b[j], w); p != nil {
+				t.Fatalf("schedule and retry intersect at %v", p)
+			}
+		}
 	}
 }
 
