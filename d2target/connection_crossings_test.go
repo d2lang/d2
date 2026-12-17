@@ -159,3 +159,29 @@ func TestCoincidentCrossingsKeepDiscoveryOrder(t *testing.T) {
 		t.Fatalf("expected the widest openings in discovery order, got %v", got)
 	}
 }
+
+// The last leg in a grid passes from -62 to 33. A crossing at 18
+// leaves exactly the five-pixel gap radius and a ten-pixel arrowhead.
+// Interpolating the constant coordinate can change that decision.
+func TestCrossingAtMarkerBoundary(t *testing.T) {
+	for _, transpose := range []bool{false, true} {
+		point := func(x, y float64) geo.Point {
+			if transpose {
+				return geo.Point{X: y, Y: x}
+			}
+			return geo.Point{X: x, Y: y}
+		}
+		leg := crossingRoute{points: []geo.Point{point(224, -62), point(224, 33)}, dstMarker: 10}
+		for _, at := range []float64{1, 17.999, 18, 18.001} {
+			across := []geo.Point{point(380, at), point(105, at)}
+			for _, p := range []*geo.Point{properCrossing(leg.points, 0, across, 0), properCrossing(across, 0, leg.points, 0)} {
+				if p == nil || *p != point(224, at) {
+					t.Errorf("crossing = %v, want %v", p, point(224, at))
+				}
+				if p != nil && leg.touchesEndpoint(*p, 5) != (at >= 18) {
+					t.Errorf("wrong marker clearance at %v", p)
+				}
+			}
+		}
+	}
+}
