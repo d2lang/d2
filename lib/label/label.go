@@ -693,19 +693,24 @@ func (pos Position) RouteFraction(fraction float64) (Position, float64) {
 // also return the index of the route segment that point is on
 func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labelPercentage, width, height float64) (point *geo.Point, index int) {
 	side, fraction := labelPosition.RouteFraction(labelPercentage)
-	unlockedPosition := fraction * route.Length()
+	if side != UnlockedMiddle && side != UnlockedTop && side != UnlockedBottom {
+		return nil, -1
+	}
 
-	// outside labels have to be offset in the direction of the edge's normal Vector
-	// Note: we flip the normal for Top labels but keep it as is for Bottom labels since positive Y is below in SVG
-	getOffsetLabelPosition := func(basePoint, normStart, normEnd *geo.Point, flip bool) *geo.Point {
-		// get the normal as a unit Vector so we can multiply to project in its direction
+	// The interpolated point belongs to this call. Apply any offset
+	// in place, keeping the original route untouched.
+	labelCenter, index := route.GetPointAtDistance(fraction * route.Length())
+
+	// Positive Y points down in SVG. Flip the normal for top labels.
+	if side != UnlockedMiddle {
+		normStart, normEnd := route[index], route[index+1]
 		normalX, normalY := geo.GetUnitNormalVector(
 			normStart.X,
 			normStart.Y,
 			normEnd.X,
 			normEnd.Y,
 		)
-		if flip {
+		if side == UnlockedTop {
 			normalX *= -1
 			normalY *= -1
 		}
@@ -731,21 +736,11 @@ func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labe
 		offsetX := strokeWidth/2 + float64(PADDING) + width/2
 		offsetY := strokeWidth/2 + float64(PADDING) + height/2
 
-		return geo.NewPoint(basePoint.X+normalX*offsetX, basePoint.Y+normalY*offsetY)
-	}
-
-	var labelCenter, basePoint *geo.Point
-	switch side {
-	case UnlockedTop:
-		basePoint, index = route.GetPointAtDistance(unlockedPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], true)
-	case UnlockedMiddle:
-		labelCenter, index = route.GetPointAtDistance(unlockedPosition)
-	case UnlockedBottom:
-		basePoint, index = route.GetPointAtDistance(unlockedPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], false)
-	default:
-		return nil, -1
+		// Keep the multiplication separate on platforms that can
+		// fuse it with the addition. An offset at a rounding boundary
+		// must select the same pixel on arm64 and WebAssembly.
+		labelCenter.X += float64(normalX * offsetX)
+		labelCenter.Y += float64(normalY * offsetY)
 	}
 	// convert from center to top left
 	labelCenter.X = geo.RoundToPixel(labelCenter.X - width/2)
