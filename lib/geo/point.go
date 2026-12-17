@@ -223,8 +223,15 @@ func (endpoint *Point) ToVector() Vector {
 	return []float64{endpoint.X, endpoint.Y}
 }
 
-// get the point of intersection between line segments u and v (or nil if they do not intersect)
+// IntersectionPoint returns the intersection of two line segments, or nil.
 func IntersectionPoint(u0, u1, v0, v1 *Point) *Point {
+	p, _ := segmentHit(u0, u1, v0, v1, true)
+	return p
+}
+
+// A caller testing for a hit only needs the boolean. In particular,
+// checking the four sides of an obstacle needs no allocated points.
+func segmentHit(u0, u1, v0, v1 *Point, locate bool) (*Point, bool) {
 	// https://en.wikipedia.org/wiki/Intersection_(Euclidean_geometry)
 	//
 	// Example ('-' = 1, '|' = 1):
@@ -265,7 +272,7 @@ func IntersectionPoint(u0, u1, v0, v1 *Point) *Point {
 	denom := float64(udy*vdx) - float64(udx*vdy)
 	if denom == 0 {
 		// lines are parallel
-		return nil
+		return nil, false
 	}
 	// Cramer's rule
 	s := (float64(vdx*uvdy) - float64(vdy*uvdx)) / denom
@@ -274,14 +281,17 @@ func IntersectionPoint(u0, u1, v0, v1 *Point) *Point {
 	// lines don't intersect within segments
 	if s < 0 || s > 1 || t < 0 || t > 1 {
 		// if s or t is outside [0, 1], the intersection of the lines are not on the segments
-		return nil
+		return nil, false
 	}
 
+	if !locate {
+		return nil, true
+	}
 	// use s parameter to get point along u
 	intersection := new(Point)
 	intersection.X = u0.X + math.Round(s*udx)
 	intersection.Y = u0.Y + math.Round(s*udy)
-	return intersection
+	return intersection, true
 }
 
 func (p *Point) Transpose() {

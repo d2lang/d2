@@ -56,7 +56,7 @@ func (p *Placement) alignCalls(plan *loopPlan, half float64) {
 				if !horizontal && math.Abs(a.X-b.X) > laneTolerance {
 					break
 				}
-				if !plan.betweenCalls(m, a, other, horizontal) {
+				if !plan.betweenCalls(m, a, other, horizontal, true) {
 					continue
 				}
 				// Limit joint moves separately from the cheap single-label checks.
@@ -97,7 +97,7 @@ func laneCoords(p *geo.Point, horizontal bool) (along, across float64) {
 	return p.Y, p.X
 }
 
-func (p *loopPlan) betweenCalls(m *captionMove, a *geo.Point, other *d2graph.Edge, horizontal bool) bool {
+func (p *loopPlan) betweenCalls(m *captionMove, a *geo.Point, other *d2graph.Edge, horizontal, checkNeighbor bool) bool {
 	x, y := laneCoords(m.original.Center(), horizontal)
 	_, own := laneCoords(a, horizontal)
 	for i, b := range other.Route[1:] {
@@ -112,7 +112,7 @@ func (p *loopPlan) betweenCalls(m *captionMove, a *geo.Point, other *d2graph.Edg
 		}
 		// Two captions can share the gap. Free the bent call's side first
 		// when its neighbor would otherwise have nowhere to go.
-		if len(m.edge.Route) > 2 && (y-own)*(y-peer) < 0 {
+		if checkNeighbor && len(m.edge.Route) > 2 && (y-own)*(y-peer) < 0 {
 			if n := p.callLabel(other); n != nil {
 				_, z := laneCoords(n.original.Center(), horizontal)
 				if (z-own)*(z-peer) < 0 && math.Abs(own-z) <= math.Abs(peer-z)+4 {
@@ -306,4 +306,32 @@ func (p *loopPlan) alignStraight(pair cellPair, half float64, occupied []geo.Box
 		}
 	}
 	return false
+}
+
+// An exchanged label must identify its own call. Leave all the other
+// segments of a bent path visible, including the return leg.
+func (p *loopPlan) clearCall(e *d2graph.Edge, b geo.Box, seg int, side label.Position) bool {
+	if seg < 0 || seg+1 >= len(e.Route) {
+		return false
+	}
+	for i, v := range e.Route[1:] {
+		if i != seg && hitsLoopStrip(b, geo.Segment{Start: e.Route[i], End: v}) {
+			return false
+		}
+	}
+	if side == label.UnlockedMiddle {
+		return true
+	}
+	a, z := e.Route[seg], e.Route[seg+1]
+	horizontal := math.Abs(a.Y-z.Y) <= laneTolerance
+	if !horizontal && math.Abs(a.X-z.X) > laneTolerance {
+		return true
+	}
+	m := captionMove{edge: e, original: b}
+	for _, o := range p.edges {
+		if e != o && linkPair(e.Src, e.Dst) == linkPair(o.Src, o.Dst) && p.betweenCalls(&m, a, o, horizontal, false) {
+			return false
+		}
+	}
+	return true
 }

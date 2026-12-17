@@ -305,6 +305,26 @@ func (gd *gridDiagram) routeExtent(edges []*d2graph.Edge) (left, top, right, bot
 		left, top = min(left, box.TopLeft.X), min(top, box.TopLeft.Y)
 		right, bottom = max(right, box.TopLeft.X+box.Width), max(bottom, box.TopLeft.Y+box.Height)
 	}
+	return includeRoutes(left, top, right, bottom, edges)
+}
+
+// A fitted cell can leave unused space inside its track. At the root,
+// keep exchanges within the visible content even when the track is wider.
+func (p *loopPlan) visibleBounds() *geo.Box {
+	if p.frame != nil {
+		return p.frame.LayoutInnerBox()
+	}
+	left, top := math.Inf(1), math.Inf(1)
+	right, bottom := math.Inf(-1), math.Inf(-1)
+	for _, o := range p.objects {
+		left, top = min(left, o.TopLeft.X), min(top, o.TopLeft.Y)
+		right, bottom = max(right, o.TopLeft.X+o.Width), max(bottom, o.TopLeft.Y+o.Height)
+	}
+	left, top, right, bottom = includeRoutes(left, top, right, bottom, p.edges)
+	return geo.NewBox(geo.NewPoint(left, top), right-left, bottom-top)
+}
+
+func includeRoutes(left, top, right, bottom float64, edges []*d2graph.Edge) (float64, float64, float64, float64) {
 	for _, e := range edges {
 		x1, y1, x2, y2 := routeBounds(e)
 		left, top = min(left, x1), min(top, y1)
@@ -312,7 +332,7 @@ func (gd *gridDiagram) routeExtent(edges []*d2graph.Edge) (left, top, right, bot
 	}
 	left, top = math.Floor(left), math.Floor(top)
 	right, bottom = math.Ceil(right), math.Ceil(bottom)
-	return
+	return left, top, right, bottom
 }
 
 // routeBounds includes captions, icons and markers as well as the path.

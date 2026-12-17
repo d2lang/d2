@@ -339,6 +339,12 @@ func (m *captionMove) place(inner *geo.Box, occupied []geo.Box, remaining []capt
 }
 
 func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining []captionMove, edges []*d2graph.Edge, cells []*d2graph.Object) geo.Box {
+	return m.findSpot(inner, occupied, remaining, edges, cells, nil)
+}
+
+// After a path exchange, reject positions that leave the text on
+// another call. Continue the same bounded search on the new route.
+func (m *captionMove) findSpot(inner *geo.Box, occupied []geo.Box, remaining []captionMove, edges []*d2graph.Edge, cells []*d2graph.Object, peers *loopPlan) geo.Box {
 	var c d2target.Connection
 	// Search on the original route and check the painted position.
 	// Storing a fraction from the rounded route applies the correction twice.
@@ -380,8 +386,10 @@ func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining 
 			}
 			c.LabelPercentage = adj.Project(v)
 			var b geo.Box
+			seg := -1
 			if ordinary {
-				pt, _ := s.GetPointOnRoute(c.Route, c.StrokeWidth, c.LabelPercentage, float64(c.LabelWidth), float64(c.LabelHeight))
+				var pt *geo.Point
+				pt, seg = s.GetPointOnRoute(c.Route, c.StrokeWidth, c.LabelPercentage, float64(c.LabelWidth), float64(c.LabelHeight))
 				if pt == nil {
 					continue
 				}
@@ -393,10 +401,14 @@ func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining 
 				continue
 			}
 			body := b
-			if cells != nil {
+			// Exchanging two calls must keep the full painted background clear.
+			if cells != nil && peers == nil {
 				body = captionBody(m.edge, b)
 			}
 			if m.coversWire(body, edges) {
+				continue
+			}
+			if peers != nil && !peers.clearCall(m.edge, b, seg, s) {
 				continue
 			}
 			m.side, m.at = c.LabelPosition, v
