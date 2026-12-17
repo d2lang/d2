@@ -295,7 +295,16 @@ func properCrossing(a []geo.Point, i int, b []geo.Point, j int) *geo.Point {
 	if t < -epsilon || t >= 1-epsilon || u < -epsilon || u >= 1-epsilon {
 		return nil
 	}
+	// Keep the exact coordinate of an axis-aligned stroke. Interpolating
+	// it along the other stroke can move a crossing just past the marker
+	// clearance threshold, even when both coordinates are integers.
 	p := &geo.Point{X: a[i].X + t*ax, Y: a[i].Y + t*ay}
+	if bx == 0 {
+		p.X = b[j].X
+	}
+	if by == 0 {
+		p.Y = b[j].Y
+	}
 	atA, atB := t <= epsilon, u <= epsilon
 	if !atA && !atB {
 		return p
