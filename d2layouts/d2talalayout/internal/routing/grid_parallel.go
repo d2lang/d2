@@ -29,11 +29,22 @@ func gridLane(first, last float64, horizontal bool, i, count int, pitch float64)
 // Route requests and responses as a set. Independently balancing them
 // can put both arrows on the same port or leave both captions trapped
 // between the same pair of wires. Only move complete, automatic sets.
-func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *routeWorkGuard) error {
-	if len(edges) < 2 || len(edges) != len(g.Edges) || guard.used >= guard.limit/2 {
+func separateGridLinks(g *layoutgraph.Graph, edges, fixed []*layoutgraph.Edge, labels []geo.Box, guard *routeWorkGuard) error {
+	if len(g.Edges) < 2 || len(edges)+len(fixed) != len(g.Edges) || guard.used >= guard.limit/2 {
 		return nil
 	}
 	p := panelPlan{guard: guard, remaining: min(guard.limit/16, maxRouteStageWorkUnits/16)}
+	// The grid places loops first so it can measure their overhang.
+	// In that second pass only slide tips of the selected links. Other
+	// partial routing requests must keep all their original reservations.
+	if len(fixed) > 0 && shortcutInputTooLarge(g) {
+		return nil
+	}
+	for _, e := range fixed {
+		if !e.IsLoop() || len(e.Points) < 2 || !p.check(len(e.Points)) {
+			return p.err
+		}
+	}
 	type pair struct{ a, b *layoutgraph.Node }
 	sets := make(map[pair]layoutgraph.Edges)
 	var order []pair
@@ -83,6 +94,24 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 				p.add(box, nil)
 			}
 		}
+	}
+	if len(fixed) > 0 {
+		if !hasBranches {
+			return nil
+		}
+		if !p.check(len(labels)) {
+			return p.err
+		}
+		for _, box := range labels {
+			p.add(box, nil)
+		}
+		for _, e := range fixed {
+			for i := 1; i < len(e.Points); i++ {
+				p.add(gridStrip(e.Points[i-1], e.Points[i], fanMarkerPitch/2), nil)
+			}
+		}
+		p.separateGridTips(g)
+		return p.err
 	}
 	// The parallel pass appends temporary strips to keep its own sets
 	// apart. For final spacing, check against the current routes.
@@ -438,6 +467,12 @@ func gridTurn(a *layoutgraph.Node, e *layoutgraph.Edge, h bool, x, u, y, v, at f
 }
 
 func (p *panelPlan) applyGridTurns(edges layoutgraph.Edges, paths [][]*geo.Point) bool {
+	// A pair taking the only lane between two other connections
+	// can hide an arrow. Preserve a clear set of existing ports.
+	// Larger sets still need coordinated spacing for all their captions.
+	if len(edges) == 2 && p.retainGridTurns(edges, paths) {
+		return false
+	}
 	for i, e := range edges {
 		if !gridEndsFit(e, paths[i]) || !p.clear(e, paths[i]) {
 			return false
@@ -450,4 +485,45 @@ func (p *panelPlan) applyGridTurns(edges layoutgraph.Edges, paths [][]*geo.Point
 		}
 	}
 	return true
+}
+
+func (p *panelPlan) retainGridTurns(edges layoutgraph.Edges, paths [][]*geo.Point) bool {
+	if len(edges[0].From.Edges) <= 3 && len(edges[0].To.Edges) <= 3 {
+		return false
+	}
+	claim := false
+	for i, e := range edges {
+		if len(e.Points) < 2 || !gridEndsFit(e, e.Points) {
+			return false
+		}
+		for _, n := range [...]*layoutgraph.Node{e.From, e.To} {
+			if !e.HasArrowTo(n) {
+				continue
+			}
+			curr, _ := fanEndpoint(e, n)
+			_, height := e.MarkerSize(e.ArrowheadTo(n))
+			half := height / 2
+			if hit, _ := p.gridTipConflict(n, e, curr, half); hit != nil {
+				return false
+			}
+			if claim || len(n.Edges) <= len(edges)+1 {
+				continue
+			}
+			tip, _ := routeEndpoint(paths[i], e.From == n)
+			if !p.check(len(n.Edges)) {
+				return false
+			}
+			for _, o := range n.Edges {
+				if o == e || o.IsInvisible || len(o.Points) < 2 || n.Adjacent(e) == n.Adjacent(o) || !o.HasArrowTo(n) {
+					continue
+				}
+				q, _ := fanEndpoint(o, n)
+				if math.Abs(q.X-tip.X)+math.Abs(q.Y-tip.Y) < half {
+					claim = true
+					break
+				}
+			}
+		}
+	}
+	return claim
 }
