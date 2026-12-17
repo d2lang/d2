@@ -3109,6 +3109,11 @@ func strictlyCross(a1, a2, b1, b2 geo.Point) bool {
 // sampleRoute returns route as a polyline, its cubic curves sampled if
 // isCurve.
 func sampleRoute(route []*geo.Point, isCurve bool) []geo.Point {
+	return sampleRouteSteps(route, isCurve, 8)
+}
+
+// sampleRouteSteps is sampleRoute with steps points on each cubic.
+func sampleRouteSteps(route []*geo.Point, isCurve bool, steps int) []geo.Point {
 	if len(route) < 2 {
 		return nil
 	}
@@ -3119,7 +3124,6 @@ func sampleRoute(route []*geo.Point, isCurve bool) []geo.Point {
 		}
 		return out
 	}
-	const steps = 8
 	nSeg := (len(route) - 1) / 3
 	out := make([]geo.Point, 0, 1+nSeg*steps)
 	out = append(out, *route[0])

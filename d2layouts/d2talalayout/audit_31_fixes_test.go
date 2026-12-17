@@ -418,28 +418,37 @@ b -> d
 a -> d: "Alpha Flow"
 b -> c: "Beta Flow"
 `
+	// Layout keeps the dense layered layout's drawing of this diagram,
+	// which this test is about, as the regular layout's is taller; it is
+	// checked directly too, in case that changes.
 	d, _ := compileAuditDiagram(t, src)
-	var boxes [][4]float64
-	var details []string
-	for _, c := range d.Connections {
-		if c.Label == "" {
-			continue
+	for _, drawn := range []struct {
+		name string
+		d    *d2target.Diagram
+	}{{"Layout", d}, {"dense layout", drawnWith(t, src, layoutDense)}} {
+		name, d := drawn.name, drawn.d
+		var boxes [][4]float64
+		var details []string
+		for _, c := range d.Connections {
+			if c.Label == "" {
+				continue
+			}
+			if c.LabelPosition != label.UnlockedMiddle.String() {
+				t.Fatalf("%s: dense edge %s emitted labelPosition %q, want %q", name, c.ID, c.LabelPosition, label.UnlockedMiddle.String())
+			}
+			tl := c.GetLabelTopLeft()
+			details = append(details, fmt.Sprintf("%s(pct=%.2f pos=%s tl=(%.1f,%.1f) sz=%dx%d pts=%v)", c.ID, c.LabelPercentage, c.LabelPosition, tl.X, tl.Y, c.LabelWidth, c.LabelHeight, c.Route))
+			boxes = append(boxes, [4]float64{tl.X, tl.Y, float64(c.LabelWidth), float64(c.LabelHeight)})
 		}
-		if c.LabelPosition != label.UnlockedMiddle.String() {
-			t.Fatalf("dense edge %s emitted labelPosition %q, want %q", c.ID, c.LabelPosition, label.UnlockedMiddle.String())
+		if len(boxes) != 2 {
+			t.Fatalf("%s: expected 2 labeled edges, got %d", name, len(boxes))
 		}
-		tl := c.GetLabelTopLeft()
-		details = append(details, fmt.Sprintf("%s(pct=%.2f pos=%s tl=(%.1f,%.1f) sz=%dx%d pts=%v)", c.ID, c.LabelPercentage, c.LabelPosition, tl.X, tl.Y, c.LabelWidth, c.LabelHeight, c.Route))
-		boxes = append(boxes, [4]float64{tl.X, tl.Y, float64(c.LabelWidth), float64(c.LabelHeight)})
-	}
-	if len(boxes) != 2 {
-		t.Fatalf("expected 2 labeled edges, got %d", len(boxes))
-	}
-	b0, b1 := boxes[0], boxes[1]
-	ox := math.Min(b0[0]+b0[2], b1[0]+b1[2]) - math.Max(b0[0], b1[0])
-	oy := math.Min(b0[1]+b0[3], b1[1]+b1[3]) - math.Max(b0[1], b1[1])
-	if ox > 0 && oy > 0 {
-		t.Fatalf("dense edge labels still overlap by %.1fx%.1f px: %v", ox, oy, details)
+		b0, b1 := boxes[0], boxes[1]
+		ox := math.Min(b0[0]+b0[2], b1[0]+b1[2]) - math.Max(b0[0], b1[0])
+		oy := math.Min(b0[1]+b0[3], b1[1]+b1[3]) - math.Max(b0[1], b1[1])
+		if ox > 0 && oy > 0 {
+			t.Fatalf("%s: dense edge labels still overlap by %.1fx%.1f px: %v", name, ox, oy, details)
+		}
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
+	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -177,7 +178,8 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 		if h := p.owners[s.owner]; h.gridFrame() && len(h.sides) > 0 {
 			h.prepareGrid()
 		}
-		if err := layout(s.grid.WithContext(ctx), s.graph); err != nil {
+		// The board is put back, and its wires routed, after this layout.
+		if err := layout(nestedhints.WithChangedDrawing(s.grid.WithContext(ctx)), s.graph); err != nil {
 			return err
 		}
 		if p.owners[s.owner].gridFrame() {

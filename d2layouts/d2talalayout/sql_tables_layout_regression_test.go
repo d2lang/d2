@@ -14,6 +14,11 @@ import (
 
 func compileAndLayoutSQLRegression(t *testing.T, dsl string) *d2graph.Graph {
 	t.Helper()
+	return compileAndLayoutSQLRegressionWith(t, dsl, DefaultLayout)
+}
+
+func compileAndLayoutSQLRegressionWith(t *testing.T, dsl string, layout d2graph.LayoutGraph) *d2graph.Graph {
+	t.Helper()
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +30,7 @@ func compileAndLayoutSQLRegression(t *testing.T, dsl string) *d2graph.Graph {
 	if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := DefaultLayout(t.Context(), g); err != nil {
+	if err := layout(t.Context(), g); err != nil {
 		t.Fatal(err)
 	}
 	return g
@@ -338,7 +343,15 @@ func TestNonOrthogonalHierarchyKeepsSQLRowPorts(t *testing.T) {
 				t.Fatalf("unbound edge %s lost its spline", last.AbsID())
 			}
 			if tc.name == "right" {
-				control := compileAndLayoutSQLRegression(t, strings.Replace(tc.source, "orders.user_id -> users.id", "orders -> users", 1))
+				// The dense layout routes a column's connection again once
+				// the shapes are placed, leaving the others as they were.
+				// Layout keeps its drawing of this diagram, as the regular
+				// layout's, whose column connection does not bend, is
+				// taller; it is checked directly in case that changes.
+				g := compileAndLayoutSQLRegressionWith(t, tc.source, layoutDense)
+				assertSQLRowPorts(t, g)
+				last := g.Edges[len(g.Edges)-1]
+				control := compileAndLayoutSQLRegressionWith(t, strings.Replace(tc.source, "orders.user_id -> users.id", "orders -> users", 1), layoutDense)
 				want := control.Edges[len(control.Edges)-1]
 				if last.LabelPosition == nil || last.LabelPercentage == nil ||
 					!reflect.DeepEqual(last.Route, want.Route) || !reflect.DeepEqual(last.LabelPosition, want.LabelPosition) ||

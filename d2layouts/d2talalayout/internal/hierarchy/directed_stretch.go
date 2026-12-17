@@ -114,7 +114,8 @@ func (p *directedScopePlacer) prepareDirectedLeafSizes(
 	// Only shed prescaler bloat and prepare port-capacity stretching when
 	// dynamic face ports will be enabled during routing; otherwise stripping
 	// prescaling on a high-degree hub leaves it with 3 default snap points.
-	if p.measured == nil || !p.opts.EnableFacePorts {
+	// A layout that keeps the leaves' sizes neither sheds nor stretches them.
+	if p.measured == nil || !p.opts.EnableFacePorts || p.opts.KeepLeafSizes {
 		return
 	}
 	horizontal := dir.IsHorizontal()

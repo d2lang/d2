@@ -159,6 +159,82 @@ func (patch d2Patch) apply() {
 	}
 }
 
+// snapshot returns a function that puts back what apply overwrites, as it is
+// now. Of that, the drawings drawnHeight measures leave three things alone:
+// the motion offsets of pinned shapes, the destinations of sequence
+// lifelines, and the edges that sequence diagrams consume.
+func (patch d2Patch) snapshot() (restore func()) {
+	type objectState struct {
+		object                *d2graph.Object
+		topLeft, motionOffset *geo.Point
+		width, height         float64
+		labelPosition         *string
+		labelDimensions       d2target.TextDimensions
+		iconPosition          *string
+		font                  *d2graph.Scalar
+		fontValue             string
+		layoutFont            bool
+	}
+	type edgeState struct {
+		edge            *d2graph.Edge
+		labelPosition   *string
+		labelPercentage *float64
+		labelDimensions d2target.TextDimensions
+		route           []*geo.Point
+		curve           bool
+		dst             *d2graph.Object
+	}
+	objects := make([]objectState, len(patch.objects))
+	for i, update := range patch.objects {
+		o := update.object
+		objects[i] = objectState{
+			object: o, topLeft: update.box.TopLeft, motionOffset: o.MotionOffset,
+			width: update.box.Width, height: update.box.Height,
+			labelPosition: o.LabelPosition, labelDimensions: o.LabelDimensions,
+			iconPosition: o.IconPosition, font: o.Style.FontSize, layoutFont: o.HasLayoutFontSize(),
+		}
+		if f := o.Style.FontSize; f != nil {
+			objects[i].fontValue = f.Value
+		}
+	}
+	edges := make([]edgeState, 0, len(patch.edges)+len(patch.destinations))
+	save := func(e *d2graph.Edge) {
+		edges = append(edges, edgeState{
+			edge: e, labelPosition: e.LabelPosition, labelPercentage: e.LabelPercentage,
+			labelDimensions: e.LabelDimensions, route: e.Route, curve: e.IsCurve, dst: e.Dst,
+		})
+	}
+	for _, update := range patch.edges {
+		save(update.edge)
+	}
+	for _, update := range patch.destinations {
+		save(update.edge)
+	}
+	graphEdges := patch.graph.Edges
+	return func() {
+		for _, s := range objects {
+			o := s.object
+			o.Box.TopLeft, o.Box.Width, o.Box.Height = s.topLeft, s.width, s.height
+			o.MotionOffset, o.LabelPosition, o.LabelDimensions = s.motionOffset, s.labelPosition, s.labelDimensions
+			o.IconPosition, o.Style.FontSize = s.iconPosition, s.font
+			if s.font != nil {
+				s.font.Value = s.fontValue
+			}
+			if s.layoutFont {
+				o.MarkLayoutFontSize()
+			}
+		}
+		// An edge that apply both reroutes and gives another destination is
+		// saved twice, both times as it is now.
+		for _, s := range edges {
+			e := s.edge
+			e.LabelPosition, e.LabelPercentage, e.LabelDimensions = s.labelPosition, s.labelPercentage, s.labelDimensions
+			e.Route, e.IsCurve, e.Dst = s.route, s.curve, s.dst
+		}
+		patch.graph.Edges = graphEdges
+	}
+}
+
 func buildLayoutPatch(ctx context.Context, g *d2graph.Graph, result *layoutgraph.Graph, bindings translation, sequenceEdges map[layoutgraph.EntityID]struct{}) (d2Patch, error) {
 	patch := d2Patch{
 		graph:        g,

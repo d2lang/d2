@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -282,6 +283,20 @@ hub -> f
 				t.Fatalf("authored hub resized to %.0fx%.0f, want 140x70", o.Width, o.Height)
 			}
 		}
+	}
+}
+
+// The elastic stretch grows shapes to space out the ends of their
+// connections, which a layout that keeps the shapes' sizes does not.
+func TestTheElasticStretchKeepsShapeSizesWhenTold(t *testing.T) {
+	t.Parallel()
+
+	_, input, current := selectedSeed(t, t.Context(), "a -> hub\nb -> hub\nc -> hub\nd -> hub\nhub -> e\nhub -> f\n")
+	if plan, err := planElasticStretch(t.Context(), input, current); err != nil || plan == nil {
+		t.Fatalf("no stretch planned (%v), so the test checks nothing", err)
+	}
+	if plan, err := planElasticStretch(placement.KeepShapeSizes(t.Context()), input, current); err != nil || plan != nil {
+		t.Errorf("planned a stretch (%v) for a layout that keeps the shapes' sizes", err)
 	}
 }
 

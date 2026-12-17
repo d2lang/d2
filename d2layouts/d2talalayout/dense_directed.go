@@ -36,13 +36,24 @@ const (
 	denseQualityMinRatioPct   = 125 // E/N >= 1.25
 	denseQualityMinBranching  = 8   // nodes with degree >= 3 (excludes planar 1->k->1 diamond fans)
 	denseQualityMinCrossings  = 24
+
+	// The regular hierarchical layout does not challenge the dense drawing
+	// (regularMayChallenge) of a diagram with this many shapes or
+	// connections, or of a connected part with denseChallengeMeshEdges
+	// connections or more and at least two per shape.
+	denseChallengeMaxShapes = 100
+	denseChallengeMaxEdges  = 40
+	denseChallengeMeshEdges = 30
 )
 
 type denseComponentStats struct {
 	proactiveDense  bool
 	preferSpline    bool
 	qualityEligible bool
-	nonLoopEdges    int
+	// tightMesh: some connected part has denseChallengeMeshEdges
+	// connections or more, and at least two per shape.
+	tightMesh    bool
+	nonLoopEdges int
 }
 
 func analyzeDenseComponents(g *layoutgraph.Graph) denseComponentStats {
@@ -106,6 +117,9 @@ func analyzeDenseComponents(g *layoutgraph.Graph) denseComponentStats {
 			if compNodes >= denseProactiveMinNodes && compEdges >= denseProactiveMinEdges {
 				stats.proactiveDense = true
 			}
+		}
+		if compEdges >= denseChallengeMeshEdges && compEdges >= 2*compNodes {
+			stats.tightMesh = true
 		}
 		isQualityMesh := compBranching >= denseQualityMinBranching && compBranching*3 >= compNodes
 		if isQualityMesh && compEdges >= denseQualityMinEdges && cyc >= denseQualityMinCyclomatic && compEdges*100 >= compNodes*denseQualityMinRatioPct {

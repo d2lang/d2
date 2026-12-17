@@ -25,15 +25,20 @@ func considerCurvePlacement(ctx context.Context, source *d2graph.Graph, input se
 		if err != nil || trial == nil {
 			return dense, err
 		}
-		// Dense placement supplies a default direction for its own calculations.
-		// Restore the actual source metadata before validating the winner.
-		if dir, ok := input.graph.Directions[nil]; ok {
-			trial.Directions[nil] = dir
-		} else {
-			delete(trial.Directions, nil)
-		}
+		restoreWrittenDirection(input, trial)
 		return evaluateSeedResult(ctx, input, trial)
 	})
+}
+
+// restoreWrittenDirection gives a trial that ranked the diagram down, as the
+// dense layout does when the diagram writes no direction, the direction the
+// diagram writes, before the trial is validated.
+func restoreWrittenDirection(input seedInput, trial *layoutgraph.Graph) {
+	if dir, ok := input.graph.Directions[nil]; ok {
+		trial.Directions[nil] = dir
+	} else {
+		delete(trial.Directions, nil)
+	}
 }
 
 func curvePlacementTrial(ctx context.Context, source *d2graph.Graph, input seedInput, g *layoutgraph.Graph) (*layoutgraph.Graph, error) {
@@ -72,23 +77,10 @@ func curvePlacementTrial(ctx context.Context, source *d2graph.Graph, input seedI
 		return check(pair)
 	}
 
-	// Start at the dense coordinates so unranked interiors retain their
-	// geometry. Initialize captions from the source so that only authored
-	// positions are locked during the new placement.
-	base, err := layoutgraph.Clone(ctx, input.graph)
-	if err != nil {
+	base, err := drawnBase(ctx, input, g)
+	if err != nil || base == nil {
 		return nil, err
 	}
-	for i, n := range base.Nodes {
-		placed := g.Nodes[i]
-		if placed.ID != n.ID {
-			return nil, nil
-		}
-		n.TopLeft = placed.TopLeft.Copy()
-		n.Width, n.Height = placed.Width, placed.Height
-	}
-	base.Directions[nil] = g.Direction(nil)
-	labeling.Initialize(base)
 	order, nears, fixed := directedScopeInputs(source, input)
 	directed, err := engine.DirectedScopeCandidate(ctx, base, input.graph, order, nears, engine.DirectedCandidateOptions{
 		Compact: true, LatestRanks: true, AlignEndpoints: true, FixedSize: fixed,
@@ -115,6 +107,35 @@ func curvePlacementTrial(ctx context.Context, source *d2graph.Graph, input seedI
 	}
 	applyNonOrthogonalHierarchyContainers(source, input, nested)
 	return check(nested)
+}
+
+// drawnBase is the input graph with its shapes where g draws them, to place
+// again from there, so that unranked interiors keep their geometry. A diagram
+// that writes no direction runs down, as the dense layout ranks it. Captions
+// start from the source, so that only authored positions are locked.
+func drawnBase(ctx context.Context, input seedInput, g *layoutgraph.Graph) (*layoutgraph.Graph, error) {
+	base, err := layoutgraph.Clone(ctx, input.graph)
+	if err != nil {
+		return nil, err
+	}
+	drawn := make(map[layoutgraph.EntityID]*layoutgraph.Node, len(g.Nodes))
+	for _, n := range g.Nodes {
+		drawn[n.ID] = n
+	}
+	for _, n := range base.Nodes {
+		placed := drawn[n.ID]
+		if placed == nil || placed.TopLeft == nil {
+			return nil, nil
+		}
+		n.TopLeft = placed.TopLeft.Copy()
+		n.Width, n.Height = placed.Width, placed.Height
+	}
+	base.Directions[nil] = g.Direction(nil)
+	if base.Directions[nil] == geo.NONE {
+		base.Directions[nil] = geo.Bottom
+	}
+	labeling.Initialize(base)
+	return base, nil
 }
 
 func curvesStayInFrames(g *layoutgraph.Graph) bool {

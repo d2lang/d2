@@ -87,6 +87,7 @@ func DirectedScopeCandidate(
 		AlternativeUsed:       alternativeUsed,
 		Measured:              measuredByID,
 		FixedSize:             opts.FixedSize,
+		KeepLeafSizes:         placement.KeepsShapeSizes(ctx),
 	})
 	if err != nil {
 		return nil, err

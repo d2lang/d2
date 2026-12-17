@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 )
@@ -72,6 +73,11 @@ func considerParallelBands(ctx context.Context, source *d2graph.Graph, input see
 		fixedStraight := 0
 		var fixed *layoutgraph.Graph
 		for _, grow := range []bool{false, true} {
+			// The second trial grows shapes, which they may not
+			// (placement.KeepShapeSizes).
+			if grow && placement.KeepsShapeSizes(ctx) && !gateOpen(ctx, "bands") {
+				break
+			}
 			trial, err := engine.ParallelBandCandidate(ctx, original, grow)
 			if err != nil || trial == original {
 				return best, err

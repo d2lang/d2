@@ -154,15 +154,17 @@ func PlaceMatchedBranches(ctx context.Context, g *layoutgraph.Graph, headers map
 		f.Width = max(f.Width, width+padding.Left()+padding.Right())
 		f.TopLeft.X = (width - f.Width) / 2
 	}
-	routed = m.routeFans(g)
+	keep, _ := ctx.Value(keepFaceSizesKey{}).(bool)
+	routed = m.routeFans(g, keep)
 	return true, routed, guard.Finish()
 }
 
 // routeFans assigns a distinct port per lane on the two facing hub edges.
 // With four or more lanes on each side of the center the ordinary router
 // can run out of side ports and hide a terminal. Reserve only the width of
-// the fan and a strip for its bends, keeping hub heights unchanged.
-func (m *matchedBranches) routeFans(g *layoutgraph.Graph) bool {
+// the fan and a strip for its bends, keeping hub heights unchanged. With
+// keep (KeepFaceSizes), it leaves a fan wider than a hub to that router.
+func (m *matchedBranches) routeFans(g *layoutgraph.Graph, keep bool) bool {
 	n := len(m.lanes)
 	if n < 8 {
 		return false
@@ -182,7 +184,7 @@ func (m *matchedBranches) routeFans(g *layoutgraph.Graph) bool {
 	for _, hub := range hubs {
 		f := hub.Container
 		half := max(hub.Width, span) / 2
-		if hub.DesiredWidth != nil || mid-half < f.TopLeft.X+layoutgraph.NodeGap ||
+		if hub.DesiredWidth != nil || keep && hub.Width < span || mid-half < f.TopLeft.X+layoutgraph.NodeGap ||
 			mid+half > f.TopLeft.X+f.Width-layoutgraph.NodeGap {
 			return false
 		}

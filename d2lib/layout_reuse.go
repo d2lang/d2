@@ -108,6 +108,10 @@ func (cache *LayoutCache) wrap(root *d2graph.Graph, layout d2graph.LayoutGraph) 
 		if err != nil || !ok {
 			return layout(ctx, g)
 		}
+		if g.Root.IsNonOrthogonalHierarchy() {
+			// TALA lays such a board out by how tall d2 draws it.
+			sig += drawnExtentSignature(g)
+		}
 		if recent := cache.last.Load(); recent != nil {
 			for i, entry := range recent {
 				if entry.replay(g, sig) {
@@ -887,6 +891,64 @@ func (r *endpointLabelReservation) restore() {
 	}
 }
 
+// visitReplays calls replays on each board that may replay a layout of g: its
+// tween samples, its scenarios, its steps and then peerSteps, the steps after
+// it, each run of steps up to the first that does not replay it, and the same
+// boards of every board that does. replays reports whether board replays the
+// layout; each board it gets has as many shapes and connections as g and is
+// prepared.
+func visitReplays(ctx context.Context, g *d2graph.Graph, peerSteps []*d2graph.Graph, prepare func(*d2graph.Graph) error, replays func(board *d2graph.Graph) (bool, error)) error {
+	seen := []*d2graph.Graph{g}
+	var visit func(board *d2graph.Graph) (bool, error)
+	visitSteps := func(steps []*d2graph.Graph) error {
+		for _, step := range steps {
+			if ok, err := visit(step); err != nil || !ok {
+				return err
+			}
+		}
+		return nil
+	}
+	visitChildren := func(board *d2graph.Graph) error {
+		for _, frame := range board.TweenFrames {
+			if _, err := visit(frame); err != nil {
+				return err
+			}
+		}
+		if err := visitSteps(board.Steps); err != nil {
+			return err
+		}
+		for _, scenario := range board.Scenarios {
+			if _, err := visit(scenario); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	visit = func(board *d2graph.Graph) (bool, error) {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if board == nil || slices.Contains(seen, board) {
+			return true, nil
+		}
+		if len(board.Objects) != len(g.Objects) || len(board.Edges) != len(g.Edges) {
+			return false, nil
+		}
+		if err := prepare(board); err != nil {
+			return false, err
+		}
+		if ok, err := replays(board); err != nil || !ok {
+			return false, err
+		}
+		seen = append(seen, board)
+		return true, visitChildren(board)
+	}
+	if err := visitChildren(g); err != nil {
+		return err
+	}
+	return visitSteps(peerSteps)
+}
+
 // reserveUnionEndpointLabels inspects reachable steps, tween samples, and
 // scenarios that share g's endpoint-label-agnostic layout signature. When at
 // least one edge actually varies its endpoint labels across peers, it
@@ -906,68 +968,15 @@ func reserveUnionEndpointLabels(
 	}
 
 	var peers []*d2graph.Graph
-
-	var scanBoard func(board *d2graph.Graph) (bool, error)
-	var scanChildren func(board *d2graph.Graph) error
-	scanSteps := func(steps []*d2graph.Graph) error {
-		for _, step := range steps {
-			matched, err := scanBoard(step)
-			if err != nil {
-				return err
-			}
-			if !matched {
-				break
-			}
-		}
-		return nil
-	}
-	scanChildren = func(board *d2graph.Graph) error {
-		for _, frame := range board.TweenFrames {
-			if _, err := scanBoard(frame); err != nil {
-				return err
-			}
-		}
-		if err := scanSteps(board.Steps); err != nil {
-			return err
-		}
-		for _, scenario := range board.Scenarios {
-			if _, err := scanBoard(scenario); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	scanBoard = func(board *d2graph.Graph) (bool, error) {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		if board == nil || board == g || slices.Contains(peers, board) {
-			return true, nil
-		}
-		if len(board.Objects) != len(g.Objects) || len(board.Edges) != len(g.Edges) {
-			return false, nil
-		}
-		if err := prepare(board); err != nil {
-			return false, err
-		}
+	err := visitReplays(ctx, g, peerSteps, prepare, func(board *d2graph.Graph) (bool, error) {
 		bUnion, ok, err := newLayoutInputSignature(board, engine, true)
-		if err != nil {
+		if err != nil || !ok || bUnion != unionSig {
 			return false, err
-		}
-		if !ok || bUnion != unionSig {
-			return false, nil
 		}
 		peers = append(peers, board)
-		if err := scanChildren(board); err != nil {
-			return false, err
-		}
 		return true, nil
-	}
-
-	if err := scanChildren(g); err != nil {
-		return nil, nil, false, err
-	}
-	if err := scanSteps(peerSteps); err != nil {
+	})
+	if err != nil {
 		return nil, nil, false, err
 	}
 

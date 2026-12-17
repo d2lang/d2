@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/grouping"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -41,19 +42,52 @@ func PrescaleCapsFromContext(ctx context.Context) map[layoutgraph.EntityID]AxisP
 	return caps
 }
 
+type keepShapeSizesKey struct{}
+
+// KeepShapeSizes marks ctx so that the layouts run in it do not grow a shape
+// past its own size: not to space out the ends of its connections, before
+// placement (scaleBasedOnEdges), in a directed scope
+// (hierarchy.DirectedScopeOptions.KeepLeafSizes), in a nested one or for a
+// fan of matched branches (which the engine marks with
+// hierarchy.KeepFaceSizes), in the trial that lengthens a shape for its
+// parallel ports (engine.LayoutOptions.PortLengths), in the elastic stretch,
+// in the trial that grows shapes to straighten parallel bands, or where a
+// finished drawing gives them room on a face (the hierarchy visibility pass
+// and routing.RefineSiblingFans), all of which a drawing whose connections
+// are curved does not need; and not to match the other shapes of its
+// cluster (grouping.KeepMemberSizes) or of its run of steps
+// (grouping.AddSequences).
+func KeepShapeSizes(ctx context.Context) context.Context {
+	return grouping.KeepMemberSizes(context.WithValue(ctx, keepShapeSizesKey{}, true))
+}
+
+// KeepsShapeSizes reports whether ctx carries KeepShapeSizes.
+func KeepsShapeSizes(ctx context.Context) bool {
+	keep, _ := ctx.Value(keepShapeSizesKey{}).(bool)
+	return keep
+}
+
 func Prescale(graph *layoutgraph.Graph) {
 	PrescaleWithCaps(graph, nil)
 }
 
-func PrescaleWithCaps(graph *layoutgraph.Graph, caps map[layoutgraph.EntityID]AxisPrescale) {
+// SquareShapes makes each shape that must be as wide as it is tall, such as a
+// circle, as large on both axes as on its larger one.
+func SquareShapes(graph *layoutgraph.Graph) {
 	for _, node := range graph.Nodes {
-		if node.RigidSize {
-			continue
-		}
-		if node.Shape.AspectRatio1() {
+		if !node.RigidSize && node.Shape.AspectRatio1() {
 			size := math.Max(node.Width, node.Height)
 			node.Width = size
 			node.Height = size
+		}
+	}
+}
+
+func PrescaleWithCaps(graph *layoutgraph.Graph, caps map[layoutgraph.EntityID]AxisPrescale) {
+	SquareShapes(graph)
+	for _, node := range graph.Nodes {
+		if node.RigidSize {
+			continue
 		}
 		if capSize, ok := caps[node.ID]; ok {
 			scaleBasedOnAxisCap(node, capSize)

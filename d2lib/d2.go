@@ -21,6 +21,7 @@ import (
 	"github.com/d2lang/d2/internal/d2layouts"
 	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
+	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
 	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -229,17 +230,22 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		sequence:     sequence,
 		tweenPlanned: make(map[*d2target.Diagram]bool),
 		prepared:     make(map[*d2graph.Graph]bool),
+		notes:        make(map[*d2graph.Graph]any),
 	}
 	var base boardLayoutBase
 	if compileOpts.LayoutCache != nil && compileOpts.LayoutReuse && compileOpts.Layout != nil && strings.EqualFold(*compileOpts.Layout, "tala") &&
 		g.IsWholeLayout() && len(g.Layers) == 0 && len(g.Steps) == 0 && len(g.Scenarios) == 0 && len(g.TweenFrames) == 0 {
 		base.cache = compileOpts.LayoutCache
 	}
-	d, _, err := boards.compileBoard(ctx, g, compileOpts, config, base, false)
 	animated := config.AnimateInterval != nil && *config.AnimateInterval > 0
 	if compileOpts.AnimateTweens != nil {
 		animated = *compileOpts.AnimateTweens
 	}
+	if animated && len(g.Layers)+len(g.Scenarios)+len(g.Steps) > 0 {
+		// An animation draws its boards in one frame.
+		ctx = nestedhints.WithChangedDrawing(ctx)
+	}
+	d, _, err := boards.compileBoard(ctx, g, compileOpts, config, base, false)
 	if err == nil && animated && d != nil {
 		duration := 0
 		if config.AnimateDuration != nil {
@@ -380,6 +386,7 @@ type boardCompiler struct {
 	renderedSequence *d2target.Diagram
 	tweenPlanned     map[*d2target.Diagram]bool
 	prepared         map[*d2graph.Graph]bool
+	notes            map[*d2graph.Graph]any // what each board's layout left to the boards that follow it
 }
 
 // Scenarios keep their parent's coordinate frame even as their paint moves
@@ -547,6 +554,14 @@ func (boards *boardCompiler) compileBoard(ctx context.Context, g *d2graph.Graph,
 		// A built-in layout may surface context cancellation at the start of
 		// every board. Do not let geometry replay bypass that error path.
 		reused := ctx.Err() == nil && reusable && compileOpts.LayoutReuse && base.geometry.apply(g, exactSig, unionSig)
+		var previousNote any
+		if base.graph != nil {
+			previousNote = boards.notes[base.graph]
+		}
+		if reused {
+			// g draws the geometry of base.graph.
+			boards.notes[g] = previousNote
+		}
 		var reservation *endpointLabelReservation
 		var reservedEndpoints []endpointLabelBounds
 		usedUnionReservation := false
@@ -589,15 +604,41 @@ func (boards *boardCompiler) compileBoard(ctx context.Context, g *d2graph.Graph,
 					coreLayout = base.cache.wrap(g, coreLayout)
 				}
 			}
-			err = layout(ctx, g)
+			layoutCtx := ctx
+			if usedUnionReservation {
+				// The layout makes room for the arrowhead labels of all the
+				// boards that reuse it, which no one board draws.
+				layoutCtx = nestedhints.WithChangedDrawing(ctx)
+			} else if reusable && strings.EqualFold(engine, "tala") && g.Root.IsNonOrthogonalHierarchy() {
+				// TALA lays such a board out by how tall d2 draws it.
+				otherwise, err := drawnOtherwise(ctx, g, base.remainingSteps, engine, exactSig, prepareGraph)
+				if err != nil {
+					reservation.restore()
+					return nil, nil, err
+				}
+				if otherwise {
+					layoutCtx = nestedhints.WithChangedDrawing(ctx)
+				}
+			}
+			if base.graph != nil && adjust != nil {
+				layoutCtx = nestedhints.WithPreviousBoard(layoutCtx, base.graph, previousNote)
+			}
+			note := new(nestedhints.BoardNote)
+			err = layout(nestedhints.WithBoardNote(layoutCtx, note), g)
 			if err != nil {
 				reservation.restore()
 				return nil, nil, err
 			}
+			boards.notes[g] = note.Value
 		}
 		if base.graph != nil && adjust != nil {
+			// A board that draws the geometry of base.graph follows it as drawn.
+			followed := previousNote
+			if reused {
+				followed = nil
+			}
 			var err error
-			continuity, err = adjust(ctx, base.graph, g)
+			continuity, err = adjust(nestedhints.WithPreviousBoard(ctx, base.graph, followed), base.graph, g)
 			if err != nil {
 				reservation.restore()
 				return nil, nil, err

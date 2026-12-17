@@ -17,13 +17,11 @@ type boardAnchor struct {
 	old, current *d2graph.Object
 }
 
-func alignBoard(ctx context.Context, previous, current *d2graph.Graph) (bool, error) {
-	anchors := boardAnchors(previous, current)
+func alignBoard(ctx context.Context, previous *d2graph.Graph, shadow boardShadow, current *d2graph.Graph) (bool, error) {
+	anchors, dx, dy := boardOffset(previous, shadow, current)
 	if len(anchors) == 0 {
 		return false, nil
 	}
-	bounds := boardOffsetBounds(current.Objects, current.Edges)
-	dx, dy := selectBoardOffset(anchors, bounds)
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -51,6 +49,40 @@ func alignBoard(ctx context.Context, previous, current *d2graph.Graph) (bool, er
 		return false, err
 	}
 	return aligned, nil
+}
+
+// boardOffset is the whole-board move that lines current up with previous at
+// anchors, the shapes the two boards share, with previous's shapes where
+// shadow puts them, if it is set.
+func boardOffset(previous *d2graph.Graph, shadow boardShadow, current *d2graph.Graph) (anchors []boardAnchor, dx, dy float64) {
+	anchors = boardAnchors(previous, current)
+	if shadow != nil {
+		for i, a := range anchors {
+			if box := shadow[strings.ToLower(a.old.AbsID())]; box != nil {
+				// What anchorOffset reads of the shape, where shadow puts it.
+				anchors[i].old = &d2graph.Object{Box: box, SQLTable: a.old.SQLTable}
+			}
+		}
+	}
+	if len(anchors) > 0 {
+		dx, dy = selectBoardOffset(anchors, boardOffsetBounds(current.Objects, current.Edges))
+	}
+	return anchors, dx, dy
+}
+
+// moveAsContinued moves current, a board whose root is a hierarchy, as
+// ContinueBoard moves it to follow previous, whose layout left shadow, and
+// returns what puts it back, or nil if ContinueBoard leaves it where it is.
+// ContinueBoard only moves such a board whole: continueBoardLeaf and
+// improveBoardGroups leave hierarchies alone.
+func moveAsContinued(previous *d2graph.Graph, shadow boardShadow, current *d2graph.Graph) (undo func()) {
+	if !boardsContinue(previous, current) {
+		return nil
+	}
+	if _, dx, dy := boardOffset(previous, shadow, current); dx != 0 || dy != 0 {
+		return shiftBoardObjects(current.Objects, current.Edges, dx, dy)
+	}
+	return nil
 }
 
 // Leave authored origins and special-purpose grid and sequence playback alone.

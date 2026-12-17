@@ -64,6 +64,9 @@ func NestedHierarchyCandidateWithChannels(ctx context.Context, graph *layoutgrap
 	// nested placement keeps room for the loops. Every route is redrawn below.
 	loops.ComputeOffsets(candidate)
 	headers := make(map[*layoutgraph.Node]bool)
+	if placement.KeepsShapeSizes(ctx) {
+		ctx = hierarchy.KeepFaceSizes(ctx)
+	}
 	changed, aligned, err := hierarchy.PlaceNested(ctx, candidate, order, headers, align)
 	if err != nil {
 		return nil, false, err
@@ -92,6 +95,9 @@ func MatchedBranchesCandidate(ctx context.Context, g *layoutgraph.Graph) (*layou
 	headers := make(map[*layoutgraph.Node]bool)
 	p := newPipeline(candidate, 0, false)
 	p.resetFullLayoutRouteState()
+	if placement.KeepsShapeSizes(ctx) {
+		ctx = hierarchy.KeepFaceSizes(ctx)
+	}
 	placed, routed, err := hierarchy.PlaceMatchedBranches(ctx, candidate, headers)
 	if err != nil || !placed {
 		return g, err

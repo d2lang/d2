@@ -6,6 +6,10 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+// IconLabelGap is the gap between the icon of a connection label and the
+// label's text.
+const IconLabelGap = d2target.CONNECTION_ICON_LABEL_GAP
+
 // IconSize uses the exported diagram's integer icon size for a proposed box.
 func IconSize(box *geo.Box, position string) float64 {
 	return float64(d2target.GetIconSize(box, position))

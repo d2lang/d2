@@ -22,6 +22,9 @@ type DirectedScopeOptions struct {
 	SplitCyclicContainers bool
 	Measured              map[layoutgraph.EntityID]*layoutgraph.Node
 	FixedSize             map[layoutgraph.EntityID]bool
+	// KeepLeafSizes leaves each leaf at the size it comes with: none is
+	// stretched to space out the ports on one of its sides.
+	KeepLeafSizes bool
 	// Set when latest ranks or a split plan could change this placement
 	// relative to a trial with both options off.
 	AlternativeUsed *bool

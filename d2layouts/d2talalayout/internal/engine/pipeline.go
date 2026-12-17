@@ -278,11 +278,19 @@ func newPipeline(graph *layoutgraph.Graph, randSeed int64, storeSnapshots bool) 
 
 // prescaleStage takes trivial time, so it does not poll the context itself.
 func (p *pipeline) prescaleStage(ctx context.Context) error {
+	if placement.KeepsShapeSizes(ctx) {
+		placement.SquareShapes(p.graph)
+		return nil
+	}
 	placement.PrescaleWithCaps(p.graph, p.prescaleCaps)
 	return nil
 }
 
 func (p *pipeline) preprocessSequenceStage(ctx context.Context) error {
+	if placement.KeepsShapeSizes(ctx) {
+		// A sequence draws its run of steps at one height.
+		return nil
+	}
 	return grouping.AddSequences(ctx, p.graph, p.random)
 }
 

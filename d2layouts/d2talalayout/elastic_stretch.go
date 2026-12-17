@@ -232,9 +232,11 @@ type elasticPlan struct {
 // Plan separately from running the trials so that a prospective feedback
 // layout can be checked against the actual dimensions after trimming.
 func planElasticStretch(ctx context.Context, input seedInput, incumbent seedResult) (*elasticPlan, error) {
+	// The stretch grows shapes to space out their ports, which a layout that
+	// keeps their sizes does not.
 	if incumbent.graph == nil ||
 		len(incumbent.graph.Nodes) > 120 || len(incumbent.graph.Edges) > 180 ||
-		incumbent.has(seedCenteredBranches) {
+		incumbent.has(seedCenteredBranches) || placement.KeepsShapeSizes(ctx) {
 		return nil, nil
 	}
 

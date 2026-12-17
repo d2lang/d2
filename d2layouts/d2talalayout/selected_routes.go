@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
@@ -187,7 +188,13 @@ func finishSelectedLayout(ctx context.Context, graph *d2graph.Graph, input seedI
 		return seedResult{}, err
 	}
 	if refineRoutes {
-		if err := routing.RefineSiblingFans(ctx, best.graph, input.graph); err != nil {
+		// Given no measured graph, it grows no face to fit a fan, which a
+		// shape that keeps its own size may not (placement.KeepShapeSizes).
+		measured := input.graph
+		if placement.KeepsShapeSizes(ctx) && !gateOpen(ctx, "fans") {
+			measured = nil
+		}
+		if err := routing.RefineSiblingFans(ctx, best.graph, measured); err != nil {
 			return seedResult{}, err
 		}
 		if err := routing.OpenHierarchyArrowTurns(ctx, best.graph); err != nil {

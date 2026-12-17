@@ -302,6 +302,16 @@ func sameNeighborDirections(
 	return true, nil
 }
 
+type keepMemberSizesKey struct{}
+
+// KeepMemberSizes marks ctx so that the clusters AddClusters makes in it keep
+// each member at its own size, as a cluster with a round member does
+// (layoutgraph.Cluster.FixedSize), rather than growing every member to the
+// size of the largest.
+func KeepMemberSizes(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keepMemberSizesKey{}, true)
+}
+
 // AddClusters discovers interchangeable sibling nodes and replaces accepted
 // groups with temporary vessels for node placement.
 func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64, random *rand.Rand) (err error) {
@@ -311,6 +321,7 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 	if random == nil {
 		return fmt.Errorf("TALA AddClusters requires a random generator")
 	}
+	keepSizes, _ := ctx.Value(keepMemberSizesKey{}).(bool)
 	if err := layoutgraph.Validate(ctx, "AddClusters", graph); err != nil {
 		return err
 	}
@@ -606,7 +617,7 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 				// their connections crowd a single face of the hub and bend.
 				continue
 			}
-			cluster := &layoutgraph.Cluster{Nodes: clusterNodes, Container: container, Graph: graph}
+			cluster := &layoutgraph.Cluster{Nodes: clusterNodes, Container: container, Graph: graph, FixedSize: keepSizes}
 			for _, clusterNode := range clusterNodes {
 				if err := guard.Step(); err != nil {
 					return err

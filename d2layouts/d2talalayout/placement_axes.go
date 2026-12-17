@@ -25,7 +25,12 @@ import (
 func considerPlacementAxes(ctx context.Context, input seedInput, incumbent seedResult) (seedResult, error) {
 	var lengths, gaps map[layoutgraph.EntityID]float64
 	var affected map[layoutgraph.EntityID]*layoutgraph.Node
-	for _, n := range incumbent.graph.Nodes {
+	nodes := incumbent.graph.Nodes
+	if placement.KeepsShapeSizes(ctx) {
+		// The port lengths would lengthen shapes to space out their ports.
+		nodes = nil
+	}
+	for _, n := range nodes {
 		if err := ctx.Err(); err != nil {
 			return incumbent, err
 		}

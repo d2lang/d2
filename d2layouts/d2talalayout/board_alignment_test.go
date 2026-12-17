@@ -149,7 +149,7 @@ func TestBoardAlignmentRestoresGeometryWhenLocalSearchIsCanceled(t *testing.T) {
 	base, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	ctx := &cancelAfterContext{Context: base, cancel: cancel, after: 2}
-	ok, err := alignBoard(ctx, old, current)
+	ok, err := alignBoard(ctx, old, nil, current)
 	if ok || err != context.Canceled {
 		t.Fatalf("cancellation during local search returned %v, %v", ok, err)
 	}

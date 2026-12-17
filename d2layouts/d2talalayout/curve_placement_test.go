@@ -5,6 +5,7 @@ import (
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -105,7 +106,7 @@ func TestCurvePlacementFrameBoundary(t *testing.T) {
 }
 
 func TestCurvePlacementNestedRanks(t *testing.T) {
-	_, edges := scopeDrawing(t, `shape: hierarchy {orthogonal: false}
+	const src = `shape: hierarchy {orthogonal: false}
 a -> g.b -> d.h.c
 d -> g.e -> f -> g -> d.h
 ***: {
@@ -113,13 +114,23 @@ d -> g.e -> f -> g -> d.h
   &shape: rectangle
   shape: hierarchy {orthogonal: false}
 }
-`)
-	if len(edges) != 6 || crossingsOf(edges) != 0 {
-		t.Fatalf("got %d connections, %d crossings", len(edges), crossingsOf(edges))
-	}
-	for _, e := range edges {
-		if !e.IsCurve {
-			t.Fatalf("%s lost its curve", e.ID)
+`
+	// Layout keeps the regular hierarchical layout's drawing of this
+	// diagram; the dense layered layout's, which the comparison places,
+	// is checked too.
+	_, edges := scopeDrawing(t, src)
+	for _, drawn := range []struct {
+		name  string
+		edges []d2target.Connection
+	}{{"Layout", edges}, {"dense layout", drawnWith(t, src, layoutDense).Connections}} {
+		name, edges := drawn.name, drawn.edges
+		if len(edges) != 6 || crossingsOf(edges) != 0 {
+			t.Fatalf("%s: got %d connections, %d crossings", name, len(edges), crossingsOf(edges))
+		}
+		for _, e := range edges {
+			if !e.IsCurve {
+				t.Fatalf("%s: %s lost its curve", name, e.ID)
+			}
 		}
 	}
 }

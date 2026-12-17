@@ -16,6 +16,15 @@ import (
 	"github.com/d2lang/d2/lib/shape"
 )
 
+type keepFaceSizesKey struct{}
+
+// KeepFaceSizes marks ctx so that PlaceNested and PlaceMatchedBranches do
+// not grow a shape: to give the arrows that come into it room on its face,
+// or to fit the ports of a wide fan of branches.
+func KeepFaceSizes(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keepFaceSizesKey{}, true)
+}
+
 // PlaceNested contracts each child frame to its measured box. Each real
 // connection appears in the sibling graph of its lowest common ancestor. Thus
 // internal precedence survives contraction and an external edge still pulls
@@ -451,7 +460,9 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 		}
 	}
 	// Grow an unconstrained rectangular leaf face just enough to fit distinct
-	// incoming boundary arrowheads when nested channel routing needs them.
+	// incoming boundary arrowheads when nested channel routing needs them,
+	// unless the shapes keep their own sizes (KeepFaceSizes).
+	keepFaces, _ := ctx.Value(keepFaceSizesKey{}).(bool)
 	incoming := make(map[*layoutgraph.Node]int)
 	for _, edge := range g.Edges {
 		a, b := owners[edge.From], owners[edge.To]
@@ -467,7 +478,7 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 	for _, block := range blocks {
 		n := block.original
 		count := incoming[n]
-		if count <= 1 || n.IsContainer() || n.IsInvisible || n.Is3D || n.IsMultiple || n.FixedTopLeft != nil ||
+		if keepFaces || count <= 1 || n.IsContainer() || n.IsInvisible || n.Is3D || n.IsMultiple || n.FixedTopLeft != nil ||
 			n.IsTable() || n.IsClass() || n.IsImage() || n.Shape.AspectRatio1() ||
 			(n.ShapeType() != "" && n.ShapeType() != shape.SQUARE_TYPE && n.ShapeType() != shape.REAL_SQUARE_TYPE) {
 			continue

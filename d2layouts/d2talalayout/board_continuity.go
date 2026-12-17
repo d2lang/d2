@@ -26,16 +26,22 @@ func ContinueBoard(ctx context.Context, previous, current *d2graph.Graph) (bool,
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if previous == nil || current == nil || previous.Root == nil || current.Root == nil || previous.Root == current.Root ||
-		previous.Root.Direction.Value != current.Root.Direction.Value || !sameBoardLayout(previous.Root, current.Root) ||
-		!reflect.DeepEqual(previous.Data["tala-seeds"], current.Data["tala-seeds"]) ||
-		!boardCanAlign(previous) || !boardCanAlign(current) {
+	if !boardsContinue(previous, current) {
 		return false, nil
 	}
 	if ok, err := continueBoardLeaf(ctx, previous, current); ok || err != nil {
 		return ok, err
 	}
-	return alignBoard(ctx, previous, current)
+	return alignBoard(ctx, previous, shadowOf(ctx, previous), current)
+}
+
+// boardsContinue reports whether ContinueBoard may move current to follow
+// previous.
+func boardsContinue(previous, current *d2graph.Graph) bool {
+	return previous != nil && current != nil && previous.Root != nil && current.Root != nil && previous.Root != current.Root &&
+		previous.Root.Direction.Value == current.Root.Direction.Value && sameBoardLayout(previous.Root, current.Root) &&
+		reflect.DeepEqual(previous.Data["tala-seeds"], current.Data["tala-seeds"]) &&
+		boardCanAlign(previous) && boardCanAlign(current)
 }
 
 // Treat an omitted layout and explicit auto identically across boards.

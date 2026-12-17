@@ -319,6 +319,10 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	workCtx = placement.WithPlacementMemo(workCtx)
 	workCtx = hierarchy.WithOrderMemo(workCtx)
 	workCtx = hierarchy.WithWrittenOrder(workCtx, input.graph)
+	// The regular layout challenges a dense drawing of a diagram that writes
+	// orthogonal: false if the drawing has a flaw (challengeDense).
+	var dense seedResult
+	var denseFlaws drawnFlaws
 	if denseResult, ok, err := tryDenseDirectedLayout(workCtx, graph, input, false); err != nil {
 		if workCtx.Err() != nil {
 			return err
@@ -329,19 +333,55 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 			if err != nil {
 				return err
 			}
+			if regularMayChallenge(input.graph) {
+				denseFlaws, err = measureResult(workCtx, graph, denseResult, writtenFlow(input.graph))
+				if ctxErr := workCtx.Err(); ctxErr != nil {
+					return ctxErr
+				}
+				if err == nil && denseFlaws.main()+denseFlaws.minor() > 0 {
+					dense = denseResult
+				}
+			}
 		}
-		return applySeedResult(workCtx, graph, denseResult)
+		if dense.graph == nil {
+			return applySeedResult(workCtx, graph, denseResult)
+		}
+	}
+	// Once the dense layout has drawn the diagram, a failure of the regular
+	// one leaves that drawing, unless the caller has stopped.
+	orDense := func(err error) error {
+		if dense.graph != nil && workCtx.Err() == nil {
+			return applySeedResult(workCtx, graph, dense)
+		}
+		return err
+	}
+	// To challenge the dense drawing, the regular layout starts from its
+	// first seed only: about half the work of the full search, and nearly
+	// every drawing it would replace the dense one with. It does not grow a
+	// shape past its own size (placement.KeepShapeSizes): not to space out
+	// the ends of its connections, for which curved connections need no
+	// room, nor to match the other shapes of its cluster or its run of
+	// steps, which made its drawing taller or wider than it needs to be.
+	if dense.graph != nil {
+		seeds, concurrency = seeds[:1], 1
+		workCtx = placement.KeepShapeSizes(workCtx)
 	}
 	var twoWayFlows atomic.Bool
 	workCtx = hierarchy.WithTwoWayFlows(workCtx, &twoWayFlows)
 	best, reserve, err := runLayoutSeeds(probeKeywordOrders(workCtx), graph, input, seeds, concurrency)
+	if dense.graph != nil {
+		err = noteChallenge(workCtx, err)
+		if err == nil && !worthFinishing(workCtx, graph, input, best, denseFlaws) {
+			return applySeedResult(workCtx, graph, dense)
+		}
+	}
 	if err != nil {
-		if workCtx.Err() == nil && isOVGOrRouteLimitError(err) {
+		if dense.graph == nil && workCtx.Err() == nil && isOVGOrRouteLimitError(err) {
 			if fallback, ok, fbErr := tryDenseDirectedLayout(workCtx, graph, input, true); fbErr == nil && ok {
 				return applySeedResult(workCtx, graph, fallback)
 			}
 		}
-		return err
+		return orDense(err)
 	}
 	// layoutPlan caps the starting batch at the number of seeds. They
 	// have all joined. Finishing can use the full configured allowance:
@@ -367,13 +407,19 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 	}
 	if err != nil {
-		return err
+		return orDense(err)
 	}
 	if trial.graph != nil {
 		best, err = selectAutomaticLayout(workCtx, graph, input, best, trial)
 		if err != nil {
+			return orDense(err)
+		}
+	}
+	if dense.graph != nil {
+		if best, err = challengeOrKeep(workCtx, graph, input, dense, denseFlaws, best); err != nil {
 			return err
 		}
+		return applySeedResult(workCtx, graph, best)
 	}
 	applyNonOrthogonalHierarchyContainers(graph, input, best.graph)
 	return applySeedResult(workCtx, graph, best)

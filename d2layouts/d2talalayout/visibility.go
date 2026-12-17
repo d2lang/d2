@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -25,6 +26,17 @@ func rawRouteLength(g *layoutgraph.Graph) float64 {
 		}
 	}
 	return total
+}
+
+// grewShape reports whether a shape that holds no other is wider or taller in
+// after than in before, of which after is a copy.
+func grewShape(before, after *layoutgraph.Graph) bool {
+	for i, n := range after.Nodes {
+		if i < len(before.Nodes) && !n.IsContainer() && (n.Width > before.Nodes[i].Width || n.Height > before.Nodes[i].Height) {
+			return true
+		}
+	}
+	return false
 }
 
 func considerHierarchyVisibility(ctx context.Context, g *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
@@ -60,6 +72,11 @@ func considerHierarchyVisibility(ctx context.Context, g *d2graph.Graph, input se
 		trial, err := hierarchy.StraightVisibility(ctx, best.graph, input.graph, corners)
 		if err != nil || trial == best.graph {
 			return best, err
+		}
+		// Giving the ends of the connections room on a face can grow a
+		// shape, which it may not (placement.KeepShapeSizes).
+		if placement.KeepsShapeSizes(ctx) && !gateOpen(ctx, "visibility") && grewShape(best.graph, trial) {
+			return best, nil
 		}
 		var labels []*layoutgraph.Edge
 		for i, e := range trial.Edges {
