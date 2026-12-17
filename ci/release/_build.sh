@@ -170,7 +170,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Paired macOS/amd64 builds go from 50,059,136 on 5e8503c to 50,071,488 bytes.
 # Grid marker clearance at narrow seams, panel corners and balanced ports
 # takes paired macOS/amd64 builds from 50,071,488 on efde8e6 to 50,083,792.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50092000}
+# Reserving space around Markdown arrows measures 50,083,792 bytes
+# on 37ab184 and 50,096,176 here on macOS/amd64.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50104000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -265,7 +267,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50092000}
 # with libdeflate-gzip 1.26.
 # With libdeflate-gzip 1.26 the same marker clearance builds measure
 # 20,770,238 and 20,774,894 bytes. Keep room for the release metadata.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20780000}
+# The same builds compress to 20,774,894 and 20,779,900 bytes
+# with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20784000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
