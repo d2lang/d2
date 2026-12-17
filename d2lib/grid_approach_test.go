@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // A wire can end at the right outline and still cross that cell on the
@@ -269,6 +270,81 @@ Edge <-> Auth: put
 Edge <-> Auth: render`)
 	checkGridArrowSpacing(t, d, "Auth", 3)
 	checkGridCaptionWires(t, d)
+	last := math.Inf(-1)
+	for _, c := range d.Connections {
+		checkGridInlineCall(t, c, 0)
+		if c.Route[0].Y <= last {
+			t.Errorf("%q out of order on the face", c.Label)
+		}
+		last = c.Route[0].Y
+	}
+}
+
+// A label can clear both wires while sitting exactly halfway between
+// them. Check which segment actually carries the text.
+func checkGridInlineCall(t *testing.T, c d2target.Connection, segment int) {
+	t.Helper()
+	pos := label.FromString(c.LabelPosition)
+	side, _ := pos.RouteFraction(c.LabelPercentage)
+	_, i := pos.GetPointOnRoute(c.Route, c.StrokeWidth, c.LabelPercentage, float64(c.LabelWidth), float64(c.LabelHeight))
+	if side != label.UnlockedMiddle || i != segment {
+		t.Errorf("%q on %s of segment %d, want it centered on segment %d", c.Label, c.LabelPosition, i, segment)
+	}
+}
+
+func TestGridVerticalCallLabels(t *testing.T) {
+	d, _ := compileSizedGrid(t, `layout: grid {
+  gap: 0
+  map: |
+    DB  Agent  Agent  Backup
+    DB  Logs   _      Backup
+    DB  Auth   _      Backup
+    MQ  MQ     MQ     MQ
+  |
+}
+Agent.shape: circle
+Auth.shape: circle
+Logs.shape: hexagon
+Agent -> MQ: retry
+Agent <-> MQ: send update
+MQ <-> Agent: apply change
+MQ <-> Agent: issue credit`)
+	checkGridCaptionWires(t, d)
+	checkGridArrowSpacing(t, d, "MQ", 4)
+	for _, c := range d.Connections[:3] {
+		checkGridInlineCall(t, c, 0)
+	}
+	// These two captions are wider than the space between the lines.
+	a, b := d.Connections[1], d.Connections[2]
+	if math.Abs(a.GetLabelTopLeft().Y-b.GetLabelTopLeft().Y) < float64(min(a.LabelHeight, b.LabelHeight)) {
+		t.Error("wide labels should be staggered")
+	}
+}
+
+func TestGridReturnLabelAfterBend(t *testing.T) {
+	d, _ := compileSizedGrid(t, `Zone: {
+  layout: grid {
+    gap: 20
+    padding: 60
+    map: |
+      Git  Worker  Worker  Registry
+      Git  _       Logs    Registry
+      Git  Runner  Runner  Registry
+    |
+  }
+  Git.width: fit
+  Registry.height: fit
+  Git.style.border-radius: 10
+  Registry.style.border-radius: 64
+  Logs.style.border-radius: 32
+  Runner.style.border-radius: 64
+  Git <- Registry: "list bundles\nbatch 20"
+  Registry <-> Runner: invalidate
+  Registry <-> Git: 200 OK {style.font-size: 11}
+}`)
+	checkGridCaptionWires(t, d)
+	checkGridInlineCall(t, d.Connections[0], 0)
+	checkGridInlineCall(t, d.Connections[2], 1)
 }
 
 func TestGridNestedParallelCalls(t *testing.T) {

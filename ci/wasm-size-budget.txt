@@ -236,5 +236,8 @@
 # Place parallel grid connections together when one cannot move alone.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,947,461 / 4,724,969 on 8aa1d7f and 13,954,847 / 4,727,427 here.
-raw 13957000
-brotli 4730000
+# Center grid captions on their own calls when parallel lines are ambiguous.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,956,451 / 4,728,748 on cf1eb3a and 13,963,070 / 4,733,122 here.
+raw 13966000
+brotli 4736000

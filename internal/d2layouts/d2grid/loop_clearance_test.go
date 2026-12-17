@@ -334,6 +334,28 @@ func TestGridOppositeParallelCalls(t *testing.T) {
 	}
 }
 
+func TestGridInlineCallsRollback(t *testing.T) {
+	for _, locked := range []bool{false, true} {
+		plan := oppositeCalls(500)
+		e, o := plan.edges[0], plan.edges[1]
+		if locked {
+			o.LabelDimensions.Width = 70
+			o.Attributes.LabelPosition = &d2graph.Scalar{Value: *o.LabelPosition}
+		}
+		paths := [2]geo.Route{e.Route, o.Route}
+		sides := [2]*string{e.LabelPosition, o.LabelPosition}
+		plan.labels()
+		if plan.alignStraight(linkPair(e.Src, e.Dst), 6, captionObstacles(plan.objects, plan.edges, nil, 0), true) {
+			t.Fatalf("moved a fixed or oversized label (locked=%t)", locked)
+		}
+		for j, edge := range plan.edges {
+			if edge.Route[0] != paths[j][0] || edge.Route[1] != paths[j][1] || edge.LabelPosition != sides[j] || edge.LabelPercentage != nil {
+				t.Errorf("failed group placement changed edge %d (locked=%t)", j, locked)
+			}
+		}
+	}
+}
+
 func BenchmarkGridParallelTrials(b *testing.B) {
 	plan := oppositeCalls(500)
 	b.ReportAllocs()
