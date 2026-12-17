@@ -304,9 +304,15 @@ func (a *Point) Interpolate(b *Point, t float64) *Point {
 	return NewPoint(x, y)
 }
 
+// TruncateFloat32 normalizes drawing coordinates where a float32 can
+// still distinguish adjacent thousandths. Treat each axis independently.
 func (p *Point) TruncateFloat32() {
-	p.X = float64(float32(p.X))
-	p.Y = float64(float32(p.Y))
+	if math.Abs(p.X) < singlePrecisionLimit {
+		p.X = float64(float32(p.X))
+	}
+	if math.Abs(p.Y) < singlePrecisionLimit {
+		p.Y = float64(float32(p.Y))
+	}
 }
 
 func (p *Point) TruncateDecimals() {

@@ -34,23 +34,12 @@ const (
 // PathCommand aliases geo.PathCommand.
 type PathCommand = geo.PathCommand
 
-// TODO probably use math.Big
-func chopPrecision(f float64) float64 {
-	// bring down to float32 precision before rounding for consistency across architectures
-	result := math.Round(float64(float32(f*10000)) / 10000)
-	// Ensure negative zero becomes positive zero
-	if result == 0 {
-		return 0
-	}
-	return result
-}
-
 func NewSVGPathContext(tl *geo.Point, sx, sy float64) *SvgPathContext {
 	return &SvgPathContext{TopLeft: tl.Copy(), ScaleX: sx, ScaleY: sy}
 }
 
 func (c *SvgPathContext) Relative(base *geo.Point, dx, dy float64) *geo.Point {
-	return geo.NewPoint(chopPrecision(base.X+c.ScaleX*dx), chopPrecision(base.Y+c.ScaleY*dy))
+	return geo.NewPoint(geo.RoundToPixel(base.X+c.ScaleX*dx), geo.RoundToPixel(base.Y+c.ScaleY*dy))
 }
 func (c *SvgPathContext) Absolute(x, y float64) *geo.Point {
 	return c.Relative(c.TopLeft, x, y)

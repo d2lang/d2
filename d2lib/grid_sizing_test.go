@@ -493,3 +493,48 @@ func TestGridSizingExamples(t *testing.T) {
 		})
 	}
 }
+
+func TestGridFarTracks(t *testing.T) {
+	// Moving a local pair past a wide or tall first track must translate
+	// the entire connection, including the label and both clipped ends.
+	for _, tc := range []struct{ name, tracks, axis, shape, edge string }{
+		{"horizontal", "columns: 3", "width", "rectangle", "Replica -> Search: replicate"},
+		{"vertical", "columns: 1", "height", "rectangle", "Replica -> Search: replicate"},
+		{"outline", "columns: 3", "width", "hexagon", "Replica -> Search"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			compile := func(size int) d2target.Connection {
+				src := fmt.Sprintf(`layout: grid {%s; gap: 16}
+Bulk: {%s: %d}
+Replica.shape: %s
+Search.shape: %s
+%s`, tc.tracks, tc.axis, size, tc.shape, tc.shape, tc.edge)
+				d, _ := compileSizedGrid(t, src)
+				return d.Connections[0]
+			}
+			const near, far = 224, 410000133
+			a, b := compile(near), compile(far)
+			check := func(p, q *geo.Point) {
+				t.Helper()
+				want := *p
+				if tc.axis == "width" {
+					want.X += far - near
+				} else {
+					want.Y += far - near
+				}
+				if *q != want {
+					t.Errorf("moved %v to %v, want %v", *p, *q, want)
+				}
+			}
+			if len(a.Route) != 2 || len(b.Route) != 2 {
+				t.Fatalf("unexpected routes %v and %v", a.Route, b.Route)
+			}
+			for i, p := range a.Route {
+				check(p, b.Route[i])
+			}
+			if a.Label != "" {
+				check(a.GetLabelTopLeft(), b.GetLabelTopLeft())
+			}
+		})
+	}
+}
