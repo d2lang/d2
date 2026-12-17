@@ -170,3 +170,36 @@ func TestGridDuplicateOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestAdjacentFittedPair(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a, b := layoutgraph.NewNode(1, 60, 60), layoutgraph.NewNode(2, 60, 60)
+	a.TopLeft, b.TopLeft = geo.NewPoint(14, 0), geo.NewPoint(0, 160)
+	a.GridCell, b.GridCell = true, true
+	g.AddNewNodeToContainer(nil, b)
+	g.AddNewNodeToContainer(nil, a)
+	for _, e := range (layoutgraph.Edges{g.Connect(a, b), g.Connect(b, a), g.Connect(a, b)}) {
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		e.Label = &layoutgraph.Label{Text: "send events", Width: 80, Height: 16}
+	}
+
+	// Staggered cells with wide captions need an outside turn. Route
+	// them together without allocating a visibility graph.
+	if err := routeEdgesWithBudgets(t.Context(), g, g.Edges, ovgBuildLimits{}, maxRouteStageWorkUnits); err != nil {
+		t.Fatal(err)
+	}
+	turns := 0
+	for _, e := range g.Edges {
+		if len(e.Points) == 4 {
+			turns++
+		} else if len(e.Points) != 2 {
+			t.Fatalf("unexpected path: %v", e.Points)
+		}
+		if e.Label.Position == label.Unset {
+			t.Fatal("missing caption")
+		}
+	}
+	if turns != 1 {
+		t.Errorf("got %d outside turns, want one", turns)
+	}
+}

@@ -278,7 +278,7 @@ func (p *panelPlan) link(e *layoutgraph.Edge, dx, dy float64) []*geo.Point {
 			return nil
 		}
 		start, end := panelFaces(a, b, horizontal, u < v)
-		path := []*geo.Point{xy(start, m), xy(end, n)}
+		path := gridStraight(start, end, m, horizontal, false)
 		if math.Abs(end-start) >= 2*fanMarkerPitch && p.clear(e, path) {
 			return path
 		}
@@ -296,7 +296,7 @@ func (p *panelPlan) link(e *layoutgraph.Edge, dx, dy float64) []*geo.Point {
 			if exit != entry || lane != peer {
 				continue
 			}
-			path := []*geo.Point{xy(x, exit), xy(x, lane), xy(y, lane), xy(y, entry)}
+			path := gridTurn(a, e, horizontal, x, exit, y, entry, lane)
 			if p.clear(e, path) {
 				return path
 			}
@@ -313,7 +313,7 @@ func (p *panelPlan) link(e *layoutgraph.Edge, dx, dy float64) []*geo.Point {
 	lo, hi := panelFaces(left, right, !horizontal, m < n)
 	lane := (lo + hi) / 2
 	start, end := panelFaces(a, b, !horizontal, m < n)
-	path := []*geo.Point{xy(u, start), xy(u, lane), xy(v, lane), xy(v, end)}
+	path := gridTurn(a, e, horizontal, u, start, v, end, lane)
 	if p.clear(e, path) {
 		return path
 	}
@@ -333,7 +333,7 @@ func (p *panelPlan) link(e *layoutgraph.Edge, dx, dy float64) []*geo.Point {
 		var legs [][]*geo.Point
 		if hi-lo >= 2*fanMarkerPitch {
 			port := panelPort(along, outer)
-			legs = append(legs, []*geo.Point{xy(port, face), xy(port, lane)})
+			legs = append(legs, gridStraight(face, lane, port, !horizontal, false))
 		}
 		if math.Abs(face-across) >= fanMarkerPitch {
 			across = panelPort(across, face)

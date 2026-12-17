@@ -694,7 +694,9 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 						along.extra[i] = max(along.extra[i], space)
 						continue
 					}
-					if fits {
+					// Outside labels can consume the space for a turn. In
+					// that case the straight fallback must fit both markers.
+					if fits && a.GetMargin() == (geo.Spacing{}) && b.GetMargin() == (geo.Spacing{}) {
 						// A later connection or a tab can open this gap by less
 						// than the space required for an arrowhead.
 						g := &along.gutters[i]

@@ -172,7 +172,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # takes paired macOS/amd64 builds from 50,071,488 on efde8e6 to 50,083,792.
 # Reserving space around Markdown arrows measures 50,083,792 bytes
 # on 37ab184 and 50,096,176 here on macOS/amd64.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50104000}
+# Shared sizing and routing for parallel links on shaped grid cells.
+# The paired macOS/amd64 builds are 50,096,176 bytes on 511be5c
+# and 50,104,416 here. The archive fits the existing limit.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50110000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's

@@ -335,7 +335,7 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 				o.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
 			}
 		}
-		if o.GridSizing != nil && (o.GridSizing.FitWidth || o.GridSizing.FitHeight) {
+		if fittedCell(o) {
 			gd.fitted = true
 		}
 		needsFit = needsFit || gd.fitted || !plainCell(o)
@@ -1203,17 +1203,26 @@ func (cell measuredCell) place(o *d2graph.Object, w, h float64) (float64, float6
 	return margin.Left, margin.Top
 }
 
+func fittedCell(o *d2graph.Object) bool {
+	return o.GridSizing != nil && (o.GridSizing.FitWidth || o.GridSizing.FitHeight)
+}
+
+func gridAspectLimit(kind string) float64 {
+	switch kind {
+	case d2target.ShapeCircle, d2target.ShapeSquare:
+		return 1
+	case d2target.ShapePerson:
+		return shape.PERSON_AR_LIMIT
+	case d2target.ShapeOval:
+		return shape.OVAL_AR_LIMIT
+	}
+	return 0
+}
+
 // fitGridAspectRatio leaves the track intact and fits the painted shape inside it.
 func fitGridAspectRatio(o *d2graph.Object, measuredWidth, measuredHeight float64) bool {
-	var ratio float64
-	switch strings.ToLower(o.Shape.Value) {
-	case d2target.ShapeCircle, d2target.ShapeSquare:
-		ratio = 1
-	case d2target.ShapePerson:
-		ratio = shape.PERSON_AR_LIMIT
-	case d2target.ShapeOval:
-		ratio = shape.OVAL_AR_LIMIT
-	case d2target.ShapeC4Person:
+	kind := strings.ToLower(o.Shape.Value)
+	if kind == d2target.ShapeC4Person {
 		// The head radius is proportional to the outer width. Preserve the
 		// measured proportions so the body retains room for its contents.
 		if measuredWidth <= 0 || measuredHeight <= 0 {
@@ -1222,7 +1231,9 @@ func fitGridAspectRatio(o *d2graph.Object, measuredWidth, measuredHeight float64
 		scale := min(o.Width/measuredWidth, o.Height/measuredHeight)
 		o.Width, o.Height = measuredWidth*scale, measuredHeight*scale
 		return true
-	default:
+	}
+	ratio := gridAspectLimit(kind)
+	if ratio == 0 {
 		return false
 	}
 	o.Width = min(o.Width, max(measuredWidth, ratio*o.Height))

@@ -882,3 +882,124 @@ h -> d: request new access token`)
 		}
 	}
 }
+
+func TestGridShapedParallelLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name, src              string
+		api, storage, straight int
+	}{
+		{"round to a common lane", `layout: grid {columns: 3; gap: 16}
+Bulk.width: 224
+API.shape: cylinder
+Storage.shape: cylinder
+API <-> Storage: ping
+Storage -> API: pong`, 2, 1, 2},
+		{"sloping sides", `layout: grid {columns: 2; gap: 10}
+API.shape: queue
+Storage.shape: hexagon
+API <-> Storage: load
+Storage -> API: save
+API <-> Storage: read
+Storage -> API: commit`, 4, 2, 4},
+		{"keep the diameter", `layout: grid {columns: 2}
+Storage.shape: circle
+API <-> Storage: load
+Storage -> API: save
+API <-> Storage: read
+Storage -> API: commit
+API <-> Storage: write
+Storage -> API: sync`, 6, 3, 6},
+		{"short branch", `layout: grid {gap: 25; columns: 2; widths: equal; heights: equal}
+API.shape: diamond
+Storage.shape: square
+Queue; Archive
+Storage <-> API
+API -> Storage
+API <-> Storage
+Storage <-> API
+API -> Storage
+Storage -> Queue`, 3, 5, 5},
+		{"beside a fixed bar", `layout: grid {gap: 25; map: |
+API     Queue
+Storage Queue
+Archive Archive
+|}
+Storage.shape: diamond
+API <-> Storage: load
+API <-> Storage: save
+Storage <-> API
+API -> Queue`, 3, 3, 3},
+		{"package and callout", `layout: grid {columns: 2}
+API: Jobs {shape: package; height: fit}
+Storage: Storage {shape: callout; height: fit}
+API <-> Storage
+Storage <-> API: request ID
+Storage <-> API
+Storage -> API: commit
+Storage <-> API: load`, 5, 4, 2},
+		{"small fitted squares", `layout: grid {columns: 1}
+API: A {shape: square; width: fit}
+Storage: DB {shape: square; width: fit}
+API -> Storage: send events
+API <-> Storage: event log
+Storage -> API: send events`, 2, 2, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkTurnClearance(t, d, g)
+			checkGridArrowSpacing(t, d, "API", tc.api)
+			checkGridArrowSpacing(t, d, "Storage", tc.storage)
+			straight := 0
+			for _, c := range d.Connections {
+				if c.Label != "" {
+					p := c.GetLabelTopLeft()
+					x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+					box := geo.NewBox(geo.NewPoint(x+4, y+2), w-8, h-4)
+					for _, other := range d.Connections {
+						if c.ID == other.ID {
+							continue
+						}
+						for j, z := range other.Route[1:] {
+							if box.Intersects(geo.Segment{Start: other.Route[j], End: z}, 0) {
+								t.Errorf("%q covers %s", c.Label, other.ID)
+							}
+						}
+					}
+				}
+				if c.Dst == "Queue" {
+					continue
+				}
+				if len(c.Route) == 2 {
+					straight++
+				} else if len(c.Route) != 4 {
+					t.Errorf("unexpected route for %s: %v", c.ID, c.Route)
+				}
+				for i, q := range c.Route[1:] {
+					p := c.Route[i]
+					if p.X != q.X && p.Y != q.Y {
+						t.Errorf("sloped segment on %s: %v to %v", c.ID, p, q)
+					}
+				}
+			}
+			if straight != tc.straight {
+				t.Errorf("got %d straight links, want %d", straight, tc.straight)
+			}
+		})
+	}
+}
+
+func TestGridParallelCaptionAfterStretch(t *testing.T) {
+	d, g := compileSizedGrid(t, `Active: {
+  width: 2300
+  height: 325
+  layout: grid {gap: 4; map: |
+    Logs  DB     _        Clients
+    Logs  DB     Gateway  Clients
+    Logs  Cache  Cache    _
+  |}
+  Cache.shape: diamond
+  Cache -> Logs: reply
+  Logs <-> Cache
+}`)
+	checkTurnClearance(t, d, g)
+}
