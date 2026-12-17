@@ -19,7 +19,8 @@ type loopPlan struct {
 	objects     []*d2graph.Object
 	edges       []*d2graph.Edge
 	captions    []captionMove
-	detourLimit float64 // Maximum replacement length when clearing a caption.
+	detourLimit float64 // Maximum replacement length for this edge.
+	pairTurns   bool    // Moving two calls around the same obstruction.
 	portsTested int
 	searches    int // Bound the extra caption searches when several arrows need to move.
 }
@@ -63,6 +64,7 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 	if !plan.bounded() {
 		return
 	}
+	var retry bool
 	measure := container == nil && p.gd.frame != nil
 	if measure && !p.gd.hasInsetCells {
 		return
@@ -92,12 +94,16 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 		if solidFace(block) && plan.pairedOpening(e, block.Box, exterior) {
 			continue
 		}
-		if !measure {
-			if !plan.routeAround(e, block.Box) && len(e.Route) == 2 {
-				_, h := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
-				plan.turnDiagonal(e, h/2)
+		if measure || plan.routeAround(e, block.Box) {
+			continue
+		}
+		if len(e.Route) == 2 {
+			_, height := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
+			if plan.turnDiagonal(e, height/2) {
+				continue
 			}
 		}
+		retry = true
 	}
 	if measure || len(p.direct) == 1 {
 		return
@@ -159,6 +165,11 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 				break
 			}
 		}
+	}
+	// A regular move can free the lane we need. Wait until all calls
+	// have had their turn before moving two paths together.
+	if retry {
+		plan.detourPairs()
 	}
 	p.alignCalls(&plan, half)
 	// An outer route can have room for text that no longer fits on
@@ -396,8 +407,9 @@ func hitsLoopStrip(box geo.Box, s geo.Segment) bool {
 type tipTurn struct {
 	node      *d2graph.Object
 	old, next *geo.Point
-	straight  bool // A straight replacement can retain an existing crossing.
-	relocate  bool // Replacing the whole path, including the label anchor.
+	straight  bool       // A straight replacement can retain an existing crossing.
+	relocate  bool       // Replacing the whole path, including the label anchor.
+	markers   []tipBoxes // The other arrows stay fixed while we try different lanes.
 }
 
 // A replacement path checks every leg and its markers separately,
@@ -455,12 +467,18 @@ func (p *loopPlan) clear(e *d2graph.Edge, a, b *geo.Point, turn tipTurn, half fl
 			return false
 		}
 	}
-	for _, o := range p.edges {
+	for i, o := range p.edges {
 		if o == e && (old == nil || e.Src == e.Dst) {
 			continue
 		}
 		if turn.relocate {
-			if m := linkMarkers(o); m.overlaps(box) || extra.TopLeft != nil && m.overlaps(extra) {
+			var m tipBoxes
+			if turn.markers == nil {
+				m = linkMarkers(o)
+			} else {
+				m = turn.markers[i]
+			}
+			if m.overlaps(box) || extra.TopLeft != nil && m.overlaps(extra) {
 				return false
 			}
 		}
@@ -476,7 +494,8 @@ func (p *loopPlan) clear(e *d2graph.Edge, a, b *geo.Point, turn tipTurn, half fl
 				continue
 			}
 			// A replacement can keep a crossing away from bends and markers.
-			if (turn.straight || turn.relocate) && !extension && turn.keepsCrossing(e, s, a, b, p.detourLimit > 0) {
+			// When both calls move, require clear lanes for both of them.
+			if (turn.straight || turn.relocate) && !extension && !p.pairTurns && turn.keepsCrossing(e, s, a, b, p.detourLimit > 0) {
 				continue
 			}
 			if old == nil || o == e || !p.final {
@@ -811,7 +830,7 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 			a.X, b.X = slot, slot
 		}
 		if p.detourLimit > 0 {
-			if p.portsTested >= maxPortTrials {
+			if p.portsTested >= p.portLimit() {
 				return false
 			}
 			p.portsTested++
@@ -933,7 +952,7 @@ next:
 // hide a cell, a wire or another marker.
 func (p *loopPlan) acceptCaption(e *d2graph.Edge, path geo.Route, keepBends bool) bool {
 	m := captionMove{edge: e}
-	if e.LabelPosition == nil || !m.movable() || p.searches >= 64 {
+	if e.LabelPosition == nil || !m.movable() || p.searches >= maxCaptionSearches {
 		return false
 	}
 	p.searches++

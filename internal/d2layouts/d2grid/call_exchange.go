@@ -39,9 +39,9 @@ nextCall:
 		if m == nil || !m.movable() || !m.coversWire(captionBody(e, m.original), p.edges) {
 			continue
 		}
-		pair := linkPair(e.Src, e.Dst)
+		pair := cellPair{e.Src, e.Dst}
 		for _, other := range p.edges {
-			if other == e || len(other.Route) > 8 || linkPair(other.Src, other.Dst) != pair {
+			if other == e || len(other.Route) > 8 || !pair.connects(other) {
 				continue
 			}
 			if !three {
@@ -55,7 +55,7 @@ nextCall:
 				continue
 			}
 			for _, third := range p.edges {
-				if third == e || third == other || len(third.Route) > 8 || linkPair(third.Src, third.Dst) != pair {
+				if third == e || third == other || len(third.Route) > 8 || !pair.connects(third) {
 					continue
 				}
 				if budget == 0 {

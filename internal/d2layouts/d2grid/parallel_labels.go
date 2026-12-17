@@ -19,18 +19,18 @@ func (p *loopPlan) spreadCalls(half float64) bool {
 		if !crowded && !m.coversWire(m.original, p.edges) {
 			continue
 		}
-		pair := linkPair(e.Src, e.Dst)
+		pair := cellPair{e.Src, e.Dst}
 		for i, o := range p.edges {
-			if p.portsTested >= maxPortTrials || p.searches >= 64 {
+			if p.portsTested >= maxPortTrials || p.searches >= maxCaptionSearches {
 				return false
 			}
-			if o == e || linkPair(o.Src, o.Dst) != pair || !crowded && !m.coversWire(m.original, p.edges[i:i+1]) {
+			if o == e || !pair.connects(o) || !crowded && !m.coversWire(m.original, p.edges[i:i+1]) {
 				continue
 			}
 			// When two wires cut through the same caption, try moving
 			// those wires first. Its owner may already occupy the best lane.
 			for _, other := range p.edges {
-				if other != e && other != o && linkPair(other.Src, other.Dst) == pair && p.spreadPair(other, o, half) {
+				if other != e && other != o && pair.connects(other) && p.spreadPair(other, o, half) {
 					return true
 				}
 			}
@@ -76,7 +76,7 @@ func parallelPath(e *d2graph.Edge, horizontal bool, lo, hi, slot, spread, half f
 }
 
 func (p *loopPlan) spreadPair(e, o *d2graph.Edge, half float64) bool {
-	if p.portsTested >= maxPortTrials || p.searches+3 > 64 || !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
+	if p.portsTested >= maxPortTrials || p.searches+3 > maxCaptionSearches || !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
 		return false
 	}
 	horizontal := e.Src.TopLeft.X >= e.Dst.TopLeft.X+e.Dst.Width || e.Dst.TopLeft.X >= e.Src.TopLeft.X+e.Src.Width
@@ -119,13 +119,14 @@ func (p *loopPlan) spreadPair(e, o *d2graph.Edge, half float64) bool {
 
 	trial := *p
 	trial.captions = make([]captionMove, 0, len(p.labels())+3)
+	pair := cellPair{e.Src, e.Dst}
 	var third *d2graph.Edge
 	var caption geo.Box
 	for _, m := range p.labels() {
 		if m.edge == e || m.edge == o {
 			continue
 		}
-		if third == nil && m.edge != nil && m.movable() && linkPair(m.edge.Src, m.edge.Dst) == linkPair(e.Src, e.Dst) {
+		if third == nil && m.edge != nil && m.movable() && pair.connects(m.edge) {
 			third = m.edge
 			caption = m.original
 			continue
@@ -157,7 +158,7 @@ func (p *loopPlan) spreadPair(e, o *d2graph.Edge, half float64) bool {
 				continue
 			}
 			for i := range 2 {
-				if p.portsTested >= maxPortTrials || p.searches+3 > 64 {
+				if p.portsTested >= maxPortTrials || p.searches+3 > maxCaptionSearches {
 					return false
 				}
 				p.portsTested++
@@ -245,8 +246,9 @@ func (p *loopPlan) openSide(e, o *d2graph.Edge, half float64) bool {
 	if !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
 		return false
 	}
+	pair := cellPair{e.Src, e.Dst}
 	for _, m := range p.edges {
-		if m == e || m == o || linkPair(e.Src, e.Dst) != linkPair(m.Src, m.Dst) {
+		if m == e || m == o || !pair.connects(m) {
 			continue
 		}
 		path, side, at := m.Route, m.LabelPosition, m.LabelPercentage
@@ -254,7 +256,7 @@ func (p *loopPlan) openSide(e, o *d2graph.Edge, half float64) bool {
 			a, b := loopSpan(m.Src.Box, horizontal)
 			u, v := loopSpan(m.Dst.Box, !horizontal)
 			for _, offset := range [...][2]float64{{.5, .1}, {.5, .9}, {.1, .5}, {.9, .5}} {
-				if p.portsTested >= maxPortTrials || p.searches >= 64 {
+				if p.portsTested >= maxPortTrials || p.searches >= maxCaptionSearches {
 					return false
 				}
 				bend := lanePoint(u+float64(offset[1]*(v-u)), a+float64(offset[0]*(b-a)), horizontal)

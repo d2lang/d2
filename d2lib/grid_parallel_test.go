@@ -1003,3 +1003,44 @@ func TestGridParallelCaptionAfterStretch(t *testing.T) {
 }`)
 	checkTurnClearance(t, d, g)
 }
+
+// The refresh and pagination calls can take separate lanes to Gateway.
+// A fused multiply-add in the turn cost used to break an equal-cost tie
+// on arm64, sending refresh across both legs of the other call.
+func TestGridParallelTurnCostTie(t *testing.T) {
+	d, _ := compileSizedGrid(t, `Region: {
+  width: 1213
+  layout: grid {
+    gap: 32
+    padding: 48
+    map: |
+      SDK      SDK      SDK
+      Limiter  Auth     Auth
+      Limiter  _        Keys
+      Limiter  _        Keys
+      Gateway  Gateway  Gateway
+    |
+  }
+  SDK.width: fit
+  Gateway.shape: circle
+  Limiter.shape: cylinder
+  Auth.height: fit
+  Keys.height: fit
+  Gateway <- SDK: next page
+  SDK <-> Gateway: refresh
+  Keys <-> Auth
+  Limiter <-> Keys: write
+  Keys -- Limiter: write
+  Keys <-> SDK: sync
+  SDK <-> Gateway
+}`)
+	page, refresh := d.Connections[0].Route, d.Connections[1].Route
+	for i, p := range page[1:] {
+		segment := geo.Segment{Start: page[i], End: p}
+		for j, q := range refresh[1:] {
+			if segment.Intersects(geo.Segment{Start: refresh[j], End: q}) {
+				t.Fatalf("next page and refresh cross: %s and %s", geo.Points(page).ToString(), geo.Points(refresh).ToString())
+			}
+		}
+	}
+}

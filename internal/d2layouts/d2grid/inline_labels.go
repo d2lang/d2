@@ -34,7 +34,7 @@ func (p *Placement) alignCalls(plan *loopPlan, half float64) {
 			var m *captionMove
 			var j int
 			for _, other := range plan.edges {
-				if other == e || linkPair(other.Src, other.Dst) != pair {
+				if other == e || !pair.connects(other) {
 					continue
 				}
 				if occupied == nil {
@@ -202,7 +202,7 @@ func (p *loopPlan) alignStraight(pair cellPair, half float64, occupied []geo.Box
 	n, pitch := 0, 2*half+4
 	for _, m := range p.captions {
 		e := m.edge
-		if e == nil || linkPair(e.Src, e.Dst) != pair || len(e.Route) != 2 {
+		if e == nil || !pair.connects(e) || len(e.Route) != 2 {
 			trial.captions = append(trial.captions, m)
 			continue
 		}
@@ -327,9 +327,10 @@ func (p *loopPlan) clearCall(e *d2graph.Edge, b geo.Box, seg int, side label.Pos
 	if !horizontal && math.Abs(a.X-z.X) > laneTolerance {
 		return true
 	}
+	pair := cellPair{e.Src, e.Dst}
 	m := captionMove{edge: e, original: b}
 	for _, o := range p.edges {
-		if e != o && linkPair(e.Src, e.Dst) == linkPair(o.Src, o.Dst) && p.betweenCalls(&m, a, o, horizontal, false) {
+		if e != o && pair.connects(o) && p.betweenCalls(&m, a, o, horizontal, false) {
 			return false
 		}
 	}

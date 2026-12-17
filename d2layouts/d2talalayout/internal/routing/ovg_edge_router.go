@@ -1651,9 +1651,11 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		}
 		return nextDistance
 	}
-	turnFloor := router.turnCost * idealHitMultiplier
+	// Round the turn cost before adding it to the path length. A fused
+	// multiply-add on arm64 can break a tie that holds on amd64 and Wasm.
+	turnFloor := float64(router.turnCost * idealHitMultiplier)
 	if nestedTurn.active {
-		turnFloor = router.turnCost * 0.75
+		turnFloor = float64(router.turnCost * 0.75)
 	}
 	center := &sgNodes[targetIdx]
 	bounds := portBounds{left: center.x, right: center.x, top: center.y, bottom: center.y, limit: sharedRouteCost}
@@ -2433,9 +2435,9 @@ retry:
 						nextDistance += router.crossingCost
 					}
 					// Knock off a few points for turning at an ideal axis
-					multiplier := 1.0
+					penalty := router.turnCost
 					if nestedTurn.active {
-						multiplier = nestedTurn.turnMultiplierCoords(leastX, leastY)
+						penalty = float64(router.turnCost * nestedTurn.turnMultiplierCoords(leastX, leastY))
 					} else if numIdealAxes > 0 {
 						adjSN := &sgNodes[adjIdx]
 						adjX, adjY := adjSN.x, adjSN.y
@@ -2452,7 +2454,7 @@ retry:
 							axis0Coord = adjX
 						}
 						if math.Abs(axis0Coord-idealAxis0Val) <= idealTurnAxisTolerance {
-							multiplier = idealHitMultiplier
+							penalty = turnFloor
 						} else if numIdealAxes > 1 {
 							if work.used < workFastLimit {
 								work.used++
@@ -2467,11 +2469,11 @@ retry:
 								axis1Coord = adjX
 							}
 							if math.Abs(axis1Coord-idealAxis1Val) <= idealTurnAxisTolerance {
-								multiplier = idealHitMultiplier
+								penalty = turnFloor
 							}
 						}
 					}
-					nextDistance += router.turnCost * multiplier
+					nextDistance += penalty
 					// Not allowed to turn too close to the target, looks ugly
 					// but you gotta do what you gotta do for weird situations like child routing to container
 					if !sourceOrTargetAncestor {
@@ -2894,13 +2896,14 @@ func (router *ovgEdgeRouter) bestRoute(
 						}
 					}
 				}
-				// And the margin is only by turn distance ...
-				if isHorizontal && (geo.PrecisionCompare(horizontalDistance+router.turnCost*multiplier, verticalDistance, geo.PRECISION) > 0) {
+				// Charge the same separately rounded penalty as the forward search.
+				penalty := float64(router.turnCost * multiplier)
+				if isHorizontal && geo.PrecisionCompare(horizontalDistance+penalty, verticalDistance, geo.PRECISION) > 0 {
 					// Then we should use the other direction
 					alternativeDistance = verticalDistance
 					alternative = vHop
 				}
-				if !isHorizontal && (geo.PrecisionCompare(verticalDistance+router.turnCost*multiplier, horizontalDistance, geo.PRECISION) > 0) {
+				if !isHorizontal && geo.PrecisionCompare(verticalDistance+penalty, horizontalDistance, geo.PRECISION) > 0 {
 					alternativeDistance = horizontalDistance
 					alternative = hHop
 				}
