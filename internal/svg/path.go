@@ -38,8 +38,14 @@ func NewSVGPathContext(tl *geo.Point, sx, sy float64) *SvgPathContext {
 	return &SvgPathContext{TopLeft: tl.Copy(), ScaleX: sx, ScaleY: sy}
 }
 
+// PathPoint projects one command into drawing coordinates. A border
+// trace can use the result directly without allocating control points.
+func PathPoint(base geo.Point, sx, sy, dx, dy float64) geo.Point {
+	return geo.Point{X: geo.RoundToPixel(base.X + sx*dx), Y: geo.RoundToPixel(base.Y + sy*dy)}
+}
+
 func (c *SvgPathContext) Relative(base *geo.Point, dx, dy float64) *geo.Point {
-	return geo.NewPoint(geo.RoundToPixel(base.X+c.ScaleX*dx), geo.RoundToPixel(base.Y+c.ScaleY*dy))
+	return new(PathPoint(*base, c.ScaleX, c.ScaleY, dx, dy))
 }
 func (c *SvgPathContext) Absolute(x, y float64) *geo.Point {
 	return c.Relative(c.TopLeft, x, y)

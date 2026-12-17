@@ -99,3 +99,21 @@ func TestGridLoopCollinearTurn(t *testing.T) {
 		t.Fatal("the two routes would overlap along the extension")
 	}
 }
+
+func TestGridDistantOvalPorts(t *testing.T) {
+	g := mapGraph(t, "layout: grid {columns: 1}\nnode.shape: oval")
+	n := g.Objects[0]
+	for _, offset := range []float64{0, 1e8, -1e8} {
+		n.Box = geo.NewBox(geo.NewPoint(offset+3, offset+7), 50, 30)
+		for _, horizontal := range []bool{true, false} {
+			want, from := geo.Point{X: offset + 53, Y: offset + 22}, geo.Point{X: offset + 100, Y: offset + 22}
+			if !horizontal {
+				want, from = geo.Point{X: offset + 28, Y: offset + 37}, geo.Point{X: offset + 28, Y: offset + 100}
+			}
+			pt := slideHit(n, want.Copy(), &from, horizontal)
+			if pt == nil || *pt != want {
+				t.Errorf("from %v got %v, want %v", from, pt, want)
+			}
+		}
+	}
+}

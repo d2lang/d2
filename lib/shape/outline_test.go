@@ -234,3 +234,55 @@ func TestTraceBorderHit(t *testing.T) {
 		t.Errorf("ray through empty corner hit %v", pt)
 	}
 }
+
+// A grazing ray can encounter a curve before the nominal corner of
+// its box. Both outline walkers must stop at the first visible edge.
+func TestTraceBorderFirstHit(t *testing.T) {
+	for _, tc := range []struct {
+		kind             string
+		w, h             float64
+		port, from, want geo.Point
+	}{
+		{CYLINDER_TYPE, 1, 34, geo.Point{X: 1, Y: 34}, geo.Point{X: -6.169940670734134, Y: 124}, geo.Point{X: 1, Y: 34}},
+		{QUEUE_TYPE, 136, 79, geo.Point{}, geo.Point{X: -90}, geo.Point{X: 24}},
+		{CYLINDER_TYPE, 136, 79, geo.Point{Y: 79}, geo.Point{Y: 169}, geo.Point{Y: 55}},
+		{PERSON_TYPE, 200, 200, geo.Point{X: 200, Y: 199.75}, geo.Point{X: 290, Y: 179.48}, geo.Point{X: 201, Y: 200}},
+		{PERSON_TYPE, 40, 40, geo.Point{X: 40, Y: 40}, geo.Point{X: 40, Y: 130}, geo.Point{X: 40, Y: 41}},
+	} {
+		for _, shift := range []float64{0, 1e8} {
+			move := func(pt geo.Point) *geo.Point { return geo.NewPoint(pt.X+shift, pt.Y-shift) }
+			s := NewShape(tc.kind, geo.NewBox(move(geo.Point{}), tc.w, tc.h))
+			for _, outline := range []Shape{s, perimeterOnly{s}} {
+				hit, ok := TraceBorderHit(outline, move(tc.port), move(tc.from))
+				want := move(tc.want)
+				if !ok || *hit != *want {
+					t.Errorf("%T %s from %v got %v, %t, want %v", outline, tc.kind, *move(tc.from), *hit, ok, *want)
+				}
+			}
+		}
+	}
+}
+
+// The last segment can round outside a fractional box. An axis-aligned
+// ray can meet that edge just past the nominal height of the shape.
+func TestTraceBorderRoundedExtent(t *testing.T) {
+	for _, tc := range []struct {
+		kind             string
+		x, y, w, h       float64
+		port, from, want geo.Point
+	}{
+		{PERSON_TYPE, 359, 72, 227, 170, geo.Point{X: 472.5, Y: 242}, geo.Point{X: 471.5, Y: 294}, geo.Point{X: 472, Y: 242}},
+		{PERSON_TYPE, 3953.5, 3657.5, 82, 226, geo.Point{X: 4035.25, Y: 3657.5}, geo.Point{X: 4035.25, Y: 3567.5}, geo.Point{X: 4035, Y: 3884}},
+		{PERSON_TYPE, 3306, 3834.5, 45, 211, geo.Point{X: 3351, Y: 4045.5}, geo.Point{X: 3351, Y: 4135.5}, geo.Point{X: 3351, Y: 4047}},
+		{DOCUMENT_TYPE, 0, 0, 633553, 6486233, geo.Point{X: 348127.8495766299, Y: 6486233}, geo.Point{X: 348177.81846303836, Y: 6486323}, geo.Point{X: 234073, Y: 6280806}},
+		{DOCUMENT_TYPE, 1821.5, 1677.5, 68, 98, geo.Point{X: 1889.5, Y: 1775.5}, geo.Point{X: 1979.5, Y: 1775.5}, geo.Point{X: 1839, Y: 1776}},
+	} {
+		s := NewShape(tc.kind, geo.NewBox(geo.NewPoint(tc.x, tc.y), tc.w, tc.h))
+		for _, outline := range []Shape{s, perimeterOnly{s}} {
+			pt, ok := TraceBorderHit(outline, tc.port.Copy(), tc.from.Copy())
+			if !ok || *pt != tc.want {
+				t.Errorf("%T from %v got %v, %t, want %v", outline, tc.from, *pt, ok, tc.want)
+			}
+		}
+	}
+}
