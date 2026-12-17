@@ -13,10 +13,12 @@ import (
 // Keep loops and ordinary arrivals clear of one another after the
 // router has chosen their sides and placed their labels.
 type loopPlan struct {
-	final    bool // Tracks have their final sizes. No more rerouting for spacing.
+	inner    *geo.Box // Set when rechecking routes projected into a resized frame.
+	final    bool     // Tracks have their final sizes. No more rerouting for spacing.
 	objects  []*d2graph.Object
 	edges    []*d2graph.Edge
-	captions []geo.Box
+	captions []captionMove
+	searches int // Bound the extra caption searches when several arrows need to move.
 }
 
 // Also bound the number of waypoints supplied by a custom router.
@@ -31,14 +33,14 @@ func (p *loopPlan) bounded() bool {
 	return true
 }
 
-// A terminal can slide along a rectangular face if the next segment
+// A terminal can slide along a face if the next segment
 // can follow it. Keep the other bends and the painted label in place.
 func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
 	_, height := d2target.DefaultArrowhead.Dimensions(edges[0].StrokeWidth())
 	half, pitch := height/2, height+3
 	for _, e := range edges {
 		last := len(e.Route) - 1
-		if last < 2 || e.Src == e.Dst && (last != 4 || e.Src.IsContainer() || e.Src.Box.Contains(e.Route[2])) {
+		if last < 2 || e.Src == e.Dst && (last < 4 || p.inner == nil && last != 4 || e.Src.IsContainer() || e.Src.Box.Contains(e.Route[2])) {
 			continue
 		}
 		for _, end := range [...]int{0, last} {
@@ -49,24 +51,45 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
 			if end == last {
 				bend, next, n = last-1, last-2, e.Dst
 			}
-			if !plainCell(n) || n.IsContainer() {
+			if !p.canSlide(n) {
 				continue
 			}
+			curved := !plainCell(n) && n.Shape.Value != d2target.ShapeSquare
 			tip, turn, corner := e.Route[end], e.Route[bend], e.Route[next]
+			horizontal := tip.Y == turn.Y || curved && math.Abs(tip.Y-turn.Y) <= .5
+			// A projected bend can differ from a snapped port by half a pixel.
+			if !horizontal && tip.X != turn.X && (!curved || math.Abs(tip.X-turn.X) > .5) {
+				continue
+			}
+			x, y := turn.X, turn.Y
+			a, b := corner.X, corner.Y
+			if !horizontal {
+				x, y = y, x
+				a, b = b, a
+			}
+			if y == b || x != a && (p.inner == nil || math.Abs(x-a) > .5) {
+				continue
+			}
 			q, space := p.neighbor(e, n, tip, half)
+			if q == nil && p.inner != nil {
+				marker := loopMarker(e, n, tip, turn)
+				for _, l := range p.labels() {
+					box := l.original
+					if box.Overlaps(marker) {
+						q = box.Center()
+						low, high := loopSpan(&box, horizontal)
+						space = half + (high-low)/2 + 1
+						break
+					}
+				}
+			}
 			if q == nil {
 				continue
 			}
-			horizontal := tip.Y == turn.Y
 			lo, hi := loopSpan(n.Box, horizontal)
 			z, at := tip.X, q.X
 			if horizontal {
 				z, at = tip.Y, q.Y
-				if tip.X == turn.X || turn.X != corner.X || turn.Y == corner.Y {
-					continue
-				}
-			} else if tip.X != turn.X || turn.Y != corner.Y || turn.X == corner.X {
-				continue
 			}
 			lo += half
 			hi -= half
@@ -84,10 +107,17 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
 			slots := [...]float64{
 				near, z + step, z - step, (lo + hi) / 2, far, near - step, far + step,
 				at - space, at + space, lo - half/2, hi + half/2,
+				lo + space, hi - space, at - 2*space, at + 2*space,
+				at - 3*space, at + 3*space, at - 4*space, at + 4*space,
+				z - 4*pitch, z + 4*pitch, z - 6*pitch, z + 6*pitch, z - 8*pitch, z + 8*pitch,
 			}
 			choices := slots[:7]
 			if p.final {
-				choices = slots[:]
+				choices = slots[:11]
+				if p.inner != nil && len(p.edges) <= 32 {
+					// The cell may now have room for several arrivals on one side.
+					choices = slots[:]
+				}
 				// Keep the tip on the face even if the wings extend a little
 				// beyond it. Leave explicitly rounded corners alone.
 				if n.Style.BorderRadius == nil {
@@ -106,12 +136,19 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
 				} else {
 					a.X, b.X = slot, slot
 				}
+				if curved {
+					point := slideHit(n, &a, &b, horizontal)
+					if point == nil || math.Hypot(b.X-point.X, b.Y-point.Y) < minimumLinkGap(e, 0, false) {
+						continue
+					}
+					a = *point
+				}
 				if p.occupied(e, n, &a, half) || !p.clear(e, &a, &b, t, half) {
 					continue
 				}
 				path := append(geo.Route(nil), e.Route...)
 				path[end], path[bend] = &a, &b
-				if !anchorLoopCaption(e, path, end) {
+				if !anchorLoopCaption(e, path, end) && (p.inner == nil || !p.acceptCaption(e, path)) {
 					continue
 				}
 				e.Route = path
@@ -125,7 +162,7 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
 // it. A bare shaft needs less clearance than another arrowhead.
 func (p *loopPlan) neighbor(e *d2graph.Edge, node *d2graph.Object, tip *geo.Point, half float64) (*geo.Point, float64) {
 	for _, o := range p.edges {
-		if e == o || len(o.Route) < 2 {
+		if e == o && (p.inner == nil || e.Src != e.Dst) || len(o.Route) < 2 {
 			continue
 		}
 		for _, first := range [...]bool{true, false} {
@@ -136,11 +173,27 @@ func (p *loopPlan) neighbor(e *d2graph.Edge, node *d2graph.Object, tip *geo.Poin
 			if !first {
 				arrow, q = o.DstArrow, o.Route[len(o.Route)-1]
 			}
+			if e == o && tip == q {
+				continue
+			}
 			clearance := 2*half + 1
 			if !arrow {
 				clearance = half + 2
 			}
-			if math.Abs(q.X-tip.X)+math.Abs(q.Y-tip.Y) < clearance {
+			dx, dy := math.Abs(q.X-tip.X), math.Abs(q.Y-tip.Y)
+			if p.inner != nil && arrow && dx+dy < 5*half && (tip == e.Route[0] || tip == e.Route[len(e.Route)-1]) {
+				u, v := e.Route[1], o.Route[1]
+				if tip != e.Route[0] {
+					u = e.Route[len(e.Route)-2]
+				}
+				if !first {
+					v = o.Route[len(o.Route)-2]
+				}
+				if loopMarker(e, node, tip, u).Overlaps(loopMarker(o, node, q, v)) {
+					return q, clearance
+				}
+			}
+			if dx+dy < clearance || p.inner != nil && arrow && math.Hypot(dx, dy) < clearance+1 {
 				return q, clearance
 			}
 		}
@@ -153,19 +206,11 @@ func (p *loopPlan) occupied(e *d2graph.Edge, node *d2graph.Object, tip *geo.Poin
 	return q != nil
 }
 
-func loopCaptionBoxes(edges []*d2graph.Edge) []geo.Box {
-	boxes := []geo.Box{}
-	for _, e := range edges {
-		if e.Label.Value == "" || e.LabelPosition == nil || len(e.Route) < 2 {
-			continue
-		}
-		var c d2target.Connection
-		d2exporter.ExportConnectionForLayout(&c, e, nil)
-		if b := captionBox(&c); b.TopLeft != nil {
-			boxes = append(boxes, b)
-		}
+func (p *loopPlan) labels() []captionMove {
+	if p.captions == nil {
+		p.captions = routeLabels(p.edges, 0)
 	}
-	return boxes
+	return p.captions
 }
 
 // The terminal and its extension are axis-aligned. A strip also
@@ -197,7 +242,11 @@ func (p *loopPlan) clear(e *d2graph.Edge, a, b *geo.Point, turn tipTurn, half fl
 		dx, dy := b.X-c.X, b.Y-c.Y
 		if e.Src != e.Dst {
 			// Leave room for the arrow at the other end of a two-segment path.
-			if dx*(old.X-c.X)+dy*(old.Y-c.Y) <= 0 || math.Abs(dx)+math.Abs(dy) < 2*half {
+			span := 2 * half
+			if p.inner != nil && (len(e.Route) > 3 || c == e.Route[0] && !e.SrcArrow || c == e.Route[len(e.Route)-1] && !e.DstArrow) {
+				span = 2
+			}
+			if dx*(old.X-c.X)+dy*(old.Y-c.Y) <= 0 || math.Abs(dx)+math.Abs(dy) < span {
 				return false
 			}
 		}
@@ -214,10 +263,11 @@ func (p *loopPlan) clear(e *d2graph.Edge, a, b *geo.Point, turn tipTurn, half fl
 			return false
 		}
 	}
-	if p.captions == nil {
-		p.captions = loopCaptionBoxes(p.edges)
-	}
-	for _, caption := range p.captions {
+	for _, l := range p.labels() {
+		caption := l.original
+		if p.inner != nil && old != nil && l.edge == e && !marker.Overlaps(caption) {
+			continue
+		}
 		if extra.TopLeft != nil && extra.Overlaps(caption) {
 			return false
 		}
@@ -239,16 +289,58 @@ func (p *loopPlan) clear(e *d2graph.Edge, a, b *geo.Point, turn tipTurn, half fl
 				continue
 			}
 			hit := hitsLoopStrip(box, s)
-			if !hit && (extra.TopLeft == nil || !hitsLoopStrip(extra, s)) {
+			longer := extra.TopLeft != nil
+			extension := longer && hitsLoopStrip(extra, s)
+			if !hit && !extension {
 				continue
 			}
-			if p.final && old != nil && o != e && (o.Src == turn.node || o.Dst == turn.node) && turn.sharedBend(s, a, b, marker, hit, extra.TopLeft != nil) {
+			if old == nil || o == e || !p.final {
+				return false
+			}
+			shared := o.Src == turn.node || o.Dst == turn.node
+			if p.inner != nil && turn.preservesCrossing(s, a, b, marker, hit, extension, shared) {
+				continue
+			}
+			if shared && turn.sharedBend(s, a, b, marker, hit, longer) {
 				continue
 			}
 			return false
 		}
 	}
 	return true
+}
+
+// A crossing that runs through the whole swept strip remains a
+// crossing. Never pass another bend or cover the new arrowhead.
+func (t tipTurn) preservesCrossing(s geo.Segment, a, b *geo.Point, marker geo.Box, hit, extension, shared bool) bool {
+	if marker.Overlaps(loopStrip(s.Start, s.End, 1)) {
+		return false
+	}
+	vertical := a.X == b.X
+	at, was := b.Y, t.old.Y
+	if vertical {
+		at, was = b.X, t.old.X
+	}
+	if hit && crossesStrip(s, a, b, min(at, was), max(at, was), vertical) {
+		return true
+	}
+
+	x, y := s.Start.X, s.Start.Y
+	u, v := s.End.X, s.End.Y
+	lane, tip := b.X, b.Y
+	if vertical {
+		x, y, u, v = y, x, v, u
+		lane, tip = b.Y, b.X
+	}
+	if !hitsLoopStrip(loopStrip(a, b, 2), s) {
+		if !extension {
+			return true
+		}
+		// The extension may start at the original shared junction.
+		return (s.Start.Equals(t.old) || s.End.Equals(t.old)) && math.Abs(y-was) < 1 && math.Abs(v-was) < 1
+	}
+	// Arrivals sharing a lane may branch off along the old junction.
+	return !extension && shared && x == u && math.Abs(x-lane) <= .5 && (min(y, v) <= was && was <= max(y, v) || min(y, v) < tip && tip < max(y, v))
 }
 
 // Two arrivals sometimes share the same last bend. Let them separate
@@ -317,7 +409,7 @@ func markerBox(e *d2graph.Edge, n *d2graph.Object, head d2target.Arrowhead, tip,
 // A straight, unlabeled call may fit beside the caption without any
 // growth. Return true only if there is still an obscured marker.
 func (p *loopPlan) maskedArrow(loops, links []*d2graph.Edge) bool {
-	captions := loopCaptionBoxes(loops)
+	captions := routeLabels(loops, 0)
 	if len(captions) == 0 {
 		return false
 	}
@@ -331,9 +423,10 @@ func (p *loopPlan) maskedArrow(loops, links []*d2graph.Edge) bool {
 		if e.DstArrow {
 			to = loopMarker(e, e.Dst, path[last], path[last-1])
 		}
-		for _, box := range captions {
+		for _, l := range captions {
+			box := l.original
 			if e.SrcArrow && box.Overlaps(from) || e.DstArrow && box.Overlaps(to) {
-				if !p.slideLink(e, box) {
+				if !p.slideLink(e, box, false) {
 					return true
 				}
 				break
@@ -350,36 +443,133 @@ func loopSpan(box *geo.Box, horizontal bool) (float64, float64) {
 	return box.TopLeft.X, box.TopLeft.X + box.Width
 }
 
-func (p *loopPlan) slideLink(e *d2graph.Edge, caption geo.Box) bool {
-	if len(e.Route) != 2 || e.Label.Value != "" || !plainCell(e.Src) || !plainCell(e.Dst) || e.Src.IsContainer() || e.Dst.IsContainer() {
+// A curved face is safe to retrace after resizing. Outside labels,
+// custom shapes and ports stay where their router put them.
+func (p *loopPlan) canSlide(n *d2graph.Object) bool {
+	if n.IsContainer() {
 		return false
 	}
-	a, b := *e.Route[0], *e.Route[1]
-	horizontal := a.Y == b.Y
-	if !horizontal && a.X != b.X {
+	if plainCell(n) {
+		return true
+	}
+	if p.inner != nil && n.GetMargin() == (geo.Spacing{}) {
+		switch n.Shape.Value {
+		case d2target.ShapeSquare, d2target.ShapeCircle, d2target.ShapeOval, d2target.ShapeDiamond, d2target.ShapeHexagon, d2target.ShapeQueue, d2target.ShapeCylinder:
+			return true
+		}
+	}
+	return false
+}
+
+// slideHit traces the new port from the bend, keeping the fixed
+// coordinate of the line despite rounding at the outline.
+func slideHit(n *d2graph.Object, a, b *geo.Point, horizontal bool) *geo.Point {
+	if plainCell(n) || n.Shape.Value == d2target.ShapeSquare {
+		return a
+	}
+	lo, hi := loopSpan(n.Box, !horizontal)
+	at := b.Y
+	if horizontal {
+		at = b.X
+	}
+	if lo+0.5 < at && at < hi-0.5 {
+		return nil
+	}
+	side := lo
+	if at >= hi-.5 {
+		side = hi
+	}
+	if horizontal {
+		a.X = side
+	} else {
+		a.Y = side
+	}
+	// A busy hub may test many slots along the same ellipse.
+	// Intersect the axis directly, without building a new shape per slot.
+	if n.Shape.Value == d2target.ShapeCircle || n.Shape.Value == d2target.ShapeOval {
+		mid, radius := (lo+hi)/2, (hi-lo)/2
+		start, end := loopSpan(n.Box, horizontal)
+		axis, slot := (end-start)/2, a.X
+		if horizontal {
+			slot = a.Y
+		}
+		off := slot - (start+end)/2
+		if axis <= 0 || math.Abs(off) > axis {
+			return nil
+		}
+		delta := radius * math.Sqrt(max(0, axis*axis-off*off)) / axis
+		hit := math.Round(float64(float32(mid + math.Copysign(delta, side-mid))))
+		if horizontal {
+			a.X = hit
+		} else {
+			a.Y = hit
+		}
+		return a
+	}
+	hit := tracePort(n, a, b)
+	if horizontal {
+		hit.Y = a.Y
+	} else {
+		hit.X = a.X
+	}
+	return hit
+}
+
+func (p *loopPlan) slideLink(e *d2graph.Edge, obstacle geo.Box, crossing bool) bool {
+	if len(e.Route) != 2 || !crossing && e.Label.Value != "" || !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
+		return false
+	}
+	u, v := e.Route[0], e.Route[1]
+	tolerance := 0.
+	if p.inner != nil {
+		tolerance = .5
+	}
+	horizontal := math.Abs(u.Y-v.Y) <= tolerance
+	if !horizontal && math.Abs(u.X-v.X) > tolerance {
 		return false
 	}
 	_, height := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
 	half := height / 2
 	startMin, startMax := loopSpan(e.Src.Box, horizontal)
 	endMin, endMax := loopSpan(e.Dst.Box, horizontal)
-	left, right := loopSpan(&caption, horizontal)
-	for _, slot := range [...]float64{left - half - 1, right + half + 1} {
+	left, right := loopSpan(&obstacle, horizontal)
+	slots := []float64{left - half - 1, right + half + 1}
+	if crossing {
+		slots = []float64{left - 4, right + 4, left - height - 4, right + height + 4, left - 2*height - 4, right + 2*height + 4, max(startMin, endMin) + half, min(startMax, endMax) - half}
+	}
+	for _, slot := range slots {
 		if slot < max(startMin, endMin)+half || slot > min(startMax, endMax)-half {
 			continue
 		}
+		a, b := *u, *v
 		if horizontal {
 			a.Y, b.Y = slot, slot
 		} else {
 			a.X, b.X = slot, slot
 		}
+		if p.inner != nil {
+			x, y := slideHit(e.Src, &a, &b, horizontal), slideHit(e.Dst, &b, &a, horizontal)
+			if x == nil || y == nil {
+				continue
+			}
+			a, b = *x, *y
+			if (a.X-b.X)*(u.X-v.X)+(a.Y-b.Y)*(u.Y-v.Y) <= 0 ||
+				math.Hypot(a.X-b.X, a.Y-b.Y) < minimumLinkGap(e, 0, false) {
+				continue
+			}
+		}
 		if p.occupied(e, e.Src, &a, half) || p.occupied(e, e.Dst, &b, half) {
 			continue
 		}
-		if p.clear(e, &a, &b, tipTurn{}, half) {
-			e.Route[0], e.Route[1] = &a, &b
-			return true
+		if crossing {
+			if !p.canCross(e, &a, &b, horizontal, half) {
+				continue
+			}
+		} else if !p.clear(e, &a, &b, tipTurn{}, half) {
+			continue
 		}
+		e.Route[0], e.Route[1] = &a, &b
+		return true
 	}
 	return false
 }
@@ -387,22 +577,142 @@ func (p *loopPlan) slideLink(e *d2graph.Edge, caption geo.Box) bool {
 // A line through an empty slot can miss a neighboring cell by less
 // than half an arrowhead. Slide the whole line into the open lane.
 func (p *loopPlan) freeStraight(links []*d2graph.Edge) {
+next:
 	for _, e := range links {
-		if len(e.Route) != 2 || e.Label.Value != "" {
+		if len(e.Route) != 2 || e.Label.Value != "" && p.inner == nil {
 			continue
 		}
 		a, b := e.Route[0], e.Route[1]
-		if a.X != b.X && a.Y != b.Y {
+		if a.X != b.X && a.Y != b.Y && (p.inner == nil || math.Min(math.Abs(a.X-b.X), math.Abs(a.Y-b.Y)) > .5) {
 			continue
 		}
+		if p.inner != nil {
+			_, h := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
+			var pt *geo.Point
+			if e.SrcArrow {
+				pt, _ = p.neighbor(e, e.Src, a, h/2)
+			}
+			if pt == nil && e.DstArrow {
+				pt, _ = p.neighbor(e, e.Dst, b, h/2)
+			}
+			if pt != nil && p.slideLink(e, loopStrip(pt, pt, h/2), true) {
+				continue
+			}
+		}
 		src, dst := loopMarker(e, e.Src, a, b), loopMarker(e, e.Dst, b, a)
+		if p.inner != nil && e.Label.Value != "" {
+			for _, m := range p.labels() {
+				if m.edge != e {
+					continue
+				}
+				if e.SrcArrow && src.Overlaps(m.original) || e.DstArrow && dst.Overlaps(m.original) {
+					if p.slideLink(e, m.original, true) {
+						continue next
+					}
+				}
+				break
+			}
+		}
 		for _, o := range p.objects {
 			if o == e.Src || o == e.Dst {
 				continue
 			}
-			if (e.SrcArrow && src.Overlaps(*o.Box) || e.DstArrow && dst.Overlaps(*o.Box)) && p.slideLink(e, *o.Box) {
+			if (e.SrcArrow && src.Overlaps(*o.Box) || e.DstArrow && dst.Overlaps(*o.Box)) && p.slideLink(e, *o.Box, false) {
 				break
 			}
 		}
 	}
+}
+
+// Fall back to moving the caption only when the original anchor
+// cannot stay put. Do not apply either change if the new text would
+// hide a cell, a wire or another marker.
+func (p *loopPlan) acceptCaption(e *d2graph.Edge, path geo.Route) bool {
+	m := captionMove{edge: e}
+	if e.LabelPosition == nil || !m.movable() || p.searches >= 64 {
+		return false
+	}
+	p.searches++
+	labels := p.labels()
+	saved := e.Route
+	e.Route = path
+	occupied := captionObstacles(p.objects, p.edges, nil, 0)
+	b := m.place(p.inner, occupied, labels, p.edges)
+	e.Route = saved
+	if b.TopLeft == nil {
+		return false
+	}
+	m.apply(b)
+	p.captions = nil
+	return true
+}
+
+// A straight link crossing a hole may graze another arrow. Measure
+// each marker once, updating just the pair on a wire that moves.
+func (p *loopPlan) separateCrossings() {
+	boxes := make([][2]geo.Box, len(p.edges))
+	measure := func(i int, e *d2graph.Edge) {
+		r := e.Route
+		if e.SrcArrow {
+			boxes[i][0] = loopMarker(e, e.Src, r[0], r[1])
+		}
+		if e.DstArrow {
+			n := len(r) - 1
+			boxes[i][1] = loopMarker(e, e.Dst, r[n], r[n-1])
+		}
+	}
+	for i, e := range p.edges {
+		measure(i, e)
+	}
+	for i, e := range p.edges {
+		if len(e.Route) != 2 {
+			continue
+		}
+		a, b := e.Route[0], e.Route[1]
+		if math.Min(math.Abs(a.X-b.X), math.Abs(a.Y-b.Y)) > .5 {
+			continue
+		}
+		wire := loopStrip(a, b, 1)
+	search:
+		for j, pair := range boxes {
+			if j == i {
+				continue
+			}
+			for _, m := range pair {
+				if m.TopLeft != nil && m.Overlaps(wire) {
+					if p.slideLink(e, m, true) {
+						measure(i, e)
+					}
+					break search
+				}
+			}
+		}
+	}
+}
+
+func (p *loopPlan) canCross(e *d2graph.Edge, a, b *geo.Point, horizontal bool, half float64) bool {
+	box := loopStrip(a, b, half)
+	for _, n := range p.objects {
+		if n != e.Src && n != e.Dst && box.Overlaps(*n.Box) {
+			return false
+		}
+	}
+	if !sweepEmpty(e, p.edges, loopStrip(e.Route[0], b, 1), *a, *b, !horizontal) {
+		return false
+	}
+	for _, o := range p.edges {
+		if o == e {
+			continue
+		}
+		n := len(o.Route) - 1
+		if o.SrcArrow && loopMarker(o, o.Src, o.Route[0], o.Route[1]).Overlaps(box) || o.DstArrow && loopMarker(o, o.Dst, o.Route[n], o.Route[n-1]).Overlaps(box) {
+			return false
+		}
+	}
+	for _, l := range p.labels() {
+		if l.edge != e && box.Overlaps(l.original) {
+			return false
+		}
+	}
+	return e.Label.Value == "" || p.acceptCaption(e, geo.Route{a, b})
 }

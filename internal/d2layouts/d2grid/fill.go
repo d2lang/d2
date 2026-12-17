@@ -165,7 +165,15 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 				o.Height += dh
 			} else {
 				slot := gd.slots[i]
+				before := *o.Box
 				left, top := f.cells[i].place(o, slot.width+dw, slot.height+dh)
+				if stretch != nil && f.cells[i].margin == (geo.Spacing{}) && (slot.insetX > 0 || slot.insetY > 0) {
+					tx, ty := mx+left-slot.insetX, my+top-slot.insetY
+					w, h := o.Width, o.Height
+					stretch.keepLanes(o, before, slot, tx, ty, p.direct)
+					left += (w - o.Width) / 2
+					top += (h - o.Height) / 2
+				}
 				mx += left - slot.insetX
 				my += top - slot.insetY
 				gd.slots[i] = slotBounds{slot.width + dw, slot.height + dh, left, top}
@@ -191,6 +199,7 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 			moveEdges(child.edges, mx, my)
 		}
 	}
+	prior := len(changed.edges)
 	if !resized {
 		moveEdges(p.direct, dx, dy)
 	} else if adjust {
@@ -202,6 +211,19 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 				if !stretch.apply(e) {
 					changed.edges = append(changed.edges, e)
 				}
+			}
+		}
+	}
+	// Only inspect the final routes. If one has to be routed again,
+	// the previous panel coordinates are no longer comparable.
+	if stretch != nil && p.moveTips && len(changed.edges) == prior {
+		plan := loopPlan{objects: gd.objects, edges: p.direct, final: true, inner: container.LayoutInnerBox()}
+		if plan.bounded() {
+			plan.freeStraight(p.direct)
+			plan.separateTips(p.direct)
+			plan.separateCrossings()
+			if len(p.direct) <= 16 {
+				plan.separateTips(p.direct)
 			}
 		}
 	}

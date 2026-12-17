@@ -38,6 +38,7 @@ type Placement struct {
 	direct, cross []*d2graph.Edge
 	router        d2graph.RouteEdges
 	children      map[*d2graph.Object]nestedCell
+	moveTips      bool // Only the original automatic routes may change ports during fill.
 }
 
 // PlaceCells positions the cells and routes their direct edges. Call Fit
@@ -69,7 +70,7 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 		// Only the first route tells us which face a turn actually uses.
 		// Allow one more routing pass if crowded arrows need a larger track.
 		flexible := len(links.links) == 0 && len(shared) == 0 && portLayout(ctx) == nil && gd.canSpaceArrows(p.direct)
-		moveTips := len(links.links) == 0 && len(shared) == 0 && gd.canMoveTips(ctx, g, p.direct)
+		p.moveTips = len(links.links) == 0 && len(shared) == 0 && gd.canMoveTips(ctx, g, p.direct)
 		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
 			return nil, err
 		}
@@ -83,7 +84,7 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 		}
 		// Once the tracks are final, a turn may use a narrower slot at
 		// the end of a face without changing any of the measured gaps.
-		if moveTips {
+		if p.moveTips {
 			plan := loopPlan{objects: gd.objects, edges: p.direct, final: true}
 			if plan.bounded() {
 				plan.separateTips(p.direct)

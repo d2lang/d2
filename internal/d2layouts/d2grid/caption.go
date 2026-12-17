@@ -31,6 +31,46 @@ type captionMove struct {
 	at       float64
 }
 
+func routeLabels(edges []*d2graph.Edge, count int) []captionMove {
+	labels := make([]captionMove, 0, count)
+	var c d2target.Connection
+	for _, e := range edges {
+		if e.Label.Value == "" || e.LabelPosition == nil || len(e.Route) < 2 {
+			continue
+		}
+		d2exporter.ExportConnectionForLayout(&c, e, nil)
+		if box := captionBox(&c); box.TopLeft != nil {
+			labels = append(labels, captionMove{edge: e, original: box})
+		}
+	}
+	return labels
+}
+
+// Collect all obstructions at the current size. The caller may be
+// testing a proposed route, so use the current tips and tangents.
+func captionObstacles(objects []*d2graph.Object, edges []*d2graph.Edge, container *d2graph.Object, extra int) []geo.Box {
+	occupied := make([]geo.Box, 0, len(objects)+2*len(edges)+extra+1)
+	for _, o := range objects {
+		occupied = append(occupied, *o.Box)
+	}
+	if container != nil && container.HasLabel() && container.LabelPosition != nil {
+		if pt := container.GetLabelTopLeft(); pt != nil {
+			occupied = append(occupied, geo.Box{TopLeft: pt, Width: float64(container.LabelDimensions.Width), Height: float64(container.LabelDimensions.Height)})
+		}
+	}
+	for _, e := range edges {
+		src, dst := e.Arrowheads()
+		if src != d2target.NoArrowhead {
+			occupied = append(occupied, markerBox(e, e.Src, src, e.Route[0], e.Route[1]))
+		}
+		if dst != d2target.NoArrowhead {
+			last := len(e.Route) - 1
+			occupied = append(occupied, markerBox(e, e.Dst, dst, e.Route[last], e.Route[last-1]))
+		}
+	}
+	return occupied
+}
+
 // A panel can stretch a line or change its angle. Text and marker sizes
 // stay fixed, and the label background rounds to whole pixels. Check
 // the final positions of automatically placed captions in small panels.
@@ -50,34 +90,8 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 	if count == 0 {
 		return
 	}
-	occupied := make([]geo.Box, 0, len(p.gd.objects)+2*len(p.direct)+count+1)
-	for _, o := range p.gd.objects {
-		occupied = append(occupied, *o.Box)
-	}
-	if container != nil && container.HasLabel() && container.LabelPosition != nil {
-		if pt := container.GetLabelTopLeft(); pt != nil {
-			occupied = append(occupied, geo.Box{TopLeft: pt, Width: float64(container.LabelDimensions.Width), Height: float64(container.LabelDimensions.Height)})
-		}
-	}
-	labels := make([]captionMove, 0, count)
-	var c d2target.Connection
-	for _, e := range p.direct {
-		if e.Label.Value != "" && e.LabelPosition != nil {
-			d2exporter.ExportConnectionForLayout(&c, e, nil)
-			if box := captionBox(&c); box.TopLeft != nil {
-				labels = append(labels, captionMove{edge: e, original: box})
-			}
-		}
-		src, dst := e.Arrowheads()
-		if src != d2target.NoArrowhead {
-			occupied = append(occupied, markerBox(e, e.Src, src, e.Route[0], e.Route[1]))
-		}
-		if dst != d2target.NoArrowhead {
-			n := len(e.Route) - 1
-			occupied = append(occupied, markerBox(e, e.Dst, dst, e.Route[n], e.Route[n-1]))
-		}
-	}
-
+	occupied := captionObstacles(p.gd.objects, p.direct, container, count)
+	labels := routeLabels(p.direct, count)
 	var inner *geo.Box
 	if container != nil {
 		inner = container.LayoutInnerBox()
@@ -180,26 +194,8 @@ func (m *captionMove) widen(inner *geo.Box, occupied []geo.Box, labels []caption
 	if !inner.Contains(&a) || !inner.Contains(&b) || captionBlocked(e, box, occupied, labels) {
 		return geo.Box{}
 	}
-	// A wire that crosses the entire swept region keeps its crossing.
-	// Never pass another bend, endpoint or parallel run.
-	for _, o := range edges {
-		if e == o {
-			continue
-		}
-		for i, q := range o.Route[1:] {
-			u := o.Route[i]
-			if vertical && u.Y == q.Y && min(a.Y, b.Y) < u.Y && u.Y < max(a.Y, b.Y) &&
-				min(u.X, q.X) < box.TopLeft.X && max(u.X, q.X) > box.TopLeft.X+box.Width {
-				continue
-			}
-			if !vertical && u.X == q.X && min(a.X, b.X) < u.X && u.X < max(a.X, b.X) &&
-				min(u.Y, q.Y) < box.TopLeft.Y && max(u.Y, q.Y) > box.TopLeft.Y+box.Height {
-				continue
-			}
-			if hitsLoopStrip(box, geo.Segment{Start: u, End: q}) {
-				return geo.Box{}
-			}
-		}
+	if !sweepEmpty(e, edges, box, a, b, vertical) {
+		return geo.Box{}
 	}
 	old := e.LabelPercentage
 	e.Route, e.LabelPercentage = geo.Route{p[0], &a, &b, p[3]}, new(.5)
@@ -252,6 +248,9 @@ func (m *captionMove) makeRoom(b geo.Box, inner *geo.Box, occupied []geo.Box, la
 func captionBlocked(e *d2graph.Edge, b geo.Box, occupied []geo.Box, remaining []captionMove) bool {
 	for _, o := range occupied {
 		if b.Overlaps(o) {
+			if o.TopLeft == e.Src.TopLeft && captionCorner(e.Src, b) || o.TopLeft == e.Dst.TopLeft && captionCorner(e.Dst, b) {
+				continue
+			}
 			return true
 		}
 	}
@@ -275,7 +274,7 @@ func (m *captionMove) place(inner *geo.Box, occupied []geo.Box, remaining []capt
 	// Prefer a small shift along the wire.
 	for _, s := range [...]label.Position{side, label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
 		c.LabelPosition = s.String()
-		for _, delta := range [...]float64{0, 2, -2, 5, -5, 10, -10, 16, -16, 24, -24, 40, -40, 64, -64} {
+		for _, delta := range [...]float64{0, 2, -2, 5, -5, 10, -10, 16, -16, 24, -24, 40, -40, 64, -64, 14, -14, 128, -128, (.5 - at) * length, (.25 - at) * length, (.75 - at) * length} {
 			v := float64(float32(at + delta/length))
 			if v < 0 || v > 1 {
 				continue
@@ -312,4 +311,66 @@ func (m *captionMove) coversWire(b geo.Box, edges []*d2graph.Edge) bool {
 		}
 	}
 	return false
+}
+
+// A caption may use the unpainted corner of its own endpoint. Test its
+// nearest corner, with room for the outline and rounding in the renderer.
+func captionCorner(n *d2graph.Object, b geo.Box) bool {
+	switch n.Shape.Value {
+	case d2target.ShapeHexagon, d2target.ShapeOval, d2target.ShapeCircle, d2target.ShapeDiamond:
+	default:
+		return false
+	}
+	if n.Width <= 0 || n.Height <= 0 {
+		return false
+	}
+	x, y := n.Center(), b.Center()
+	pad := n.StrokeWidth()/2 + 2
+	dx := max(0, math.Abs(x.X-y.X)-b.Width/2-pad) / n.Width
+	dy := max(0, math.Abs(x.Y-y.Y)-b.Height/2-pad) / n.Height
+	if n.Shape.Value == d2target.ShapeDiamond {
+		// Include the rounding on the four vertices.
+		return dx+dy > .51
+	}
+	if n.Shape.Value == d2target.ShapeHexagon {
+		// The top vertices are a quarter-width in. Allow for the slight
+		// asymmetry of the two side vertices at 43.6/87.3 of the height.
+		return 2*dx+dy > 1.001
+	}
+	return dx*dx+dy*dy > .25
+}
+
+// A perpendicular wire that crosses the whole swept region keeps its
+// crossing. Never pass another bend, endpoint or parallel run.
+func crossesStrip(s geo.Segment, a, b *geo.Point, lo, hi float64, vertical bool) bool {
+	x, y, u, v := s.Start.X, s.Start.Y, s.End.X, s.End.Y
+	if vertical {
+		return y == v && min(a.Y, b.Y) < y && y < max(a.Y, b.Y) && min(x, u) < lo && max(x, u) > hi
+	}
+	return x == u && min(a.X, b.X) < x && x < max(a.X, b.X) && min(y, v) < lo && max(y, v) > hi
+}
+
+func sweepEmpty(e *d2graph.Edge, edges []*d2graph.Edge, box geo.Box, a, b geo.Point, vertical bool) bool {
+	lo, hi := loopSpan(&box, !vertical)
+	for _, o := range edges {
+		if e == o {
+			continue
+		}
+		for i, q := range o.Route[1:] {
+			s := geo.Segment{Start: o.Route[i], End: q}
+			if len(e.Route) == 2 {
+				old := e.Route[0]
+				if vertical && math.Abs(old.X-s.Start.X) <= 1 && math.Abs(old.X-s.End.X) <= 1 && math.Abs(a.X-old.X) >= 4 {
+					continue
+				}
+				if !vertical && math.Abs(old.Y-s.Start.Y) <= 1 && math.Abs(old.Y-s.End.Y) <= 1 && math.Abs(a.Y-old.Y) >= 4 {
+					continue
+				}
+			}
+			if !crossesStrip(s, &a, &b, lo, hi, vertical) && hitsLoopStrip(box, s) {
+				return false
+			}
+		}
+	}
+	return true
 }

@@ -300,3 +300,201 @@ D -> A`)
 		t.Errorf("opened a %d px gap between flush columns", b.Pos.X-a.Pos.X-a.Width)
 	}
 }
+
+func TestGridResizedSquare(t *testing.T) {
+	d, g := compileSizedGrid(t, `Region: {width: 914
+  layout: grid {gap: 0; map: |
+    Bus Bus Bus
+    _ API _
+    Logs API Agent
+    Logs API CLI
+    Logs API Web
+  |}
+  Bus.shape: square
+  Agent.shape: cylinder
+  Agent: Account services
+  Web -> Bus: dispatch
+  Logs <- Bus: dispatch
+  API -> Bus: queue messages
+  Bus <- Bus
+  Agent <- Bus: queue messages
+  CLI -> Bus: validate
+}`)
+	checkTurnClearance(t, d, g)
+	checkGridArrowSpacing(t, d, "Region.Bus", 4)
+	checkGridCaptionWires(t, d)
+	// The retry loop should follow the square as it slides within its track.
+	for _, e := range g.Edges {
+		if e.Src != e.Dst {
+			continue
+		}
+		for _, q := range e.Route[1 : len(e.Route)-1] {
+			if e.Src.Box.Contains(q) {
+				t.Errorf("loop folded into the bus at %v", q)
+			}
+		}
+	}
+}
+
+func TestGridResizedRoutes(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+
+		{"spanning oval", `Region: {width: 1200
+  layout: grid {map: |
+    Queue Queue Queue Metrics
+    Auth Store API Metrics
+    Auth Cache API Metrics
+    Mobile Web API _
+  |}
+  Queue.shape: oval
+  Web <-> Queue
+  Auth: {height: fit; width: fit}
+}`},
+		{"diagonal into an oval", `Region: {height: 720
+  layout: grid {map: |
+    Mobile Web API _
+    Auth Cache API Metrics
+    Auth Store API Metrics
+    Queue Queue Queue Metrics
+  |}
+  Metrics.shape: oval
+  Metrics <-> Store
+}`},
+		{"circle centered in a span", `Region: {height: 1810
+  layout: grid {map: |
+    Source Source Source Source
+    Worker Worker Worker Worker
+    Sink Queue _ DB
+  |}
+  Worker.shape: circle
+  Source <- Queue
+}`},
+		{"short interior bend", `Region: {height: 1440
+  layout: grid {gap: 8; map: |
+    Audit Audit Audit Audit
+    Events Rates Fraud _
+    Events _ Store Store
+    Events Tax Billing Catalog
+  |}
+  Events.shape: cylinder
+  Fraud.shape: oval
+  Fraud: Edge cache
+  Fraud -> Audit: requests
+  Events <- Audit
+  Tax <- Audit
+  Catalog -> Audit
+  Audit -> Tax: reply
+}`},
+		{"one pixel gutter", `Zone: {width: 2548
+  layout: grid {gap: 1; map: |
+    Client Edge Core Store
+    Client Edge Core _
+    Client API Updates Worker
+  |}
+  Store.shape: cylinder
+  Store -> API
+}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkTurnClearance(t, d, g)
+		})
+	}
+}
+
+func TestGridResizedGap(t *testing.T) {
+	d, g := compileSizedGrid(t, `Region: {width: 1010
+  layout: grid {gap: 8; heights: equal; map: |
+    Clients _ DB Logs
+    Clients Gateway DB Logs
+    _ Cache Cache Logs
+  |}
+  Cache.shape: circle
+  DB.shape: diamond
+  Clients -> DB: requests
+  Gateway <-> DB
+}`)
+	checkTurnClearance(t, d, g)
+	checkGridCaptionWires(t, d)
+	if len(d.Connections) != 2 {
+		t.Fatalf("got %d calls", len(d.Connections))
+	}
+	c, other := d.Connections[0], d.Connections[1]
+
+	if len(c.Route) != 2 {
+		t.Fatalf("call across the hole has %d points", len(c.Route))
+	}
+	a, b := other.Route[0], other.Route[1]
+	lo, hi, ok := other.SrcArrow.MarkerBounds(b, a, other.StrokeWidth, shapeByID(t, d, "Region.Gateway").StrokeWidth)
+	if !ok {
+		t.Fatal("missing Gateway marker")
+	}
+	box := geo.NewBox(&lo, hi.X-lo.X, hi.Y-lo.Y)
+	if box.Intersects(geo.Segment{Start: c.Route[0], End: c.Route[1]}, 0) {
+		t.Fatal("requests runs through the gateway marker")
+	}
+}
+
+// The first diagonal crosses a horizontal and vertical track boundary
+// close together, just off the rounded corner of Order.
+func TestGridResizedQueueCorner(t *testing.T) {
+	d, _ := compileSizedGrid(t, `Region: {width: 1520; height: 820
+  layout: grid {gap: 0; map: |
+    DB Billing Order Queue
+    DB _ Audit Queue
+    DB Rules Return Queue
+  |}
+  Rules -> Rules
+  Return <- Rules
+  Audit -> Rules
+  Order <- Rules
+  DB -> Rules
+  Rules -> Queue: reply
+  Queue -> Rules: store
+  Billing -> Rules
+  Order.shape: queue
+}`)
+	audit := shapeByID(t, d, "Region.Audit")
+	for _, c := range d.Connections {
+		if c.Src != "Region.Order" {
+			continue
+		}
+		lo, hi, ok := c.SrcArrow.MarkerBounds(c.Route[1], c.Route[0], c.StrokeWidth, shapeByID(t, d, c.Src).StrokeWidth)
+		if !ok {
+			t.Fatalf("missing marker on %s", c.ID)
+		}
+		if hi.X > float64(audit.Pos.X) && hi.Y > float64(audit.Pos.Y) {
+			t.Errorf("Order marker from %v to %v overlaps Audit", lo, hi)
+		}
+		return
+	}
+	t.Fatal("lost the call from Rules to Order")
+}
+
+// A projected track boundary can coincide with the box around the
+// queue. That is still several pixels short of its curved outline.
+func TestGridResizedQueuePort(t *testing.T) {
+	d, _ := compileSizedGrid(t, `Zone: {width: 3189
+  layout: grid {gap: 0; map: |
+    Clients _ DB Logs
+    Clients Gateway DB Logs
+    _ Cache Cache Logs
+  |}
+  DB.shape: queue
+  Clients -> DB
+  DB -> Clients
+  Logs <- Clients
+  Gateway <- Clients
+}`)
+	for _, c := range d.Connections {
+		if c.Src != "Zone.DB" {
+			continue
+		}
+		a, b := c.Route[0], c.Route[1]
+		if math.Hypot(a.X-b.X, a.Y-b.Y) < 1 {
+			t.Fatalf("collapsed segment at the left end of the queue, %v to %v", a, b)
+		}
+		return
+	}
+	t.Fatal("lost the reply from DB")
+}
