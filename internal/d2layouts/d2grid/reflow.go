@@ -18,10 +18,12 @@ import (
 // and labels on the same side of the same segment. Routing across the whole
 // parent again could send a local call through its title or another panel.
 type routeStretch struct {
-	x, y   routeAxis
-	inset  []*d2graph.Object
-	loops  map[*d2graph.Object]*geo.Box
-	dx, dy float64
+	x, y           routeAxis
+	inset          []*d2graph.Object
+	loops          map[*d2graph.Object]*geo.Box
+	dx, dy         float64
+	turns          []projectedTurn
+	automaticNames bool
 }
 
 type routeBand struct {
@@ -160,14 +162,23 @@ func (gd *gridDiagram) routeAxis(offsets []float64, horizontal bool) routeAxis {
 	// A fitted object stays centered in a single expanded track.
 	// Translate its interior ports by the same distance.
 	if gd.slots != nil {
+		allSpan, hasFit := len(bands) > 1, false
 		for j, o := range gd.objects {
 			s := o.GridSizing
-			if gridAspectLimit(o.Shape.Value) == 1 || s != nil && (horizontal && s.FitWidth || !horizontal && s.FitHeight) {
-				i, n, _ := gd.span(j, horizontal)
+			i, n, _ := gd.span(j, horizontal)
+			allSpan = allSpan && n == len(bands)
+			if o.Shape.Value == d2target.ShapePerson || gridAspectLimit(o.Shape.Value) == 1 || s != nil && (horizontal && s.FitWidth || !horizontal && s.FitHeight) {
+				hasFit = true
 				if n == 1 {
 					bands[i].fit = true
 				}
 			}
+		}
+		// If every cell spans the whole axis, no interior boundary
+		// divides the ports of a fitted shape.
+		if allSpan && hasFit {
+			n := len(bands)
+			return routeAxis{{lo: bands[0].lo, hi: bands[n-1].hi, fit: true, growth: offsets[n] - offsets[0], shift: offsets[0]}}
 		}
 	}
 	return bands
@@ -323,7 +334,7 @@ func (r *routeStretch) diagonal(path, old geo.Route, reach float64, e *d2graph.E
 // Turn into the nearer face if the projected lane misses a fitted cell.
 // For a diagonal, retain its old port as a bend when projecting it outside
 // the cell. A shortcut to the center can now cut across another row.
-func attachRoute(path geo.Route, e *d2graph.Edge, first bool, reach float64) (geo.Route, bool) {
+func (r *routeStretch) attachRoute(path geo.Route, e *d2graph.Edge, first bool, reach float64) (geo.Route, bool) {
 	n, arrow := e.Src, e.SrcArrow
 	i, j := 0, 1
 	if !first {
@@ -347,6 +358,23 @@ func attachRoute(path geo.Route, e *d2graph.Edge, first bool, reach float64) (ge
 	if outside {
 		corner := *a
 		mid := n.Center()
+		// Approach the near half of the new face, leaving the
+		// middle free for calls from the opposite direction.
+		point := e.Route[0]
+		if !first {
+			point = e.Route[len(e.Route)-1]
+		}
+		t := r.turnOffset(point)
+		if t == 0 && r.automaticNames && n.HasOutsideBottomLabel() {
+			t = .25
+		}
+		if t > 0 {
+			if a.Y == b.Y {
+				mid.X += math.Copysign(n.Width*t, b.X-a.X)
+			} else {
+				mid.Y += math.Copysign(n.Height*t, b.Y-a.Y)
+			}
+		}
 		if a.Y == b.Y {
 			corner.X = mid.X
 			if a.Y < y {
@@ -548,6 +576,25 @@ func (r *routeStretch) apply(e *d2graph.Edge) bool {
 	last := len(old) - 1
 	alignProjectedPort(e.Dst, path, old, last, last-1)
 	r.clearSpans(e, path)
+	// A vertical call just outside the head would travel down to
+	// the shoulder, occupying the approach of a horizontal link. Keep
+	// the shaft within the head, which starts about 13% in from either edge,
+	// when the other endpoint can still accept the vertical run.
+	if r.automaticNames && len(path) == 2 && math.Abs(path[0].X-path[1].X) <= .5 {
+		n, other := e.Dst, e.Src
+		if path[0].Y > path[1].Y {
+			n, other = other, n
+		}
+		if n.Shape.Value == d2target.ShapePerson {
+			x := path[0].X
+			if x >= n.TopLeft.X && x <= n.TopLeft.X+n.Width {
+				slot := min(max(x, n.TopLeft.X+n.Width/7), n.TopLeft.X+n.Width*6/7)
+				if x != slot && slot > other.TopLeft.X+4 && slot < other.TopLeft.X+other.Width-4 {
+					path[0].X, path[1].X = slot, slot
+				}
+			}
+		}
+	}
 	// Allow for the actual marker, including heavier strokes.
 	left, right, shaft := wireDimensions(e)
 	from, to := e.EndpointStrokeWidths()
@@ -598,7 +645,7 @@ func (r *routeStretch) apply(e *d2graph.Edge) bool {
 	vertical := len(path) == 2 && path[0].X == path[1].X
 	horizontal := len(path) == 2 && path[0].Y == path[1].Y
 	count := len(path)
-	path, ok := attachRoute(path, e, true, reach)
+	path, ok := r.attachRoute(path, e, true, reach)
 	if !ok {
 		return false
 	}
@@ -613,7 +660,7 @@ func (r *routeStretch) apply(e *d2graph.Edge) bool {
 			path[1].Y = path[0].Y
 		}
 	}
-	path, ok = attachRoute(path, e, false, reach)
+	path, ok = r.attachRoute(path, e, false, reach)
 	if !ok {
 		return false
 	}
@@ -692,6 +739,68 @@ func anchorInGap(e *d2graph.Edge, path geo.Route, pt *geo.Point) {
 		}
 		if lo, hi := a.TopLeft.X+a.Width, b.TopLeft.X; lo < hi {
 			pt.X = (lo + hi) / 2
+		}
+	}
+}
+
+type projectedTurn struct {
+	node                 *d2graph.Object
+	point                *geo.Point
+	across, low, fromLow bool
+	distance             float64
+}
+
+// A fraction of the new face length, measured from its center.
+func (r *routeStretch) turnOffset(point *geo.Point) float64 {
+	for i, t := range r.turns {
+		if t.point != point {
+			continue
+		}
+		rank, count := 0, 0
+		for j, k := range r.turns {
+			if t.node != k.node || t.across != k.across || t.low != k.low || t.fromLow != k.fromLow {
+				continue
+			}
+			count++
+			if k.distance > t.distance || k.distance == t.distance && j < i {
+				rank++
+			}
+		}
+		return (float64(rank) + .5) / (2 * float64(count))
+	}
+	return 0
+}
+
+// Keep parallel calls in order when their old tracks move past a
+// fitted cell. The lane nearest a new face must turn into it first.
+// Each incoming direction gets half of that face. Only small automatic
+// panels reach this pass, with at most 64 links. Rank just the missed
+// endpoints, breaking ties in declaration order.
+func (r *routeStretch) orderTurns(edges []*d2graph.Edge) {
+	r.automaticNames = true
+	for _, e := range edges {
+		if len(e.Route) != 2 || e.Src == e.Dst {
+			continue
+		}
+		for i, o := range [...]*d2graph.Object{e.Src, e.Dst} {
+			if !o.HasOutsideBottomLabel() {
+				continue
+			}
+			a, b := e.Route[i], e.Route[1-i]
+			across := math.Abs(a.Y-b.Y) <= .5
+			if !across && math.Abs(a.X-b.X) > .5 {
+				continue
+			}
+			p := r.point(b)
+			at, fromLow := p.X, b.Y < a.Y
+			if across {
+				at, fromLow = p.Y, b.X < a.X
+			}
+			lo, hi := loopSpan(o.Box, across)
+			if at >= lo && at <= hi {
+				continue
+			}
+			r.turns = append(r.turns, projectedTurn{o, a, across, at < lo, fromLow, max(lo-at, at-hi)})
 		}
 	}
 }

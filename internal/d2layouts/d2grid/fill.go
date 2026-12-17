@@ -131,6 +131,7 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 	resized := x != nil || y != nil
 	if !resized && dx == 0 && dy == 0 && len(p.children) == 0 {
 		p.checkCaptions(container)
+		p.placeNames(container)
 		return false
 	}
 	// The track boundaries must be sampled before the cells move.
@@ -207,6 +208,9 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 			// The router needs the final bar positions, after moving all cells.
 			changed.add(gd, p.direct)
 		} else {
+			if p.moveTips && len(gd.names) > 0 && len(p.direct) <= 64 {
+				stretch.orderTurns(p.direct)
+			}
 			for _, e := range p.direct {
 				if !stretch.apply(e) {
 					changed.edges = append(changed.edges, e)
@@ -228,6 +232,9 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 		}
 	}
 	p.checkCaptions(container)
+	if len(changed.edges) == prior {
+		p.placeNames(container)
+	}
 	if resized || nestedChanged {
 		changed.edges = append(changed.edges, p.cross...)
 	} else {

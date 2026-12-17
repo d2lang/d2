@@ -96,6 +96,7 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 				p.spaceCaptions()
 			}
 		}
+		p.placeNames(nil)
 		if err := checkExtent(gd.width, gd.height); err != nil {
 			return nil, err
 		}
@@ -329,7 +330,18 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 			if len(o.ChildrenArray) > 0 {
 				o.LabelPosition = go2.Pointer(label.OutsideTopCenter.String())
 			} else if o.HasOutsideBottomLabel() {
-				o.LabelPosition = go2.Pointer(label.OutsideBottomCenter.String())
+				if gd.names == nil && gd.rows > 0 && gd.columns > 0 && len(g.Edges) != 0 {
+					gd.planNames(g.Edges)
+				}
+				pos, ok := gd.names[o]
+				if !ok {
+					pos = label.OutsideBottomCenter
+				}
+				// A side label fits in the gutter. Measure it there, once,
+				// instead of widening every cell in this column.
+				if !sideName(pos) || float64(o.LabelDimensions.Height)+2*label.PADDING > o.Height {
+					o.LabelPosition = new(pos.String())
+				}
 			} else if o.Icon != nil {
 				o.LabelPosition = go2.Pointer(label.InsideTopCenter.String())
 			} else {
@@ -379,7 +391,11 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 		return nil, err
 	}
 	placeWithinCells()
-
+	for o, pos := range gd.names {
+		if o.LabelPosition == nil {
+			o.LabelPosition = new(pos.String())
+		}
+	}
 	return gd, nil
 }
 
@@ -1072,6 +1088,7 @@ func getDistToTarget(layout [][]*d2graph.Object, targetSize float64, horizontalG
 type measuredCell struct {
 	margin        geo.Spacing
 	width, height float64
+	labelPosition *string
 }
 
 func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
@@ -1084,7 +1101,7 @@ func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
 	}
 	for i, o := range gd.objects {
 		margin := o.GetMargin()
-		cells[i] = measuredCell{margin, o.Width, o.Height}
+		cells[i] = measuredCell{margin, o.Width, o.Height, o.LabelPosition}
 
 		o.Height += margin.Top + margin.Bottom
 		o.Width += margin.Left + margin.Right
@@ -1173,6 +1190,13 @@ func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
 // slot. A fitted dimension still participates in measuring the whole track.
 func (cell measuredCell) place(o *d2graph.Object, w, h float64) (float64, float64) {
 	m := cell.margin
+	// A route can move an automatic label to a different side. Use
+	// its measured position when reclaiming space inside this slot.
+	if cell.labelPosition != o.LabelPosition {
+		current := o.LabelPosition
+		o.LabelPosition = cell.labelPosition
+		defer func() { o.LabelPosition = current }()
+	}
 	dx, dy := m.Left+m.Right, m.Top+m.Bottom
 	fitX := o.GridSizing != nil && o.GridSizing.FitWidth
 	fitY := o.GridSizing != nil && o.GridSizing.FitHeight

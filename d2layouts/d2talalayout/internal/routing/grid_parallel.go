@@ -172,7 +172,8 @@ func gridCaptionExtent(e *layoutgraph.Edge, horizontal bool) float64 {
 // existing routes intact so the caller can fall back to a general search.
 func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges, pinned bool) bool {
 	n := len(edges)
-	if n < 2 || n > maxParallelGridLinks || a.Is3D || b.Is3D || a.IsMultiple || b.IsMultiple || a.Icon != nil || b.Icon != nil {
+	if n < 2 || n > maxParallelGridLinks || a.Is3D || b.Is3D || a.IsMultiple || b.IsMultiple ||
+		a.HasIconDecoration() || b.HasIconDecoration() {
 		return false
 	}
 	dx, dy := panelSeparation(a, b)
