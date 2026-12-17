@@ -48,8 +48,8 @@ func (c *compiler) compileAnnotation(attrs *d2graph.Attributes, f *d2ir.Field) {
 			}
 		} else {
 			// A "\n" escape arrives as a newline, which Markdown would draw as a
-			// space. Promote that soft break to the same hard break as <br/>.
-			// A block string's newlines are Markdown source, so they stay.
+			// space. Promote that soft break to a hard break. A block string's
+			// newlines are Markdown source, so they stay.
 			text = textmeasure.HardBreakSoftLines(text)
 		}
 		if !c.validateAnnotationMarkdown(f.LastPrimaryKey(), text) {

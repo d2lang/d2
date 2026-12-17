@@ -122,10 +122,11 @@ func hasMarkdownHeadingAncestor(n *html.Node) bool {
 	return false
 }
 
-// HardBreakSoftLines replaces each Markdown soft line break with <br/>.
-// A soft break is one newline inside a paragraph, which Markdown otherwise
-// draws as a space. Paragraph breaks, lists, tables, and code keep the
-// newlines that give them structure.
+// HardBreakSoftLines replaces each Markdown soft line break with a hard break:
+// two spaces and a newline. A soft break is one newline inside a paragraph,
+// which Markdown otherwise draws as a space. Keeping that newline, instead of
+// writing <br/>, leaves a blockquote's ">" and a reference link's label intact.
+// Paragraph breaks, lists, tables, and code keep the newlines that structure them.
 func HardBreakSoftLines(markdown string) string {
 	if strings.IndexByte(markdown, '\n') < 0 && strings.IndexByte(markdown, '\r') < 0 {
 		return markdown
@@ -169,7 +170,7 @@ func HardBreakSoftLines(markdown string) string {
 		}
 		last = cut
 		b.Write(source[prev:cut])
-		b.WriteString("<br/>")
+		b.WriteString("  \n")
 		prev = cut + 1
 	}
 	b.Write(source[prev:])

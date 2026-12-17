@@ -488,26 +488,26 @@ p.annotation: "foo\n\nbar"
 annotation: "cap\ntion"
 `)
 
-	assert.String(t, "foo<br/>bar", object(t, g, "a").Annotation.Label.Value)
-	assert.String(t, object(t, g, "a").Annotation.Label.Value, object(t, g, "b").Annotation.Label.Value)
+	assert.String(t, "foo  \nbar", object(t, g, "a").Annotation.Label.Value)
+	assert.String(t, "foo<br/>bar", object(t, g, "b").Annotation.Label.Value)
 	assert.String(t, `foo\nbar`, object(t, g, "c").Annotation.Label.Value)
 	if strings.Contains(object(t, g, "d").Annotation.Label.Value, "<br") {
 		t.Fatalf("block string newline was rewritten: %q", object(t, g, "d").Annotation.Label.Value)
 	}
-	assert.String(t, "one<br/>two<br/>three", object(t, g, "e").Annotation.Label.Value)
+	assert.String(t, "one  \ntwo  \nthree", object(t, g, "e").Annotation.Label.Value)
 	if strings.Contains(object(t, g, "f").Annotation.Label.Value, "<br") {
 		t.Fatalf("markdown hard break was rewritten: %q", object(t, g, "f").Annotation.Label.Value)
 	}
 	assert.String(t, "```\ncode\n```", object(t, g, "g").Annotation.Label.Value)
-	assert.String(t, "**foo**<br/>*bar*", object(t, g, "h").Annotation.Label.Value)
-	assert.String(t, "foo<br/>bar", g.Edges[0].Annotation.Label.Value)
-	assert.String(t, "foo<br/>bar", object(t, g, "k").Annotation.Label.Value)
-	assert.String(t, "foo<br/>bar", object(t, g, "m").Annotation.Label.Value)
+	assert.String(t, "**foo**  \n*bar*", object(t, g, "h").Annotation.Label.Value)
+	assert.String(t, "foo  \nbar", g.Edges[0].Annotation.Label.Value)
+	assert.String(t, "foo  \nbar", object(t, g, "k").Annotation.Label.Value)
+	assert.String(t, "foo  \nbar", object(t, g, "m").Annotation.Label.Value)
 	assert.String(t, `foo\nbar`, object(t, g, "n").Annotation.Label.Value)
 	if strings.Contains(object(t, g, "p").Annotation.Label.Value, "<br") {
 		t.Fatalf("paragraph break was rewritten: %q", object(t, g, "p").Annotation.Label.Value)
 	}
-	assert.String(t, "cap<br/>tion", g.Root.Annotation.Label.Value)
+	assert.String(t, "cap  \ntion", g.Root.Annotation.Label.Value)
 
 	ruler, err := textmeasure.NewRuler()
 	assert.Success(t, err)
