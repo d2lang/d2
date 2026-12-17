@@ -206,7 +206,7 @@ func (p *Placement) placeNames(container *d2graph.Object) {
 					continue
 				}
 				b := nameBox(o)
-				if hitsLoopStrip(b, geo.Segment{Start: e.Route[0], End: e.Route[1]}) && plan.slideLink(e, b, true) {
+				if hitsLoopStrip(b, geo.Segment{Start: e.Route[0], End: e.Route[1]}) && plan.slideLink(e, b, shiftLane) {
 					break
 				}
 			}

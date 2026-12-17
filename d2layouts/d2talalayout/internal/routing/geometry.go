@@ -3,54 +3,12 @@ package routing
 import (
 	"math"
 
+	"github.com/d2lang/d2/internal/geomath"
 	"github.com/d2lang/d2/lib/geo"
 )
 
 func segmentIntersectsBoxBounds(x1, y1, x2, y2, left, top, right, bottom float64) bool {
-	if math.Max(x1, x2) < left || right < math.Min(x1, x2) ||
-		math.Max(y1, y2) < top || bottom < math.Min(y1, y2) {
-		return false
-	}
-	if (left <= x1 && x1 <= right && top <= y1 && y1 <= bottom) ||
-		(left <= x2 && x2 <= right && top <= y2 && y2 <= bottom) {
-		return true
-	}
-	tEnter, tExit := 0.0, 1.0
-	dx := x2 - x1
-	if dx == 0 {
-		if !(left <= x1 && x1 <= right) {
-			return false
-		}
-	} else {
-		one := (left - x1) / dx
-		two := (right - x1) / dx
-		if one > two {
-			one, two = two, one
-		}
-		tEnter = math.Max(tEnter, one)
-		tExit = math.Min(tExit, two)
-		if tEnter > tExit {
-			return false
-		}
-	}
-	dy := y2 - y1
-	if dy == 0 {
-		if !(top <= y1 && y1 <= bottom) {
-			return false
-		}
-	} else {
-		one := (top - y1) / dy
-		two := (bottom - y1) / dy
-		if one > two {
-			one, two = two, one
-		}
-		tEnter = math.Max(tEnter, one)
-		tExit = math.Min(tExit, two)
-		if tEnter > tExit {
-			return false
-		}
-	}
-	return tEnter < tExit
+	return geomath.SegmentIntersectsBoxBounds(x1, y1, x2, y2, left, top, right, bottom)
 }
 
 func segmentIntersectsBox(first, second *geo.Point, box *geo.Box) bool {

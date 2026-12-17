@@ -84,7 +84,7 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 		}
 		// Once the tracks are final, a turn may use a narrower slot at
 		// the end of a face without changing any of the measured gaps.
-		if p.moveTips {
+		if p.moveTips && len(p.direct) > 1 {
 			plan := loopPlan{objects: gd.objects, edges: p.direct, final: true}
 			if plan.bounded() {
 				plan.separateTips(p.direct)

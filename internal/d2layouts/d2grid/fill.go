@@ -220,7 +220,7 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 	}
 	// Only inspect the final routes. If one has to be routed again,
 	// the previous panel coordinates are no longer comparable.
-	if stretch != nil && p.moveTips && len(changed.edges) == prior {
+	if stretch != nil && p.moveTips && len(p.direct) > 1 && len(changed.edges) == prior {
 		plan := loopPlan{frame: container, objects: gd.objects, edges: p.direct, final: true, inner: container.LayoutInnerBox()}
 		if plan.bounded() {
 			plan.freeStraight(p.direct)
