@@ -33,6 +33,13 @@ const (
 
 var errOVGResourceLimit = errors.New("TALA OVG resource limit exceeded")
 
+// IsResourceLimit reports whether err, or an error it wraps, is one of the
+// router's resource limits: the OVG size and work limits, or the route-search
+// and route-stage work budgets.
+func IsResourceLimit(err error) bool {
+	return errors.Is(err, errOVGResourceLimit) || errors.Is(err, errRouteSearchWorkLimit) || errors.Is(err, errRouteStageWorkLimit)
+}
+
 type ovgBuildLimits struct {
 	intersectionCandidates uint64
 	nodes                  uint64

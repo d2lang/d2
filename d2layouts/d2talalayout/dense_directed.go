@@ -3,7 +3,6 @@ package d2talalayout
 import (
 	"context"
 	"math"
-	"strings"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
@@ -212,8 +211,9 @@ func eligibleForDenseDirected(source *d2graph.Graph, g *layoutgraph.Graph, isFal
 		}
 		return hierarchy.DenseRouteSpline, true
 	}
-	// Failure safety net: preserve orthogonal routing for giant sparse directed
-	// graphs that exceed the global OVG budget, and use spline routing when dense.
+	// Failure safety net, once the regular layout has run out of the router's
+	// limits (the OVG's size or work, or the route-search or route-stage
+	// budget): keep orthogonal routes for sparse graphs, splines for dense ones.
 	if stats.preferSpline {
 		return hierarchy.DenseRouteSpline, true
 	}
@@ -254,15 +254,13 @@ func denseKeepsKeywords(source *d2graph.Graph, whole bool) bool {
 	return true
 }
 
-// isOVGOrRouteLimitError reports whether runLocalSeeds failed due to an OVG or
-// route-search resource limit (rather than caller cancellation, invalid input,
-// or canvas dimension limits).
+// isOVGOrRouteLimitError reports whether the seed run failed on one of the
+// router's resource limits (rather than caller cancellation, invalid input, or
+// canvas dimension limits). It matches the errors, not their text: a text
+// match looked for "route search work limit", which the router never wrote, so
+// route-search limits never reached the dense fallback.
 func isOVGOrRouteLimitError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "OVG resource limit") || strings.Contains(msg, "route search work limit")
+	return routing.IsResourceLimit(err)
 }
 
 func runDenseDirectedWithStyle(
