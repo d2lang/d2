@@ -47,7 +47,7 @@ bar -> f
 					// A shared gap below the bar also lets the outer cells
 					// connect directly. Touching bars still need a detour.
 					want := e.Src.ID == "a" || e.Dst.ID == "f" || (e.Src.ID == "lid" && gap != "0")
-					if got := BarRoute(ctx, e) != nil; got != want {
+					if got := FixedRoute(ctx, e) != nil; got != want {
 						t.Errorf("%s has direct route %t, want %t", e.AbsID(), got, want)
 					}
 				}

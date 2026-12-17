@@ -156,6 +156,8 @@ func indexTracks(cells []*d2graph.Object, horizontal bool, slots map[*d2graph.Ob
 	return tracks
 }
 
+const minimumBendOffset = 32
+
 // Prefer the perimeter. Inside a grid, take the less busy side so a bypass
 // avoids the labels of links coming in from the adjoining row or column.
 func (t axisTracks) bypass(line int, thickness, gap float64) float64 {
@@ -167,9 +169,8 @@ func (t axisTracks) bypass(line int, thickness, gap float64) float64 {
 		side = 1
 		line++
 	}
-	const bend = 32
 	g := &t.gutters[line]
-	offset := g.used + bend
+	offset := g.used + minimumBendOffset
 	g.used = offset + thickness + 2*label.PADDING
 	if line > 0 && line < len(t.extra) {
 		t.extra[line] = max(t.extra[line], g.used+label.PADDING-gap)
@@ -182,22 +183,26 @@ type clearanceKey struct{}
 // Keep a reference to the source slot. A later resize can change the
 // distance from a fitted shape to the edge of its row or column.
 type clearanceLane struct {
-	offset float64
-	slot   *slotBounds
+	offset  float64
+	slot    *slotBounds
+	outside bool
+}
+
+func markerDimensions(head d2target.Arrowhead, stroke float64) (float64, float64) {
+	width, height := head.Dimensions(stroke)
+	if head == d2target.DiamondArrowhead {
+		// Open diamonds are inset by almost another stroke.
+		width += stroke
+	}
+	return width, height
 }
 
 func wireDimensions(e *d2graph.Edge) (left, right, shaft float64) {
 	stroke := e.StrokeWidth()
-	marker := func(head d2target.Arrowhead) float64 {
-		width, _ := head.Dimensions(stroke)
-		if head == d2target.DiamondArrowhead {
-			// Open diamonds are inset by almost another stroke.
-			width += stroke
-		}
-		return width
-	}
 	src, dst := e.Arrowheads()
-	return marker(src), marker(dst), max(4, 2*stroke)
+	left, _ = markerDimensions(src, stroke)
+	right, _ = markerDimensions(dst, stroke)
+	return left, right, max(4, 2*stroke)
 }
 
 // Keep both markers and a visible shaft between the painted cell borders.
@@ -228,35 +233,56 @@ func minimumTurnGap(e *d2graph.Edge) float64 {
 	return math.Ceil(2 * (max(left+a/2, right+b/2) + shaft))
 }
 
-// A link around two touching cells uses the outside gutter. Its
-// terminal runs must clear the corners, and the two markers must fit
-// between the cell centers. Otherwise use a direct gap instead.
-func outsideMarkersFit(a, b *d2graph.Object, e *d2graph.Edge, horizontal bool) bool {
-	left, right, _ := wireDimensions(e)
-	if left == 0 && right == 0 {
-		return true
+// At a shared outer face, a lone wire can use a measured outside turn.
+// Leave the router in charge when other content can compete for this lane.
+func (gd *gridDiagram) canFixTurn(a, b *d2graph.Object, e *d2graph.Edge, horizontal bool) bool {
+	if gd.fitted || e.HasIcon() || e.Label.Value != "" {
+		return false
 	}
+	for _, tip := range []*d2graph.Attributes{e.SrcArrowhead, e.DstArrowhead} {
+		if tip != nil && (tip.Label.Value != "" || tip.Icon != nil) {
+			return false
+		}
+	}
+	for _, o := range gd.objects {
+		if o.IsContainer() || !plainCell(o) {
+			return false
+		}
+	}
+	if horizontal {
+		return a.TopLeft.Y == b.TopLeft.Y && a.Height == b.Height
+	}
+	return a.TopLeft.X == b.TopLeft.X && a.Width == b.Width
+}
+
+// A turn must fit each marker before the bend and both wings side by
+// side between the cell centers. A fixed turn can grow in either axis.
+// Otherwise only offer the router a turn that fits the default gutter.
+func outsideTurn(a, b *d2graph.Object, e *d2graph.Edge, horizontal, fixed bool) (offset, gap float64, ok bool) {
+	src, dst := e.Arrowheads()
+	stroke := e.StrokeWidth()
+	left, sh := markerDimensions(src, stroke)
+	right, dh := markerDimensions(dst, stroke)
 	lw, rw := e.EndpointStrokeWidths()
+	end := max(left+lw/2, right+rw/2)
 	radius := d2target.BaseConnection().BorderRadius
 	if e.Style.BorderRadius != nil {
 		radius, _ = strconv.ParseFloat(e.Style.BorderRadius.Value, 64)
 	}
-	if max(left+lw/2, right+rw/2)+radius > CONTAINER_PADDING {
-		return false
-	}
-	if left == 0 || right == 0 {
-		return true
-	}
-	src, dst := e.Arrowheads()
-	stroke := e.StrokeWidth()
-	_, sh := src.Dimensions(stroke)
-	_, dh := dst.Dimensions(stroke)
-	// The outside ports are at the centers of the two cells.
-	span := a.Height + b.Height
+	span := (a.Height + b.Height) / 2
 	if horizontal {
-		span = a.Width + b.Width
+		span = (a.Width + b.Width) / 2
 	}
-	return span/2 >= (sh+dh)/2+4
+	if !fixed {
+		fits := left == 0 && right == 0 || end+radius <= CONTAINER_PADDING &&
+			(left == 0 || right == 0 || span >= (sh+dh)/2+4)
+		return 0, 0, fits
+	}
+	gap = max(0, math.Ceil((max(stroke, sh)+max(stroke, dh))/2+4-span))
+	// The renderer caps the radius at half the middle segment. Keep a
+	// visible straight section between each marker and the bend.
+	radius = min(radius, (span+gap)/2)
+	return math.Ceil(max(minimumBendOffset, end+radius+max(4, stroke))), gap, true
 }
 
 // CrossLinks remembers which panels a connection joins before their
@@ -603,6 +629,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			y.gutters[max(y.slots[a].track, y.slots[b].track)].crossing++
 		}
 	}
+	isolated := len(edges) == 1 && len(links.links) == 0 && (ports == nil || len(ports.tabs) == 0)
 	lanes := make(map[*d2graph.Edge]clearanceLane)
 	captions := make(map[*d2graph.Object]float64)
 	for _, e := range edges {
@@ -640,14 +667,31 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			if e.Label.Value == "" {
 				extent = 0
 			}
-			if gap <= 0 && extent == 0 && group.count < 2 && outsideMarkersFit(a, b, e, horizontal) {
+			if gap <= 0 && extent == 0 && group.count < 2 {
 				u, v := across.slots[a], across.slots[b]
-				if gd.rows == 0 || gd.columns == 0 || u.track == v.track && u.last == v.last && (u.track == 0 || u.last+1 == len(across.extra)) {
-					// A later connection or a tab can open this gap by less
-					// than the space required for an arrowhead.
-					g := &along.gutters[along.slots[b].track]
-					g.touching = max(g.touching, minimumLinkGap(e, 0, false)-gap)
-					continue
+				outside := u.track == v.track && u.last == v.last && (u.track == 0 || u.last+1 == len(across.extra))
+				if outside || gd.rows == 0 || gd.columns == 0 {
+					i := along.slots[b].track
+					fixed := isolated && gap == 0 && outside && gd.canFixTurn(a, b, e, horizontal)
+					offset, space, fits := outsideTurn(a, b, e, horizontal, fixed)
+					if fixed {
+						// Keep both ports on the same side as the stroke changes.
+						// A switch to a straight arrow would move the cells apart
+						// by the full length of the markers in a single frame.
+						if u.track == 0 {
+							offset = -offset
+						}
+						lanes[e] = clearanceLane{offset: offset, outside: true}
+						along.extra[i] = max(along.extra[i], space)
+						continue
+					}
+					if fits {
+						// A later connection or a tab can open this gap by less
+						// than the space required for an arrowhead.
+						g := &along.gutters[i]
+						g.touching = max(g.touching, minimumLinkGap(e, 0, false)-gap)
+						continue
+					}
 				}
 			}
 			along.gutters[along.slots[b].track].facing(extent)
@@ -699,7 +743,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			continue
 		}
 		offset := across.bypass(across.slots[a].track, float64(thickness), float64(gutterSize))
-		lanes[e] = clearanceLane{offset, slots[e.Src]}
+		lanes[e] = clearanceLane{offset: offset, slot: slots[e.Src]}
 	}
 	// Route cross-panel links only after restoring both nested graphs.
 	// Reserve clearance now so spans and unrelated rows share the same
@@ -837,6 +881,15 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 // A zero offset is a straight connection with a widened caption gap. Signed
 // offsets place the bend and its caption on the same side of the cell.
 func routeWithClearance(e *d2graph.Edge, lane clearanceLane) {
+	path, pos := clearancePath(e, lane)
+	e.Route, e.IsCurve = path, false
+	if e.Label.Value != "" {
+		e.LabelPosition = new(pos.String())
+		e.LabelPercentage = nil
+	}
+}
+
+func clearancePath(e *d2graph.Edge, lane clearanceLane) ([]*geo.Point, label.Position) {
 	offset := lane.offset
 	a, b := e.Src.Center(), e.Dst.Center()
 	path := []*geo.Point{a, b}
@@ -871,9 +924,5 @@ func routeWithClearance(e *d2graph.Edge, lane clearanceLane) {
 		}
 	}
 	start, end := e.TraceToShape(path, 0, len(path)-1)
-	e.Route, e.IsCurve = path[start:end+1], false
-	if e.Label.Value != "" {
-		e.LabelPosition = new(pos.String())
-		e.LabelPercentage = nil
-	}
+	return path[start : end+1], pos
 }

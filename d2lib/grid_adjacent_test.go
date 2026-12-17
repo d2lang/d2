@@ -68,12 +68,12 @@ b: "" {width: 32; height: 32}
 `
 	for _, tc := range []struct {
 		name, link string
-		flush      bool
+		gap        int
 	}{
-		{"one marker", "a -> b: {style.stroke-width: 8; target-arrowhead.shape: circle}", true},
-		{"small pair", "a <-> b: {style.stroke-width: 2; source-arrowhead.shape: circle; target-arrowhead.shape: circle}", true},
-		{"wide pair", "a <-> b: {style.stroke-width: 8; source-arrowhead.shape: circle; target-arrowhead.shape: circle}", false},
-		{"long marker", "a <- b: {style.stroke-width: 12; source-arrowhead.shape: box}", false},
+		{"one marker", "a -> b: {style.stroke-width: 8; target-arrowhead.shape: circle}", 0},
+		{"small pair", "a <-> b: {style.stroke-width: 2; source-arrowhead.shape: circle; target-arrowhead.shape: circle}", 0},
+		{"wide pair", "a <-> b: {style.stroke-width: 8; source-arrowhead.shape: circle; target-arrowhead.shape: circle}", 20},
+		{"long marker", "a <- b: {style.stroke-width: 12; source-arrowhead.shape: box}", 11},
 	} {
 		for _, cols := range []int{1, 2} {
 			for _, nested := range []bool{false, true} {
@@ -91,8 +91,8 @@ b: "" {width: 32; height: 32}
 						gap = b.Pos.Y - a.Pos.Y - a.Height
 					}
 					e := d.Connections[0]
-					if (gap == 0) != tc.flush || (len(e.Route) > 2) != tc.flush {
-						t.Fatalf("gap %d, route %v", gap, e.Route)
+					if gap != tc.gap || len(e.Route) != 4 {
+						t.Fatalf("gap %d, want %d with an outside turn, got %d route points", gap, tc.gap, len(e.Route))
 					}
 					lo, hi := d.BoundingBox()
 					if nested {
@@ -125,6 +125,49 @@ b: "" {width: 32; height: 32}
 				})
 			}
 		}
+	}
+}
+
+// Changing the stroke must not move both ports to a different face
+// and open a full marker-length gap in a single frame.
+func TestGridOutsideTurnMotion(t *testing.T) {
+	for _, cols := range []int{1, 2} {
+		t.Run(fmt.Sprintf("columns=%d", cols), func(t *testing.T) {
+			d, _ := compileSizedGrid(t, fmt.Sprintf(`vars: {d2-config: {animate-interval: 1s; animate-duration: 127ms}}
+layout: grid {columns: %d; gap: 0}
+Orders <-> API: {
+  source-arrowhead.shape: circle
+  target-arrowhead.shape: circle
+  style.stroke-width: 2
+}
+steps: {traffic: {(Orders <-> API)[0].style.stroke-width: 12}}`, cols))
+			step := d.Steps[0]
+			if len(step.TweenFrames) < 2 {
+				t.Fatal("missing intermediate frames")
+			}
+			prev := 0
+			frames := append([]*d2target.Diagram{d}, step.TweenFrames...)
+			for i, f := range append(frames, step) {
+				a, b := shapeByID(t, f, "Orders"), shapeByID(t, f, "API")
+				gap := b.Pos.X - a.Pos.X - a.Width
+				if cols == 1 {
+					gap = b.Pos.Y - a.Pos.Y - a.Height
+				}
+				if gap < prev || gap-prev > 8 {
+					t.Fatalf("frame %d: gap jumped from %d to %d", i, prev, gap)
+				}
+				prev = gap
+				e := f.Connections[0]
+				p := e.Route
+				if len(p) != 4 || cols == 1 && p[1].X >= p[0].X || cols == 2 && p[1].Y >= p[0].Y {
+					t.Fatalf("frame %d: lost outside turn", i)
+				}
+				w, h := e.SrcArrow.Dimensions(e.StrokeWidth)
+				if geo.Route(p[1:3]).Length() < h+4 || geo.Route(p[:2]).Length() < w+1 {
+					t.Fatalf("frame %d: insufficient space for a %.2f × %.2f marker", i, w, h)
+				}
+			}
+		})
 	}
 }
 
