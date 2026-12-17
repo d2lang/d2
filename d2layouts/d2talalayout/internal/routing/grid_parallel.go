@@ -84,6 +84,9 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 			}
 		}
 	}
+	// The parallel pass appends temporary strips to keep its own sets
+	// apart. For final spacing, check against the current routes.
+	bodies, blocks := len(p.obstacles), len(p.blocks)
 	for _, k := range order {
 		if !p.check(len(sets[k])) {
 			return p.err
@@ -94,6 +97,8 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 	}
 	if hasBranches {
 		p.untangleGridTurns(g)
+		p.obstacles, p.blocks = p.obstacles[:bodies], p.blocks[:blocks]
+		p.separateGridTips(g)
 	}
 	return p.err
 }

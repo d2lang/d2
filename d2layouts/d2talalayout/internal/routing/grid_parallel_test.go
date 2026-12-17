@@ -191,3 +191,60 @@ func TestGridBranchReservations(t *testing.T) {
 		})
 	}
 }
+
+func TestGridBranchTips(t *testing.T) {
+	for _, mode := range []string{"target", "source", "fixed", "partial", "budget"} {
+		t.Run(mode, func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			cell := func(x, y float64) *layoutgraph.Node {
+				n := layoutgraph.NewNode(layoutgraph.EntityID(len(g.Nodes)+1), 80, 60)
+				n.TopLeft = geo.NewPoint(x, y)
+				n.GridCell = true
+				g.AddNewNodeToContainer(nil, n)
+				return n
+			}
+			hub, left, right := cell(100, 0), cell(100, 140), cell(240, 140)
+			line := g.Connect(left, hub)
+			line.Points = shortcutTestPoints(140, 140, 140, 60)
+			line.TargetArrowhead = layoutgraph.TriangleArrowhead
+			line.KeepExplicit = true
+			var turn *layoutgraph.Edge
+			if mode == "source" {
+				turn = g.Connect(hub, right)
+				turn.SourceArrowhead = layoutgraph.TriangleArrowhead
+				turn.Points = shortcutTestPoints(140, 60, 140, 100, 280, 100, 280, 140)
+			} else {
+				turn = g.Connect(right, hub)
+				turn.TargetArrowhead = layoutgraph.TriangleArrowhead
+				turn.Points = shortcutTestPoints(280, 140, 280, 100, 140, 100, 140, 60)
+			}
+			guard, err := newRouteWorkGuard(t.Context(), "tips", maxRouteStageWorkUnits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edges := g.Edges
+			switch mode {
+			case "fixed":
+				turn.KeepExplicit = true
+			case "partial":
+				edges = edges[1:]
+			case "budget":
+				guard.limit = 64
+			}
+			if err := separateGridLinks(g, edges, guard); err != nil {
+				t.Fatal(err)
+			}
+			tip, bend := fanEndpoint(turn, hub)
+			if mode == "source" || mode == "target" {
+				if tip.X < 154 || tip.X > 174 || tip.Y != 60 || tip.X != bend.X || bend.Y != 100 {
+					t.Errorf("expected an open lane beside the fixed port, got %v", turn.Points)
+				}
+			} else if tip.X != 140 || bend.X != 140 {
+				t.Errorf("unexpected move %v", turn.Points)
+			}
+			if line.Points[0].X != 140 || line.Points[1].X != 140 {
+				t.Errorf("fixed route moved: %v", line.Points)
+			}
+		})
+	}
+}

@@ -2,6 +2,7 @@ package d2lib
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
@@ -310,6 +311,10 @@ func checkTurnClearance(t *testing.T, d *d2target.Diagram, g *d2graph.Graph) {
 		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
 		box := geo.NewBox(geo.NewPoint(x, y), w, h)
 		for _, o := range g.Objects {
+			// A label belongs inside the frame enclosing both endpoints.
+			if o.IsContainer() && strings.HasPrefix(c.Src, o.AbsID()+".") && strings.HasPrefix(c.Dst, o.AbsID()+".") {
+				continue
+			}
 			if box.Overlaps(*o.Box) {
 				t.Errorf("%q covers %s", c.Label, o.ID)
 			}
@@ -648,5 +653,65 @@ layout: grid {
 	x := shapeByID(t, step.TweenFrames[len(step.TweenFrames)/2], "edge").Pos.X
 	if x <= a || x >= b {
 		t.Fatalf("cell jumped from %v to %v, midpoint %v", a, b, x)
+	}
+}
+
+func TestGridSharedServiceArrows(t *testing.T) {
+	const calls = `
+Client; Payments
+Payouts; Cache
+Catalog; Logs
+Logs -> Cache
+Payouts -> Cache: cache
+Payments -> Cache
+Catalog -> Cache
+Client -> Cache`
+	for _, tc := range []struct{ name, src, prefix string }{
+		{"count", "layout: grid {columns: 2; gap: 0}" + calls, ""},
+		{"map", `layout: grid {gap: 0; map: |
+Client Payments
+Payouts Cache
+Catalog Logs
+|}` + calls, ""},
+		{"nested", "app: {\nlayout: grid {columns: 2; gap: 0}" + calls + "\n}", "app."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkGridRoutes(t, g)
+			checkTurnClearance(t, d, g)
+			cell := func(id string) d2target.Shape { return shapeByID(t, d, tc.prefix+id) }
+			hub, peer, above, below := cell("Cache"), cell("Payouts"), cell("Payments"), cell("Logs")
+			if hub.Height != 80 || peer.Height != hub.Height || peer.Pos.Y != hub.Pos.Y ||
+				above.Height != 44 || below.Height != 44 || above.Pos.Y+above.Height != hub.Pos.Y || below.Pos.Y != hub.Pos.Y+hub.Height {
+				t.Errorf("row heights %d, %d (peer %d), %d", above.Height, hub.Height, peer.Height, below.Height)
+			}
+			if len(d.Connections) != 5 {
+				t.Fatal("expected five callers")
+			}
+			for i, c := range d.Connections {
+				p := c.Route[len(c.Route)-1]
+				for _, prev := range d.Connections[:i] {
+					q := prev.Route[len(prev.Route)-1]
+					if math.Hypot(p.X-q.X, p.Y-q.Y) < 14 {
+						t.Errorf("arrows at %v and %v are too close", p, q)
+					}
+				}
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, src string
+		height    int
+	}{
+		{"weighted", "layout: grid {columns: 2; heights: 1 1 1; gap: 0}" + calls, 44},
+		{"sized", "layout: grid {columns: 2; gap: 0}" + calls + "\nCache.height: 52", 52},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkGridRoutes(t, g)
+			if h := shapeByID(t, d, "Cache").Height; h != tc.height {
+				t.Errorf("height %d, want %d", h, tc.height)
+			}
+		})
 	}
 }
