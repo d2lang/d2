@@ -66,8 +66,19 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 		return nil, err
 	}
 	if len(p.direct) != 0 {
+		// Only the first route tells us which face a turn actually uses.
+		// Allow one more routing pass if crowded arrows need a larger track.
+		flexible := len(links.links) == 0 && len(shared) == 0 && portLayout(ctx) == nil && gd.canSpaceArrows(p.direct)
 		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
 			return nil, err
+		}
+		if flexible && gd.spaceArrows(p.direct) {
+			for _, e := range p.direct {
+				e.Route, e.LabelPosition, e.LabelPercentage = nil, nil, nil
+			}
+			if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
+				return nil, err
+			}
 		}
 		if err := checkExtent(gd.width, gd.height); err != nil {
 			return nil, err

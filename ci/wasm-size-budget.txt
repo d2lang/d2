@@ -192,5 +192,8 @@
 # take paired TinyGo d2.3 builds from 13,853,242 / 4,686,002 bytes on
 # 00dfe44 to 13,860,150 / 4,688,810 bytes. With CI Binaryen 133 the
 # same pair measures 13,852,673 / 4,683,558 and 13,859,582 / 4,687,446.
+# Separating grid arrowheads and growing crowded tracks takes paired
+# TinyGo d2.3 / Binaryen 133 builds with the same version string from
+# 13,854,797 / 4,687,189 bytes on 1fe6c84 to 13,858,604 / 4,689,644.
 raw 13865000
-brotli 4689000
+brotli 4692000

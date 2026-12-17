@@ -218,3 +218,78 @@ func swapGridBranch(e *layoutgraph.Edge, n *layoutgraph.Node, port, bend *geo.Po
 	}
 	return route
 }
+
+// A newly routed pair can claim a third connection's port. After all
+// lanes are assigned, move a crowded arrow only along its existing face.
+// Leave the remaining bends and the order of unrelated wires alone.
+func (p *panelPlan) separateGridTips(g *layoutgraph.Graph) {
+	for _, n := range g.Nodes {
+		if !n.GridCell || len(n.Edges) < 2 || !ordinaryRectangle(n) || g.NodeToTree[n] != nil {
+			continue
+		}
+		for _, e := range n.Edges {
+			if !p.check(1) {
+				return
+			}
+			if !e.HasArrowTo(n) || !gridBranch(n, e) {
+				continue
+			}
+			tip, bend := fanEndpoint(e, n)
+			side := fanFace(n, tip, bend)
+			if side == geo.NONE {
+				continue
+			}
+			_, height := e.MarkerSize(e.ArrowheadTo(n))
+			half := height / 2
+			lo, hi := fanFaceSpan(n, side)
+			lo += half
+			hi -= half
+			if hi <= lo {
+				continue
+			}
+			other, need := p.gridTipConflict(n, e, tip, half)
+			if other == nil {
+				continue
+			}
+			x := side.IsVertical()
+			at := channelCoordinate(other, x)
+			// Prefer the current side of the neighboring wire. Try the
+			// ends of the face if the adjacent lanes are both occupied.
+			delta := need + 2
+			if channelCoordinate(tip, x) < at {
+				delta = -delta
+			}
+			for _, slot := range [...]float64{at + delta, at - delta, lo, hi} {
+				port := atCorridorCoordinate(tip, x, max(lo, min(hi, slot)))
+				if hit, _ := p.gridTipConflict(n, e, port, half); hit != nil {
+					continue
+				}
+				path := swapGridBranch(e, n, port, nil, side, swapPort)
+				if path != nil && p.clearBranch(g, e, nil, path) && p.remaining > 0 {
+					e.Points = path
+					break
+				}
+			}
+		}
+	}
+}
+
+// Leave a pixel between marker wings and at least one pixel for a
+// neighboring shaft. Fixed paths are obstacles even when we cannot move them.
+func (p *panelPlan) gridTipConflict(n *layoutgraph.Node, e *layoutgraph.Edge, at *geo.Point, half float64) (*geo.Point, float64) {
+	if !p.check(len(n.Edges)) {
+		return nil, 0
+	}
+	for _, other := range n.Edges {
+		if other == e || other.IsInvisible || len(other.Points) < 2 {
+			continue
+		}
+		tip, _ := fanEndpoint(other, n)
+		_, h := other.MarkerSize(other.ArrowheadTo(n))
+		need := half + max(1, h/2) + 1
+		if math.Abs(tip.X-at.X)+math.Abs(tip.Y-at.Y) < need {
+			return tip, need
+		}
+	}
+	return nil, 0
+}

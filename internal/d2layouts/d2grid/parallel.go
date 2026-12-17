@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
 
@@ -234,4 +236,123 @@ func (group parallelLinks) spaceBypass(a, b *d2graph.Object, along, across axisT
 		}
 		across.makeRoom(lane, gap, float64(n+1)*pitch)
 	}
+}
+
+// A second pass is only useful for small, flexible grids. Fixed labels,
+// nested diagrams, loops and authored tracks keep their original slots.
+func (gd *gridDiagram) canSpaceArrows(edges []*d2graph.Edge) bool {
+	if len(edges) < 3 || len(edges) > 256 || len(gd.objects) > 256 || gd.fitted ||
+		len(gd.widths) > 0 || len(gd.heights) > 0 || gd.rows == 0 || gd.columns == 0 {
+		return false
+	}
+	for _, e := range edges {
+		if e.Src == e.Dst || e.SrcEdge != nil || e.DstEdge != nil || e.SrcArrowhead != nil || e.DstArrowhead != nil ||
+			e.HasIcon() || len(e.Route) > 0 || e.LabelPosition != nil || e.LabelPercentage != nil || e.IsCurve || e.Style.StrokeWidth != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// Count every wire sharing a face, but request space only when two
+// arrowheads overlap. A cap bounds both the work and the extra space
+// taken by a single busy service.
+func (gd *gridDiagram) spaceArrows(edges []*d2graph.Edge) bool {
+	const maxLanes = 8
+	type face struct {
+		cell *d2graph.Object
+		side geo.Orientation
+	}
+	type lanes struct {
+		tips          [maxLanes]float64
+		count, arrows int
+		crowded       bool
+	}
+	_, height := d2target.DefaultArrowhead.Dimensions(edges[0].StrokeWidth())
+	arrivals := make(map[face]*lanes)
+	crowded := false
+	add := func(o *d2graph.Object, tip, bend *geo.Point, arrow bool) {
+		side := bend.GetOrientation(tip)
+		if side == geo.NONE || side.IsDiagonal() {
+			return
+		}
+		key := face{o, side}
+		group := arrivals[key]
+		if group == nil {
+			group = &lanes{}
+			arrivals[key] = group
+		}
+		group.count++
+		if !arrow || group.arrows == maxLanes || group.crowded {
+			return
+		}
+		pos := tip.X
+		if side.IsHorizontal() {
+			pos = tip.Y
+		}
+		for _, prev := range group.tips[:group.arrows] {
+			if math.Abs(prev-pos) < height {
+				group.crowded, crowded = true, true
+				return
+			}
+		}
+		group.tips[group.arrows] = pos
+		group.arrows++
+	}
+	for _, e := range edges {
+		last := len(e.Route) - 1
+		if last < 1 || e.IsCurve {
+			continue
+		}
+		add(e.Src, e.Route[0], e.Route[1], e.SrcArrow)
+		add(e.Dst, e.Route[last], e.Route[last-1], e.DstArrow)
+	}
+	if !crowded {
+		return false
+	}
+
+	// Record growth on the first track of each affected span. Prefix
+	// sums keep all other spans aligned, including across empty cells.
+	rows, cols := gd.occupiedDimensions()
+	if gd.mapped != nil {
+		rows, cols = gd.rows, gd.columns
+	}
+	x, y := make([]float64, cols+1), make([]float64, rows+1)
+	for i, o := range gd.objects {
+		if !plainCell(o) || o.IsContainer() || o.WidthAttr != nil || o.HeightAttr != nil {
+			return false
+		}
+		a := gd.area(i)
+		for _, side := range [...]geo.Orientation{geo.Top, geo.Bottom, geo.Left, geo.Right} {
+			group := arrivals[face{o, side}]
+			if group == nil || !group.crowded || group.count < 3 {
+				continue
+			}
+			need := float64(min(group.count, maxLanes)) * (height + 4)
+			if side.IsVertical() {
+				x[a.Column+1] = max(x[a.Column+1], need-o.Width)
+			} else {
+				y[a.Row+1] = max(y[a.Row+1], need-o.Height)
+			}
+		}
+	}
+	for _, d := range [][]float64{x, y} {
+		for i := 1; i < len(d); i++ {
+			d[i] += d[i-1]
+		}
+	}
+	dx, dy := x[cols], y[rows]
+	if dx == 0 && dy == 0 || gd.width+dx > maxGridExtent || gd.height+dy > maxGridExtent {
+		return false
+	}
+	for i, o := range gd.objects {
+		a := gd.area(i)
+		o.TopLeft.X += x[a.Column]
+		o.TopLeft.Y += y[a.Row]
+		o.Width += x[a.Column+a.Columns] - x[a.Column]
+		o.Height += y[a.Row+a.Rows] - y[a.Row]
+	}
+	gd.width += dx
+	gd.height += dy
+	return true
 }
