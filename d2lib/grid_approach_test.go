@@ -368,3 +368,114 @@ func TestGridNestedParallelCalls(t *testing.T) {
 }`)
 	checkGridCaptionWires(t, d)
 }
+
+// The one-way request has the longer text. Its arrow must still point
+// to Writer if the two paths change places.
+func TestGridExchangeOppositeCalls(t *testing.T) {
+	d, _ := compileSizedGrid(t, `layout: grid {
+  gap: 0
+  map: |
+    Writer  Writer
+    API     API
+    Store   Reader
+  |
+}
+Writer <- Reader: rotate credentials
+Reader <-> Writer: load`)
+	checkGridCaptionWires(t, d)
+	checkGridArrowSpacing(t, d, "Writer", 2)
+	checkGridArrowSpacing(t, d, "Reader", 1)
+	a, b := d.Connections[0], d.Connections[1]
+	if a.Label != "rotate credentials" || a.Src != "Writer" || a.SrcArrow == d2target.NoArrowhead || a.DstArrow != d2target.NoArrowhead {
+		t.Fatal("the request must point to Writer")
+	}
+	if b.Label != "load" || b.Src != "Reader" || b.SrcArrow == d2target.NoArrowhead || b.DstArrow == d2target.NoArrowhead {
+		t.Fatal("load must keep both arrows")
+	}
+	for _, call := range []d2target.Connection{a, b} {
+		if len(call.Route) != 4 || call.Route[0].X >= call.Route[1].X || call.Route[2].X <= call.Route[3].X {
+			t.Fatalf("unexpected path for %q: %v", call.Label, geo.Points(call.Route))
+		}
+	}
+	if a.Route[1].X <= b.Route[1].X || a.Route[0].Y >= a.Route[3].Y || b.Route[0].Y <= b.Route[3].Y {
+		t.Error("the long label needs the outside path, with both routes starting on their original cells")
+	}
+}
+
+func TestGridExchangeUnlabeledCall(t *testing.T) {
+	d, _ := compileSizedGrid(t, `Plane: {
+  layout: grid {
+    gap: 10
+    padding: 0
+    map: |
+      App   SW  SW  API
+      User  SW  SW  Archive
+      User  SW  SW  Logs
+    |
+  }
+  App.shape: square
+  SW.shape: circle
+  App <-> API: prefetch
+  App <-> API
+  API -> App: sync
+}`)
+	checkGridCaptionWires(t, d)
+	checkGridArrowSpacing(t, d, "Plane.App", 3)
+	checkGridArrowSpacing(t, d, "Plane.API", 2)
+	checkGridInlineCall(t, d.Connections[0], 0)
+}
+
+func TestGridExchangeBentAndStraightCalls(t *testing.T) {
+	d, _ := compileSizedGrid(t, `Zone: {
+  layout: grid {
+    gap: 4
+    padding: 6
+    map: |
+      Store   Reader
+      API     API
+      Writer  Writer
+    |
+  }
+  API.shape: circle
+  Writer.shape: cylinder
+  Writer <-> Reader: write events
+  Reader <-> Writer: load
+  Writer -> Store
+  API <-> Reader
+}`)
+	checkGridCaptionWires(t, d)
+	checkGridArrowSpacing(t, d, "Zone.Reader", 3)
+	if len(d.Connections[0].Route) != 4 || len(d.Connections[1].Route) != 2 {
+		t.Error("only the longer caption needs the outer path")
+	}
+}
+
+// No single swap clears all three calls. The two-way messages still
+// need both arrows, even when one of them takes the one-way route.
+func TestGridExchangeThreeCalls(t *testing.T) {
+	d, _ := compileSizedGrid(t, `layout: grid {
+  gap: 1
+  map: |
+    Cart     Store
+    Search   Search
+    Catalog  Catalog
+  |
+}
+Catalog.shape: square
+Catalog.width: fit
+Cart.shape: circle
+Search.shape: square
+Store.shape: cylinder
+Cart <-> Catalog: remove item {style.font-size: 16}
+Cart <-> Catalog: released {style.font-size: 12}
+Cart -> Catalog: reserve stock`)
+	checkGridCaptionWires(t, d)
+	checkGridArrowSpacing(t, d, "Cart", 2)
+	checkGridArrowSpacing(t, d, "Catalog", 3)
+	for i, text := range []string{"remove item", "released", "reserve stock"} {
+		c := d.Connections[i]
+		if c.Label != text || c.Src != "Cart" || c.Dst != "Catalog" || (c.SrcArrow != d2target.NoArrowhead) != (i < 2) || c.DstArrow == d2target.NoArrowhead {
+			t.Errorf("changed message or direction for %q", text)
+		}
+	}
+}

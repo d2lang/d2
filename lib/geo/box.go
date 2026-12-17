@@ -34,19 +34,10 @@ func (b *Box) Intersects(s Segment, buffer float64) bool {
 	br := NewPoint(tr.X, tr.Y+b.Height+buffer*2)
 	bl := NewPoint(tl.X, br.Y)
 
-	if p := IntersectionPoint(s.Start, s.End, tl, tr); p != nil {
-		return true
-	}
-	if p := IntersectionPoint(s.Start, s.End, tr, br); p != nil {
-		return true
-	}
-	if p := IntersectionPoint(s.Start, s.End, br, bl); p != nil {
-		return true
-	}
-	if p := IntersectionPoint(s.Start, s.End, bl, tl); p != nil {
-		return true
-	}
-	return false
+	return s.Intersects(Segment{Start: tl, End: tr}) ||
+		s.Intersects(Segment{Start: tr, End: br}) ||
+		s.Intersects(Segment{Start: br, End: bl}) ||
+		s.Intersects(Segment{Start: bl, End: tl})
 }
 
 func (b *Box) Intersections(s Segment) []*Point {

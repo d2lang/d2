@@ -174,7 +174,7 @@ func (p *loopPlan) spreadPair(e, o *d2graph.Edge, half float64) bool {
 				trial.captions = trial.captions[:fixed]
 				old, other := e.Route, o.Route
 				e.Route, o.Route = x, y
-				if trial.fitsLine(e, half) && trial.fitsLine(o, half) && p.placeParallelLabels(&trial, e, o, third) {
+				if trial.fitsLine(e, half) && trial.fitsLine(o, half) && p.placeParallelLabels(&trial, e, o, third, nil) {
 					p.captions = nil
 					return true
 				}
@@ -197,8 +197,11 @@ func (p *loopPlan) fitsLine(e *d2graph.Edge, half float64) bool {
 }
 
 // Keep the new positions provisional until every caption fits.
-func (p *loopPlan) placeParallelLabels(trial *loopPlan, e, o, third *d2graph.Edge) bool {
-	occupied := captionObstacles(p.objects, p.edges, p.frame, 0)
+func (p *loopPlan) placeParallelLabels(trial *loopPlan, e, o, third *d2graph.Edge, occupied []geo.Box) bool {
+	exchange := occupied != nil
+	if !exchange {
+		occupied = captionObstacles(p.objects, p.edges, p.frame, 0)
+	}
 	base := len(trial.captions)
 	for _, edge := range [...]*d2graph.Edge{e, o, third} {
 		if edge == nil || edge.Label.Value == "" {
@@ -208,14 +211,19 @@ func (p *loopPlan) placeParallelLabels(trial *loopPlan, e, o, third *d2graph.Edg
 		if edge.LabelPosition == nil || !m.movable() {
 			return false
 		}
-		// The third path may have a bend. Keep it visible.
+		// Keep each turn visible when placing the text.
 		for _, turn := range edge.Route[1 : len(edge.Route)-1] {
 			occupied = append(occupied, loopStrip(turn, turn, 3))
 		}
 		p.searches++
-		box := m.place(p.inner, occupied, trial.captions, p.edges)
-		if box.TopLeft == nil {
-			box = m.placeBeside(p.inner, occupied, trial.captions, p.edges, p.objects)
+		var box geo.Box
+		if exchange {
+			box = m.findSpot(p.inner, occupied, trial.captions, p.edges, p.objects, trial)
+		} else {
+			box = m.place(p.inner, occupied, trial.captions, p.edges)
+			if box.TopLeft == nil {
+				box = m.placeBeside(p.inner, occupied, trial.captions, p.edges, p.objects)
+			}
 		}
 		if box.TopLeft == nil || m.coversWire(box, p.edges) {
 			return false

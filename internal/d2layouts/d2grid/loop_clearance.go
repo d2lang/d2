@@ -161,6 +161,14 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 		}
 	}
 	p.alignCalls(&plan, half)
+	// An outer route can have room for text that no longer fits on
+	// the inner one. Prefer staggering labels on the original paths
+	// before exchanging any calls.
+	if p.hiddenWire {
+		plan.inner = plan.visibleBounds()
+		plan.captions = nil
+		plan.exchangeCalls(half)
+	}
 }
 
 func (p *loopPlan) crowdedTip(e *d2graph.Edge, half float64) *geo.Point {

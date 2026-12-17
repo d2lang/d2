@@ -366,3 +366,96 @@ func BenchmarkGridParallelTrials(b *testing.B) {
 		}
 	}
 }
+
+// A reversed route can put an arrow on the short end, or leave too
+// little room for the second label. The router can still hold references
+// to both slices even after a failed trial.
+func TestGridExchangeRollback(t *testing.T) {
+	for _, short := range []bool{false, true} {
+		p := oppositeCalls(500)
+		e, o := p.edges[0], p.edges[1]
+		e.Route = geo.Route{{X: 70, Y: 24}, {X: 240, Y: 24}}
+		o.Route = geo.Route{{X: 240, Y: 92}, {X: 70, Y: 92}}
+		if short {
+			o.LabelDimensions.Width = 55
+			o.Route = geo.Route{{X: 240, Y: 92}, {X: 236, Y: 92}, {X: 236, Y: 70}, {X: 70, Y: 70}}
+		}
+		paths := [2]string{geo.Points(e.Route).ToString(), geo.Points(o.Route).ToString()}
+		labels := [2]*string{e.LabelPosition, o.LabelPosition}
+		search := callExchange{loopPlan: p}
+		if search.exchange(e, o, nil, 6) {
+			t.Fatalf("accepted an unsafe exchange (short=%t)", short)
+		}
+		if (search.searches == 0) != short {
+			t.Fatalf("unexpected label searches %d (short=%t)", search.searches, short)
+		}
+		for i, edge := range p.edges {
+			if geo.Points(edge.Route).ToString() != paths[i] || edge.LabelPosition != labels[i] || edge.LabelPercentage != nil {
+				t.Errorf("failed exchange changed edge %d", i)
+			}
+		}
+	}
+}
+
+func TestGridExchangeBounds(t *testing.T) {
+	p := oppositeCalls(70)
+	// The first cell fits its content inside a wider track.
+	p.inner = geo.NewBox(geo.NewPoint(-80, 0), 390, 120)
+	b := p.visibleBounds()
+	if b.TopLeft.X != 0 || b.Width != 310 || b.TopLeft.Y != 0 || b.Height != 120 {
+		t.Fatalf("unused track space enlarged root bounds to %v", b)
+	}
+	// An existing outside path, including its label, is usable.
+	e := p.edges[0]
+	e.Route = geo.Route{{X: 35, Y: 0}, {X: 35, Y: -30}, {X: 275, Y: -30}, {X: 275, Y: 0}}
+	b = p.visibleBounds()
+	if b.TopLeft.Y >= -30 || b.TopLeft.Y+b.Height != 120 || b.TopLeft.X != 0 || b.Width != 310 {
+		t.Fatalf("missing outside label in %v", b)
+	}
+}
+
+// The next set of trials must not overwrite the positions from an
+// earlier successful exchange on the same panel.
+func TestGridExchangeKeepsAcceptedCaptions(t *testing.T) {
+	p, q := oppositeCalls(70), oppositeCalls(500)
+	for _, o := range q.objects {
+		o.TopLeft.Y += 160
+	}
+	p.objects = append(p.objects, q.objects...)
+	p.edges = append(p.edges, q.edges...)
+	p.inner.Height += 160
+	for i, e := range p.edges {
+		for _, pt := range e.Route {
+			pt.Y = float64(24 + 68*(i%2) + 160*(i/2))
+		}
+	}
+	x := callExchange{loopPlan: p}
+	a, b := p.edges[0], p.edges[1]
+	if !x.exchange(a, b, nil, 6) {
+		t.Fatal("missed an available exchange")
+	}
+	if a.LabelPercentage == nil || b.LabelPercentage == nil {
+		t.Fatal("missing accepted positions")
+	}
+	side, at := *a.LabelPosition, *a.LabelPercentage
+	reply, rt := *b.LabelPosition, *b.LabelPercentage
+	if x.exchange(q.edges[0], q.edges[1], nil, 6) {
+		t.Fatal("accepted an oversized label")
+	}
+	if *a.LabelPosition != side || *a.LabelPercentage != at || *b.LabelPosition != reply || *b.LabelPercentage != rt {
+		t.Fatal("overwrote an accepted position")
+	}
+}
+
+// The first label cannot fit even before placing its partner. Reversing
+// the label order only adds obstacles to that same path.
+func TestGridExchangeImpossibleFirstLabel(t *testing.T) {
+	p := oppositeCalls(500)
+	e, o := p.edges[0], p.edges[1]
+	e.Route = geo.Route{{X: 70, Y: 24}, {X: 240, Y: 24}}
+	o.Route = geo.Route{{X: 240, Y: 92}, {X: 70, Y: 92}}
+	search := callExchange{loopPlan: p}
+	if search.exchange(o, e, nil, 6) || search.searches != 1 {
+		t.Fatalf("wanted one failed caption search, got %d", search.searches)
+	}
+}
