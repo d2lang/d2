@@ -166,7 +166,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # from 49,992,480 on 00dfe44 to 50,013,584 bytes.
 # Reusing measured routes and checking final captions in nested grids
 # takes paired macOS/amd64 builds from 50,017,696 bytes on 6c84f4e to 50,050,944.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50060000}
+# Space automatic grid captions and retain short approaches during reflow.
+# Paired macOS/amd64 builds go from 50,059,136 on 5e8503c to 50,071,488 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50080000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -257,7 +259,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50060000}
 # and 20,744,145 here. The binary still fits its existing limit.
 # The same nested-grid builds compress to 20,747,536 and 20,761,454
 # bytes with libdeflate-gzip 1.26.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20766000}
+# The same two builds compress to 20,762,838 and 20,770,238 bytes
+# with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20775000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

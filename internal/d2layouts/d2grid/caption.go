@@ -54,7 +54,7 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 	for _, o := range p.gd.objects {
 		occupied = append(occupied, *o.Box)
 	}
-	if container.HasLabel() && container.LabelPosition != nil {
+	if container != nil && container.HasLabel() && container.LabelPosition != nil {
 		if pt := container.GetLabelTopLeft(); pt != nil {
 			occupied = append(occupied, geo.Box{TopLeft: pt, Width: float64(container.LabelDimensions.Width), Height: float64(container.LabelDimensions.Height)})
 		}
@@ -78,7 +78,15 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 		}
 	}
 
-	inner := container.LayoutInnerBox()
+	var inner *geo.Box
+	if container != nil {
+		inner = container.LayoutInnerBox()
+	} else {
+		// Before the parent is measured, try to uncover the wire without
+		// growing the footprint of the grid or any of its outside lanes.
+		l, t, r, b := p.gd.routeExtent(p.direct)
+		inner = geo.NewBox(geo.NewPoint(l, t), r-l, b-t)
+	}
 	// First try to uncover a wire without disturbing the rest of the panel.
 	// Keep an explicit position or an attached icon with its owner.
 	for i := range labels {

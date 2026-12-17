@@ -87,6 +87,12 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 			plan := loopPlan{objects: gd.objects, edges: p.direct, final: true}
 			if plan.bounded() {
 				plan.separateTips(p.direct)
+				// Try the existing lanes before asking for extra space.
+				if gd.frame == nil {
+					// Nested panels check their captions after stretching.
+					p.checkCaptions(nil)
+				}
+				p.spaceCaptions()
 			}
 		}
 		if err := checkExtent(gd.width, gd.height); err != nil {
