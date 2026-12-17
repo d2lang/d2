@@ -79,3 +79,17 @@ func TestInterpolateFixedAxis(t *testing.T) {
 		t.Errorf("horizontal segment moved to y=%.17g", p.Y)
 	}
 }
+
+func TestLargeDrawingCoordinates(t *testing.T) {
+	for _, sign := range []float64{-1, 1} {
+		a := Point{sign * 987654321.1239, sign * 16777217.5}
+		a.TruncateDecimals()
+		a.TruncateFloat32()
+		if a.X != sign*987654321.123 || a.Y != sign*16777217.5 {
+			t.Errorf("lost precision at %v", a)
+		}
+		if n := RoundToPixel(a.Y); n != sign*16777218 {
+			t.Errorf("rounded %v to %v", a.Y, n)
+		}
+	}
+}
