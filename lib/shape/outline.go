@@ -76,7 +76,11 @@ func (t *borderTracer) point(isLowerCase bool, x, y float64) geo.Point {
 // lineTo intersects the segment from the current point to end.
 func (t *borderTracer) lineTo(end geo.Point) {
 	start := t.current
-	if x, y, ok := geomath.SegmentIntersection(start.X, start.Y, end.X, end.Y, t.seg0.X, t.seg0.Y, t.seg1.X, t.seg1.Y); ok {
+	// The intended ray goes through ref. Extending it in floating point
+	// can miss both lines at a shared vertex, leaving only the far side.
+	if t.ref == start || t.ref == end {
+		t.consider(t.ref.X, t.ref.Y)
+	} else if x, y, ok := geomath.SegmentIntersection(start.X, start.Y, end.X, end.Y, t.seg0.X, t.seg0.Y, t.seg1.X, t.seg1.Y); ok {
 		t.consider(x, y)
 	}
 	t.current = end
