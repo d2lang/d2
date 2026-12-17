@@ -239,8 +239,8 @@
 # Center grid captions on their own calls when parallel lines are ambiguous.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,956,451 / 4,728,748 on cf1eb3a and 13,963,070 / 4,733,122 here.
-# Exchange routes between parallel grid calls to keep labels off other lines.
+# Exchange parallel grid calls and ignore false crossings on shared bends.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
-# measure 13,963,070 / 4,733,122 on 10a8525 and 13,969,473 / 4,733,284 here.
+# measure 13,963,070 / 4,733,122 on 10a8525 and 13,969,507 / 4,734,148 here.
 raw 13972000
 brotli 4736000

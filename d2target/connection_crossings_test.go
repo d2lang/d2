@@ -185,3 +185,42 @@ func TestCrossingAtMarkerBoundary(t *testing.T) {
 		}
 	}
 }
+
+// A pair of routes can leave the same grid port and share a rounded
+// bend. Only one has a source arrowhead, so the visible shafts start
+// at different points on the same slightly sloped line.
+func TestSharedGridBend(t *testing.T) {
+	a := *BaseConnection()
+	a.Src, a.Dst, a.Stroke, a.StrokeWidth = "CDN", "App", "#123456", 1.5
+	a.DstArrow = TriangleArrowhead
+	a.Route = []*geo.Point{{X: 269, Y: 130}, {X: 129, Y: 129.5}, {X: 129, Y: 673}, {X: 249, Y: 673}}
+	b := a
+	b.SrcArrow = TriangleArrowhead
+	b.Route = []*geo.Point{a.Route[0], a.Route[1], {X: 129, Y: 594.5}, {X: 169, Y: 595}}
+	shapes := map[string]Shape{"CDN": {StrokeWidth: 1.5}, "App": {StrokeWidth: 1.5}}
+	for _, edges := range [][]Connection{{a, b}, {b, a}} {
+		for i, gaps := range ConnectionCrossings(edges, shapes, false, nil) {
+			if len(gaps) != 0 {
+				t.Fatalf("spurious crossing on edge %d at shared bend: %v", i, gaps)
+			}
+		}
+	}
+}
+
+// The length of the strokes must not change the angular tolerance.
+// A shallow crossing still cuts the line in both drawing directions.
+func TestShallowCrossing(t *testing.T) {
+	for _, scale := range []float64{.01, 1, 1e6} {
+		a := []geo.Point{{X: -scale}, {X: scale}}
+		for _, sign := range []float64{-1, 1} {
+			for _, slope := range []float64{1e-14, 1e-7} {
+				x := sign * scale
+				b := []geo.Point{{X: -x, Y: -x * slope}, {X: x, Y: x * slope}}
+				p := properCrossing(a, 0, b, 0)
+				if (p != nil) != (slope == 1e-7) {
+					t.Fatalf("scale %v, direction %v, slope %v: crossing %v", scale, sign, slope, p)
+				}
+			}
+		}
+	}
+}

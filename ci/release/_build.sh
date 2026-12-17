@@ -302,8 +302,8 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50254000}
 # The matching archives grow from 20,836,096 to 20,844,448 bytes
 # with libdeflate-gzip 1.26.
 # Exchanging routes takes the matching archives from 20,844,448 to
-# 20,852,281 bytes with libdeflate-gzip 1.26.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20858000}
+# 20,851,817 bytes with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20857000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
