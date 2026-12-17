@@ -685,18 +685,7 @@ Catalog Logs
 				above.Height != 44 || below.Height != 44 || above.Pos.Y+above.Height != hub.Pos.Y || below.Pos.Y != hub.Pos.Y+hub.Height {
 				t.Errorf("row heights %d, %d (peer %d), %d", above.Height, hub.Height, peer.Height, below.Height)
 			}
-			if len(d.Connections) != 5 {
-				t.Fatal("expected five callers")
-			}
-			for i, c := range d.Connections {
-				p := c.Route[len(c.Route)-1]
-				for _, prev := range d.Connections[:i] {
-					q := prev.Route[len(prev.Route)-1]
-					if math.Hypot(p.X-q.X, p.Y-q.Y) < 14 {
-						t.Errorf("arrows at %v and %v are too close", p, q)
-					}
-				}
-			}
+			checkGridArrowSpacing(t, d, tc.prefix+"Cache", 5)
 		})
 	}
 	for _, tc := range []struct {
@@ -713,5 +702,125 @@ Catalog Logs
 				t.Errorf("height %d, want %d", h, tc.height)
 			}
 		})
+	}
+}
+
+func TestGridOccupiedPorts(t *testing.T) {
+	for _, tc := range []struct {
+		name, cell string
+		arrows     int
+		src        string
+	}{
+		{"diagonals", "Bus", 4, `layout: grid {columns: 2; gap: 0}
+Invoices; Cart
+Auth; Bus
+DB; Billing
+Cart -> Bus
+Invoices -> Bus
+DB -> Bus
+Auth <-> Bus`},
+		{"pair beside two callers", "Logs", 5, `layout: grid {columns: 3; gap: 0}
+Client; Billing; Logs
+Pricing; Invoices; Auth
+Client -> Logs: log
+Logs -> Billing
+Auth -> Logs
+Logs -> Pricing
+Invoices -> Logs
+Logs <-> Client
+Billing -> Logs`},
+		{"loops in another cell", "Tax", 2, `layout: grid {columns: 3; gap: 0}
+Orders; Bus; Shipping
+API; Logs; Store
+Cart; Tax; Client
+Logs -> Logs: renew
+Logs -> Logs: retry
+Tax <-> Store: save
+Store <-> Tax
+API -> Store`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkGridRoutes(t, g)
+			checkTurnClearance(t, d, g)
+			checkGridArrowSpacing(t, d, tc.cell, tc.arrows)
+			if tc.cell == "Bus" {
+				for _, c := range d.Connections {
+					if (c.Src == "Invoices" || c.Src == "DB") && len(c.Route) != 2 {
+						t.Errorf("expected a straight approach, got %v", c.Route)
+					}
+				}
+			}
+		})
+	}
+}
+
+func checkGridArrowSpacing(t *testing.T, d *d2target.Diagram, id string, want int) {
+	t.Helper()
+	var tips []*geo.Point
+	for _, c := range d.Connections {
+		if c.Src == id && c.SrcArrow != d2target.NoArrowhead {
+			tips = append(tips, c.Route[0])
+		}
+		if c.Dst == id && c.DstArrow != d2target.NoArrowhead {
+			tips = append(tips, c.Route[len(c.Route)-1])
+		}
+	}
+	if len(tips) != want {
+		t.Fatalf("got %d arrows at %s, want %d", len(tips), id, want)
+	}
+	for i, p := range tips {
+		for _, q := range tips[:i] {
+			if math.Hypot(p.X-q.X, p.Y-q.Y) < 14 {
+				t.Errorf("arrows at %v and %v are too close on %s", p, q, id)
+			}
+		}
+	}
+}
+
+// A third call may need a separate side for its caption, even when
+// the provisional ports of a pair would be clear.
+func TestGridThreeCallsBetweenSpans(t *testing.T) {
+	d, g := compileSizedGrid(t, `layout: grid {gap: 0; map: |
+a e e e
+a d g i
+a c f h
+a b b b
+|}
+a: Reports
+b: API
+c: Queue
+d: API
+e: Queue
+f: Store
+g: Logs
+h: Inbox
+i: Queue
+d -> i: poll for changes
+i -> d: record account activity
+i <- g: poll for changes
+i <- d
+e <-> b: poll for changes
+b -> e: return results
+f <- d: sync
+d -> f: acknowledge payment
+d -> h: payment status
+h -> d: request new access token`)
+	checkGridRoutes(t, g)
+	checkTurnClearance(t, d, g)
+	for i, a := range d.Connections {
+		for _, b := range d.Connections[:i] {
+			if a.Src == b.Src || a.Src == b.Dst || a.Dst == b.Src || a.Dst == b.Dst {
+				continue
+			}
+			for j, q := range a.Route[1:] {
+				span := geo.Segment{Start: a.Route[j], End: q}
+				for k, w := range b.Route[1:] {
+					if span.Intersects(geo.Segment{Start: b.Route[k], End: w}) {
+						t.Errorf("independent connections %s and %s cross", a.ID, b.ID)
+					}
+				}
+			}
+		}
 	}
 }

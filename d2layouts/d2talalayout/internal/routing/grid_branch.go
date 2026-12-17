@@ -231,11 +231,18 @@ func (p *panelPlan) separateGridTips(g *layoutgraph.Graph) {
 			if !p.check(1) {
 				return
 			}
-			if !e.HasArrowTo(n) || !gridBranch(n, e) {
+			if !e.HasArrowTo(n) || len(e.Points) < 2 {
+				continue
+			}
+			diagonal := len(e.Points) == 2 && !shortcutOrthogonal(e.Points) && gridLaneEdge(e) && ordinaryRectangle(n.Adjacent(e))
+			if !diagonal && !gridBranch(n, e) {
 				continue
 			}
 			tip, bend := fanEndpoint(e, n)
 			side := fanFace(n, tip, bend)
+			if diagonal {
+				side = n.PortOrientation(tip)
+			}
 			if side == geo.NONE {
 				continue
 			}
@@ -264,7 +271,12 @@ func (p *panelPlan) separateGridTips(g *layoutgraph.Graph) {
 				if hit, _ := p.gridTipConflict(n, e, port, half); hit != nil {
 					continue
 				}
-				path := swapGridBranch(e, n, port, nil, side, swapPort)
+				var path []*geo.Point
+				if diagonal {
+					path = p.slideGridDiagonal(n, e, tip, bend, port, x)
+				} else {
+					path = swapGridBranch(e, n, port, nil, side, swapPort)
+				}
 				if path != nil && p.clearBranch(g, e, nil, path) && p.remaining > 0 {
 					e.Points = path
 					break
@@ -284,12 +296,59 @@ func (p *panelPlan) gridTipConflict(n *layoutgraph.Node, e *layoutgraph.Edge, at
 		if other == e || other.IsInvisible || len(other.Points) < 2 {
 			continue
 		}
-		tip, _ := fanEndpoint(other, n)
-		_, h := other.MarkerSize(other.ArrowheadTo(n))
-		need := half + max(1, h/2) + 1
-		if math.Abs(tip.X-at.X)+math.Abs(tip.Y-at.Y) < need {
-			return tip, need
+
+		// A self-loop occupies two different ports on this cell.
+		for _, source := range [...]bool{true, false} {
+			if source && other.From != n || !source && other.To != n {
+				continue
+			}
+			tip, _ := routeEndpoint(other.Points, source)
+			head := other.TargetArrowhead
+			if source {
+				head = other.SourceArrowhead
+			}
+			_, h := other.MarkerSize(head)
+			need := half + max(1, h/2) + 1
+			if math.Abs(tip.X-at.X)+math.Abs(tip.Y-at.Y) < need {
+				return tip, need
+			}
 		}
 	}
 	return nil, 0
+}
+
+// Slide one endpoint toward the far port along the same face. Keep
+// both wings clear as the angle changes, even when the tip itself
+// is on the boundary shared by two cells.
+func (p *panelPlan) slideGridDiagonal(n *layoutgraph.Node, e *layoutgraph.Edge, tip, far, port *geo.Point, x bool) []*geo.Point {
+	start, end, at := channelCoordinate(tip, x), channelCoordinate(far, x), channelCoordinate(port, x)
+	if at < min(start, end) || at > max(start, end) {
+		return nil
+	}
+	source, target, _ := e.GridLinkSize()
+	if math.Hypot(port.X-far.X, port.Y-far.Y) < source+target || !p.gridEndClear(e, n, port, far) || !p.gridEndClear(e, n.Adjacent(e), far, port) {
+		return nil
+	}
+	if e.From == n {
+		return []*geo.Point{port, far}
+	}
+	return []*geo.Point{far, port}
+}
+
+func (p *panelPlan) gridEndClear(e *layoutgraph.Edge, n *layoutgraph.Node, tip, other *geo.Point) bool {
+	if !e.HasArrowTo(n) {
+		return true
+	}
+	head := e.ArrowheadTo(n)
+	if shallowGridArrow(e, head, n, tip, other) || !p.check(len(p.obstacles)) {
+		return false
+	}
+	b := e.MarkerBounds(n, head, tip, other)
+	box := geo.NewBox(&geo.Point{X: b.Left, Y: b.Top}, b.Right-b.Left, b.Bottom-b.Top)
+	for _, ob := range p.obstacles {
+		if (ob.body == nil || ob.body != n && ob.body != n.Container) && box.Overlaps(ob.box) {
+			return false
+		}
+	}
+	return true
 }

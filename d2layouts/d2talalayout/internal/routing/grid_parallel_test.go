@@ -56,7 +56,7 @@ func TestGridParallelReservations(t *testing.T) {
 				cancel()
 			}
 			if tc != "caption" {
-				err = separateGridLinks(g, edges, guard)
+				err = separateGridLinks(g, edges, nil, nil, guard)
 			}
 			if tc == "canceled" {
 				if err == nil {
@@ -131,7 +131,7 @@ func TestGridTurnReservations(t *testing.T) {
 				case "budget":
 					guard.limit = 64
 				}
-				if err := separateGridLinks(g, edges, guard); err != nil {
+				if err := separateGridLinks(g, edges, nil, nil, guard); err != nil {
 					t.Fatal(err)
 				}
 				for i, e := range g.Edges {
@@ -178,7 +178,7 @@ func TestGridBranchReservations(t *testing.T) {
 			case "budget":
 				guard.limit = 64
 			}
-			if err := separateGridLinks(g, edges, guard); err != nil {
+			if err := separateGridLinks(g, edges, nil, nil, guard); err != nil {
 				t.Fatal(err)
 			}
 			x, y := 120., 160.
@@ -193,7 +193,7 @@ func TestGridBranchReservations(t *testing.T) {
 }
 
 func TestGridBranchTips(t *testing.T) {
-	for _, mode := range []string{"target", "source", "fixed", "partial", "budget"} {
+	for _, mode := range []string{"target", "source", "fixed", "partial", "budget", "loop", "loop label", "unrouted loop"} {
 		t.Run(mode, func(t *testing.T) {
 			g := layoutgraph.NewGraph()
 			cell := func(x, y float64) *layoutgraph.Node {
@@ -223,24 +223,40 @@ func TestGridBranchTips(t *testing.T) {
 				t.Fatal(err)
 			}
 			edges := g.Edges
+			var reserved []*layoutgraph.Edge
+			var captions []geo.Box
 			switch mode {
 			case "fixed":
 				turn.KeepExplicit = true
+			case "loop", "loop label", "unrouted loop":
+				loop := g.Connect(hub, hub)
+				if mode != "unrouted loop" {
+					loop.Points = shortcutTestPoints(130, 0, 130, -40, 220, -40, 220, 20, 180, 20)
+				}
+				reserved = []*layoutgraph.Edge{loop}
+				if mode == "loop label" {
+					captions = []geo.Box{*geo.NewBox(geo.NewPoint(149, 75), 34, 16)}
+				}
 			case "partial":
+				reserved = edges[:1]
 				edges = edges[1:]
 			case "budget":
 				guard.limit = 64
 			}
-			if err := separateGridLinks(g, edges, guard); err != nil {
+			if err := separateGridLinks(g, edges, reserved, captions, guard); err != nil {
 				t.Fatal(err)
 			}
 			tip, bend := fanEndpoint(turn, hub)
-			if mode == "source" || mode == "target" {
+			if mode == "source" || mode == "target" || mode == "loop" {
 				if tip.X < 154 || tip.X > 174 || tip.Y != 60 || tip.X != bend.X || bend.Y != 100 {
 					t.Errorf("expected an open lane beside the fixed port, got %v", turn.Points)
 				}
+			} else if mode == "loop label" {
+				if tip.X > 126 || tip.X < 106 || tip.X != bend.X {
+					t.Errorf("expected a lane opposite the reserved caption, got %v, %v", tip, bend)
+				}
 			} else if tip.X != 140 || bend.X != 140 {
-				t.Errorf("unexpected move %v", turn.Points)
+				t.Errorf("unexpected move %v, %v", tip, bend)
 			}
 			if line.Points[0].X != 140 || line.Points[1].X != 140 {
 				t.Errorf("fixed route moved: %v", line.Points)
