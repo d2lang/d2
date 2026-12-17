@@ -290,10 +290,18 @@ func (p *Point) Transpose() {
 
 // point t% of the way between a and b
 func (a *Point) Interpolate(b *Point, t float64) *Point {
-	return NewPoint(
-		a.X*(1.0-t)+b.X*t,
-		a.Y*(1.0-t)+b.Y*t,
-	)
+	// Preserve the fixed coordinate of an axis-aligned segment exactly.
+	// Round the two products separately on the moving axes. A fused
+	// multiply-add can otherwise put the same track crossing on different
+	// sides of an integer boundary on arm64 and WebAssembly.
+	x, y := a.X, a.Y
+	if a.X != b.X {
+		x = float64(a.X*(1-t)) + float64(b.X*t)
+	}
+	if a.Y != b.Y {
+		y = float64(a.Y*(1-t)) + float64(b.Y*t)
+	}
+	return NewPoint(x, y)
 }
 
 func (p *Point) TruncateFloat32() {

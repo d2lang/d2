@@ -2,6 +2,7 @@ package d2lib
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -238,7 +239,8 @@ Standby: {height: 804}`)
 }
 
 func TestGridMarkdownArrowClearance(t *testing.T) {
-	d, g := compileSizedGrid(t, `layout: grid {columns: 2; gap: 12}
+	for _, tc := range []struct{ name, src string }{
+		{"turn in a panel", `layout: grid {columns: 2; gap: 12}
 Active: {
   layout: grid {gap: 0; map: |
     Console Books Replica
@@ -247,22 +249,100 @@ Active: {
   Console -> Cache: |md **record event** |
   Books -> Region: |md **sync** |
 }
-Standby: {height: 120}`)
-	checkGridRoutes(t, g)
-	checkTurnClearance(t, d, g)
-	for _, c := range d.Connections {
-		if c.Dst != "Active.Region" {
-			continue
-		}
-		p := c.GetLabelTopLeft()
-		// The mask clears two more pixels at the left and right of the viewport.
-		mask := geo.NewBox(geo.NewPoint(p.X-2, p.Y), float64(c.LabelWidth+4), float64(c.LabelHeight))
-		i := len(c.Route) - 1
-		lo, hi, ok := c.DstArrow.MarkerBounds(c.Route[i-1], c.Route[i], c.StrokeWidth, shapeByID(t, d, c.Dst).StrokeWidth)
-		if !ok || mask.Overlaps(*geo.NewBox(&lo, hi.X-lo.X, hi.Y-lo.Y)) {
-			t.Fatalf("Markdown mask covers the arrow into %s", c.Dst)
-		}
-		return
+Standby: {height: 120}`},
+		{"crossing between arrows", `Active: {
+  layout: grid {columns: 4; gap: 10}
+  Store; Queue; Index; Outbox; Catalog; API; Auth; Users
+  Queue <-> API: |md **notify** |
+  Store -> Auth
+}`},
+		{"turn with an outside caption", `Primary: {height: 480
+  layout: grid {columns: 4; gap: 10}
+  Store; Payments; Index; Client; Admin; Search; Region; Cart
+  Client <- Payments
+  Payments <-> Client: |md **schedule delivery** |
+  Store -> Client
+}`},
+		{"neighboring arrow", `layout: grid {columns: 3; gap: 0}
+Service; Admin; Region; Logs; Web; Replica; Books; Catalog; Metrics
+Service -> Region
+Admin <-> Logs
+Service <-> Catalog
+Admin -> Logs: |md **verify address** |
+Admin -> Catalog: |md **verify address** |`},
+		{"between two columns", `West: {width: 1180; height: 531
+  layout: grid {columns: 2; gap: 0}
+  Shipping; Region; Books; Store; Edge; Console
+  Store -> Shipping: status
+  Console -> Shipping: |md **apply credit** |
+  Edge <-> Shipping: |md **schedule delivery** |
+}`},
+		{"beside a diagonal", `layout: grid {columns: 4; gap: 0}
+Stock; Auth; Search; Catalog; Shipping; Books; Queue; Web; Service; Console; Logs; Cache
+Search -> Search: retry now
+Cache -> Search
+Web <- Console: archive
+Console -> Search
+Queue <- Search: |md **record event** |
+Console <- Logs
+Console -> Search`},
+		{"arrow by a hole", `layout: grid {gap: 0; map: |
+  Gateway _
+  _ Cart
+  Admin Replica
+|}
+Gateway <- Replica
+Gateway -> Admin
+Gateway -> Admin: |md **pack and dispatch** |
+Gateway <-> Cart`},
+		{"below a span", `Primary: {height: 840
+  layout: grid {gap: 0; map: |
+    Index Index Index Index Index
+    Stock Store Edge API Console
+    Stock Orders Cart Books Console
+    Stock Logs Web Outbox Console
+    Region Region Region Region Region
+  |}
+  Cart -> Books: |md **record event** |
+  Stock <-> Outbox: |md **return order status** |
+  Index <-> Edge: |md **ship item** |
+  Index -> Orders
+}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkGridRoutes(t, g)
+			checkTurnClearance(t, d, g)
+			seen := 0
+			for _, c := range d.Connections {
+				if c.Language == "" {
+					continue
+				}
+				seen++
+				p := c.GetLabelTopLeft()
+				// SVG rounds the viewport, then masks two extra pixels on either side.
+				mask := geo.NewBox(geo.NewPoint(math.Round(p.X)-2, math.Round(p.Y)), float64(c.LabelWidth+4), float64(c.LabelHeight))
+				for _, edge := range d.Connections {
+					check := func(id string, head d2target.Arrowhead, a, b *geo.Point) {
+						if head == d2target.NoArrowhead {
+							return
+						}
+						lo, hi, ok := head.MarkerBounds(a, b, edge.StrokeWidth, shapeByID(t, d, id).StrokeWidth)
+						if !ok {
+							t.Fatalf("missing arrow bounds for %s", id)
+						}
+						if mask.Overlaps(*geo.NewBox(&lo, hi.X-lo.X, hi.Y-lo.Y)) {
+							t.Errorf("Markdown mask for %q covers the arrow at %s", c.Label, id)
+						}
+					}
+					i := len(edge.Route) - 1
+					check(edge.Src, edge.SrcArrow, edge.Route[1], edge.Route[0])
+					check(edge.Dst, edge.DstArrow, edge.Route[i-1], edge.Route[i])
+				}
+			}
+			if want := strings.Count(tc.src, "|md"); seen != want {
+				t.Fatalf("got %d Markdown captions, want %d", seen, want)
+			}
+		})
 	}
-	t.Fatal("missing call to Region")
 }

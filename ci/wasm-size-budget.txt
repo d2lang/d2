@@ -207,5 +207,8 @@
 # Marker clearance at narrow grid seams, balanced ports and panel corners.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,890,061 / 4,699,317 on efde8e6 and 13,893,621 / 4,703,088 here.
-raw 13894000
+# Make room for Markdown captions beside grid arrows. With TinyGo d2.3,
+# Binaryen 133 and a fixed version string the paired measurements are
+# 13,893,621 / 4,703,088 on 37ab184 and 13,896,861 / 4,704,850 here.
+raw 13900000
 brotli 4707000
