@@ -2,6 +2,7 @@ package routing
 
 import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/d2layouts/gridspacing"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -57,6 +58,24 @@ func tryAdjacentGridRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guar
 	if len(edges) == 0 || len(edges) != len(g.Edges) || !edges[0].From.GridCell || edges[0].From.Container != nil || !edges[0].To.GridCell {
 		return false, nil
 	}
+	// With just two cells the lane planner can check the entire gap,
+	// including turns around fitted cells, without a visibility graph.
+	if len(g.Nodes) == 2 && len(edges) >= 2 && len(edges) <= maxParallelGridLinks {
+		pair := makeUnorderedNodePair(g.Nodes[0], g.Nodes[1])
+		a, b := pair.first, pair.second
+		if a.GridCell && b.GridCell && a.Container == nil && b.Container == nil &&
+			g.NodeToTree[a] == nil && g.NodeToTree[b] == nil && interiorGridLabel(a) && interiorGridLabel(b) {
+			if err := guard.add(uint64(len(edges) + 2)); err != nil {
+				return false, err
+			}
+			p := panelPlan{guard: guard, remaining: min(guard.limit/16, maxRouteStageWorkUnits/16)}
+			p.add(a.Box, a)
+			p.add(b.Box, b)
+			if ok := p.separate(a, b, edges, false); ok || p.err != nil {
+				return ok, p.err
+			}
+		}
+	}
 	var x, y gridAxis
 	occupied := make(map[geo.Point]bool, len(g.Nodes))
 	for _, n := range g.Nodes {
@@ -82,8 +101,8 @@ func tryAdjacentGridRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guar
 	}
 
 	type laneGroup struct {
-		count, used int
-		pitch       float64
+		count, used    int
+		pitch, caption float64
 	}
 	groups := make(map[unorderedNodePair]laneGroup, len(edges))
 	for _, e := range edges {
@@ -112,7 +131,13 @@ func tryAdjacentGridRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guar
 		group := groups[key]
 		group.count++
 		group.pitch = max(group.pitch, pitch)
+		group.caption = max(group.caption, gridCaptionExtent(e, h))
 		first, last := corridorSideRange(a, !h)
+		// A fitted face may fit the arrowheads but need outside turns
+		// for the captions. Leave that pair to the general lane planner.
+		if group.count >= 3 && last-first < gridspacing.Face(h, group.count, group.pitch, group.caption) {
+			return false, nil
+		}
 		if group.count > maxParallelGridLinks || last-first < group.pitch*float64(group.count) || hi-lo < max(fanMarkerPitch, src+dst) {
 			return false, nil
 		}
@@ -134,7 +159,7 @@ func tryAdjacentGridRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guar
 		u, v := panelFaces(a, b, h, channelCoordinate(a.TopLeft, h) < channelCoordinate(b.TopLeft, h))
 		first, last := corridorSideRange(a, !h)
 		pos := gridLane(first, last, h, group.used, group.count, group.pitch)
-		e.Points = []*geo.Point{panelXY(u, pos, h), panelXY(v, pos, h)}
+		e.Points = gridStraight(u, v, pos, h, false)
 		group.used++
 		groups[key] = group
 	}

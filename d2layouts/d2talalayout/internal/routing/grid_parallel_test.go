@@ -43,7 +43,7 @@ func TestGridParallelReservations(t *testing.T) {
 			case "caption":
 				p := panelPlan{guard: guard, remaining: 1000}
 				p.add(*geo.NewBox(geo.NewPoint(90, 8), 30, 20), nil)
-				p.separate(a, b, edges)
+				p.separate(a, b, edges, false)
 			case "partial":
 				edges = edges[:1]
 			case "fixed":

@@ -210,5 +210,8 @@
 # Make room for Markdown captions beside grid arrows. With TinyGo d2.3,
 # Binaryen 133 and a fixed version string the paired measurements are
 # 13,893,621 / 4,703,088 on 37ab184 and 13,896,861 / 4,704,850 here.
-raw 13900000
+# Share lane sizing and route parallel links around shaped grid cells.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,896,921 / 4,702,625 on 511be5c and 13,900,898 / 4,705,530 here.
+raw 13904000
 brotli 4707000

@@ -336,6 +336,9 @@ func (r *routeStretch) anchor(e *d2graph.Edge, path geo.Route, stops []float64, 
 	if len(path) == 2 && path[0].X != path[1].X && path[0].Y != path[1].Y {
 		pt = path[0].Interpolate(path[1], frac)
 	}
+	if len(path) == 2 && (!plainCell(e.Src) || !plainCell(e.Dst)) {
+		anchorInGap(e, path, pt)
+	}
 	return anchorCaption(e, path, j+start, pt, pos)
 }
 
@@ -365,4 +368,31 @@ func captionAnchor(e *d2graph.Edge) (label.Position, float64, *geo.Point, int) {
 	pos, frac := label.FromString(*e.LabelPosition).RouteFraction(float64(float32(at)))
 	anchor, j := old.GetPointAtDistance(frac * old.Length())
 	return pos, frac, anchor, j
+}
+
+// A sloping side can move its port far behind the edge of the cell
+// when a frame stretches. If the projected anchor now falls inside
+// either box, put it back in the gap. Tracing the port of a straight
+// link can move either end by half a pixel.
+func anchorInGap(e *d2graph.Edge, path geo.Route, pt *geo.Point) {
+	a, b := e.Src, e.Dst
+	if !a.Box.Contains(pt) && !b.Box.Contains(pt) {
+		return
+	}
+	p, q := path[0], path[1]
+	if math.Abs(p.X-q.X) <= 1 {
+		if p.Y > q.Y {
+			a, b = b, a
+		}
+		if lo, hi := a.TopLeft.Y+a.Height, b.TopLeft.Y; lo < hi {
+			pt.Y = (lo + hi) / 2
+		}
+	} else if math.Abs(p.Y-q.Y) <= 1 {
+		if p.X > q.X {
+			a, b = b, a
+		}
+		if lo, hi := a.TopLeft.X+a.Width, b.TopLeft.X; lo < hi {
+			pt.X = (lo + hi) / 2
+		}
+	}
 }

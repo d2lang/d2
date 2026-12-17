@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/gridspacing"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -54,7 +56,8 @@ func (gd *gridDiagram) measureLinks(g *d2graph.Graph) {
 	}
 	type face struct {
 		d2graph.GridArea
-		neighbors int
+		neighbors           int
+		minWidth, minHeight float64
 	}
 	var faces map[*d2graph.Object]*face
 	for _, e := range g.Edges {
@@ -82,6 +85,14 @@ func (gd *gridDiagram) measureLinks(g *d2graph.Graph) {
 	for i, o := range gd.objects {
 		if f := faces[o]; f != nil {
 			f.GridArea = gd.area(i)
+			// Measure the proportions before any link can grow either axis.
+			// Several neighbors can share a cell in any map iteration order.
+			kind := strings.ToLower(o.Shape.Value)
+			if limit := gridAspectLimit(kind); limit > 0 {
+				f.minWidth, f.minHeight = 1/limit, 1/limit
+			} else if kind == d2target.ShapeC4Person && o.Width > 0 && o.Height > 0 {
+				f.minWidth, f.minHeight = o.Width/o.Height, o.Height/o.Width
+			}
 		}
 	}
 	for k := range gd.links {
@@ -99,35 +110,39 @@ func (gd *gridDiagram) measureLinks(g *d2graph.Graph) {
 		a, b := faces[k.a], faces[k.b]
 		busy := a.neighbors > 1 || b.neighbors > 1
 		// Bound the contribution to track minima on heavily linked boards.
-		n := float64(min(p.count, 6))
+		count := min(p.count, 6)
 		pitch := max(16, p.markerHeight+4)
+		var width, height float64
 		switch {
 		case (a.Column+a.Columns == b.Column || b.Column+b.Columns == a.Column) && a.Row < b.Row+b.Rows && b.Row < a.Row+a.Rows:
-			h := n * max(pitch, p.labelHeight+3*label.PADDING)
+			height = gridspacing.Face(true, count, pitch, p.labelHeight)
 			if busy {
-				h += 2 * pitch
+				height += 2 * pitch
 			}
-			k.a.Height, k.b.Height = max(k.a.Height, h), max(k.b.Height, h)
 		case (a.Row+a.Rows == b.Row || b.Row+b.Rows == a.Row) && a.Column < b.Column+b.Columns && b.Column < a.Column+a.Columns:
-			// Outer captions face out. Stagger the inner ones so successive
-			// wires need only half a caption width between them.
-			w := n * pitch
-			if n > 2 && p.labels > 0 {
-				w = max(w, max(pitch, 24)+(p.labelWidth/2+2*label.PADDING)*(n-1))
-			}
+			width = gridspacing.Face(false, count, pitch, p.labelWidth)
 			if busy {
-				w = max(w, p.labelWidth+24) + 2*pitch + p.labelWidth/2
+				width = max(width, p.labelWidth+24) + 2*pitch + p.labelWidth/2
 			}
-			k.a.Width, k.b.Width = max(k.a.Width, w), max(k.b.Width, w)
-		// A pair of diagonal cells uses distinct ports along the
-		// faces bordering their shared row or column gap.
-		case n <= 4 && (a.Row+a.Rows == b.Row || b.Row+b.Rows == a.Row):
-			w := (n-1)*pitch + 24
-			k.a.Width, k.b.Width = max(k.a.Width, w), max(k.b.Width, w)
-		case n <= 4 && (a.Column+a.Columns == b.Column || b.Column+b.Columns == a.Column):
-			h := (n-1)*pitch + 24
-			k.a.Height, k.b.Height = max(k.a.Height, h), max(k.b.Height, h)
+		// Diagonal cells use distinct ports on the sides bordering the gap.
+		case count <= 4 && (a.Row+a.Rows == b.Row || b.Row+b.Rows == a.Row):
+			width = float64(count-1)*pitch + 24
+		case count <= 4 && (a.Column+a.Columns == b.Column || b.Column+b.Columns == a.Column):
+			height = float64(count-1)*pitch + 24
+		default:
+			continue
 		}
+		// A taller lane alone cannot make a circle taller. Reserve the other
+		// dimension too, or the fitting pass will shrink the usable face again.
+		// Fitted cells keep their natural size and can use outside turns.
+		if !fittedCell(k.a) && !fittedCell(k.b) {
+			k.a.Width = max(k.a.Width, math.Ceil(height*a.minWidth))
+			k.a.Height = max(k.a.Height, math.Ceil(width*a.minHeight))
+			k.b.Width = max(k.b.Width, math.Ceil(height*b.minWidth))
+			k.b.Height = max(k.b.Height, math.Ceil(width*b.minHeight))
+		}
+		k.a.Width, k.b.Width = max(k.a.Width, width), max(k.b.Width, width)
+		k.a.Height, k.b.Height = max(k.a.Height, height), max(k.b.Height, height)
 	}
 }
 
