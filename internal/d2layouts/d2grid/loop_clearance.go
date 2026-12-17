@@ -49,7 +49,7 @@ func (p *loopPlan) separateTips(loops []*d2graph.Edge) {
 				bend = 3
 			}
 			tip, turn := e.Route[end], e.Route[bend]
-			if !p.occupied(e, n, tip, half, true) {
+			if !p.occupied(e, n, tip, half) {
 				continue
 			}
 			horizontal := tip.Y == turn.Y
@@ -85,7 +85,7 @@ func (p *loopPlan) separateTips(loops []*d2graph.Edge) {
 				} else {
 					a.X, b.X = slot, slot
 				}
-				if p.occupied(e, n, &a, half, false) || !p.clear(e, &a, &b, turn, half) {
+				if p.occupied(e, n, &a, half) || !p.clear(e, &a, &b, turn, half) {
 					continue
 				}
 				path := append(geo.Route(nil), e.Route...)
@@ -100,9 +100,8 @@ func (p *loopPlan) separateTips(loops []*d2graph.Edge) {
 	}
 }
 
-// Only an overlapping arrow triggers a move. The destination must also
-// leave room for wires with no arrowhead.
-func (p *loopPlan) occupied(e *d2graph.Edge, node *d2graph.Object, tip *geo.Point, half float64, arrowsOnly bool) bool {
+// Leave room for the arrow even when it shares a face with a bare line.
+func (p *loopPlan) occupied(e *d2graph.Edge, node *d2graph.Object, tip *geo.Point, half float64) bool {
 	for _, o := range p.edges {
 		if e == o || len(o.Route) < 2 {
 			continue
@@ -117,9 +116,6 @@ func (p *loopPlan) occupied(e *d2graph.Edge, node *d2graph.Object, tip *geo.Poin
 			}
 			clearance := 2*half + 1
 			if !arrow {
-				if arrowsOnly {
-					continue
-				}
 				clearance = half + 2
 			}
 			if math.Abs(q.X-tip.X)+math.Abs(q.Y-tip.Y) < clearance {
@@ -136,10 +132,10 @@ func loopCaptionBoxes(edges []*d2graph.Edge) []geo.Box {
 		if e.Label.Value == "" || e.LabelPosition == nil || len(e.Route) < 2 {
 			continue
 		}
-		c := d2exporter.ToConnection(e, nil)
-		if p := c.GetLabelTopLeft(); p != nil {
-			x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
-			boxes = append(boxes, geo.Box{TopLeft: geo.NewPoint(x, y), Width: w, Height: h})
+		var c d2target.Connection
+		d2exporter.ExportConnectionForLayout(&c, e, nil)
+		if b := captionBox(&c); b.TopLeft != nil {
+			boxes = append(boxes, b)
 		}
 	}
 	return boxes
@@ -238,7 +234,11 @@ func anchorLoopCaption(e *d2graph.Edge, path geo.Route, end int) bool {
 
 // Check the full painted bounds, including the cell outline.
 func loopMarker(e *d2graph.Edge, n *d2graph.Object, tip, other *geo.Point) geo.Box {
-	lo, hi, _ := d2target.DefaultArrowhead.MarkerBounds(other, tip, e.StrokeWidth(), n.StrokeWidth())
+	return markerBox(e, n, d2target.DefaultArrowhead, tip, other)
+}
+
+func markerBox(e *d2graph.Edge, n *d2graph.Object, head d2target.Arrowhead, tip, other *geo.Point) geo.Box {
+	lo, hi, _ := head.MarkerBounds(other, tip, e.StrokeWidth(), n.StrokeWidth())
 	return geo.Box{TopLeft: &lo, Width: hi.X - lo.X, Height: hi.Y - lo.Y}
 }
 
@@ -301,7 +301,7 @@ func (p *loopPlan) slideLink(e *d2graph.Edge, caption geo.Box) bool {
 		} else {
 			a.X, b.X = slot, slot
 		}
-		if p.occupied(e, e.Src, &a, half, false) || p.occupied(e, e.Dst, &b, half, false) {
+		if p.occupied(e, e.Src, &a, half) || p.occupied(e, e.Dst, &b, half) {
 			continue
 		}
 		if p.clear(e, &a, &b, nil, half) {
@@ -310,4 +310,27 @@ func (p *loopPlan) slideLink(e *d2graph.Edge, caption geo.Box) bool {
 		}
 	}
 	return false
+}
+
+// A line through an empty slot can miss a neighboring cell by less
+// than half an arrowhead. Slide the whole line into the open lane.
+func (p *loopPlan) freeStraight(links []*d2graph.Edge) {
+	for _, e := range links {
+		if len(e.Route) != 2 || e.Label.Value != "" {
+			continue
+		}
+		a, b := e.Route[0], e.Route[1]
+		if a.X != b.X && a.Y != b.Y {
+			continue
+		}
+		src, dst := loopMarker(e, e.Src, a, b), loopMarker(e, e.Dst, b, a)
+		for _, o := range p.objects {
+			if o == e.Src || o == e.Dst {
+				continue
+			}
+			if (e.SrcArrow && src.Overlaps(*o.Box) || e.DstArrow && dst.Overlaps(*o.Box)) && p.slideLink(e, *o.Box) {
+				break
+			}
+		}
+	}
 }

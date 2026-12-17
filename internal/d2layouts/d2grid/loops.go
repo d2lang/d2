@@ -98,6 +98,9 @@ func (gd *gridDiagram) routeCells(ctx context.Context, g *d2graph.Graph, direct 
 		}
 	}
 	plan.separateTips(loops)
+	if gd.mapped != nil {
+		plan.freeStraight(links)
+	}
 	return nil
 }
 

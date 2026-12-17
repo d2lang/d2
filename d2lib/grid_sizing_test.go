@@ -235,8 +235,12 @@ func TestGridFinalRoutingFailure(t *testing.T) {
 	failure := errors.New("final router error")
 	opts.RouterResolver = func(string) (d2graph.RouteEdges, error) {
 		return func(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) error {
-			if len(edges) > 1 {
-				return failure
+			// A local link may keep its measured route. Fail when the
+			// cross-panel link is routed again after the cells move.
+			for _, e := range edges {
+				if e.Src.ID == "bar" && e.Dst.ID == "cache" && len(e.Route) != 0 {
+					return failure
+				}
 			}
 			return d2grid.RouteEdges(ctx, g, edges)
 		}, nil
