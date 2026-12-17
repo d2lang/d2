@@ -329,6 +329,9 @@ func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64) bool 
 			if at < start+half || at > end-half || srcLo < at && at < srcHi || dstLo < at && at < dstHi {
 				continue
 			}
+			// A destination leg depends on its own slot and this lane.
+			// Reuse its trace and clearance test across all source slots.
+			var targets [len(to)]struct{ bend, port *geo.Point }
 			for _, s := range from {
 				if p.portsTested >= maxPortTrials {
 					return false
@@ -338,12 +341,16 @@ func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64) bool 
 				if u == nil {
 					continue
 				}
-				for _, t := range to {
+				for j, t := range to {
 					if math.Abs(s-t) < 2*half {
 						continue
 					}
-					b := lanePoint(at, t, horizontal)
-					v := p.cornerPort(e, e.Dst, b, horizontal, half)
+					q := &targets[j]
+					if q.bend == nil {
+						q.bend = lanePoint(at, t, horizontal)
+						q.port = p.cornerPort(e, e.Dst, q.bend, horizontal, half)
+					}
+					b, v := q.bend, q.port
 					if v != nil && p.clear(e, a, b, tipTurn{relocate: true}, 2) && p.takePath(e, geo.Route{u, a, b, v}) {
 						return true
 					}

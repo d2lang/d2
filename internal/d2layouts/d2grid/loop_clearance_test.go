@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // A bend exactly on a face has no room for a terminal segment.
@@ -40,6 +41,31 @@ func TestGridPairWithoutRoom(t *testing.T) {
 	}
 	if plan.portsTested == 0 || plan.portsTested > maxPortTrials {
 		t.Errorf("unexpected number of port trials %d", plan.portsTested)
+	}
+}
+
+// Exercise the full search on a panel with no space for the label.
+func BenchmarkGridBlockedCaption(b *testing.B) {
+	e := &d2graph.Edge{
+		Src: &d2graph.Object{Box: geo.NewBox(geo.NewPoint(0, 0), 80, 50)},
+		Dst: &d2graph.Object{Box: geo.NewBox(geo.NewPoint(220, 250), 80, 50)},
+		Route: geo.Route{
+			geo.NewPoint(40, 50), geo.NewPoint(40, 160), geo.NewPoint(260, 160), geo.NewPoint(260, 250),
+		},
+	}
+	e.Label.Value = "reserve"
+	e.LabelDimensions.Width, e.LabelDimensions.Height = 60, 17
+	e.LabelPosition = new(label.UnlockedTop.String())
+	e.LabelPercentage = new(0.5)
+	panel := geo.NewBox(geo.NewPoint(0, 0), 300, 300)
+	occupied := []geo.Box{*panel}
+	edges := []*d2graph.Edge{e}
+	b.ReportAllocs()
+	for b.Loop() {
+		m := captionMove{edge: e}
+		if m.place(panel, occupied, nil, edges).TopLeft != nil {
+			b.Fatal("caption overlaps the obstruction")
+		}
 	}
 }
 

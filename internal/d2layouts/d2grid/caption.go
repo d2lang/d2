@@ -19,7 +19,10 @@ func captionBox(c *d2target.Connection) geo.Box {
 			x -= 2
 			w += 4
 		}
-		return geo.Box{TopLeft: geo.NewPoint(x, y), Width: w, Height: h}
+		// GetLabelTopLeft returns a fresh point. Reuse it for the
+		// painted box, which may only be needed for one trial.
+		p.X, p.Y = x, y
+		return geo.Box{TopLeft: p, Width: w, Height: h}
 	}
 	return geo.Box{}
 }
@@ -331,7 +334,10 @@ func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining 
 	if cells == nil {
 		offsets = offsets[:len(offsets)-2]
 	}
-	for _, s := range [...]label.Position{side, label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
+	for i, s := range [...]label.Position{side, label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
+		if i != 0 && s == side {
+			continue
+		}
 		c.LabelPosition = s.String()
 		for _, delta := range offsets {
 			v := float64(float32(at + delta/length))

@@ -8,7 +8,11 @@ func EuclideanDistance(x1, y1, x2, y2 float64) float64 {
 	} else if y1 == y2 {
 		return math.Abs(x1 - x2)
 	} else {
-		return math.Sqrt((x1-x2)*(x1-x2) + (y1-y2)*(y1-y2))
+		// Round each square before adding them. A fused operation on
+		// arm64 can change a diagonal's length enough to round a label
+		// to a different pixel than on WebAssembly.
+		dx, dy := x1-x2, y1-y2
+		return math.Sqrt(float64(dx*dx) + float64(dy*dy))
 	}
 }
 
