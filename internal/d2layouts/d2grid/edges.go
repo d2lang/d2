@@ -288,8 +288,15 @@ func touchingFaces(a, b *geo.Box) bool {
 // A detour or loop can extend beyond the outermost cell. Include it in the
 // nested grid's content bounds before its container shape and padding are fit.
 func (gd *gridDiagram) fitRoutes(edges []*d2graph.Edge) {
-	left, top := 0., 0.
-	right, bottom := gd.width, gd.height
+	left, top, right, bottom := gd.routeExtent(edges)
+	gd.width, gd.height = right-left, bottom-top
+	if left != 0 || top != 0 {
+		gd.shift(-left, -top)
+	}
+}
+
+func (gd *gridDiagram) routeExtent(edges []*d2graph.Edge) (left, top, right, bottom float64) {
+	right, bottom = gd.width, gd.height
 	for _, e := range edges {
 		x1, y1, x2, y2 := routeBounds(e)
 		left, top = min(left, x1), min(top, y1)
@@ -297,10 +304,7 @@ func (gd *gridDiagram) fitRoutes(edges []*d2graph.Edge) {
 	}
 	left, top = math.Floor(left), math.Floor(top)
 	right, bottom = math.Ceil(right), math.Ceil(bottom)
-	gd.width, gd.height = right-left, bottom-top
-	if left != 0 || top != 0 {
-		gd.shift(-left, -top)
-	}
+	return
 }
 
 // routeBounds includes captions, icons and markers as well as the path.
@@ -353,13 +357,13 @@ func routeBounds(e *d2graph.Edge) (left, top, right, bottom float64) {
 		}
 	}
 	if c.Label != "" && e.LabelPosition != nil {
-		p := c.GetLabelTopLeft()
-		if p != nil && c.Fill != "" && c.Opacity != 0 {
-			x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
-			left, top = min(left, x), min(top, y)
-			right, bottom = max(right, x+w), max(bottom, y+h)
+		if c.Language != "" || c.Fill != "" && c.Opacity != 0 {
+			if b := captionBox(&c); b.TopLeft != nil {
+				left, top = min(left, b.TopLeft.X), min(top, b.TopLeft.Y)
+				right, bottom = max(right, b.TopLeft.X+b.Width), max(bottom, b.TopLeft.Y+b.Height)
+			}
 		} else {
-			include(p, c.LabelWidth, c.LabelHeight)
+			include(c.GetLabelTopLeft(), c.LabelWidth, c.LabelHeight)
 		}
 	}
 	if icon := c.GetIconPosition(); icon != nil {

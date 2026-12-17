@@ -94,6 +94,34 @@ Control: {layout: grid {rows: 1}; "Health checks"; "Event aggregation"; Configur
   Queue -> Cache: requests
   Queue.height: fit
 }`},
+		{"narrow detour", `layout: grid {columns: 2; gap: 12}
+Region: {
+  layout: grid {gap: 1; map: |
+    Client Payments
+    Logs Catalog
+    Billing Orders
+    Outbox Index
+  |}
+  Catalog -> Payments: "sync\narchive"
+  Logs -> Payments: callback
+  Logs -> Payments
+  Catalog -> Orders
+  Billing -> Payments
+}
+Standby: {height: 804}`},
+		{"narrow caption", `layout: grid {columns: 2; gap: 12}
+Region: {
+  layout: grid {gap: 1; map: |
+    Replica Edge
+    Queue Service
+    Web Admin
+    Books Jobs
+  |}
+  Admin -> Admin: "apply credit\nrecord event"
+  Queue <-> Admin
+  Queue -> Admin: notify
+}
+Standby: {height: 480}`},
 		{"rounding", `Region: {
   layout: grid {gap: 60; map: |
     Web API Queue DB

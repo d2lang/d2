@@ -201,5 +201,8 @@
 # Reposition nested grid cells, links and captions after filling tracks.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,871,489 / 4,695,863 on 6c84f4e and 13,882,064 / 4,700,230 here.
-raw 13890000
+# Spacing for grid connection labels and short turns in nested grids.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,884,781 / 4,698,050 on 5e8503c and 13,890,061 / 4,699,317 here.
+raw 13894000
 brotli 4702000

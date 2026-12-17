@@ -190,7 +190,7 @@ func (r *routeStretch) diagonal(path, old geo.Route, reach float64) (geo.Route, 
 
 // A fitted cell can move inside its slot. Turn into its nearer face
 // when the original lane now runs past the cell instead of through it.
-func attachRoute(path geo.Route, n *d2graph.Object, first bool, reach float64) (geo.Route, bool) {
+func attachRoute(path geo.Route, n *d2graph.Object, first, arrow bool, reach float64) (geo.Route, bool) {
 	i, j := 0, 1
 	if !first {
 		i = len(path) - 1
@@ -284,7 +284,11 @@ func attachRoute(path geo.Route, n *d2graph.Object, first bool, reach float64) (
 		a = shape.TraceToShapeBorder(n.ToShape(), a, b)
 	}
 	path[i] = a
-	return path, math.Hypot(b.X-a.X, b.Y-a.Y) >= 1
+	// An unmarked end can turn halfway across a one-pixel gap. Discarding
+	// that short leg would route the wire again after sizing the panel,
+	// potentially taking a detour through its title or a neighboring panel.
+	return path, math.Hypot(b.X-a.X, b.Y-a.Y) >= 1 ||
+		!arrow && len(path) > 2 && *b != *a && plainCell(n)
 }
 
 func (r *routeStretch) apply(e *d2graph.Edge) bool {
@@ -305,12 +309,12 @@ func (r *routeStretch) apply(e *d2graph.Edge) bool {
 		}
 	}
 	count := len(path)
-	path, ok := attachRoute(path, e.Src, true, reach)
+	path, ok := attachRoute(path, e.Src, true, e.SrcArrow, reach)
 	if !ok {
 		return false
 	}
 	start := len(path) - count
-	path, ok = attachRoute(path, e.Dst, false, reach)
+	path, ok = attachRoute(path, e.Dst, false, e.DstArrow, reach)
 	if !ok {
 		return false
 	}
@@ -324,13 +328,7 @@ func (r *routeStretch) apply(e *d2graph.Edge) bool {
 // Project a label by its distance along the original path. Simply keeping
 // the old percentage can carry it around a bend or onto the opposite side.
 func (r *routeStretch) anchor(e *d2graph.Edge, path geo.Route, stops []float64, start int) bool {
-	old := geo.Route(e.Route)
-	at := 0.
-	if e.LabelPercentage != nil {
-		at = *e.LabelPercentage
-	}
-	pos, frac := label.FromString(*e.LabelPosition).RouteFraction(float64(float32(at)))
-	anchor, j := old.GetPointAtDistance(frac * old.Length())
+	pos, frac, anchor, j := captionAnchor(e)
 	pt := r.point(anchor)
 	if len(stops) > 0 {
 		j, _ = slices.BinarySearch(stops, frac)
@@ -338,17 +336,33 @@ func (r *routeStretch) anchor(e *d2graph.Edge, path geo.Route, stops []float64, 
 	if len(path) == 2 && path[0].X != path[1].X && path[0].Y != path[1].Y {
 		pt = path[0].Interpolate(path[1], frac)
 	}
-	j += start
+	return anchorCaption(e, path, j+start, pt, pos)
+}
+
+// Keep the caption on the same segment and the same side after a change in length.
+func anchorCaption(e *d2graph.Edge, path geo.Route, j int, pt *geo.Point, pos label.Position) bool {
 	length := path.Length()
 	dist := math.Hypot(pt.X-path[j].X, pt.Y-path[j].Y)
 	segment := path[j : j+2].Length()
 	// Keep the anchor on its measured segment after float32 export.
 	epsilon := min(segment/4, max(.01, length*1e-6))
-	at = (path[:j+1].Length() + min(segment-epsilon, max(epsilon, dist))) / length
+	at := (path[:j+1].Length() + min(segment-epsilon, max(epsilon, dist))) / length
 	if math.IsNaN(at) || at < 0 || at > 1 {
 		return false
 	}
 	s := pos.String()
 	e.LabelPosition, e.LabelPercentage = &s, &at
 	return true
+}
+
+// Use the precision of the exported position when locating the anchor.
+func captionAnchor(e *d2graph.Edge) (label.Position, float64, *geo.Point, int) {
+	old := geo.Route(e.Route)
+	at := 0.
+	if e.LabelPercentage != nil {
+		at = *e.LabelPercentage
+	}
+	pos, frac := label.FromString(*e.LabelPosition).RouteFraction(float64(float32(at)))
+	anchor, j := old.GetPointAtDistance(frac * old.Length())
+	return pos, frac, anchor, j
 }
