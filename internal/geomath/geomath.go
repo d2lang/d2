@@ -18,16 +18,11 @@ import (
 // SegmentIntersection is geo.IntersectionPoint on coordinates: the point where
 // the segments u0-u1 and v0-v1 intersect, and whether they do.
 //
-// The expressions are geo.IntersectionPoint's and so are the fused operations
-// the compiler makes of them, so every result that is not NaN has the same
-// bits: IEEE addition and multiplication are commutative except for which
-// NaN operand a NaN result carries. That choice follows the operand order of
-// the compiled instructions, which the compiler picks per function and picks
-// differently here (on arm64 for s*udx, s*udy and udx*uvdy; on amd64 for
-// s*udy and both additions). The result is NaN exactly when a NaN reached it,
-// and the comparisons that decide whether there is an intersection do not
-// depend on NaN payloads, so a NaN result is computed again by
-// geo.IntersectionPoint itself, which gives the original's bits.
+// As in geo.IntersectionPoint, round both products of each determinant
+// before subtracting them. Non-NaN results have the same bits. A NaN
+// payload can depend on operand order, which the compiler picks per
+// function. When an intersection contains a NaN, recover the original
+// bits from geo.IntersectionPoint itself.
 func SegmentIntersection(u0x, u0y, u1x, u1y, v0x, v0y, v1x, v1y float64) (x, y float64, ok bool) {
 	// s*udx - t*vdx = uvdx
 	// s*udy - t*vdy = uvdy
@@ -38,14 +33,14 @@ func SegmentIntersection(u0x, u0y, u1x, u1y, v0x, v0y, v1x, v1y float64) (x, y f
 	vdy := v1y - v0y
 	uvdy := v0y - u0y
 
-	denom := (udy*vdx - udx*vdy)
+	denom := float64(udy*vdx) - float64(udx*vdy)
 	if denom == 0 {
 		// lines are parallel
 		return 0, 0, false
 	}
 	// Cramer's rule
-	s := (vdx*uvdy - vdy*uvdx) / denom
-	t := (udx*uvdy - udy*uvdx) / denom
+	s := (float64(vdx*uvdy) - float64(vdy*uvdx)) / denom
+	t := (float64(udx*uvdy) - float64(udy*uvdx)) / denom
 
 	// lines don't intersect within segments
 	if s < 0 || s > 1 || t < 0 || t > 1 {

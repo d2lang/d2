@@ -359,6 +359,11 @@ func TraceToShapeBorder(shape Shape, rectBorderPoint, prevPoint *geo.Point) *geo
 	} else {
 		extendedSegment := geo.Segment{Start: prevPoint, End: prevPoint.AddVector(vector)}
 		for _, perimeterSegment := range shape.Perimeter() {
+			// Keep an exact vertex, as borderTracer.lineTo does.
+			if line, ok := perimeterSegment.(*geo.Segment); ok && (*line.Start == *rectBorderPoint || *line.End == *rectBorderPoint) {
+				closestPoint = rectBorderPoint.Copy()
+				break
+			}
 			for _, intersectingPoint := range perimeterSegment.Intersections(extendedSegment) {
 				d := geo.EuclideanDistance(rectBorderPoint.X, rectBorderPoint.Y, intersectingPoint.X, intersectingPoint.Y)
 				if d < closestD {

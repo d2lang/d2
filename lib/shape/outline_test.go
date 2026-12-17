@@ -148,9 +148,8 @@ func randomTracePoints(r *rand.Rand, box *geo.Box) (rect, prev *geo.Point) {
 	return rect, prev
 }
 
-// TestTraceToShapeBorderMatchesLegacy compares TraceToShapeBorder with its
-// previous search over the previous perimeters, for every shape type: the
-// returned point and the in-place truncation of the border point.
+// TestTraceToShapeBorderMatchesLegacy compares the result and any changes
+// to the inputs with the original perimeter search, except at exact vertices.
 func TestTraceToShapeBorderMatchesLegacy(t *testing.T) {
 	t.Parallel()
 	types := []string{
@@ -167,7 +166,19 @@ func TestTraceToShapeBorderMatchesLegacy(t *testing.T) {
 			s := NewShape(shapeType, box)
 			rect, prev := randomTracePoints(r, box)
 			rect2, prev2 := rect.Copy(), prev.Copy()
-			want := legacyTraceToShapeBorder(s, legacyPerimeter(s), rect2, prev2)
+			perimeter := legacyPerimeter(s)
+			want := legacyTraceToShapeBorder(s, perimeter, rect2, prev2)
+			// A ray aimed at a vertex has distance zero to the perimeter.
+			// The old search could extend the ray past both adjacent lines.
+			if !s.IsRectangular() && !s.Is("") {
+				for _, part := range perimeter {
+					if edge, ok := part.(*geo.Segment); ok && (*rect == *edge.Start || *rect == *edge.End) {
+						want = rect.Copy()
+						rect2 = rect.Copy()
+						break
+					}
+				}
+			}
 			got := TraceToShapeBorder(s, rect, prev)
 			what := fmt.Sprintf("%q box %v %vx%v rect %v prev %v", shapeType, *box.TopLeft, box.Width, box.Height, *rect2, *prev2)
 			if !samePoint(*got, *want) || !samePoint(*rect, *rect2) || !samePoint(*prev, *prev2) {
@@ -183,5 +194,29 @@ func TestTraceToShapeBorderMatchesLegacy(t *testing.T) {
 	}
 	if moved < 10000 {
 		t.Fatalf("only %d traces moved off the box border", moved)
+	}
+}
+
+// Wrapping a shape hides the optimized outline traversal, as it does
+// for shapes provided by other packages.
+type perimeterOnly struct{ Shape }
+
+func TestTraceToShapeBorderVertex(t *testing.T) {
+	for _, tc := range []struct {
+		kind          string
+		width, height float64
+		port, peer    geo.Point
+	}{
+		{STEP_TYPE, 136, 79, geo.Point{X: 136, Y: 40}, geo.Point{X: 169, Y: 60}},
+		{STEP_TYPE, 72, 45, geo.Point{X: 72, Y: 23}, geo.Point{X: 87, Y: 24}},
+		{HEXAGON_TYPE, 490, 60, geo.Point{X: 368, Y: 0}, geo.Point{X: 351, Y: -26}},
+	} {
+		s := NewShape(tc.kind, geo.NewBox(&geo.Point{}, tc.width, tc.height))
+		for _, outline := range []Shape{s, perimeterOnly{s}} {
+			got := TraceToShapeBorder(outline, tc.port.Copy(), tc.peer.Copy())
+			if *got != tc.port {
+				t.Errorf("%T %s from %v hit %v, want vertex %v", outline, tc.kind, tc.peer, *got, tc.port)
+			}
+		}
 	}
 }

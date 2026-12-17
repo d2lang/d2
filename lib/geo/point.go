@@ -259,14 +259,17 @@ func IntersectionPoint(u0, u1, v0, v1 *Point) *Point {
 	vdy := v1.Y - v0.Y
 	uvdy := v0.Y - u0.Y
 
-	denom := (udy*vdx - udx*vdy)
+	// Round each product before subtraction, as in geomath.SegmentIntersection.
+	// Fusing one product can move a hit across a segment end or a
+	// half-pixel boundary on arm64 but not on WebAssembly.
+	denom := float64(udy*vdx) - float64(udx*vdy)
 	if denom == 0 {
 		// lines are parallel
 		return nil
 	}
 	// Cramer's rule
-	s := (vdx*uvdy - vdy*uvdx) / denom
-	t := (udx*uvdy - udy*uvdx) / denom
+	s := (float64(vdx*uvdy) - float64(vdy*uvdx)) / denom
+	t := (float64(udx*uvdy) - float64(udy*uvdx)) / denom
 
 	// lines don't intersect within segments
 	if s < 0 || s > 1 || t < 0 || t > 1 {

@@ -71,7 +71,8 @@ func traceEndpointToShapeBorder(node *layoutgraph.Node, endpoint, adjacent *geo.
 			}
 		}
 	}
-	return shape.TraceToShapeBorder(node.Shape, endpoint, adjacent)
+	// Pass the underlying outline so tracing does not build the perimeter.
+	return shape.TraceToShapeBorder(node.Shape.Shape, endpoint, adjacent)
 }
 
 // A modifier can extend exactly to the other pinned shape. When tracing

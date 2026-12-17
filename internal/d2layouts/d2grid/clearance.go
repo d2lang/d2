@@ -694,9 +694,10 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 						along.extra[i] = max(along.extra[i], space)
 						continue
 					}
-					// Outside labels can consume the space for a turn. In
-					// that case the straight fallback must fit both markers.
-					if fits && a.GetMargin() == (geo.Spacing{}) && b.GetMargin() == (geo.Spacing{}) {
+					// Only a plain face is flush along its full length. A curved
+					// or sloped face can offer a short direct path that collapses
+					// when centered. Leave room for the shaft and markers instead.
+					if fits && plainCell(a) && plainCell(b) {
 						// A later connection or a tab can open this gap by less
 						// than the space required for an arrowhead.
 						g := &along.gutters[i]

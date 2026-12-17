@@ -331,3 +331,54 @@ Q10 -> Q16: auth`},
 		})
 	}
 }
+
+func TestGridTouchingShapedCells(t *testing.T) {
+	const layout = `Region: {
+  layout: grid {gap: 0; map: |
+    Web    Mobile  _
+    API    API     Logs
+    Orders Billing Logs
+    DB     DB      Logs
+  |}
+  DB.shape: hexagon
+  %s
+}
+`
+	for _, test := range []string{
+		"Web.shape: oval; Mobile -> Web",
+		"Mobile.shape: package; Web -- Mobile",
+		"Web.shape: hexagon; Mobile <-> Web: {target-arrowhead.shape: diamond}",
+	} {
+		t.Run(test, func(t *testing.T) {
+			d, g := compileSizedGrid(t, fmt.Sprintf(layout, test))
+			checkGridRoutes(t, g)
+			c := d.Connections[0]
+			start, end := c.Route[0], c.Route[len(c.Route)-1]
+			left, _ := c.SrcArrow.Dimensions(c.StrokeWidth)
+			right, _ := c.DstArrow.Dimensions(c.StrokeWidth)
+			if math.Abs(start.X-end.X) < left+right+c.StrokeWidth {
+				t.Fatalf("missing shaft between %v and %v", start, end)
+			}
+			api, logs := shapeByID(t, d, "Region.API"), shapeByID(t, d, "Region.Logs")
+			if api.Pos.X+api.Width != logs.Pos.X {
+				t.Fatal("opened an unrelated gap")
+			}
+		})
+	}
+}
+
+func TestGridStraightLinkAtHalfPixel(t *testing.T) {
+	d, g := compileSizedGrid(t, `layout: grid {columns: 1; gap: 1}
+API.shape: package
+Storage.shape: oval
+API.width: 264
+Storage -> API`)
+	checkGridRoutes(t, g)
+	path := d.Connections[0].Route
+	if len(path) != 2 {
+		t.Fatalf("expected a straight link, got %d points", len(path))
+	}
+	if path[0].X != path[1].X {
+		t.Fatalf("vertical link tilted at package border from %v to %v", path[0], path[1])
+	}
+}
