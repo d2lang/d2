@@ -250,7 +250,10 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50020000}
 # with libdeflate-gzip 1.26.
 # The same builds produce archives of 20,723,473 and 20,732,133
 # bytes with libdeflate-gzip 1.26.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20738000}
+# Separate loop arrivals and protect their captions. Paired macOS/amd64
+# archives with libdeflate-gzip 1.26 measure 20,736,781 bytes on d3534b9
+# and 20,744,145 here. The binary still fits its existing limit.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20748000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

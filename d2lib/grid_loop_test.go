@@ -72,3 +72,86 @@ e -> e: poll external gateway`},
 		})
 	}
 }
+
+// Each loop owns two ports, even when its arrow points back at
+// the source. Keep the caption anchored to its original segment.
+func TestGridLoopArrivals(t *testing.T) {
+	for _, tc := range []struct {
+		cell   string
+		arrows int
+		src    string
+	}{
+		{"Search", 3, `layout: grid {columns: 3; gap: 16}
+DB; Orders; Cart
+Client; Invoices; Search
+Search -> Search: retry
+Orders -> Search
+Cart <-> Search`},
+		{"Bus", 4, `layout: grid {columns: 2; gap: 12}
+Tax; Shipping
+Cache; Bus
+Tax -> Bus
+Cache <-> Bus
+Shipping -> Bus
+Bus <- Bus: retry`},
+		{"API", 5, `layout: grid {columns: 2; gap: 40}
+API; Orders
+Payouts; Invoices
+Payouts -> API
+API -> API
+API -> API
+Orders <-> API
+Invoices -> API`},
+	} {
+		t.Run(tc.cell, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkGridRoutes(t, g)
+			checkTurnClearance(t, d, g)
+			checkGridArrowSpacing(t, d, tc.cell, tc.arrows)
+			for _, c := range d.Connections {
+				if c.Src != c.Dst {
+					continue
+				}
+				if len(c.Route) != 5 {
+					t.Fatalf("expected a rectangular loop, got %d points", len(c.Route))
+				}
+				if c.Label == "retry" {
+					p := c.GetLabelTopLeft()
+					// Compare with the top of the loop, independent of the
+					// row's origin and the label's font metrics.
+					a := c.Route[2]
+					if p == nil || p.Y+float64(c.LabelHeight) >= a.Y || math.Abs(p.X+float64(c.LabelWidth)/2-a.X) > 8 {
+						t.Errorf("retry moved away from the outside corner %v to %v", a, p)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestGridLoopFacingCaption(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"cycle", `layout: grid {columns: 2; gap: 0}
+Catalog; Payouts
+Store; Billing
+Store <-> Store
+Payouts -> Store: save
+Catalog -> Store: save
+Store -> Payouts: ack
+Store -> Catalog: ack`},
+		{"pair", `layout: grid {columns: 4; gap: 0}
+Logs; Search; Payouts; Invoices
+Tax; Shipping; Store; Catalog
+Client; Billing; Pricing; Payments
+Payouts -> Store: save
+Store -> Payouts: ack
+Invoices -> Store: save
+Store -> Store: retry
+Store -> Invoices: ack`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkTurnClearance(t, d, g)
+		})
+	}
+}

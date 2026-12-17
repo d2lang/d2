@@ -369,6 +369,47 @@ web; api
 api <-> web: submit order`},
 		{"wider stroke", `layout: grid {columns: 2; gap: 0}
 api -> web: submit order {style.stroke-width: 6}`},
+		{"beside a loop", `layout: grid {columns: 3; gap: 0}
+Client; Orders; Payouts
+Search; Shipping; Users
+Payouts -> Search
+Search <- Search: retry the payment
+Search -> Client
+Users -> Search
+Search <-> Shipping: read`},
+		{"loop in a crowded row", `layout: grid {columns: 3; gap: 0}
+Tax; Store; Cache
+Bus; API; Payments
+Billing; DB; Shipping
+Bus -> Bus: retry the payment
+Store -> Bus
+DB -> Bus
+Billing -> Bus: publish
+Cache -> Bus
+Payments -> Bus
+Shipping <-> Bus: publish
+Tax <-> Bus`},
+		{"loop under a turn", `layout: grid {columns: 2; gap: 0}
+Cart; Users
+DB; Payments
+Payments -> DB
+Users -> DB
+Cart -> Users
+Payments -> Cart
+Users -> Payments
+DB -> DB: retry the payment`},
+		{"loop in a map", `layout: grid {gap: 0; map: |
+ Cart Users
+ DB Payments
+|}
+Cart; Users
+DB; Payments
+Payments -> DB
+Users -> DB
+Cart -> Users
+Payments -> Cart
+Users -> Payments
+DB -> DB: retry the payment`},
 		{"busy face", `layout: grid {gap: 8; map: |
 a b c
 d e f
@@ -482,6 +523,23 @@ g -> b`},
 		t.Run(tc.name, func(t *testing.T) {
 			d, g := compileSizedGrid(t, tc.src)
 			checkTurnClearance(t, d, g)
+			if tc.name == "beside a loop" {
+				// The straight call can slide over without widening the
+				// gap for the whole row or sending Users outside the grid.
+				client, search := g.Root.Children["client"], g.Root.Children["search"]
+				if gap := search.TopLeft.Y - client.TopLeft.Y - client.Height; gap > 60 {
+					t.Errorf("unneeded extra clearance, gap %g", gap)
+				}
+				for _, c := range d.Connections {
+					if c.Src == "Users" {
+						for _, q := range c.Route {
+							if q.Y > search.TopLeft.Y+search.Height {
+								t.Errorf("unexpected outside detour at %v", q)
+							}
+						}
+					}
+				}
+			}
 			if len(d.Connections) == 1 && len(d.Connections[0].Route) != 2 {
 				t.Fatal("facing cells should stay on a straight line")
 			}

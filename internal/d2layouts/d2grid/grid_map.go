@@ -6,7 +6,6 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/internal/gridmap"
-	"github.com/d2lang/d2/lib/label"
 )
 
 type mappedGrid struct {
@@ -61,7 +60,7 @@ func (gd *gridDiagram) readMap(areas map[string]d2graph.GridArea) (*mappedGrid, 
 
 // Reserve space only at the outer boundaries of each loop's area. A bar that
 // crosses an expanded gutter must still cover the entire run of tracks.
-func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []*d2graph.Edge) bool {
+func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []*d2graph.Edge, padding float64) bool {
 	m := gd.mapped
 	for _, e := range loops {
 		a, ok := areas[gridmap.Fold(e.Src.IDVal)]
@@ -80,7 +79,7 @@ func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []
 		for i := 1; i < len(tracks); i++ {
 			prev, next := tracks[i-1], &tracks[i]
 			if prev.after > 0 || next.before > 0 {
-				shift = max(shift, math.Ceil(prev.end+prev.after+label.PADDING+next.before-next.start))
+				shift = max(shift, math.Ceil(prev.end+prev.after+padding+next.before-next.start))
 			}
 			next.start += shift
 			next.end += shift
