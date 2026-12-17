@@ -56,7 +56,7 @@ type ovgEdgeRouter struct {
 	ovg              *OVG
 	edges            []*layoutgraph.Edge
 	routes           []*Route
-	routedEdges      []*layoutgraph.Edge
+	lineEdges        []*layoutgraph.Edge // Read-only copies of the routes used by straight-line searches.
 	positionedLabels []labeling.PositionedArrowheadLabel
 	// Routes through each point: by point class (classSlot holds 1+ the
 	// index into classRoutes, 0 for none) for points of OVG nodes, else in
@@ -218,7 +218,6 @@ func newSharingOVGEdgeRouter(
 		graph:              g,
 		ovg:                ovg,
 		routes:             make([]*Route, 0),
-		routedEdges:        make([]*layoutgraph.Edge, 0),
 		positionedLabels:   make([]labeling.PositionedArrowheadLabel, 0),
 		edges:              orderedEdges,
 		turnCost:           g.TurnCost(),
@@ -528,9 +527,11 @@ func sortEdgesWithFlow(flavor RouteGenerationFlavor, edges []*layoutgraph.Edge, 
 	})
 }
 
+// During a search, addRoute only appends. A straight-line candidate
+// needs the paths chosen so far, which are not yet on the graph edges.
+// Copy each path once per worker, only when a candidate needs it.
 func (router *ovgEdgeRouter) materializedRoutedEdges() ([]*layoutgraph.Edge, error) {
-	edges := make([]*layoutgraph.Edge, 0, len(router.routes))
-	for _, route := range router.routes {
+	for _, route := range router.routes[len(router.lineEdges):] {
 		if err := router.work.add(uint64(len(route.OVGNodes)) + 1); err != nil {
 			return nil, err
 		}
@@ -544,9 +545,9 @@ func (router *ovgEdgeRouter) materializedRoutedEdges() ([]*layoutgraph.Edge, err
 		edge.SourceArrowheadLabel = route.GEdge.SourceArrowheadLabel
 		edge.TargetArrowheadLabel = route.GEdge.TargetArrowheadLabel
 		edge.Label = route.GEdge.Label
-		edges = append(edges, edge)
+		router.lineEdges = append(router.lineEdges, edge)
 	}
-	return edges, nil
+	return router.lineEdges, nil
 }
 
 func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Edge) ([]*OVGNode, float64, bool, error) {
@@ -612,6 +613,7 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 	}
 	resp.work = router.work
 	defer func() {
+		router.lineEdges = nil
 		if err := router.work.finish(); err != nil {
 			resp.Err = err
 			resp.Routes = nil
@@ -3043,7 +3045,6 @@ func (router *ovgEdgeRouter) addRoute(route *Route) error {
 	// A transparent stroke can still have visible endpoint labels. Keep
 	// those and the exported route, but don't occupy ports or crossing tracks.
 	router.routes = append(router.routes, route)
-	router.routedEdges = append(router.routedEdges, route.GEdge)
 	if route.GEdge.IsInvisible {
 		return router.work.check()
 	}
