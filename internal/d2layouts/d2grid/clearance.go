@@ -51,9 +51,16 @@ type axisTracks struct {
 	gutters     []gutter
 }
 
-func (t *axisTracks) overlap(a, b *d2graph.Object) bool {
-	left, right := t.slots[a], t.slots[b]
-	return left.track <= right.last && right.track <= left.last
+// Each axis needs both occupied ranges. Keep a single copy of
+// the two lookups across the grid clearance checks.
+//
+//go:noinline
+func (t *axisTracks) pair(a, b *d2graph.Object) (cellSlot, cellSlot) {
+	return t.slots[a], t.slots[b]
+}
+
+func (s cellSlot) overlaps(t cellSlot) bool {
+	return s.track <= t.last && t.track <= s.last
 }
 
 // Use slot indices rather than inferring tracks from shape bounds. A
@@ -101,7 +108,8 @@ func (gd *gridDiagram) clearanceTracks(slots map[*d2graph.Object]*slotBounds) (x
 			if !horizontal {
 				start, span, line, count = line, count, start, span
 			}
-			tracks.slots[o] = cellSlot{start, start + span - 1, prev[line]}
+			previous := prev[line]
+			tracks.slots[o] = cellSlot{start, start + span - 1, previous}
 			if count > 1 && tracks.spans == nil {
 				tracks.spans = make([][]blockedRun, lines+1)
 			}
@@ -109,7 +117,7 @@ func (gd *gridDiagram) clearanceTracks(slots map[*d2graph.Object]*slotBounds) (x
 				if j > line {
 					// A bar can face another cell across a hole on a later
 					// line, even when its first line has a different neighbor.
-					if p := prev[j]; p != nil && p != tracks.slots[o].prev && tracks.slots[p].last+1 < start {
+					if p := prev[j]; p != nil && p != previous && tracks.slots[p].last+1 < start {
 						if tracks.throughHole == nil {
 							tracks.throughHole = make(map[cellPair]bool)
 						}
@@ -411,7 +419,7 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 // adjacentGap returns the interior boundary shared by two spans.
 // Zero is the edge of the grid, so it also signifies no shared gap.
 func (axis *axisTracks) adjacentGap(a, b *d2graph.Object) int {
-	s, t := axis.slots[a], axis.slots[b]
+	s, t := axis.pair(a, b)
 	if s.track > t.track {
 		s, t = t, s
 	}
@@ -437,7 +445,7 @@ func (gd *gridDiagram) spaceDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y
 	// A bar crossing the lane can pin a label between the terminals.
 	// Only open the gap on the inside of the rightmost cell.
 	if row != 0 && e.Label.Value != "" && gd.mapped != nil && x.spans != nil && len(x.spans[row]) > 0 {
-		left, right := x.slots[a], x.slots[b]
+		left, right := x.pair(a, b)
 		if left.track > right.track {
 			left, right = right, left
 		}
@@ -458,9 +466,10 @@ func (gd *gridDiagram) spaceDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y
 		if !alongRow {
 			axis, extent = y, h
 		}
-		i := axis.slots[b].track
-		if axis.slots[a].track > i {
-			i = axis.slots[b].last + 1
+		u, v := axis.pair(a, b)
+		i := v.track
+		if u.track > i {
+			i = v.last + 1
 		}
 		if i > 0 && i < len(axis.extra) {
 			axis.reserveTurn(i, 0, min(extent, h), e)
@@ -505,7 +514,7 @@ func (t *axisTracks) reserveTurn(i, gap, extent int, e *d2graph.Edge) {
 // A link skipping a panel needs a lane beside the intervening row
 // or column. At the perimeter the router can use the open side.
 func (t *axisTracks) skipPanel(a, b *d2graph.Object, gap, extent int, e *d2graph.Edge, horizontal bool) {
-	s, other := t.slots[a], t.slots[b]
+	s, other := t.pair(a, b)
 	i := s.track
 	if s.last != i || other.track != i || other.last != i || extent == 0 {
 		return
@@ -546,8 +555,8 @@ func (gd *gridDiagram) reserveExit(x, y *axisTracks, cell, peer, n *d2graph.Obje
 	f := child.gd.frame
 	l, t := n.TopLeft.X-f.extraWidth/2, n.TopLeft.Y-f.extraHeight/2
 	r, b := n.Parent.Width-n.TopLeft.X-n.Width-f.extraWidth/2, n.Parent.Height-n.TopLeft.Y-n.Height-f.extraHeight/2
-	c, q := x.slots[cell], x.slots[peer]
-	row, z := y.slots[cell], y.slots[peer]
+	c, q := x.pair(cell, peer)
+	row, z := y.pair(cell, peer)
 	type exit struct {
 		axis      *axisTracks
 		slot, gap int
@@ -643,10 +652,12 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 		if a == b {
 			continue
 		}
-		if y.overlap(a, b) {
-			x.gutters[max(x.slots[a].track, x.slots[b].track)].crossing++
-		} else if x.overlap(a, b) {
-			y.gutters[max(y.slots[a].track, y.slots[b].track)].crossing++
+		colA, colB := x.pair(a, b)
+		rowA, rowB := y.pair(a, b)
+		if rowA.overlaps(rowB) {
+			x.gutters[max(colA.track, colB.track)].crossing++
+		} else if colA.overlaps(colB) {
+			y.gutters[max(rowA.track, rowB.track)].crossing++
 		}
 	}
 	isolated := len(edges) == 1 && len(links.links) == 0 && (ports == nil || len(ports.tabs) == 0)
@@ -659,21 +670,23 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 		}
 		along, across, gutterSize := x, y, gd.verticalGap
 		extent, thickness := e.LabelDimensions.Width, e.LabelDimensions.Height
-		horizontal := y.overlap(a, b)
+		from, to := x.pair(a, b)
+		u, v := y.pair(a, b)
+		horizontal := u.overlaps(v)
 		if !horizontal {
-			if !x.overlap(a, b) {
+			if !from.overlaps(to) {
 				gd.spaceDiagonal(a, b, e, x, y)
 				continue
 			}
 			along, across, gutterSize = y, x, gd.horizontalGap
 			extent, thickness = thickness, extent
+			from, to, u, v = u, v, from, to
 		}
-		from, to := along.slots[a], along.slots[b]
 		if from.track > to.track {
 			a, b = b, a
 			from, to = to, from
+			u, v = v, u
 		}
-		u, v := across.slots[a], across.slots[b]
 		// Reserve room for all facing pairs. Only offer the fallback
 		// router a simple path when the endpoints share a centerline.
 		group := gd.links[linkPair(a, b)]
@@ -800,17 +813,19 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			gd.reserveExit(x, y, b, a, e.Dst, links.Children[e.Dst.Graph], want)
 		}
 		axis, extent := x, e.LabelDimensions.Width
-		horizontal := y.overlap(a, b)
+		from, to := x.pair(a, b)
+		u, v := y.pair(a, b)
+		horizontal := u.overlaps(v)
 		if !horizontal {
-			if !x.overlap(a, b) {
+			if !from.overlaps(to) {
 				if !link.port {
 					gd.spaceDiagonal(a, b, e, x, y)
 				}
 				continue
 			}
 			axis, extent = y, e.LabelDimensions.Height
+			from, to = u, v
 		}
-		from, to := axis.slots[a], axis.slots[b]
 		if from.track > to.track {
 			a, b = b, a
 			from, to = to, from

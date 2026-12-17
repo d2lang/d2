@@ -966,10 +966,16 @@ func (obj *Object) Level() ContainerLevel {
 	return 1 + obj.Parent.Level()
 }
 
+// IsContainer reports whether the object has children other than ports.
 func (obj *Object) IsContainer() bool {
-	if len(obj.Children) == 0 {
-		return false
-	}
+	return len(obj.Children) != 0 && obj.hasNonPortChild()
+}
+
+// Share the map iteration across layout and rendering. Keep the
+// common empty case in the caller.
+//
+//go:noinline
+func (obj *Object) hasNonPortChild() bool {
 	// A shape with only ports keeps the appearance of a leaf.
 	for _, child := range obj.Children {
 		if child == nil || child.Shape.Value != d2target.ShapePort {

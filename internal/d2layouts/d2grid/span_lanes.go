@@ -80,8 +80,8 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 		gap, crossGap = crossGap, gap
 		extent, thickness = thickness, extent
 	}
-	left, right := across.slots[a], across.slots[b]
-	l, r := along.slots[a], along.slots[b]
+	left, right := across.pair(a, b)
+	l, r := along.pair(a, b)
 	start, end := l.last+1, r.track
 	if sameTrack(left, right) && !along.blocked(left.track, start, end) && !along.blocked(left.track+1, start, end) {
 		if group := gd.links[linkPair(a, b)]; group.count >= 2 && group.count <= 4 {
@@ -142,15 +142,15 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 }
 
 func (t *axisTracks) facingGap(a, b *d2graph.Object) int {
-	s := t.slots[a]
-	if s.track > t.slots[b].last {
+	s, other := t.pair(a, b)
+	if s.track > other.last {
 		return s.track
 	}
 	return s.last + 1
 }
 
 func (t *axisTracks) openBetween(line int, a, b *d2graph.Object) bool {
-	l, r := t.slots[a], t.slots[b]
+	l, r := t.pair(a, b)
 	return !t.blocked(line, min(l.last, r.last)+1, max(l.track, r.track))
 }
 

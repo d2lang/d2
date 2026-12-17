@@ -168,7 +168,7 @@ func (gd *gridDiagram) fitBetweenBars(x, y *axisTracks, a, b *d2graph.Object, co
 	if len(blocked) == 0 {
 		return
 	}
-	u, v := x.slots[a], x.slots[b]
+	u, v := x.pair(a, b)
 	start, end := max(u.track, v.track), min(u.last, v.last)
 	if start > end {
 		return

@@ -221,5 +221,8 @@
 # measure 13,914,265 / 4,710,176 on 4fcfcf3 and 13,925,260 / 4,714,102 here.
 # CI measured 4,714,554 compressed bytes for the same 13,925,260-byte
 # module size. Leave room for differences in the embedded version.
-raw 13929000
-brotli 4716000
+# Clear captions and arrowheads beside fitted and spanning grid cells.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,921,269 / 4,713,057 on 976fc96 and 13,929,853 / 4,717,604 here.
+raw 13933000
+brotli 4719000
