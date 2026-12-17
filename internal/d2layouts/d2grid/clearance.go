@@ -694,10 +694,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			e.SrcArrowhead == nil && e.DstArrowhead == nil && plainCell(a) && plainCell(b) &&
 			u.track == v.track && u.last == v.last
 		if to.prev == a || from.last+1 == to.track {
-			gap := b.TopLeft.X - a.TopLeft.X - a.Width
-			if !horizontal {
-				gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
-			}
+			gap := faceDistance(a, b, horizontal)
 			// Leave touching cells joined when they have a common
 			// outside edge. Interior cells need a gap for the marker.
 			if e.Label.Value == "" {
@@ -761,6 +758,24 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 				gd.fitBetweenBars(x, y, a, b, group.count, float64(thickness))
 				captions[a] = max(captions[a], half)
 			}
+			// Fitting a shape again after a perpendicular span grows
+			// can consume space we counted on for the markers.
+			if m := gd.mapped; m != nil && gd.hasInsetCells && (u.last != u.track || v.last != v.track) {
+				tracks := m.x
+				if !horizontal {
+					tracks = m.y
+				}
+				opening := tracks[to.track].start - tracks[from.last].end
+				if opening < gap && opening < need {
+					// A caption may take a bypass. Both markers still need room.
+					if minimum := minimumLinkGap(e, 0, false); opening < minimum {
+						m.gaps = append(m.gaps, spanGap{
+							a: a, b: b, horizontal: horizontal,
+							before: from.last, after: to.track, minimum: minimum,
+						})
+					}
+				}
+			}
 			if gap < need {
 				i := to.track
 				along.extra[i] = max(along.extra[i], need-gap)
@@ -773,10 +788,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 		// Reserve space for a possible straight caption through the
 		// hole. The router can still choose either bypass below.
 		if extent > 0 && along.throughHole[cellPair{a, b}] {
-			gap := b.TopLeft.X - a.TopLeft.X - a.Width
-			if !horizontal {
-				gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
-			}
+			gap := faceDistance(a, b, horizontal)
 			i := to.track
 			along.extra[i] = max(along.extra[i], minimumLinkGap(e, extent, true)-gap)
 		}
