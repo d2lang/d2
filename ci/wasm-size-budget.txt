@@ -242,5 +242,8 @@
 # Exchange parallel grid calls and ignore false crossings on shared bends.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,963,070 / 4,733,122 on 10a8525 and 13,969,507 / 4,734,148 here.
-raw 13972000
-brotli 4736000
+# Keep a blocked grid call and its caption clear between facing sides.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,971,386 / 4,734,849 on 80a77c8 and 13,975,884 / 4,738,375 here.
+raw 13977000
+brotli 4739500

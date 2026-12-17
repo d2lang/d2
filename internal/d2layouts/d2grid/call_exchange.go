@@ -27,6 +27,13 @@ type callExchange struct {
 	pending []captionMove
 }
 
+func (p *callExchange) fixedObstacles() []geo.Box {
+	if p.fixed == nil {
+		p.fixed = captionObstacles(p.objects, nil, p.frame, 2*len(p.edges))
+	}
+	return p.fixed
+}
+
 // Share the trial limit across the whole grid. In a group of seven
 // calls there are already thirty choices for two partners.
 func (p *callExchange) exchangeLanes(half float64, three bool, budget int) {
@@ -36,7 +43,13 @@ nextCall:
 			continue
 		}
 		m := p.callLabel(e)
-		if m == nil || !m.movable() || !m.coversWire(captionBody(e, m.original), p.edges) {
+		if m == nil || !m.movable() {
+			continue
+		}
+		// Stretching can leave the whole line clear but put its label
+		// against a cell, the panel heading or a neighboring label.
+		if !m.coversWire(captionBody(e, m.original), p.edges) &&
+			!captionBlockedBy(e, m.original, p.fixedObstacles(), p.captions, p.objects) {
 			continue
 		}
 		pair := cellPair{e.Src, e.Dst}
@@ -105,10 +118,8 @@ func (p *callExchange) exchange(e, other, third *d2graph.Edge, half float64) boo
 			slices.Reverse(edge.Route)
 		}
 	}
-	if p.fixed == nil {
-		p.fixed = captionObstacles(p.objects, nil, p.frame, 2*len(p.edges))
-	}
-	if occupied := trial.exchangeObstacles(group[:n], half, p.fixed); occupied != nil {
+
+	if occupied := trial.exchangeObstacles(group[:n], half, p.fixedObstacles()); occupied != nil {
 		// A shorter caption can take the only usable spot for a longer
 		// one. Give each label one chance to choose its position first.
 		fixed := len(trial.captions)

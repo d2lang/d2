@@ -20,7 +20,7 @@ type loopPlan struct {
 	edges       []*d2graph.Edge
 	captions    []captionMove
 	detourLimit float64 // Maximum replacement length for this edge.
-	pairTurns   bool    // Moving two calls around the same obstruction.
+	detourCalls int     // One or two calls in a final detour. Zero for ordinary moves.
 	portsTested int
 	searches    int // Bound the extra caption searches when several arrows need to move.
 }
@@ -166,10 +166,10 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 			}
 		}
 	}
-	// A regular move can free the lane we need. Wait until all calls
-	// have had their turn before moving two paths together.
+	// A regular move can free the lane we need. Try moving calls
+	// together or taking a longer detour only after all ordinary moves.
 	if retry {
-		plan.detourPairs()
+		plan.detourBlocked()
 	}
 	p.alignCalls(&plan, half)
 	// An outer route can have room for text that no longer fits on
@@ -419,6 +419,7 @@ type tipTurn struct {
 func (p *loopPlan) clear(e *d2graph.Edge, a, b *geo.Point, turn tipTurn, half float64) bool {
 	box := loopStrip(a, b, half)
 	var extra, marker geo.Box
+	var corner geo.Point
 	old, c := turn.old, turn.next
 	if old != nil {
 		dx, dy := b.X-c.X, b.Y-c.Y
@@ -435,10 +436,10 @@ func (p *loopPlan) clear(e *d2graph.Edge, a, b *geo.Point, turn tipTurn, half fl
 		if math.Abs(dx)+math.Abs(dy) > math.Abs(old.X-c.X)+math.Abs(old.Y-c.Y) {
 			extra = loopStrip(b, old, 1)
 		}
-		marker = loopMarker(e, turn.node, a, b)
+		marker = markerBoxAt(e, turn.node, d2target.DefaultArrowhead, a, b, &corner)
 	} else if turn.relocate && (turn.node == e.Src && e.SrcArrow || turn.node == e.Dst && e.DstArrow) {
 		// Only the last part of this leg needs the full marker clearance.
-		extra = loopMarker(e, turn.node, a, b)
+		extra = markerBoxAt(e, turn.node, d2target.DefaultArrowhead, a, b, &corner)
 	}
 	for _, n := range p.objects {
 		if n == turn.node || old == nil && !turn.relocate && (n == e.Src || n == e.Dst) {
@@ -494,8 +495,8 @@ func (p *loopPlan) clear(e *d2graph.Edge, a, b *geo.Point, turn tipTurn, half fl
 				continue
 			}
 			// A replacement can keep a crossing away from bends and markers.
-			// When both calls move, require clear lanes for both of them.
-			if (turn.straight || turn.relocate) && !extension && !p.pairTurns && turn.keepsCrossing(e, s, a, b, p.detourLimit > 0) {
+			// A final detour must be clear of every other call.
+			if (turn.straight || turn.relocate) && !extension && p.detourCalls == 0 && turn.keepsCrossing(e, s, a, b, p.detourLimit > 0) {
 				continue
 			}
 			if old == nil || o == e || !p.final {
@@ -634,8 +635,13 @@ func loopMarker(e *d2graph.Edge, n *d2graph.Object, tip, other *geo.Point) geo.B
 }
 
 func markerBox(e *d2graph.Edge, n *d2graph.Object, head d2target.Arrowhead, tip, other *geo.Point) geo.Box {
+	return markerBoxAt(e, n, head, tip, other, new(geo.Point))
+}
+
+func markerBoxAt(e *d2graph.Edge, n *d2graph.Object, head d2target.Arrowhead, tip, other, at *geo.Point) geo.Box {
 	lo, hi, _ := head.MarkerBounds(other, tip, e.StrokeWidth(), n.StrokeWidth())
-	return geo.Box{TopLeft: &lo, Width: hi.X - lo.X, Height: hi.Y - lo.Y}
+	*at = lo
+	return geo.Box{TopLeft: at, Width: hi.X - lo.X, Height: hi.Y - lo.Y}
 }
 
 // A straight, unlabeled call may fit beside the caption without any
