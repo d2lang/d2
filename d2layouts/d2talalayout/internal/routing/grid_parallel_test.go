@@ -192,6 +192,32 @@ func TestGridBranchReservations(t *testing.T) {
 	}
 }
 
+// Four arrows on a 44 px face leave 28 px between the two outer
+// ports. With fused arithmetic the first lane can fall just below 8,
+// which truncates to 7.999 and can change the panel's rounded bounds.
+func TestGridBranchFractionalPitch(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a, b := layoutgraph.NewNode(1, 100, 44), layoutgraph.NewNode(2, 100, 44)
+	for _, n := range []*layoutgraph.Node{a, b} {
+		n.GridCell = true
+		g.AddNewNodeToContainer(nil, n)
+	}
+	b.TopLeft = geo.NewPoint(200, 0)
+	var batch []*layoutgraph.EdgeSegment
+	for range 4 {
+		e := g.Connect(a, b)
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		e.Points = shortcutTestPoints(100, 22, 200, 22)
+		batch = append(batch, layoutgraph.NewEdgeSegment(e.Points[0], e.Points[1], e))
+	}
+	groups := [][]int{{0}, {1}, {2}, {3}}
+	slots := []float64{19, 21, 23, 25}
+	fitGridLanes(batch, groups, slots, false, 0, 44, 8, 36)
+	if slots[0] != 8 || slots[3] != 36 {
+		t.Errorf("outer lanes should land at 8 and 36, got %v", slots)
+	}
+}
+
 func TestGridBranchTips(t *testing.T) {
 	for _, mode := range []string{"target", "source", "fixed", "partial", "budget", "loop", "loop label", "unrouted loop"} {
 		t.Run(mode, func(t *testing.T) {
