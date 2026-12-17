@@ -222,10 +222,7 @@ func fanFace(n *layoutgraph.Node, p, q *geo.Point) geo.Orientation {
 }
 
 func fanFaceSpan(n *layoutgraph.Node, face geo.Orientation) (float64, float64) {
-	if face.IsVertical() {
-		return n.TopLeft.X, n.TopLeft.X + n.Width
-	}
-	return n.TopLeft.Y, n.TopLeft.Y + n.Height
+	return corridorSideRange(n, face.IsVertical())
 }
 
 type fanLane struct {
