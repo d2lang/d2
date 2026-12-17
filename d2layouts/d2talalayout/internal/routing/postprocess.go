@@ -507,7 +507,14 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					for valIndex := 0; valIndex < len(distributionVals) && valIndex < len(slotGroups); valIndex++ {
 						val := distributionVals[valIndex]
 						for _, segIndex := range slotGroups[valIndex] {
-							if portMin, portMax, bounded := balancePortSideBounds(balanceBatch[segIndex], isHorizontal); bounded {
+							seg := balanceBatch[segIndex]
+							if portMin, portMax, bounded := balancePortSideBounds(seg, isHorizontal); bounded {
+								if span, ok := segmentRangeBySeg[seg]; ok {
+									portMin, portMax, err = balanceGridMarkerBounds(seg, isHorizontal, span, portMin, portMax, rawNodeSegments, blocks, guard)
+									if err != nil {
+										return nil, err
+									}
+								}
 								effLo = math.Max(effLo, portMin)
 								effHi = math.Min(effHi, portMax)
 								if val < portMin-1e-6 || val > portMax+1e-6 {

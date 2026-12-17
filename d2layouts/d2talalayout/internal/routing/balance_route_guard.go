@@ -144,6 +144,65 @@ func openBalanceSideBounds(lo, hi float64) (float64, float64) {
 	return openLo, openHi
 }
 
+// The space available to a segment is measured at its centerline.
+// When sliding a port past a neighboring cell, also keep the full
+// width of the arrowhead clear for the length of its approach.
+func balanceGridMarkerBounds(s *layoutgraph.EdgeSegment, x bool, span Range, lo, hi float64, sides []*geo.Segment, blocks []layoutgraph.RouteBounds, guard *routeWorkGuard) (float64, float64, error) {
+	e := s.Owner()
+	if !gridLaneEdge(e) || len(e.Points) < 2 {
+		return lo, hi, nil
+	}
+	last := len(e.Points) - 1
+	for _, i := range [...]int{0, last} {
+		p := e.Points[i]
+		if p != s.Start && p != s.End {
+			continue
+		}
+		n, head, next := e.From, e.SourceArrowhead, e.Points[1]
+		if i == last {
+			n, head, next = e.To, e.TargetArrowhead, e.Points[last-1]
+		}
+		_, height := e.MarkerSize(head)
+		r := height/2 + 2 // Include the cell border and rounding of the port.
+		if height == 0 || span.start+r <= lo && span.end-r >= hi {
+			continue
+		}
+		b := e.MarkerBounds(n, head, p, next)
+		at := channelCoordinate(p, x)
+		// The fixed cell sides are the first entries in the existing
+		// obstacle index. Sweep only the part the marker can reach.
+		if x {
+			b.Left, b.Right = lo-r, hi+r
+		} else {
+			b.Top, b.Bottom = lo-r, hi+r
+		}
+		for j := 0; j < len(sides); j++ {
+			if err := guard.step(); err != nil {
+				return 0, 0, err
+			}
+			if j%gridBlockSize == 0 && j/gridBlockSize < len(blocks) && !gridBoundsMeet(b, blocks[j/gridBlockSize]) {
+				j += gridBlockSize - 1
+				continue
+			}
+			w := sides[j]
+			if x {
+				if w.Start.Y >= b.Bottom || w.End.Y <= b.Top {
+					continue
+				}
+			} else if w.Start.X >= b.Right || w.End.X <= b.Left {
+				continue
+			}
+			edge := channelCoordinate(w.Start, x)
+			if edge <= at {
+				lo = max(lo, edge+r)
+			} else {
+				hi = min(hi, edge-r)
+			}
+		}
+	}
+	return lo, hi, nil
+}
+
 // balancePortSideBounds returns the open-side clamping bounds along the balance
 // axis for any port endpoint of es that slides along its owner node's face.
 // Interior segments are free except for the turn immediately behind

@@ -1723,17 +1723,21 @@ func routeLineBreakdownGuarded(
 				geoCost:      geoCost,
 				crossingCost: routeCrossingCost,
 			}
-			// get the best cost of these pairs
-			if cost < bestCost {
-				if !axisAligned && edge.From.GridCell && edge.To.GridCell {
-					clear, err := gridLineMarkersClear(edge, &fromPort, &toPort, lineNodes, guard)
-					if err != nil {
-						return straightLineResult{}, straightLineResult{}, err
-					}
-					if !clear {
-						continue
-					}
+			// Axis scoring tolerates a pixel of drift. Even a slight slope
+			// can put an arrowhead across a grid seam. Check both winners.
+			if cost >= bestCost && (!axisAligned || cost >= bestAxisCost) {
+				continue
+			}
+			if fromPort.X != toPort.X && fromPort.Y != toPort.Y && edge.From.GridCell && edge.To.GridCell {
+				clear, err := gridLineMarkersClear(edge, &fromPort, &toPort, lineNodes, guard)
+				if err != nil {
+					return straightLineResult{}, straightLineResult{}, err
 				}
+				if !clear {
+					continue
+				}
+			}
+			if cost < bestCost {
 				best = cand
 				bestCost = cost
 			}

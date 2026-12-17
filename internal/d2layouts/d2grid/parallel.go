@@ -14,12 +14,14 @@ import (
 // Measure a request and its response together, in either declaration order.
 type parallelLinks struct {
 	count, labels           int
+	allBidirectional        bool
 	markerHeight            float64
 	labelWidth, labelHeight float64
 }
 
 func (p *parallelLinks) add(e *d2graph.Edge) {
 	p.count++
+	p.allBidirectional = (p.count == 1 || p.allBidirectional) && e.SrcArrow && e.DstArrow
 	// The default triangle fits the usual 16px pitch. Only custom
 	// paint can increase the distance between parallel centerlines.
 	if e.Style.StrokeWidth != nil || e.SrcArrowhead != nil || e.DstArrowhead != nil {
@@ -196,9 +198,11 @@ func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Ed
 	if row, ok := y.adjacent(a, b); ok && x.openBetween(row, a, b) {
 		y.makeRoom(row, gd.verticalGap, n*max(28, group.labelHeight+3*label.PADDING)+16)
 		y.reserveTurn(row, gd.verticalGap, e.LabelDimensions.Height, e)
-		// The sloped or curved end may use a side port instead of
-		// the wide row gap. Leave deliberately flush columns together.
-		if gd.horizontalGap > 0 && (!plainCell(a) || !plainCell(b)) {
+		// Curved cells and repeated two-way arrows can use both side
+		// ports. Open a seam thinner than the wire and keep flush
+		// columns joined.
+		narrow := group.allBidirectional && float64(gd.horizontalGap) < e.StrokeWidth()
+		if gd.horizontalGap > 0 && (!plainCell(a) || !plainCell(b) || narrow) {
 			if col, ok := x.adjacent(a, b); ok {
 				x.makeRoom(col, gd.horizontalGap, minimumTurnGap(e))
 			}
