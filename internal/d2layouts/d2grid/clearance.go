@@ -845,19 +845,8 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 	}
 	dw, dh := x.extra[len(x.extra)-1], y.extra[len(y.extra)-1]
 	if dw > 0 || dh > 0 {
-		if m := gd.mapped; m != nil {
-			// Refit every span across the widened gutters. Loop spacing
-			// later uses these same tracks as its starting point.
-			for i := range m.x {
-				m.x[i].start += x.extra[i]
-				m.x[i].end += x.extra[i]
-			}
-			for i := range m.y {
-				m.y[i].start += y.extra[i]
-				m.y[i].end += y.extra[i]
-			}
-			gd.placeTracks(m.x, m.y)
-			m.fit()
+		if gd.mapped != nil {
+			gd.shiftMap(x.extra, y.extra, false)
 		} else {
 			for _, o := range gd.objects {
 				dx, dy := x.extra[x.slots[o].track], y.extra[y.slots[o].track]

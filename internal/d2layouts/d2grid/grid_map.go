@@ -92,3 +92,24 @@ func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []
 	}
 	return changed
 }
+
+// Keep every span and its loop gutters aligned with the moving tracks.
+// A wider gutter moves both ends of the next track together. A wider
+// track moves its far edge with the start of the following track.
+func (gd *gridDiagram) shiftMap(x, y []float64, grow bool) {
+	m := gd.mapped
+	end := 0
+	if grow {
+		end = 1
+	}
+	for i := range m.x {
+		m.x[i].start += x[i]
+		m.x[i].end += x[i+end]
+	}
+	for i := range m.y {
+		m.y[i].start += y[i]
+		m.y[i].end += y[i+end]
+	}
+	gd.placeTracks(m.x, m.y)
+	m.fit()
+}

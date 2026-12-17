@@ -155,3 +155,48 @@ Store -> Invoices: ack`},
 		})
 	}
 }
+
+func TestGridLoopTrackClearance(t *testing.T) {
+	const calls = `
+DB; Store; API
+Shipping; Billing; Users
+Store <-> Store: retry
+Shipping -> Store
+Billing -> Store
+API -> Store
+Users -> Store`
+	t.Run("row", func(t *testing.T) {
+		d, g := compileSizedGrid(t, "layout: grid {columns: 3; gap: 0}"+calls)
+		checkGridRoutes(t, g)
+		checkTurnClearance(t, d, g)
+		checkGridArrowSpacing(t, d, "Store", 6)
+		for id, want := range map[string]int{"DB": 52, "Store": 52, "API": 52, "Billing": 44} {
+			if got := shapeByID(t, d, id).Height; got != want {
+				t.Errorf("%s height %d, want %d", id, got, want)
+			}
+		}
+	})
+	t.Run("span", func(t *testing.T) {
+		d, g := compileSizedGrid(t, `layout: grid {gap: 0; map: |
+i g e c
+h f e b
+h d d a
+|}
+i -> h: check order
+h -> i
+h -> h: retry`)
+		checkGridRoutes(t, g)
+		checkTurnClearance(t, d, g)
+		checkGridArrowSpacing(t, d, "h", 2)
+		h, i := shapeByID(t, d, "h"), shapeByID(t, d, "i")
+		if h.Width != 52 || h.Width != i.Width || h.Pos.X != i.Pos.X {
+			t.Fatalf("span width %d below %d", h.Width, i.Width)
+		}
+	})
+	t.Run("explicit", func(t *testing.T) {
+		d, _ := compileSizedGrid(t, "layout: grid {columns: 3; gap: 0; heights: equal}"+calls)
+		if got := shapeByID(t, d, "Store").Height; got != 44 {
+			t.Fatalf("loop changed an explicitly sized row to %d", got)
+		}
+	})
+}
