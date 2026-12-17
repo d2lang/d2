@@ -95,6 +95,9 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 				}
 				p.spaceCaptions()
 			}
+		} else if p.moveTips && gd.frame == nil && gd.mapped != nil && gd.hasInsetCells {
+			// Even a single call can pass beside an inset cell.
+			p.checkCaptions(nil)
 		}
 		p.finishRoutes(nil)
 		if err := checkExtent(gd.width, gd.height); err != nil {
@@ -312,7 +315,6 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 	}
 
 	// Position labels and icons before checking the outside margins.
-	needsFit := false
 	for _, o := range gd.objects {
 		positionedLabel := false
 		if o.Icon != nil && o.IconPosition == nil {
@@ -352,12 +354,12 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 		if fittedCell(o) {
 			gd.fitted = true
 		}
-		needsFit = needsFit || gd.fitted || !plainCell(o)
+		gd.hasInsetCells = gd.hasInsetCells || gd.fitted || !plainCell(o)
 	}
 
 	// In a plain rectangular grid the object already is its slot.
 	placeWithinCells := func() {}
-	if needsFit {
+	if gd.hasInsetCells {
 		placeWithinCells = gd.reserveCellMargins()
 	}
 

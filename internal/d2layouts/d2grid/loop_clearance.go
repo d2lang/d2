@@ -73,6 +73,7 @@ const (
 	avoidObstacle lineMove = iota // Preserve all nearby wires and captions.
 	shiftLane                     // Keep existing crossings and let the caption follow.
 	openLane                      // Also allow a diagonal to become straight.
+	shiftCaption                  // Clear a blocked label inside the finished panel.
 )
 
 // Look for an opening on the part of the face shared by both cells.
@@ -716,13 +717,19 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 	switch move {
 	case openLane:
 		slots = []float64{(lo + hi) / 2, (lo + left) / 2, (right + hi) / 2, left - half - 2, right + half + 2, lo + half, hi - half}
-	case shiftLane:
+	case shiftLane, shiftCaption:
 		slots = []float64{
 			right + half + 2, left - half - 2, left - 4, right + 4,
 			left - height - 4, right + height + 4, left - 2*height - 4, right + 2*height + 4,
 			lo + half, hi - half,
 			left - height, right + height,
 		}
+	}
+	// A small offset from the center can line up a caption that
+	// just touches a curved neighbor.
+	if move == shiftCaption {
+		mid := (left + right) / 2
+		slots = append(slots, mid-label.PADDING, mid+label.PADDING)
 	}
 	for _, slot := range slots {
 		if slot < lo+half || slot > hi-half {
@@ -749,7 +756,7 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 			continue
 		}
 		if move != avoidObstacle {
-			if !p.canCross(e, &a, &b, horizontal, half) {
+			if !p.canCross(e, &a, &b, horizontal, half, move) {
 				continue
 			}
 		} else if !p.clear(e, &a, &b, tipTurn{}, half) {
@@ -899,7 +906,7 @@ func (p *loopPlan) separateCrossings() {
 	}
 }
 
-func (p *loopPlan) canCross(e *d2graph.Edge, a, b *geo.Point, horizontal bool, half float64) bool {
+func (p *loopPlan) canCross(e *d2graph.Edge, a, b *geo.Point, horizontal bool, half float64, move lineMove) bool {
 	box := loopStrip(a, b, half)
 	for _, n := range p.objects {
 		if n != e.Src && n != e.Dst && box.Overlaps(*n.Box) {
@@ -923,7 +930,13 @@ func (p *loopPlan) canCross(e *d2graph.Edge, a, b *geo.Point, horizontal bool, h
 	}
 	for _, l := range p.labels() {
 		if l.edge != e && box.Overlaps(l.original) {
-			return false
+			// The arrow is wider than the shaft. When fitting text between
+			// two lanes, check their actual footprints.
+			if move != shiftCaption || loopStrip(a, b, e.StrokeWidth()/2+1).Overlaps(l.original) ||
+				e.SrcArrow && loopMarker(e, e.Src, a, b).Overlaps(l.original) ||
+				e.DstArrow && loopMarker(e, e.Dst, b, a).Overlaps(l.original) {
+				return false
+			}
 		}
 	}
 	return e.Label.Value == "" || p.acceptCaption(e, geo.Route{a, b})

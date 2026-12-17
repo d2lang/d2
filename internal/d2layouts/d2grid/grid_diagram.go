@@ -13,6 +13,7 @@ import (
 
 type gridDiagram struct {
 	fitted          bool
+	hasInsetCells   bool // At least one cell can leave part of its slot unoccupied.
 	titleGap        float64
 	slots           []slotBounds
 	frame           *gridFrame

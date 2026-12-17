@@ -2,7 +2,6 @@ package d2grid
 
 import (
 	"math"
-	"slices"
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
@@ -11,79 +10,6 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
-// A fitted cell can leave an opening in an otherwise occupied track.
-// The router may take it, or bypass the whole row. Widen only those
-// gaps where a straight caption covers a cell, marker or other caption.
-func (p *Placement) openCaptions(root *d2graph.Object) bool {
-	gd := p.gd
-	// moveTips also excludes ports, shared tracks, fixed connections
-	// and grids with more than 128 cells.
-	if !p.moveTips || gd.mapped == nil || len(p.direct) > 64 {
-		return false
-	}
-	if root.WidthAttr != nil {
-		// A wider gap can use up the room needed to separate three
-		// or more parallel calls when filling a fixed width.
-		for _, group := range gd.links {
-			if group.count > 2 && group.labels > 1 {
-				return false
-			}
-		}
-	}
-	plan := loopPlan{edges: p.direct}
-	if !plan.bounded() {
-		return false
-	}
-	var x, y []float64
-	var occupied []geo.Box
-	for _, m := range plan.labels() {
-		e := m.edge
-		if len(e.Route) != 2 || e.Src == e.Dst {
-			continue
-		}
-		a, b := e.Src, e.Dst
-		i, j := slices.Index(gd.objects, a), slices.Index(gd.objects, b)
-		if i < 0 || j < 0 {
-			continue
-		}
-		s, t := gd.area(i), gd.area(j)
-		horizontal := s.Row < t.Row+t.Rows && t.Row < s.Row+s.Rows
-		if horizontal && s.Column > t.Column || !horizontal && s.Row > t.Row {
-			a, b, s, t = b, a, t, s
-		}
-		gap := b.TopLeft.X - a.TopLeft.X - a.Width
-		extent := e.LabelDimensions.Width
-		if !horizontal {
-			if s.Column >= t.Column+t.Columns || t.Column >= s.Column+s.Columns {
-				continue
-			}
-			gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
-			extent = e.LabelDimensions.Height
-		}
-		extra := minimumLinkGap(e, extent, true) - gap
-		if extra <= 0 {
-			continue
-		}
-		if occupied == nil {
-			occupied = captionObstacles(gd.objects, p.direct, nil, 0)
-		}
-		if !captionBlocked(e, m.original, occupied, plan.captions) {
-			continue
-		}
-		if x == nil {
-			x, y = make([]float64, gd.columns), make([]float64, gd.rows)
-		}
-		if horizontal {
-			x[t.Column] = max(x[t.Column], extra)
-		} else {
-			y[t.Row] = max(y[t.Row], extra)
-		}
-	}
-	if x == nil {
-		return false
-	}
-	return gd.adjustTracks(x, y, false)
-}
 func captionBox(c *d2target.Connection) geo.Box {
 	if p := c.GetLabelTopLeft(); p != nil {
 		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
@@ -189,7 +115,7 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 		}
 		b := m.place(inner, occupied, labels, p.direct)
 		if b.TopLeft == nil && captionBlocked(m.edge, m.original, occupied, nil) {
-			b = m.widen(inner, occupied, labels, p.direct)
+			b = m.widen(inner, occupied, labels, p)
 		}
 		if b.TopLeft == nil {
 			if len(labels) == 1 {
@@ -206,6 +132,7 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 
 	// Two or more blocked captions can require a coordinated move.
 	// Commit only if the entire group fits.
+	base := len(occupied)
 	var moves []captionMove
 	for _, l := range labels {
 		if l.movable() && captionBlocked(l.edge, l.original, occupied, labels) {
@@ -222,6 +149,14 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 			box = m.place(inner, occupied, nil, p.direct)
 		}
 		if box.TopLeft == nil {
+			// A line can move with its caption once the panel is final.
+			if p.moveTips && p.gd.hasInsetCells && len(p.direct) <= 32 && len(p.gd.names) == 0 &&
+				(container != nil || p.gd.frame == nil) {
+				plan := loopPlan{objects: p.gd.objects, edges: p.direct, frame: container, inner: inner, final: true, captions: labels}
+				if plan.bounded() {
+					plan.clearCaption(occupied[:base])
+				}
+			}
 			return
 		}
 		occupied = append(occupied, box)
@@ -235,47 +170,62 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 // A short U-shaped bypass can leave its caption overlapping a cell.
 // Try moving the two turns together just far enough to fit the text.
 // Keep the ports, both approach directions and the panel size fixed.
-func (m *captionMove) widen(inner *geo.Box, occupied []geo.Box, labels []captionMove, edges []*d2graph.Edge) geo.Box {
+func (m *captionMove) widen(inner *geo.Box, occupied []geo.Box, labels []captionMove, grid *Placement) geo.Box {
 	e := m.edge
 	p := e.Route
 	if len(p) != 4 || e.Src == e.Dst || e.SrcEdge != nil || e.DstEdge != nil ||
-		e.SrcArrowhead != nil || e.DstArrowhead != nil || e.Style.StrokeWidth != nil ||
-		!plainCell(e.Src) || !plainCell(e.Dst) || e.Src.IsContainer() || e.Dst.IsContainer() {
+		e.SrcArrowhead != nil || e.DstArrowhead != nil || e.Style.StrokeWidth != nil {
+		return geo.Box{}
+	}
+	// The two bends in a U can be slightly offset from their ports
+	// after rounding a curved border. Keep their approaches on the same
+	// side of the shape, and allow only the rounding error to straighten.
+	plan := loopPlan{inner: inner}
+	if !plan.canSlide(e.Src) || !plan.canSlide(e.Dst) ||
+		!grid.moveTips && (!plainCell(e.Src) || !plainCell(e.Dst)) {
 		return geo.Box{}
 	}
 	a, b := *p[1], *p[2]
 	vertical := a.X == b.X
 	d, extent := a.Y-p[0].Y, m.original.Height
 	if vertical {
-		if p[0].X != p[3].X || p[0].Y != a.Y || p[3].Y != b.Y || a.Y == b.Y {
+		if (p[0].X-a.X)*(p[3].X-b.X) <= 0 || (a.Y-b.Y)*(p[0].Y-p[3].Y) <= 0 ||
+			math.Abs(p[0].Y-a.Y) > .5 || math.Abs(p[3].Y-b.Y) > .5 {
 			return geo.Box{}
 		}
 		d, extent = a.X-p[0].X, m.original.Width
-	} else if a.Y != b.Y || p[0].Y != p[3].Y || p[0].X != a.X || p[3].X != b.X {
+	} else if a.Y != b.Y || (p[0].Y-a.Y)*(p[3].Y-b.Y) <= 0 || (a.X-b.X)*(p[0].X-p[3].X) <= 0 ||
+		math.Abs(p[0].X-a.X) > .5 || math.Abs(p[3].X-b.X) > .5 {
 		return geo.Box{}
 	}
 	const pad = 2
 	shift := extent/2 + pad - math.Abs(d)
-	if d == 0 || shift <= 0 {
+	if shift <= 0 {
 		return geo.Box{}
 	}
 	if vertical {
 		a.X += math.Copysign(shift, d)
 		b.X = a.X
+		a.Y, b.Y = p[0].Y, p[3].Y
 	} else {
 		a.Y += math.Copysign(shift, d)
 		b.Y = a.Y
+		a.X, b.X = p[0].X, p[3].X
 	}
 	box := loopStrip(p[1], &b, pad)
 	if !inner.Contains(&a) || !inner.Contains(&b) || captionBlocked(e, box, occupied, labels) {
 		return geo.Box{}
 	}
-	if !sweepEmpty(e, edges, box, a, b, vertical) {
+	if !sweepEmpty(e, grid.direct, box, a, b, vertical) {
 		return geo.Box{}
 	}
 	old := e.LabelPercentage
 	e.Route, e.LabelPercentage = geo.Route{p[0], &a, &b, p[3]}, new(.5)
-	next := m.place(inner, occupied, labels, edges)
+	var cells []*d2graph.Object
+	if grid.gd.hasInsetCells && grid.moveTips {
+		cells = grid.gd.objects
+	}
+	next := m.placeBeside(inner, occupied, labels, grid.direct, cells)
 	e.LabelPercentage = old
 	if next.TopLeft == nil {
 		e.Route = p
@@ -322,8 +272,17 @@ func (m *captionMove) makeRoom(b geo.Box, inner *geo.Box, occupied []geo.Box, la
 }
 
 func captionBlocked(e *d2graph.Edge, b geo.Box, occupied []geo.Box, remaining []captionMove) bool {
-	for _, o := range occupied {
+	return captionBlockedBy(e, b, occupied, remaining, nil)
+}
+
+// During the last search, the first obstacles correspond to the grid
+// cells in order. A caption can use the empty corner of a curved cell.
+func captionBlockedBy(e *d2graph.Edge, b geo.Box, occupied []geo.Box, remaining []captionMove, cells []*d2graph.Object) bool {
+	for i, o := range occupied {
 		if b.Overlaps(o) {
+			if i < len(cells) && !cells[i].IsContainer() && captionCorner(cells[i], b) {
+				continue
+			}
 			if o.TopLeft == e.Src.TopLeft && captionCorner(e.Src, b) || o.TopLeft == e.Dst.TopLeft && captionCorner(e.Dst, b) {
 				continue
 			}
@@ -339,6 +298,10 @@ func captionBlocked(e *d2graph.Edge, b geo.Box, occupied []geo.Box, remaining []
 }
 
 func (m *captionMove) place(inner *geo.Box, occupied []geo.Box, remaining []captionMove, edges []*d2graph.Edge) geo.Box {
+	return m.placeBeside(inner, occupied, remaining, edges, nil)
+}
+
+func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining []captionMove, edges []*d2graph.Edge, cells []*d2graph.Object) geo.Box {
 	var c d2target.Connection
 	d2exporter.ExportConnectionForLayout(&c, m.edge, nil)
 	side, at := label.FromString(c.LabelPosition).RouteFraction(c.LabelPercentage)
@@ -347,20 +310,31 @@ func (m *captionMove) place(inner *geo.Box, occupied []geo.Box, remaining []capt
 		return geo.Box{}
 	}
 
-	// Prefer a small shift along the wire.
+	// Prefer a small shift along the wire. Only try the ends once the
+	// regular positions are exhausted and we know the final cell outlines.
+	steps := [...]float64{0, 2, -2, 5, -5, 10, -10, 16, -16, 24, -24, 40, -40, 64, -64, 14, -14, 128, -128,
+		(.5 - at) * length, (.25 - at) * length, (.75 - at) * length, (.125 - at) * length, (.875 - at) * length}
+	offsets := steps[:]
+	if cells == nil {
+		offsets = offsets[:len(offsets)-2]
+	}
 	for _, s := range [...]label.Position{side, label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
 		c.LabelPosition = s.String()
-		for _, delta := range [...]float64{0, 2, -2, 5, -5, 10, -10, 16, -16, 24, -24, 40, -40, 64, -64, 14, -14, 128, -128, (.5 - at) * length, (.25 - at) * length, (.75 - at) * length} {
+		for _, delta := range offsets {
 			v := float64(float32(at + delta/length))
 			if v < 0 || v > 1 {
 				continue
 			}
 			c.LabelPercentage = v
 			b := captionBox(&c)
-			if b.TopLeft == nil || !inner.Contains(b.TopLeft) || !inner.Contains(&geo.Point{X: b.TopLeft.X + b.Width, Y: b.TopLeft.Y + b.Height}) || captionBlocked(m.edge, b, occupied, remaining) {
+			if b.TopLeft == nil || !inner.Contains(b.TopLeft) || !inner.Contains(&geo.Point{X: b.TopLeft.X + b.Width, Y: b.TopLeft.Y + b.Height}) || captionBlockedBy(m.edge, b, occupied, remaining, cells) {
 				continue
 			}
-			if m.coversWire(b, edges) {
+			body := b
+			if cells != nil {
+				body = captionBody(m.edge, b)
+			}
+			if m.coversWire(body, edges) {
 				continue
 			}
 			m.side, m.at = c.LabelPosition, v
@@ -389,7 +363,7 @@ func (m *captionMove) coversWire(b geo.Box, edges []*d2graph.Edge) bool {
 	return false
 }
 
-// A caption may use the unpainted corner of its own endpoint. Test its
+// A caption may use the unpainted corner of a cell. Test its
 // nearest corner, with room for the outline and rounding in the renderer.
 func captionCorner(n *d2graph.Object, b geo.Box) bool {
 	switch n.Shape.Value {
@@ -472,4 +446,49 @@ func sweepEmpty(e *d2graph.Edge, edges []*d2graph.Edge, box geo.Box, a, b geo.Po
 		}
 	}
 	return true
+}
+
+// As a last resort, free one caption within the existing panel. Each
+// candidate is checked against the unchanged labels and real arrowheads.
+// Return after a move since all the cached positions refer to the old route.
+func (p *loopPlan) clearCaption(occupied []geo.Box) {
+	labels := p.captions
+	for _, m := range labels {
+		if !m.movable() || !captionBlocked(m.edge, m.original, occupied, labels) {
+			continue
+		}
+		edges := p.edges
+		if b := m.placeBeside(p.inner, occupied, labels, edges, p.objects); b.TopLeft != nil {
+			m.apply(b)
+			return
+		}
+
+		// An existing crossing behind a label may be unavoidable. Protect
+		// every wire that was clear while uncovering the cell or arrowhead.
+		body := captionBody(m.edge, m.original)
+		if m.coversWire(body, edges) {
+			var clear []*d2graph.Edge
+			for i, e := range edges {
+				if !m.coversWire(body, edges[i:i+1]) {
+					clear = append(clear, e)
+				}
+			}
+			if b := m.placeBeside(p.inner, occupied, labels, clear, p.objects); b.TopLeft != nil {
+				m.apply(b)
+				return
+			}
+		}
+		for _, e := range p.edges {
+			if len(e.Route) != 2 {
+				continue
+			}
+			marks := linkMarkers(e)
+			if e != m.edge && !marks.overlaps(m.original) {
+				continue
+			}
+			if p.slideLink(e, m.original, shiftCaption) {
+				return
+			}
+		}
+	}
 }

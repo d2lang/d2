@@ -178,9 +178,193 @@ Billing -> Accounts: wake worker
 ETL -> Billing
 Billing -> Accounts: copy
 Accounts -> Accounts`},
+		{"vertical caption beside a short row", `layout: grid {
+  gap: 6
+  map: |
+    API      SW   SW   App
+    Archive  SW   SW   User
+    SMS      SMS  SMS  SMS
+  |
+}
+API.shape: oval
+SW.shape: square
+App.shape: circle
+User.shape: queue
+SMS.shape: square
+SMS.width: fit
+SMS <- SW: load shipping address`},
+		{"square beside a spanning neighbor", `Plane: {
+  layout: grid {
+    gap: 6
+    padding: 28
+    map: |
+      App   App  App  App
+      User  SW   API  Archive
+      Logs  SMS  API  Archive
+    |
+  }
+  API.shape: square
+  Logs.shape: diamond
+  App -> API: look up permissions
+}`},
+		{"loop under the call", `Plane: {
+  layout: grid {
+    gap: 25
+    padding: 12
+    map: |
+      Billing  ETL  Accounts
+      Billing  ETL  Accounts
+      Batch    ETL  Worker
+    |
+  }
+  ETL.height: fit
+  Billing -> Accounts: load shipping address
+  ETL <-> ETL: serve
+}`},
+		{"three calls over a circle", `layout: grid {
+  gap: 2
+  widths: equal
+  map: |
+    MQ      Auth  Agent
+    Backup  Auth  DB
+  |
+}
+MQ.shape: hexagon
+Auth.shape: circle
+MQ -> Agent: apply change
+Agent <-> MQ: load
+MQ -> Backup: retry
+Agent -> MQ`},
+		{"return beside a hexagon", `Plane: {
+  layout: grid {
+    gap: 16
+    padding: 12
+    heights: 1 1
+    map: |
+      Queue   Auth  Ledger
+      Reader  Auth  Ledger
+    |
+  }
+  Auth.shape: square
+  Ledger.shape: hexagon
+  Reader.shape: queue
+  Ledger <-> Reader: serve
+  Ledger -> Reader: heartbeat
+  Queue <- Reader
+  Ledger -> Reader
+}`},
+		{"parallel calls crossing a row boundary", `layout: grid {
+  gap: 6
+  widths: 3 1 1
+  map: |
+    Service  Auth  HTTP
+    Replica  Auth  Indexer
+    Replica  Web   Indexer
+    Docs     Docs  Journal
+  |
+}
+HTTP.shape: diamond
+Replica.shape: cylinder
+Indexer.shape: oval
+Web.shape: square
+Replica -> Indexer: load shipping address
+Web <- HTTP
+Replica <- Indexer: wake worker`},
+		{"parallel calls in a fixed width panel", `Plane: {
+  width: 441
+  layout: grid {
+    gap: 4
+    padding: 48
+    map: |
+      Accounts  ETL  Billing
+      Worker    ETL  Batch
+    |
+  }
+  ETL.shape: square
+  Billing.shape: circle
+  Accounts <-> Billing: rollback
+  Accounts <- Billing: record payment received
+  ETL <- Batch
+  Billing <- Accounts: update index
+}`},
+		{"lone call to a cylinder", `layout: grid {
+  gap: 20
+  heights: equal
+  map: |
+    App      App  App  App
+    Archive  API  SW   User
+    Archive  API  SMS  Logs
+  |
+}
+App.shape: cylinder
+API.shape: square
+API -> App: look up permissions`},
+		{"three calls around a growing square", `Plane: {
+  height: 589
+  layout: grid {
+    gap: 0
+    padding: 48
+    widths: equal
+    map: |
+      App  User     Logs
+      SW   _        Edge
+      SW   _        Edge
+      API  Archive  SMS
+    |
+  }
+  App.shape: queue
+  User.shape: cylinder
+  Logs.shape: queue
+  SW.shape: square
+  Edge.shape: square
+  Edge.height: fit
+  Archive.shape: circle
+  Archive.width: fit
+  API -> App: data feed
+  App -> API: deploy image
+  App <-> API: verify
+  User -> User
+}`},
+		{"caption on a crossing", `layout: grid {
+  gap: 0
+  widths: 1 2 1 3
+  heights: equal
+  map: |
+    Store  EDGE    EDGE   EDGE
+    Store  _       API    Cache
+    Store  Replay  Logs   _
+    Store  Batch   Batch  Batch
+  |
+}
+Replay.shape: oval
+EDGE <-> Replay: retry
+API -> Store: write events`},
+		{"loop against a vertical call", `Plane: {
+  height: 589
+  layout: grid {
+    gap: 56
+    padding: 4
+    widths: equal
+    map: |
+      Admin     ETL  ETL  Batch
+      Worker    ETL  ETL  Batch
+      Accounts  ETL  ETL  Billing
+    |
+  }
+  Admin.shape: diamond
+  ETL.shape: circle
+  Accounts.shape: oval
+  Billing.width: fit
+  Accounts <-> Billing: prefetch
+  Accounts -> Accounts: data feed
+  Accounts <-> Worker: record payment received
+  Accounts <-> Billing: ack
+  Accounts <- Billing: data feed
+}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, g := compileSizedGrid(t, tc.source)
+			checkGridCaptionWires(t, d)
 			var captions []geo.Box
 			for _, c := range d.Connections {
 				if c.Label == "" {
@@ -219,6 +403,89 @@ Accounts -> Accounts`},
 				t.Fatal("missing captions")
 			}
 		})
+	}
+}
+
+func TestGridCaptionNearRoundedQueue(t *testing.T) {
+	d, g := compileSizedGrid(t, `Plane: {
+  height: 589
+  layout: grid {
+    gap: 0
+    padding: 48
+    widths: equal
+    map: |
+      App  User     Logs
+      SW   _        Edge
+      SW   _        Edge
+      API  Archive  SMS
+    |
+  }
+  App.shape: queue
+  User.shape: cylinder
+  Logs.shape: queue
+  SW.shape: square
+  Edge.shape: square
+  Edge.height: fit
+  Archive.shape: circle
+  Archive.width: fit
+  API -> App: data feed
+  User <- Archive
+  App -> API: deploy image
+  App <-> API: verify
+  User -> User
+}`)
+	sw := g.Root.Children["plane"].Children["sw"]
+	c := d.Connections[0]
+	p := c.GetLabelTopLeft()
+	if p == nil {
+		t.Fatalf("missing caption on %s", c.ID)
+	}
+	x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+	if b := geo.NewBox(geo.NewPoint(x, y), w, h); b.Overlaps(*sw.Box) {
+		t.Errorf("caption %q inside the square", c.Label)
+	}
+	if len(c.Route) != 4 || c.Route[1].X != c.Route[2].X || math.Abs(c.Route[3].Y-c.Route[2].Y) > .5 {
+		t.Errorf("lost the two turns beside the queue in %v", geo.Points(c.Route).ToString())
+	}
+}
+
+func TestGridCaptionProtectsMultilineText(t *testing.T) {
+	d, _ := compileSizedGrid(t, `layout: grid {columns: 2; gap: 12}
+Active: {
+  layout: grid {
+    gap: 0
+    map: |
+      Shipping  Shipping  Shipping  Shipping  Shipping
+      Cache     Stock     Metrics   Orders    Payments
+      Cache     Service   Search    Console   Payments
+      Index     Index     Index     Index     Index
+    |
+  }
+  Metrics -> Cache: "apply credit\nship item"
+  Shipping <- Orders: "事前承認\narchive"
+  Metrics -> Cache: "schedule delivery\nrecord event"
+  Payments <- Stock: "sync\nship item"
+  Shipping <-> Search: "事前承認\nlookup"
+  Shipping <-> Metrics: "status\nstatus"
+  Cache -> Search: "callback\nschedule delivery"
+  Shipping -> Stock: "verify address\narchive"
+}
+Standby: {height: 512}`)
+	c := d.Connections[7]
+	p := c.GetLabelTopLeft()
+	if p == nil {
+		t.Fatalf("missing caption on %s", c.ID)
+	}
+	x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+	// A line that brushes the background should stay outside the text.
+	b := geo.NewBox(geo.NewPoint(x+3, y+1), w-6, h-2)
+	other := d.Connections[2]
+	for j, v := range other.Route[1:] {
+		u := other.Route[j]
+		if b.Contains(u) || b.Contains(v) || b.Intersects(geo.Segment{Start: u, End: v}, 0) {
+			t.Errorf("%q covers the wire from %s to %s", c.Label, other.Src, other.Dst)
+			break
+		}
 	}
 }
 
