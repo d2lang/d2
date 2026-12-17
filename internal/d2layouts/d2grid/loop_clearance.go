@@ -160,6 +160,7 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 			}
 		}
 	}
+	p.alignCalls(&plan, half)
 }
 
 func (p *loopPlan) crowdedTip(e *d2graph.Edge, half float64) *geo.Point {
