@@ -17,8 +17,15 @@ func (route Route) Length() float64 {
 	return l
 }
 
-// return the point at _distance_ along the route, and the index of the segment it's on
+// GetPointAtDistance returns the point and segment index at a distance along the route.
 func (route Route) GetPointAtDistance(distance float64) (*Point, int) {
+	p, i := route.pointAtDistance(distance)
+	return &p, i
+}
+
+// Keep the value separate from its address so callers measuring many
+// possible positions can reuse a single point.
+func (route Route) pointAtDistance(distance float64) (Point, int) {
 	remaining := distance
 	var curr, next *Point
 	var length float64
@@ -29,14 +36,14 @@ func (route Route) GetPointAtDistance(distance float64) (*Point, int) {
 		if remaining <= length {
 			t := remaining / length
 			// point t% of the way between curr and next
-			return curr.Interpolate(next, t), i
+			return *curr.Interpolate(next, t), i
 		}
 		remaining -= length
 	}
 
 	// distance > length, so continue with last segment
 	// Note: distance < 0 handled above with first segment
-	return curr.Interpolate(next, 1+remaining/length), len(route) - 2
+	return *curr.Interpolate(next, 1+remaining/length), len(route) - 2
 }
 
 func (route Route) GetBoundingBox() (tl, br *Point) {

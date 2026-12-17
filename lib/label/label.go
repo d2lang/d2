@@ -689,9 +689,14 @@ func (pos Position) RouteFraction(fraction float64) (Position, float64) {
 	return pos, fraction
 }
 
-// return the top left point of a width x height label at the given label position on the route
-// also return the index of the route segment that point is on
-func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labelPercentage, width, height float64) (point *geo.Point, index int) {
+// GetPointOnRoute returns the top left corner of a label and the index of its segment.
+func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labelPercentage, width, height float64) (*geo.Point, int) {
+	return labelPosition.routePoint(&geo.Point{}, route, strokeWidth, labelPercentage, width, height)
+}
+
+// The small wrapper can be inlined. A layout search can then keep
+// the trial position on the stack until it accepts a candidate.
+func (labelPosition Position) routePoint(dst *geo.Point, route geo.Route, strokeWidth, labelPercentage, width, height float64) (*geo.Point, int) {
 	side, fraction := labelPosition.RouteFraction(labelPercentage)
 	if side != UnlockedMiddle && side != UnlockedTop && side != UnlockedBottom {
 		return nil, -1
@@ -745,5 +750,6 @@ func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labe
 	// convert from center to top left
 	labelCenter.X = geo.RoundToPixel(labelCenter.X - width/2)
 	labelCenter.Y = geo.RoundToPixel(labelCenter.Y - height/2)
-	return labelCenter, index
+	*dst = *labelCenter
+	return dst, index
 }

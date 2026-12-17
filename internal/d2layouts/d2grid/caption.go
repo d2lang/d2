@@ -21,19 +21,21 @@ func exportRoute(c *d2target.Connection, e *d2graph.Edge) d2exporter.LabelAdjust
 
 func captionBox(c *d2target.Connection) geo.Box {
 	if p := c.GetLabelTopLeft(); p != nil {
-		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
-		// The SVG stroke mask extends two pixels past the text on each side.
-		// Plain captions already reserve a wider painted background.
-		if c.Language != "" {
-			x -= 2
-			w += 4
-		}
-		// GetLabelTopLeft returns a fresh point. Reuse it for the
-		// painted box, which may only be needed for one trial.
-		p.X, p.Y = x, y
-		return geo.Box{TopLeft: p, Width: w, Height: h}
+		return captionAt(c, p)
 	}
 	return geo.Box{}
+}
+
+func captionAt(c *d2target.Connection, p *geo.Point) geo.Box {
+	x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+	// The SVG stroke mask extends two pixels past the text on each side.
+	// Plain captions already reserve a wider painted background.
+	if c.Language != "" {
+		x -= 2
+		w += 4
+	}
+	p.X, p.Y = x, y
+	return geo.Box{TopLeft: p, Width: w, Height: h}
 }
 
 type captionMove struct {
@@ -361,6 +363,11 @@ func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining 
 			offsets = offsets[:len(offsets)-2]
 		}
 	}
+	// The renderer adjusts sequence messages and moving icons separately.
+	// A plain grid label can use the same route measurement directly,
+	// leaving rejected positions on the stack.
+	ordinary := c.SequenceRole == "" && c.SequenceLabelOffsetY == 0 && c.MotionLabel == nil && c.IconAnimation == nil
+
 	for i, s := range [...]label.Position{side, label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
 		if i != 0 && s == side {
 			continue
@@ -372,7 +379,16 @@ func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining 
 				continue
 			}
 			c.LabelPercentage = adj.Project(v)
-			b := captionBox(&c)
+			var b geo.Box
+			if ordinary {
+				pt, _ := s.GetPointOnRoute(c.Route, c.StrokeWidth, c.LabelPercentage, float64(c.LabelWidth), float64(c.LabelHeight))
+				if pt == nil {
+					continue
+				}
+				b = captionAt(&c, pt)
+			} else {
+				b = captionBox(&c)
+			}
 			if b.TopLeft == nil || !inner.Contains(b.TopLeft) || !inner.Contains(&geo.Point{X: b.TopLeft.X + b.Width, Y: b.TopLeft.Y + b.Height}) || captionBlockedBy(m.edge, b, occupied, remaining, cells) {
 				continue
 			}
@@ -384,7 +400,8 @@ func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining 
 				continue
 			}
 			m.side, m.at = c.LabelPosition, v
-			return b
+			// Copy the chosen point so trial positions stay local to the loop.
+			return geo.Box{TopLeft: b.TopLeft.Copy(), Width: b.Width, Height: b.Height}
 		}
 	}
 	return geo.Box{}

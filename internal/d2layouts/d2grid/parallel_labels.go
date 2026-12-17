@@ -66,7 +66,7 @@ func parallelPath(e *d2graph.Edge, horizontal bool, lo, hi, slot, spread, half f
 	}
 	x, u := port(e.Src, a, d)
 	y, v := port(e.Dst, d, a)
-	if x == nil || y == nil || math.Hypot(x.X-y.X, x.Y-y.Y) < minimumLinkGap(e, 0, false) {
+	if x == nil || y == nil {
 		return nil
 	}
 	if u != v && (!leavesFace(e.Src, x, y) || !leavesFace(e.Dst, y, x)) {
@@ -90,6 +90,33 @@ func (p *loopPlan) spreadPair(e, o *d2graph.Edge, half float64) bool {
 		return false
 	}
 	mid := (lo + hi) / 2
+
+	// The same lane can have several partners and can carry either
+	// call. Trace each pair of endpoints once, including failed tries.
+	type lane struct {
+		slot, spread float64
+		path         geo.Route
+	}
+	lanes := make([]lane, 0, 24)
+	pathFor := func(slot, spread, minimum float64, reverse bool) geo.Route {
+		i := 0
+		for i < len(lanes) && (lanes[i].slot != slot || lanes[i].spread != spread) {
+			i++
+		}
+		if i == len(lanes) {
+			path := parallelPath(e, horizontal, lo, hi, slot, spread, half)
+			lanes = append(lanes, lane{slot, spread, path})
+		}
+		path := lanes[i].path
+		if path == nil || math.Hypot(path[0].X-path[1].X, path[0].Y-path[1].Y) < minimum {
+			return nil
+		}
+		if !reverse {
+			return path
+		}
+		return geo.Route{path[1], path[0]}
+	}
+
 	trial := *p
 	trial.captions = make([]captionMove, 0, len(p.labels())+3)
 	var third *d2graph.Edge
@@ -114,6 +141,10 @@ func (p *loopPlan) spreadPair(e, o *d2graph.Edge, half float64) bool {
 		right += half + 2
 	}
 
+	// A return call can use the same ports in reverse. Check its
+	// own arrow sizes even when it reuses an existing lane.
+	gap, otherGap := minimumLinkGap(e, 0, false), minimumLinkGap(o, 0, false)
+
 	// Keep both lines straight if possible. Start with the center
 	// and the two outside slots, then leave room for another arrival.
 	for _, extra := range [...][2]float64{{0, 0}, {0, step}, {-step, 0}, {-step, step}} {
@@ -130,9 +161,12 @@ func (p *loopPlan) spreadPair(e, o *d2graph.Edge, half float64) bool {
 					return false
 				}
 				p.portsTested++
-				x := parallelPath(e, horizontal, lo, hi, slots[i], extra[i], half)
-				y := parallelPath(o, horizontal, lo, hi, slots[1-i], extra[1-i], half)
-				if x == nil || y == nil {
+				x := pathFor(slots[i], extra[i], gap, false)
+				if x == nil {
+					continue
+				}
+				y := pathFor(slots[1-i], extra[1-i], otherGap, e.Src != o.Src)
+				if y == nil {
 					continue
 				}
 				// Test both replacements against one another and the fixed

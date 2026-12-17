@@ -286,9 +286,7 @@ func TestGridFinalHalfPixelLane(t *testing.T) {
 	}
 }
 
-// The first caption fits, but the return label is wider than the
-// entire panel. A failed pair search must leave both edges alone.
-func TestGridFailedParallelLabels(t *testing.T) {
+func oppositeCalls(replyWidth int) loopPlan {
 	a := &d2graph.Object{ID: "a", Box: geo.NewBox(geo.NewPoint(0, 0), 70, 120)}
 	b := &d2graph.Object{ID: "b", Box: geo.NewBox(geo.NewPoint(240, 0), 70, 120)}
 	e := &d2graph.Edge{Src: a, Dst: b, DstArrow: true, Route: geo.Route{{X: 70, Y: 50}, {X: 240, Y: 50}}, LabelPosition: new(label.UnlockedMiddle.String())}
@@ -296,10 +294,17 @@ func TestGridFailedParallelLabels(t *testing.T) {
 	e.Label.Value = "read"
 	e.LabelDimensions.Width, e.LabelDimensions.Height = 35, 17
 	o.Label.Value = "query result"
-	o.LabelDimensions.Width, o.LabelDimensions.Height = 500, 17
+	o.LabelDimensions.Width, o.LabelDimensions.Height = replyWidth, 17
+	return loopPlan{inner: geo.NewBox(geo.NewPoint(0, 0), 310, 120), objects: []*d2graph.Object{a, b}, edges: []*d2graph.Edge{e, o}, final: true}
+}
+
+// The first caption fits, but the return label is wider than the
+// entire panel. A failed pair search must leave both edges alone.
+func TestGridFailedParallelLabels(t *testing.T) {
+	plan := oppositeCalls(500)
+	e, o := plan.edges[0], plan.edges[1]
 	routes := []string{geo.Points(e.Route).ToString(), geo.Points(o.Route).ToString()}
 	positions := []*string{e.LabelPosition, o.LabelPosition}
-	plan := loopPlan{inner: geo.NewBox(geo.NewPoint(0, 0), 310, 120), objects: []*d2graph.Object{a, b}, edges: []*d2graph.Edge{e, o}, final: true}
 	if plan.spreadPair(e, o, 6) {
 		t.Fatal("accepted an oversized label")
 	}
@@ -309,6 +314,33 @@ func TestGridFailedParallelLabels(t *testing.T) {
 	for i, edge := range plan.edges {
 		if geo.Points(edge.Route).ToString() != routes[i] || edge.LabelPercentage != nil || edge.LabelPosition != positions[i] {
 			t.Errorf("failed placement changed edge %d", i)
+		}
+	}
+}
+
+// The return call needs the reverse order of the same two faces.
+func TestGridOppositeParallelCalls(t *testing.T) {
+	p := oppositeCalls(70)
+	e, o := p.edges[0], p.edges[1]
+	if !p.spreadPair(e, o, 6) {
+		t.Fatal("could not place two calls on an open face")
+	}
+	if e.Route[0].X != 70 || e.Route[1].X != 240 || o.Route[0].X != 240 || o.Route[1].X != 70 || e.Route[0].Y == o.Route[1].Y {
+		t.Errorf("unexpected forward and return paths: %v, %v", geo.Points(e.Route), geo.Points(o.Route))
+	}
+	captions := p.labels()
+	if len(captions) != 2 || captions[0].original.Overlaps(captions[1].original) {
+		t.Fatal("the calls need separate labels")
+	}
+}
+
+func BenchmarkGridParallelTrials(b *testing.B) {
+	plan := oppositeCalls(500)
+	b.ReportAllocs()
+	for b.Loop() {
+		trial := plan
+		if trial.spreadPair(trial.edges[0], trial.edges[1], 6) {
+			b.Fatal("accepted an oversized label")
 		}
 	}
 }
