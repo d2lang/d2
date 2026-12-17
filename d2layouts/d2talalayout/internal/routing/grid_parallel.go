@@ -37,11 +37,15 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 	type pair struct{ a, b *layoutgraph.Node }
 	sets := make(map[pair]layoutgraph.Edges)
 	var order []pair
+	hasBranches := false
 	for _, e := range edges {
 		if !p.check(1) {
 			return p.err
 		}
 		a, b := e.From, e.To
+		if (len(a.Edges) > 1 || len(b.Edges) > 1) && gridLaneEdge(e) {
+			hasBranches = true
+		}
 		if a == b || !a.GridCell || !b.GridCell || a.Container != b.Container || len(a.Edges) < 2 || len(b.Edges) < 2 {
 			continue
 		}
@@ -57,7 +61,9 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 		}
 		sets[k] = append(sets[k], e)
 	}
-	if len(order) == 0 {
+	// Pairwise exchanges are local to small, complete route sets.
+	hasBranches = hasBranches && !shortcutInputTooLarge(g)
+	if len(order) == 0 && !hasBranches {
 		return nil
 	}
 	bounds := layoutgraph.NewRouteBounds()
@@ -85,6 +91,9 @@ func separateGridLinks(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *r
 		if !p.turnGridLinks(k.a, k.b, sets[k], bounds) {
 			p.separate(k.a, k.b, sets[k])
 		}
+	}
+	if hasBranches {
+		p.untangleGridTurns(g)
 	}
 	return p.err
 }

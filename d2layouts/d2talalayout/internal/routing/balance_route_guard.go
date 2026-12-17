@@ -676,16 +676,16 @@ func balanceOrderSafeRange(
 
 // balanceSegmentsCanShareTrack reports whether two parallel segments belonging
 // to different edges may legitimately occupy the same coordinate when their
-// run spans overlap. Shared trunks belong to edges that share an endpoint or
-// a cluster; unrelated edges must be placed on separate tracks so opposing or
-// independent arrows do not merge collinearly.
+// run spans overlap. Clusters and ordinary graph connections can have
+// shared trunks. Automatic links in a grid should stay distinguishable
+// all the way to the cell, even when they have a common endpoint.
 func balanceSegmentsCanShareTrack(a, b *layoutgraph.EdgeSegment) bool {
 	ea, eb := a.Owner(), b.Owner()
 	if ea == nil || eb == nil || ea == eb {
 		return true
 	}
 	if ea.From == eb.From || ea.To == eb.To || ea.From == eb.To || ea.To == eb.From {
-		return true
+		return !gridLaneEdge(ea) || !gridLaneEdge(eb)
 	}
 	if ea.From != nil && ea.From.Cluster != nil &&
 		((eb.From != nil && ea.From.Cluster == eb.From.Cluster) || (eb.To != nil && ea.From.Cluster == eb.To.Cluster)) {
@@ -761,9 +761,8 @@ func balanceSegmentElbowDir(seg *layoutgraph.EdgeSegment, isHorizontal bool) int
 
 // splitUnrelatedCollinearRun partitions indices [runStart, runEnd) of batch
 // (all occupying the same coordinate) into slot groups so no single slot group
-// holds two strictly overlapping segments from unrelated edges. When no
-// unrelated overlap exists, it returns a single group preserving existing
-// behavior byte-for-byte.
+// holds two overlapping segments that require separate tracks. Other
+// runs keep their original slot.
 func splitUnrelatedCollinearRun(batch []*layoutgraph.EdgeSegment, runStart, runEnd int, isHorizontal bool, guard *routeWorkGuard) ([][]int, bool, error) {
 	if runEnd-runStart <= 1 {
 		return [][]int{{runStart}}, false, nil
@@ -791,12 +790,26 @@ func splitUnrelatedCollinearRun(batch []*layoutgraph.EdgeSegment, runStart, runE
 	// Order the conflicting run by elbow pull direction first so segments
 	// turning toward smaller coordinates take earlier slots and segments
 	// turning toward larger coordinates take later slots.
+	grid := true
 	ordered := make([]int, 0, runEnd-runStart)
 	for i := runStart; i < runEnd; i++ {
 		ordered = append(ordered, i)
+		grid = grid && gridLaneEdge(batch[i].Owner())
 	}
 	if err := stableSortRouteValues(ordered, func(a, b int) bool {
-		return balanceSegmentElbowDir(batch[a], isHorizontal) < balanceSegmentElbowDir(batch[b], isHorizontal)
+		x, y := batch[a], batch[b]
+		dx, dy := balanceSegmentElbowDir(x, isHorizontal), balanceSegmentElbowDir(y, isHorizontal)
+		if !grid || dx != dy || dx == 0 {
+			return dx < dy
+		}
+		// For turns in the same direction put the shorter run on the inside.
+		// A returning path also needs the inside lane when both lengths tie.
+		lx, backX := gridLaneReach(x, isHorizontal)
+		ly, backY := gridLaneReach(y, isHorizontal)
+		if lx == ly {
+			return backX != backY && backX == (dx < 0)
+		}
+		return (lx < ly) == (dx < 0)
 	}, guard); err != nil {
 		return nil, false, err
 	}

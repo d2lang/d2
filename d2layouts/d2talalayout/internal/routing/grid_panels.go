@@ -179,7 +179,7 @@ func (p *panelPlan) clear(e *layoutgraph.Edge, path []*geo.Point) bool {
 func (p *panelPlan) clearLanes(e *layoutgraph.Edge, path []*geo.Point, pitch float64) bool {
 	for i := 1; i < len(path); i++ {
 		a, b := path[i-1], path[i]
-		if math.Abs(a.X-b.X)+math.Abs(a.Y-b.Y) < fanMarkerPitch || !p.check(len(p.blocks)) {
+		if math.Abs(a.X-b.X)+math.Abs(a.Y-b.Y) < min(fanMarkerPitch, pitch) || !p.check(len(p.blocks)) {
 			return false
 		}
 		box := gridStrip(a, b, pitch)

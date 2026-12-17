@@ -1,0 +1,220 @@
+package routing
+
+import (
+	"math"
+
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
+)
+
+// Keep fixed ports, loops and cross-panel paths on their original tracks.
+func gridLaneEdge(e *layoutgraph.Edge) bool {
+	return e != nil && e.From != nil && e.To != nil && e.From.Container == e.To.Container && automaticGridLink(e) && canDetourGridEdge(e)
+}
+
+// Measure the segment along the run axis and check whether the next
+// turn takes the path back toward its starting face.
+func gridLaneReach(s *layoutgraph.EdgeSegment, x bool) (length float64, returns bool) {
+	length = math.Abs(channelCoordinate(s.Start, !x) - channelCoordinate(s.End, !x))
+	p := s.Owner().Points
+	if len(p) < 4 {
+		return length, false
+	}
+	i, d := 0, 1
+	if s.Start != p[0] && s.End != p[0] {
+		i, d = len(p)-1, -1
+		if s.Start != p[i] && s.End != p[i] {
+			return length, false
+		}
+	}
+	bend := channelCoordinate(p[i+d], !x)
+	start, end := channelCoordinate(p[i], !x), channelCoordinate(p[i+3*d], !x)
+	return length, (start-bend)*(end-bend) > 0
+}
+
+// Use spare room on the face for arrowheads. In a shared vertical
+// corridor a wide caption may only fit on the center line. Leave that
+// lane for its owner and keep the other runs in the same order.
+func fitGridLanes(batch []*layoutgraph.EdgeSegment, groups [][]int, slots []float64, split bool, lo, hi, left, right float64) {
+	widest, pivot := 0.0, -1
+	spread := slots[1]-slots[0] < fanMarkerPitch
+	if !spread && !split {
+		return
+	}
+	for i, group := range groups {
+		for _, idx := range group {
+			s := batch[idx]
+			e := s.Owner()
+			if !gridLaneEdge(e) || len(e.Points) < 2 {
+				return
+			}
+			src, dst := e.Points[0], e.Points[len(e.Points)-1]
+			start, end := s.Start == src || s.End == src, s.Start == dst || s.End == dst
+			if !(start && e.HasArrowTo(e.From) || end && e.HasArrowTo(e.To)) {
+				spread = false
+			}
+			if split && !start && !end && e.Label != nil {
+				if width := e.Label.Width + 2*label.PADDING; width > widest && width <= hi-lo {
+					widest, pivot = width, i
+				}
+			}
+		}
+	}
+	last := len(slots) - 1
+	if spread {
+		a, b := max(left, lo+1), min(right, hi-1)
+		step := min(fanMarkerPitch, (b-a)/float64(last))
+		if step > slots[1]-slots[0] {
+			first := (a + b - step*float64(last)) / 2
+			for i := range slots {
+				slots[i] = first + float64(i)*step
+			}
+		}
+	}
+	mid := (lo + hi) / 2
+	if pivot < 0 || math.Abs(slots[pivot]-mid) <= (hi-lo-widest)/2 {
+		return
+	}
+	if mid-float64(pivot)*fanMarkerPitch <= left || mid+float64(last-pivot)*fanMarkerPitch >= right {
+		return
+	}
+	slots[pivot] = mid
+	for i := pivot - 1; i >= 0; i-- {
+		slots[i] = min(slots[i], slots[i+1]-fanMarkerPitch)
+	}
+	for i := pivot + 1; i <= last; i++ {
+		slots[i] = max(slots[i], slots[i-1]+fanMarkerPitch)
+	}
+}
+
+// Splitting a shared path can leave two turns in the wrong order.
+// Exchange their attachment positions, depth of their first turns,
+// or both. Keep each path in its original corridor and never add bends.
+func (p *panelPlan) untangleGridTurns(g *layoutgraph.Graph) {
+	for _, n := range g.Nodes {
+		if !n.GridCell || len(n.Edges) < 2 || !ordinaryRectangle(n) || g.NodeToTree[n] != nil {
+			continue
+		}
+		for i, a := range n.Edges {
+			if !p.check(len(n.Edges)) {
+				return
+			}
+			if !gridBranch(n, a) {
+				continue
+			}
+			for _, b := range n.Edges[:i] {
+				if !gridBranch(n, b) || p.gridContacts(a.Points, b.Points) == 0 {
+					continue
+				}
+				a0, a1 := fanEndpoint(a, n)
+				b0, b1 := fanEndpoint(b, n)
+				face := fanFace(n, a0, a1)
+				if face == geo.NONE || face != fanFace(n, b0, b1) {
+					continue
+				}
+				for _, swap := range [...]gridSwap{swapPort, swapBend, swapPort | swapBend} {
+					x := swapGridBranch(a, n, b0, b1, face, swap)
+					y := swapGridBranch(b, n, a0, a1, face, swap)
+					if x == nil || y == nil || p.gridContacts(x, y) != 0 {
+						continue
+					}
+					if p.clearBranch(g, a, b, x) && p.clearBranch(g, b, a, y) && p.remaining > 0 {
+						a.Points, b.Points = x, y
+						break
+					}
+				}
+			}
+		}
+	}
+}
+
+// A straight link moves at both ends. Leave it in its assigned lane
+// whenever another edge uses the far cell.
+func gridBranch(n *layoutgraph.Node, e *layoutgraph.Edge) bool {
+	if len(e.Points) < 2 || len(e.Points) > 6 || !gridLaneEdge(e) {
+		return false
+	}
+	return (len(e.Points) > 2 || len(n.Adjacent(e).Edges) == 1) && shortcutOrthogonal(e.Points)
+}
+
+func (p *panelPlan) clearBranch(g *layoutgraph.Graph, e, partner *layoutgraph.Edge, path []*geo.Point) bool {
+	// These paths already have space for their markers. Check the new
+	// segments against cells and labels, including narrow open gutters.
+	if !p.clearLanes(e, path, 1) || !p.check(len(g.Edges)) {
+		return false
+	}
+	for _, o := range g.Edges {
+		if o == e || o == partner || o.IsInvisible {
+			continue
+		}
+		if after := p.gridContacts(path, o.Points); after == math.MaxInt || after > 0 && after > p.gridContacts(e.Points, o.Points) {
+			return false
+		}
+	}
+	return true
+}
+
+// Keep unrelated paths clear. Never turn a crossing into a shared run.
+func (p *panelPlan) gridContacts(a, b []*geo.Point) int {
+	if !p.check(len(a) * len(b)) {
+		return math.MaxInt
+	}
+	hits := 0
+	for i := 1; i < len(a); i++ {
+		for j := 1; j < len(b); j++ {
+			if shortcutSegmentsMeet(a[i-1], a[i], b[j-1], b[j]) {
+				if (a[i-1].X == a[i].X) == (b[j-1].X == b[j].X) {
+					return math.MaxInt
+				}
+				hits++
+			}
+		}
+	}
+	return hits
+}
+
+type gridSwap uint8
+
+const (
+	swapPort gridSwap = 1 << iota
+	swapBend
+)
+
+func swapGridBranch(e *layoutgraph.Edge, n *layoutgraph.Node, port, bend *geo.Point, face geo.Orientation, how gridSwap) []*geo.Point {
+	route := append([]*geo.Point(nil), e.Points...)
+	i, step := 0, 1
+	if n == e.To {
+		i, step = len(route)-1, -1
+	}
+	x := face.IsVertical()
+	if how&swapPort != 0 {
+		if len(route) == 2 {
+			t := n.Adjacent(e)
+			lo, hi := fanFaceSpan(t, face)
+			z := channelCoordinate(port, x)
+			if !ordinaryRectangle(t) || z < lo+parallelInset || z > hi-parallelInset {
+				return nil
+			}
+		}
+		route[i] = port
+		route[i+step] = atCorridorCoordinate(route[i+step], x, channelCoordinate(port, x))
+	}
+	if how&swapBend != 0 {
+		if len(route) < 4 {
+			return nil
+		}
+		for _, j := range [2]int{i + step, i + 2*step} {
+			route[j] = atCorridorCoordinate(route[j], !x, channelCoordinate(bend, !x))
+		}
+	}
+	if !gridEndsFit(e, route) {
+		return nil
+	}
+	for j := 1; j < len(route); j++ {
+		if !sameRouteDirection(e.Points[j-1], e.Points[j], route[j-1], route[j]) {
+			return nil
+		}
+	}
+	return route
+}

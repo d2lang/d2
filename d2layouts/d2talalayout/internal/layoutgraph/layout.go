@@ -402,6 +402,10 @@ func (fromGraph *Graph) abductEdges(container *Node, toGraph *Graph) []*EdgeAbdu
 	return containerAbductions
 }
 
+// Keep one ancestry walk for the obstacle tests in routing and placement.
+// Inlining the loop at every call site costs about 8 KiB on amd64.
+//
+//go:noinline
 func (maybeDescendant *Node) isDescendantOf(maybeAncestor *Node) bool {
 	// The former tail recursion as a loop: same steps, same answer.
 	for current := maybeDescendant; ; {
