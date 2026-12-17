@@ -11,13 +11,27 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+// LabelAdjustment maps a layout's label fraction to the painted path.
+// Its zero value leaves the fraction unchanged.
+type LabelAdjustment struct {
+	start, span, length float64
+}
+
+// Project applies the same rounded-corner correction to each trial.
+func (a LabelAdjustment) Project(fraction float64) float64 {
+	if a.length == 0 {
+		return fraction
+	}
+	return min(1, max(0, (a.start+float64(fraction*a.span))/a.length))
+}
+
 // Match the exported terminal geometry without changing the layout
 // graph. A junction stays on its host wire.
-func roundConnectionPorts(c *d2target.Connection, edge *d2graph.Edge, theme *d2themes.Theme) {
+func roundConnectionPorts(c *d2target.Connection, edge *d2graph.Edge, theme *d2themes.Theme) LabelAdjustment {
 	r := c.Route
 	last := len(r) - 1
 	if last < 1 || c.SequenceRole != "" {
-		return
+		return LabelAdjustment{}
 	}
 	a, b := *r[0], *r[last]
 	if edge.SrcEdge == nil {
@@ -27,7 +41,7 @@ func roundConnectionPorts(c *d2target.Connection, edge *d2graph.Edge, theme *d2t
 		roundPort(edge.Dst, theme, r[last], r[last-1], c.DstArrow, c.StrokeWidth)
 	}
 	if a == *r[0] && b == *r[last] || c.Label == "" || edge.Attributes.LabelPosition != nil {
-		return
+		return LabelAdjustment{}
 	}
 
 	// Extending a terminal run changes the fraction selected by the
@@ -36,7 +50,7 @@ func roundConnectionPorts(c *d2target.Connection, edge *d2graph.Edge, theme *d2t
 	side, fraction := label.FromString(c.LabelPosition).RouteFraction(c.LabelPercentage)
 	length := geo.Route(r).Length()
 	if !side.IsUnlocked() || length == 0 {
-		return
+		return LabelAdjustment{}
 	}
 	// On a direct lane use the old endpoints as the fixed references.
 	delta := func(p *geo.Point, old geo.Point, next *geo.Point) float64 {
@@ -47,8 +61,10 @@ func roundConnectionPorts(c *d2target.Connection, edge *d2graph.Edge, theme *d2t
 		srcNext, dstNext = &b, &a
 	}
 	left, right := delta(r[0], a, srcNext), delta(r[last], b, dstNext)
-	c.LabelPercentage = min(1, max(0, (left+fraction*(length-left-right))/length))
+	adjust := LabelAdjustment{start: left, span: length - left - right, length: length}
+	c.LabelPercentage = adjust.Project(fraction)
 	c.LabelPosition = side.String()
+	return adjust
 }
 
 func roundPort(obj *d2graph.Object, theme *d2themes.Theme, point, outer *geo.Point, arrow d2target.Arrowhead, stroke float64) {

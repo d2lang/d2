@@ -357,6 +357,45 @@ func TestGridTurnAroundBlockedCell(t *testing.T) {
   Clients <-> Billing: get inventory
   Watcher -> Clients: update cache
 }`},
+		{"rich caption near a rounded port", `Zone: {
+  height: 690
+  layout: grid {
+    gap: 12
+    padding: 48
+    heights: equal
+    map: |
+      Session  Backup   Backup
+      Session  Memory   Token
+      Master   Sidecar  Token
+      Gateway  Sidecar  Front
+    |
+  }
+  Backup.width: fit
+  Front.style.border-radius: 200
+  Backup <-> Sidecar
+  Front <- Session: lookup session and confirm
+  Front <-> Memory: |md **rebuild** |
+}`},
+		{"four calls to a rounded face", `Zone: {
+  layout: grid {
+    gap: 16
+    padding: 60
+    heights: fit 2 2
+    map: |
+      Payment  Dedup  Checkout
+      Payment  Dedup  Checkout
+      Fraud    Dedup  Store
+    |
+  }
+  Payment.style.border-radius: 22
+  Dedup.height: fit
+  Store <-> Dedup
+  Store <-> Payment: invalidate
+  Checkout <-> Payment: retry
+  Payment <-> Checkout
+  Checkout <-> Payment: authorize
+  Store -> Checkout: invalidate
+}`},
 		{"a crossing beside the arrow", `layout: grid {
   gap: 1
   heights: equal

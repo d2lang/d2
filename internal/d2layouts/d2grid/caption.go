@@ -6,9 +6,18 @@ import (
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
+
+func exportRoute(c *d2target.Connection, e *d2graph.Edge) d2exporter.LabelAdjustment {
+	var theme *d2themes.Theme
+	if e.Src.Graph != nil {
+		theme = e.Src.Graph.Theme
+	}
+	return d2exporter.ExportConnectionForLayout(c, e, theme)
+}
 
 func captionBox(c *d2target.Connection) geo.Box {
 	if p := c.GetLabelTopLeft(); p != nil {
@@ -41,7 +50,7 @@ func routeLabels(edges []*d2graph.Edge, count int) []captionMove {
 		if e.Label.Value == "" || e.LabelPosition == nil || len(e.Route) < 2 {
 			continue
 		}
-		d2exporter.ExportConnectionForLayout(&c, e, nil)
+		exportRoute(&c, e)
 		if box := captionBox(&c); box.TopLeft != nil {
 			labels = append(labels, captionMove{edge: e, original: box})
 		}
@@ -319,9 +328,11 @@ func (m *captionMove) place(inner *geo.Box, occupied []geo.Box, remaining []capt
 
 func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining []captionMove, edges []*d2graph.Edge, cells []*d2graph.Object) geo.Box {
 	var c d2target.Connection
-	d2exporter.ExportConnectionForLayout(&c, m.edge, nil)
-	side, at := label.FromString(c.LabelPosition).RouteFraction(c.LabelPercentage)
-	length := geo.Route(c.Route).Length()
+	// Search on the original route and check the painted position.
+	// Storing a fraction from the rounded route applies the correction twice.
+	adj := exportRoute(&c, m.edge)
+	side, at := captionFraction(m.edge)
+	length := geo.Route(m.edge.Route).Length()
 	if length <= 0 {
 		return geo.Box{}
 	}
@@ -329,10 +340,16 @@ func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining 
 	// Prefer a small shift along the wire. Only try the ends once the
 	// regular positions are exhausted and we know the final cell outlines.
 	steps := [...]float64{0, 2, -2, 5, -5, 10, -10, 16, -16, 24, -24, 40, -40, 64, -64, 14, -14, 128, -128,
-		(.5 - at) * length, (.25 - at) * length, (.75 - at) * length, (.125 - at) * length, (.875 - at) * length}
+		(.5 - at) * length, (.25 - at) * length, (.75 - at) * length,
+		// A caption already on the route can slide past another line of
+		// text. Try the actual height of the painted labels.
+		2 * m.original.Height, -2 * m.original.Height, (.125 - at) * length, (.875 - at) * length}
 	offsets := steps[:]
 	if cells == nil {
 		offsets = offsets[:len(offsets)-2]
+		if m.original.TopLeft == nil {
+			offsets = offsets[:len(offsets)-2]
+		}
 	}
 	for i, s := range [...]label.Position{side, label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
 		if i != 0 && s == side {
@@ -344,7 +361,7 @@ func (m *captionMove) placeBeside(inner *geo.Box, occupied []geo.Box, remaining 
 			if v < 0 || v > 1 {
 				continue
 			}
-			c.LabelPercentage = v
+			c.LabelPercentage = adj.Project(v)
 			b := captionBox(&c)
 			if b.TopLeft == nil || !inner.Contains(b.TopLeft) || !inner.Contains(&geo.Point{X: b.TopLeft.X + b.Width, Y: b.TopLeft.Y + b.Height}) || captionBlockedBy(m.edge, b, occupied, remaining, cells) {
 				continue

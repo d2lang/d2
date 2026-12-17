@@ -719,14 +719,18 @@ func anchorCaption(e *d2graph.Edge, path geo.Route, j int, pt *geo.Point, pos la
 	return true
 }
 
-// Use the precision of the exported position when locating the anchor.
-func captionAnchor(e *d2graph.Edge) (label.Position, float64, *geo.Point, int) {
-	old := geo.Route(e.Route)
+// Use export precision, before any correction for rounded ports.
+func captionFraction(e *d2graph.Edge) (label.Position, float64) {
 	at := 0.
 	if e.LabelPercentage != nil {
 		at = *e.LabelPercentage
 	}
-	pos, frac := label.FromString(*e.LabelPosition).RouteFraction(float64(float32(at)))
+	return label.FromString(*e.LabelPosition).RouteFraction(float64(float32(at)))
+}
+
+func captionAnchor(e *d2graph.Edge) (label.Position, float64, *geo.Point, int) {
+	old := geo.Route(e.Route)
+	pos, frac := captionFraction(e)
 	anchor, j := old.GetPointAtDistance(frac * old.Length())
 	return pos, frac, anchor, j
 }

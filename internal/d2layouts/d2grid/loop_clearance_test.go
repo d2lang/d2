@@ -44,6 +44,68 @@ func TestGridPairWithoutRoom(t *testing.T) {
 	}
 }
 
+// A trial should reserve exactly the background that will be painted,
+// even when rounding one or both corners extends the route.
+func TestGridCaptionOnRoundedPort(t *testing.T) {
+	panel := geo.NewBox(geo.NewPoint(0, 0), 400, 400)
+	for _, radius := range []string{"0", "3", "8", "14", "40", "100"} {
+		a := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(10, 30), 100, 80)}
+		b := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(240, 270), 88, 70)}
+		a.Style.BorderRadius = &d2graph.Scalar{Value: radius}
+		b.Style.BorderRadius = &d2graph.Scalar{Value: "24"}
+		for _, side := range []label.Position{label.InsideMiddleCenter, label.UnlockedTop} {
+			e := &d2graph.Edge{
+				Src: a, Dst: b, DstArrow: true,
+				LabelPosition: new(side.String()), LabelPercentage: new(.31),
+				Route: geo.Route{{X: 110, Y: 31}, {X: 156, Y: 31}, {X: 156, Y: 322}, {X: 240, Y: 322}},
+			}
+			e.Label.Value = "serve"
+			e.LabelDimensions.Width, e.LabelDimensions.Height = 54, 17
+			edges := []*d2graph.Edge{e}
+			m := routeLabels(edges, 1)[0]
+			trial := m.place(panel, []geo.Box{m.original}, nil, edges)
+			if trial.TopLeft == nil {
+				t.Fatal("no alternative for the blocked label")
+			}
+			m.apply(trial)
+			painted := routeLabels(edges, 1)[0].original
+			if !trial.TopLeft.Equals(painted.TopLeft) {
+				t.Errorf("radius %s, %s: reserved %v but painted %v", radius, side, trial.TopLeft, painted.TopLeft)
+			}
+		}
+	}
+}
+
+// Even a square corner exports fractional coordinates at lower precision.
+// A move accepted without another clearance check must leave the
+// painted caption exactly where it was.
+func TestGridCaptionAtMovingBend(t *testing.T) {
+	e := &d2graph.Edge{
+		Src:           &d2graph.Object{Box: geo.NewBox(geo.NewPoint(10, 30), 100, 80)},
+		Dst:           &d2graph.Object{Box: geo.NewBox(geo.NewPoint(240, 270), 88, 70)},
+		DstArrow:      true,
+		LabelPosition: new(label.OutsideTopCenter.String()),
+		Route:         geo.Route{{X: 110, Y: 30.01}, {X: 156, Y: 30.01}, {X: 156, Y: 339.99}, {X: 240, Y: 339.99}},
+	}
+	e.Src.Style.BorderRadius = &d2graph.Scalar{Value: "0"}
+	e.Dst.Style.BorderRadius = e.Src.Style.BorderRadius
+	e.Label.Value = "serve"
+	e.LabelDimensions.Width, e.LabelDimensions.Height = 54, 17
+	edges := []*d2graph.Edge{e}
+	old := routeLabels(edges, 1)[0].original
+	trial := geo.Route{e.Route[0], e.Route[1], {X: 156, Y: 335.99}, {X: 240, Y: 335.99}}
+	if !anchorLoopCaption(e, trial, 3) {
+		if e.LabelPercentage != nil || *e.LabelPosition != label.OutsideTopCenter.String() {
+			t.Error("rejected turn changed the label")
+		}
+		return
+	}
+	e.Route = trial
+	if got := routeLabels(edges, 1)[0].original; !old.TopLeft.Equals(got.TopLeft) {
+		t.Errorf("moving the turn shifted the caption from %v to %v", old.TopLeft, got.TopLeft)
+	}
+}
+
 // Exercise the full search on a panel with no space for the label.
 func BenchmarkGridBlockedCaption(b *testing.B) {
 	e := &d2graph.Edge{
