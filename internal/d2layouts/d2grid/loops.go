@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -23,6 +24,18 @@ func (gd *gridDiagram) routeCells(ctx context.Context, g *d2graph.Graph, direct 
 		return router(gd.withBarRoutes(ctx, direct), g, direct)
 	}
 
+	// Only adjust automatic links. Port projections and cross-grid
+	// routes can reserve space outside this set of cells.
+	adjust := len(direct) <= 128 && len(gd.objects) <= 128 && len(direct) == len(g.Edges) && portLayout(ctx) == nil
+	if adjust {
+		for _, e := range direct {
+			if !automaticGridRoute(e) || e.Attributes.LabelPosition != nil || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil {
+				adjust = false
+				break
+			}
+		}
+	}
+
 	// A standalone router requires a complete route for each unselected
 	// edge in its graph. The ordinary links have no routes yet.
 	routeLoops := func() error {
@@ -34,13 +47,17 @@ func (gd *gridDiagram) routeCells(ctx context.Context, g *d2graph.Graph, direct 
 	if err := routeLoops(); err != nil {
 		return err
 	}
-	if gd.mapped == nil {
-		gd.spaceLoops(loops)
-	} else if gd.spaceMapLoops(g.Root.GridMap, loops) {
-		// Widening a gutter can resize another loop's spanning owner.
-		if err := routeLoops(); err != nil {
-			return err
+	space := func(padding float64) error {
+		if gd.mapped == nil {
+			gd.spaceLoops(loops, padding)
+		} else if gd.spaceMapLoops(g.Root.GridMap, loops, padding) {
+			// Widening a gutter can resize another loop's spanning owner.
+			return routeLoops()
 		}
+		return nil
+	}
+	if err := space(label.PADDING); err != nil {
+		return err
 	}
 	var links []*d2graph.Edge
 	for _, e := range direct {
@@ -51,10 +68,40 @@ func (gd *gridDiagram) routeCells(ctx context.Context, g *d2graph.Graph, direct 
 	if len(links) == 0 {
 		return nil
 	}
-	return router(ctx, g, links)
+	if err := router(ctx, g, links); err != nil {
+		return err
+	}
+	if !adjust {
+		return nil
+	}
+	plan := loopPlan{objects: gd.objects, edges: direct}
+	if !plan.bounded() {
+		return nil
+	}
+	// A wide retry label can reach the arrow on the opposite side
+	// of a tight gutter. Only in that case allow a second pass with
+	// room for the entire marker between the label and the cell.
+	if plan.maskedArrow(loops, links) {
+		for _, e := range links {
+			e.Route, e.LabelPosition, e.LabelPercentage = nil, nil, nil
+		}
+		reach, _ := d2target.DefaultArrowhead.Dimensions(links[0].StrokeWidth())
+		if err := space(reach + 2); err != nil {
+			return err
+		}
+		if err := router(ctx, g, links); err != nil {
+			return err
+		}
+		plan.captions = nil
+		if !plan.bounded() {
+			return nil
+		}
+	}
+	plan.separateTips(loops)
+	return nil
 }
 
-func (gd *gridDiagram) spaceLoops(loops []*d2graph.Edge) {
+func (gd *gridDiagram) spaceLoops(loops []*d2graph.Edge, padding float64) {
 	margins := make(map[*d2graph.Object]geo.Spacing, len(gd.objects))
 	for _, o := range gd.objects {
 		margins[o] = o.GetMargin()
@@ -64,7 +111,7 @@ func (gd *gridDiagram) spaceLoops(loops []*d2graph.Edge) {
 	// spaceMapLoops. Other sides keep their requested gap.
 	clearance := func(overhang float64) float64 {
 		if overhang > 0 {
-			return math.Ceil(overhang + label.PADDING)
+			return math.Ceil(overhang + padding)
 		}
 		return 0
 	}

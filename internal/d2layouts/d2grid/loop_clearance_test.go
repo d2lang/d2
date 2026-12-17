@@ -1,0 +1,90 @@
+package d2grid
+
+import (
+	"context"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func TestGridLoopReservations(t *testing.T) {
+	for _, mode := range []string{"available", "projected ports", "fixed path", "marker", "table", "curve", "waypoints", "missing route", "fixed label", "blocked"} {
+		t.Run(mode, func(t *testing.T) {
+			g := mapGraph(t, "layout: grid {columns: 1}\na;b\nb -> b\na -> b")
+			gd := gridDiagram{objects: g.Objects, rows: 2, columns: 1, rowDirected: true}
+			g.Objects[0].TopLeft = geo.NewPoint(0, 0)
+			g.Objects[1].TopLeft = geo.NewPoint(0, 200)
+			loop, wire := g.Edges[0], g.Edges[1]
+			ctx := t.Context()
+			switch mode {
+			case "projected ports":
+				ctx = (&PortLayout{}).WithContext(ctx)
+			case "fixed path":
+				wire.Route = geo.Route{{X: 20, Y: 40}, {X: 20, Y: 200}}
+			case "marker":
+				wire.DstArrowhead = &d2graph.Attributes{}
+			case "table":
+				wire.SrcTableColumnIndex = new(int)
+			case "fixed label":
+				loop.Attributes.LabelPosition = &d2graph.Scalar{Value: "outside-top-center"}
+			}
+			calls := 0
+			route := func(_ context.Context, _ *d2graph.Graph, selected []*d2graph.Edge) error {
+				calls++
+				if len(selected) != 1 {
+					t.Fatalf("expected separate routing passes, got %d links", len(selected))
+				}
+				if selected[0] == loop {
+					loop.Route = geo.Route{{X: 0, Y: 210}, {X: -30, Y: 210}, {X: -30, Y: 170}, {X: 20, Y: 170}, {X: 20, Y: 200}}
+					return nil
+				}
+				if mode == "missing route" {
+					return nil
+				}
+				wire.Route = geo.Route{{X: 20, Y: 40}, {X: 20, Y: 200}}
+				switch mode {
+				case "curve":
+					wire.IsCurve = true
+				case "waypoints":
+					for range 1024 {
+						wire.Route = append(wire.Route, wire.Route[1])
+					}
+				case "blocked":
+					wire.Route = geo.Route{{X: 20, Y: 40}, {X: 0, Y: 40}, {X: 0, Y: 190}, {X: 80, Y: 190}, {X: 80, Y: 196}, {X: 20, Y: 196}, {X: 20, Y: 200}}
+				}
+				return nil
+			}
+			if err := gd.routeCells(ctx, g, g.Edges, route); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 2 || len(g.Edges) != 2 {
+				t.Fatalf("got %d passes and %d edges", calls, len(g.Edges))
+			}
+			tip, elbow := loop.Route[4], loop.Route[3]
+			moved := tip.X != 20
+			if tip.X != elbow.X || tip.Y != 200 || elbow.Y != 170 || moved != (mode == "available") {
+				t.Errorf("unexpected loop attachment at %v, turn %v", tip, elbow)
+			}
+			if len(wire.Route) > 0 && wire.Route[len(wire.Route)-1].X != 20 {
+				t.Error("moved the reserved arrival")
+			}
+		})
+	}
+}
+
+// A segment can lie entirely inside the extension of a loop, without
+// intersecting any of its borders. Keep even that short run free.
+func TestGridLoopCollinearTurn(t *testing.T) {
+	g := mapGraph(t, "layout: grid {columns: 2}\na;b\na -> a\nb -> a")
+	loop, wire := g.Edges[0], g.Edges[1]
+	loop.Route = geo.Route{{X: 0, Y: 10}, {X: -30, Y: 10}, {X: -30, Y: -30}, {X: 20, Y: -30}, {X: 20, Y: 0}}
+	wire.Route = geo.Route{{X: 30, Y: -30}, {X: 36, Y: -30}}
+	plan := loopPlan{edges: g.Edges}
+	if plan.clear(loop, geo.NewPoint(50, 0), geo.NewPoint(50, -30), loop.Route[3], 6) {
+		t.Fatal("extended loop would cover a wire")
+	}
+	if !plan.clear(loop, geo.NewPoint(6, 0), geo.NewPoint(6, -30), loop.Route[3], 6) {
+		t.Fatal("shortening the loop should leave the wire clear")
+	}
+}

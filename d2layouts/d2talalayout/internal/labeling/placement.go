@@ -1203,6 +1203,11 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 			conflicts = gridContentConflict*(solid+overlaps.exact+ahExactConflicts) +
 				gridFrameConflict*min(1, nodeOverlaps.frames) + gridAncestorConflict*min(1, ancestorOverlaps.exact) +
 				markerHit + min(gridWireConflict, edgeExactConflicts)
+			// A fractional translation can round touching captions
+			// onto the same pixel. Favor a gap between close alternatives.
+			if overlaps.touches {
+				score += 0.25
+			}
 			// Prefer a full pixel at the border, then space for the
 			// stroke. Neither can outweigh an actual intersection.
 			if nodeOverlaps.touches {

@@ -263,6 +263,8 @@ func edgeLabelObstacleOverlaps(box *layoutgraph.Node, obstacles layoutgraph.Node
 			if box.DoesOverlapExact(obstacle) {
 				overlaps.exact++
 				blocker = obstacle
+			} else if !overlaps.touches && box.LabelBoxesOverlap(obstacle, 1) {
+				overlaps.touches = true
 			}
 		}
 	}

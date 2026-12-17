@@ -195,5 +195,8 @@
 # Separating grid arrowheads and growing crowded tracks takes paired
 # TinyGo d2.3 / Binaryen 133 builds with the same version string from
 # 13,854,797 / 4,687,189 bytes on 1fe6c84 to 13,858,604 / 4,689,644.
-raw 13865000
-brotli 4692000
+# Grid loop tip and caption clearance, including the second spacing pass.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,861,052 / 4,690,352 on d3534b9 and 13,871,193 / 4,693,173 here.
+raw 13875000
+brotli 4696000

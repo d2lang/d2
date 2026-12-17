@@ -246,12 +246,16 @@ func (gd *gridDiagram) canSpaceArrows(edges []*d2graph.Edge) bool {
 		return false
 	}
 	for _, e := range edges {
-		if e.Src == e.Dst || e.SrcEdge != nil || e.DstEdge != nil || e.SrcArrowhead != nil || e.DstArrowhead != nil ||
-			e.HasIcon() || len(e.Route) > 0 || e.LabelPosition != nil || e.LabelPercentage != nil || e.IsCurve || e.Style.StrokeWidth != nil {
+		if e.Src == e.Dst || !automaticGridRoute(e) {
 			return false
 		}
 	}
 	return true
+}
+
+func automaticGridRoute(e *d2graph.Edge) bool {
+	return e.SrcEdge == nil && e.DstEdge == nil && e.SrcArrowhead == nil && e.DstArrowhead == nil &&
+		!e.HasIcon() && len(e.Route) == 0 && e.LabelPosition == nil && e.LabelPercentage == nil && !e.IsCurve && e.Style.StrokeWidth == nil
 }
 
 // Count every wire sharing a face, but request space only when two
