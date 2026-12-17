@@ -18,6 +18,26 @@ func (p *loopPlan) blockedCell(e *d2graph.Edge) (*d2graph.Object, bool) {
 	if e.Src == e.Dst || len(path)-1 > 16 {
 		return nil, false
 	}
+	// A fitted cell can move onto a later segment of its own
+	// return path. Check both ends before looking for other blockers.
+	if len(path) > 2 {
+		for _, node := range []*d2graph.Object{e.Src, e.Dst} {
+			if solidFace(node) {
+				if throughCell(path, node.Box) {
+					return node, true
+				}
+				continue
+			}
+			// The terminal segment can run inside an empty corner.
+			walk := path[:len(path)-1]
+			if node == e.Src {
+				walk = path[1:]
+			}
+			if throughCell(walk, node.Box) && hitsInterior(walk, tipBoxes{}, node) {
+				return node, true
+			}
+		}
+	}
 	marks := linkMarkers(e)
 	var near *d2graph.Object
 	for _, n := range p.objects {

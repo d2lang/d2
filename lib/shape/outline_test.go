@@ -271,6 +271,8 @@ func TestTraceBorderRoundedExtent(t *testing.T) {
 		x, y, w, h       float64
 		port, from, want geo.Point
 	}{
+		// The rounded outline extends past a bend half a pixel above the top vertex.
+		{DIAMOND_TYPE, 258, 45, 255, 126, geo.Point{X: 386, Y: 45}, geo.Point{X: 386, Y: 44.5}, geo.Point{X: 386, Y: 45}},
 		{PERSON_TYPE, 359, 72, 227, 170, geo.Point{X: 472.5, Y: 242}, geo.Point{X: 471.5, Y: 294}, geo.Point{X: 472, Y: 242}},
 		{PERSON_TYPE, 3953.5, 3657.5, 82, 226, geo.Point{X: 4035.25, Y: 3657.5}, geo.Point{X: 4035.25, Y: 3567.5}, geo.Point{X: 4035, Y: 3884}},
 		{PERSON_TYPE, 3306, 3834.5, 45, 211, geo.Point{X: 3351, Y: 4045.5}, geo.Point{X: 3351, Y: 4135.5}, geo.Point{X: 3351, Y: 4047}},

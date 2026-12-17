@@ -393,6 +393,16 @@ func traceBorder(shape Shape, rectBorderPoint, prevPoint *geo.Point, full bool) 
 	if t.found {
 		closestPoint = &t.closest
 	}
+	// Rounding can push a diamond vertex past a bend just
+	// outside its box. A short approach to that vertex then hits
+	// the opposite side. Keep the original near port in its place.
+	if t.first && math.Abs(dx)+math.Abs(dy) <= 2 && shape.Is(DIAMOND_TYPE) {
+		middle := box.Center()
+		if dx == 0 && math.Abs(rectBorderPoint.X-middle.X) <= 1 && math.Abs(closestPoint.Y-rectBorderPoint.Y) > box.Height/2 ||
+			dy == 0 && math.Abs(rectBorderPoint.Y-middle.Y) <= 1 && math.Abs(closestPoint.X-rectBorderPoint.X) > box.Width/2 {
+			return rectBorderPoint, true
+		}
+	}
 	closestPoint.TruncateFloat32()
 	return geo.NewPoint(math.Round(closestPoint.X), math.Round(closestPoint.Y)), t.found
 }

@@ -230,5 +230,8 @@
 # Move wires and labels around one another in crowded grid panels.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,938,477 / 4,720,405 on ab86232 and 13,941,039 / 4,722,939 here.
-raw 13943000
-brotli 4726000
+# Stop grid connections on the near face of a fitted or curved cell.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,941,039 / 4,722,939 on 60336bb and 13,947,461 / 4,724,969 here.
+raw 13950000
+brotli 4728000
