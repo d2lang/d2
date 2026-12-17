@@ -204,5 +204,8 @@
 # Spacing for grid connection labels and short turns in nested grids.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,884,781 / 4,698,050 on 5e8503c and 13,890,061 / 4,699,317 here.
+# Marker clearance at narrow grid seams, balanced ports and panel corners.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,890,061 / 4,699,317 on efde8e6 and 13,893,621 / 4,703,088 here.
 raw 13894000
-brotli 4702000
+brotli 4707000

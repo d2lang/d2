@@ -207,6 +207,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		n.GridCell = loadExistingLayout && obj.Parent.IsGridDiagram()
 		if n.GridCell {
 			n.GridBorder = obj.StrokeWidth() / 2
+			n.GridStretch = obj.Parent == g.Root && g.RootLevel > 0 && obj.Parent.Layout != nil && obj.Parent.Layout.Value == d2target.LayoutGrid
 		}
 		n.GridFrame = loadExistingLayout && obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid
 		if obj.Top != nil && obj.Left != nil {

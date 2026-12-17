@@ -675,9 +675,10 @@ type Node struct {
 	// ranks on a clone changes ForceHierarchy alone.
 	HierarchyKeyword bool
 	// GridFrame identifies a placed grid while routing across its boundary.
-	GridBorder float64 // Half the painted stroke outside a grid cell.
-	GridFrame  bool
-	GridCell   bool // External labels can use the space between sibling cells.
+	GridBorder  float64 // Half the painted stroke outside a grid cell.
+	GridFrame   bool
+	GridStretch bool // Its parent grid can still grow to fill a panel.
+	GridCell    bool // External labels can use the space between sibling cells.
 	// KeepsDirection marks a container whose source writes `shape: hierarchy`
 	// (HierarchyKeyword) or a direction: its ranks run along its direction
 	// whatever it holds.

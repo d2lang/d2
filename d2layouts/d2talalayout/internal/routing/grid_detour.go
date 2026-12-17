@@ -33,6 +33,22 @@ func gridBoundsMeet(a, b layoutgraph.RouteBounds) bool {
 	return a.Left <= b.Right && b.Left <= a.Right && a.Top <= b.Bottom && b.Top <= a.Bottom
 }
 
+// Stretching a panel can flatten a diagonal. Include the wings
+// perpendicular to its cell face as well as the original approach.
+func gridApproachBounds(e *layoutgraph.Edge, n *layoutgraph.Node, head layoutgraph.Arrowhead, tip, next *geo.Point) layoutgraph.RouteBounds {
+	b := e.MarkerBounds(n, head, tip, next)
+	if !n.GridStretch || n.TopLeft == nil || b.Left > b.Right || tip.X == next.X || tip.Y == next.Y {
+		return b
+	}
+	_, h := e.MarkerSize(head)
+	if tip.X == n.TopLeft.X || tip.X == n.TopLeft.X+n.Width {
+		b.Top, b.Bottom = min(b.Top, tip.Y-h/2), max(b.Bottom, tip.Y+h/2)
+	} else if tip.Y == n.TopLeft.Y || tip.Y == n.TopLeft.Y+n.Height {
+		b.Left, b.Right = min(b.Left, tip.X-h/2), max(b.Right, tip.X+h/2)
+	}
+	return b
+}
+
 // A centerline can fit in the seam between two cells even when the
 // arrowhead cannot. Test the terminal segments independently.
 func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgraph.Nodes, blocks []layoutgraph.RouteBounds, labels *routeLabelBoxes, guard workBudget) (bool, error) {
@@ -42,7 +58,8 @@ func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgr
 	if e.HasSourceArrow() && shallowGridArrow(e, e.SourceArrowhead, e.From, a, b) || e.HasTargetArrow() && shallowGridArrow(e, e.TargetArrowhead, e.To, c, d) {
 		return false, nil
 	}
-	src, dst := e.MarkerBounds(e.From, e.SourceArrowhead, a, b), e.MarkerBounds(e.To, e.TargetArrowhead, c, d)
+	src := gridApproachBounds(e, e.From, e.SourceArrowhead, a, b)
+	dst := gridApproachBounds(e, e.To, e.TargetArrowhead, c, d)
 	for i := 0; i < len(nodes); i++ {
 		if err := guard.step(); err != nil {
 			return false, err

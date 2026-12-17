@@ -98,6 +98,9 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 			continue
 		}
 		b := m.place(inner, occupied, labels, p.direct)
+		if b.TopLeft == nil && captionBlocked(m.edge, m.original, occupied, nil) {
+			b = m.widen(inner, occupied, labels, p.direct)
+		}
 		if b.TopLeft == nil {
 			if len(labels) == 1 {
 				continue
@@ -137,6 +140,75 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 		m := &moves[i]
 		m.edge.LabelPosition, m.edge.LabelPercentage = &m.side, &m.at
 	}
+}
+
+// A short U-shaped bypass can leave its caption overlapping a cell.
+// Try moving the two turns together just far enough to fit the text.
+// Keep the ports, both approach directions and the panel size fixed.
+func (m *captionMove) widen(inner *geo.Box, occupied []geo.Box, labels []captionMove, edges []*d2graph.Edge) geo.Box {
+	e := m.edge
+	p := e.Route
+	if len(p) != 4 || e.Src == e.Dst || e.SrcEdge != nil || e.DstEdge != nil ||
+		e.SrcArrowhead != nil || e.DstArrowhead != nil || e.Style.StrokeWidth != nil ||
+		!plainCell(e.Src) || !plainCell(e.Dst) || e.Src.IsContainer() || e.Dst.IsContainer() {
+		return geo.Box{}
+	}
+	a, b := *p[1], *p[2]
+	vertical := a.X == b.X
+	d, extent := a.Y-p[0].Y, m.original.Height
+	if vertical {
+		if p[0].X != p[3].X || p[0].Y != a.Y || p[3].Y != b.Y || a.Y == b.Y {
+			return geo.Box{}
+		}
+		d, extent = a.X-p[0].X, m.original.Width
+	} else if a.Y != b.Y || p[0].Y != p[3].Y || p[0].X != a.X || p[3].X != b.X {
+		return geo.Box{}
+	}
+	const pad = 2
+	shift := extent/2 + pad - math.Abs(d)
+	if d == 0 || shift <= 0 {
+		return geo.Box{}
+	}
+	if vertical {
+		a.X += math.Copysign(shift, d)
+		b.X = a.X
+	} else {
+		a.Y += math.Copysign(shift, d)
+		b.Y = a.Y
+	}
+	box := loopStrip(p[1], &b, pad)
+	if !inner.Contains(&a) || !inner.Contains(&b) || captionBlocked(e, box, occupied, labels) {
+		return geo.Box{}
+	}
+	// A wire that crosses the entire swept region keeps its crossing.
+	// Never pass another bend, endpoint or parallel run.
+	for _, o := range edges {
+		if e == o {
+			continue
+		}
+		for i, q := range o.Route[1:] {
+			u := o.Route[i]
+			if vertical && u.Y == q.Y && min(a.Y, b.Y) < u.Y && u.Y < max(a.Y, b.Y) &&
+				min(u.X, q.X) < box.TopLeft.X && max(u.X, q.X) > box.TopLeft.X+box.Width {
+				continue
+			}
+			if !vertical && u.X == q.X && min(a.X, b.X) < u.X && u.X < max(a.X, b.X) &&
+				min(u.Y, q.Y) < box.TopLeft.Y && max(u.Y, q.Y) > box.TopLeft.Y+box.Height {
+				continue
+			}
+			if hitsLoopStrip(box, geo.Segment{Start: u, End: q}) {
+				return geo.Box{}
+			}
+		}
+	}
+	old := e.LabelPercentage
+	e.Route, e.LabelPercentage = geo.Route{p[0], &a, &b, p[3]}, new(.5)
+	next := m.place(inner, occupied, labels, edges)
+	e.LabelPercentage = old
+	if next.TopLeft == nil {
+		e.Route = p
+	}
+	return next
 }
 
 // Each caption can move at most once. A failed candidate leaves no reservation.
