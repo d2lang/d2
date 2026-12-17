@@ -66,9 +66,12 @@ func fitGridLanes(batch []*layoutgraph.EdgeSegment, groups [][]int, slots []floa
 		a, b := max(left, lo+1), min(right, hi-1)
 		step := min(fanMarkerPitch, (b-a)/float64(last))
 		if step > slots[1]-slots[0] {
-			first := (a + b - step*float64(last)) / 2
+			// Round the span and offsets before adding them to a coordinate.
+			// A fused multiply-add can put an exact pixel just below the
+			// boundary used when truncating the exported path.
+			first := (a + b - float64(step*float64(last))) / 2
 			for i := range slots {
-				slots[i] = first + float64(i)*step
+				slots[i] = first + float64(float64(i)*step)
 			}
 		}
 	}
