@@ -479,3 +479,99 @@ Cart -> Catalog: reserve stock`)
 		}
 	}
 }
+
+// A diagonal through Users and a parallel call both want the lane next
+// to it. Give each call a clear path before retrying the pair, even when
+// the call that needs to move comes later in the source.
+func TestGridDetoursBetweenCells(t *testing.T) {
+	d, g := compileSizedGrid(t, `Region: {
+  width: 1037
+  layout: grid {
+    gap: 0
+    padding: 1
+    map: |
+      Web    Web    Web    Web
+      Queue  Users  Users  Billing
+      API    API    API    API
+    |
+  }
+  Web.width: fit
+  API.width: fit
+  API -> Web: release
+  API -> Web
+  API <-> Web: reserve
+}`)
+	checkGridRoutes(t, g)
+	checkTurnClearance(t, d, g)
+	checkGridArrowSpacing(t, d, "Region.Web", 3)
+	checkGridCaptionWires(t, d)
+}
+
+// There is just enough room between the publish and commit calls for
+// a wire without arrows. Check the ends after clipping to the rounded
+// broker, where a pair of ports on adjacent faces can converge.
+func TestGridDetoursAtRoundedCell(t *testing.T) {
+	d, g := compileSizedGrid(t, `Region: {
+  width: 1263
+  height: 382
+  layout: grid {
+    gap: 3
+    padding: 48
+    widths: 1 1 1 2
+    map: |
+      Publisher  Publisher  Publisher  _
+      Metrics    Schema     Index      Index
+      Broker     Broker     Broker     _
+    |
+  }
+  Publisher.width: fit
+  Broker.width: fit
+  Broker.style.border-radius: 20
+  Metrics.shape: circle
+  Schema.height: fit
+  Index.shape: diamond
+  Index.height: fit
+  Publisher <- Broker: commit
+  Broker -> Publisher: publish
+  Publisher -- Broker: heartbeat
+  Publisher <-> Broker: ack
+  Broker -> Metrics
+}`)
+	checkTurnClearance(t, d, g)
+	checkGridCaptionWires(t, d)
+	commit, beat := d.Connections[0].Route, d.Connections[2].Route
+	if n := geo.Route(beat).Length(); n > 300 {
+		t.Errorf("heartbeat took the long way around the panel (%g pixels)", n)
+	}
+	a, b := commit[len(commit)-1], beat[len(beat)-1]
+	if math.Hypot(a.X-b.X, a.Y-b.Y) < 4 {
+		t.Errorf("commit and heartbeat meet at the rounded corner %v and %v", a, b)
+	}
+}
+
+// An unsuccessful detour must leave the later caption pass enough
+// search budget to separate these two labels.
+func TestGridDetoursLeaveCaptionRoom(t *testing.T) {
+	d, _ := compileSizedGrid(t, `Cluster: {
+  layout: grid {
+    gap: 8
+    padding: 1
+    heights: 2 2 3
+    map: |
+      UI             Jobs    Jobs
+      Cache          Cache   Cache
+      Notifications  Viewer  Viewer
+    |
+  }
+  Jobs.shape: hexagon
+  UI.shape: diamond
+  UI.height: fit
+  Cache.shape: square
+  Viewer.height: fit
+  Notifications.shape: queue
+  UI <-> Notifications: record payment received
+  Notifications <-> UI
+  Notifications <-> UI: receive
+}`)
+	checkGridCaptionWires(t, d)
+}

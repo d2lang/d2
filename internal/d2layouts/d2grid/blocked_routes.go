@@ -160,15 +160,48 @@ func (p *loopPlan) clearOpening(e *d2graph.Edge, block *geo.Box, mode lineMove, 
 	return ok
 }
 
+// When the only opening is in use, try routing the blocked call first
+// and moving the other call into the space it leaves. Share one budget
+// across the grid. A failed trial must not starve the later label pass.
+func (p *loopPlan) detourPairs() {
+	trial := *p
+	trial.pairTurns = true
+	trial.portsTested, trial.searches = 0, 0
+	// A narrow face may reject every slot before we trace a port.
+	// Bound those attempts too, even in a grid full of parallel calls.
+	const maxPairs = 16
+	pairs := 0
+	for _, e := range p.edges {
+		block, hit := trial.blockedCell(e)
+		if !hit || !trial.canSlide(e.Src) || !trial.canSlide(e.Dst) {
+			continue
+		}
+		pair := cellPair{e.Src, e.Dst}
+		for _, other := range p.edges {
+			if other == e || !pair.connects(other) {
+				continue
+			}
+			if pairs >= maxPairs || trial.portsTested >= trial.portLimit() || trial.searches >= maxCaptionSearches {
+				return
+			}
+			pairs++
+			// tryPair lays out its second argument on a private copy.
+			if trial.tryPair(other, e, block.Box, pairLane, openLane, false) {
+				p.captions = nil
+				break
+			}
+		}
+	}
+}
+
 // Move one other link between the same two cells to the edge of
 // the opening. Test both complete paths, including their captions,
 // before committing either change. Share the search limits with
 // the rest of the grid.
 func (p *loopPlan) pairedOpening(e *d2graph.Edge, block *geo.Box, exterior bool) bool {
+	pair := cellPair{e.Src, e.Dst}
 	for _, o := range p.edges {
-		same := o.Src == e.Src && o.Dst == e.Dst
-		reverse := o.Src == e.Dst && o.Dst == e.Src
-		if o == e || !same && !reverse {
+		if o == e || !pair.connects(o) {
 			continue
 		}
 		// Try the outer slot first. For a caption already outside
@@ -196,10 +229,23 @@ func (p *loopPlan) tryPair(e, o *d2graph.Edge, block *geo.Box, otherMode, mode l
 		trial.edges = append(trial.edges, a)
 	}
 	trial.captions = nil
-	ok := trial.clearOpening(&other, block, otherMode, false)
+	nextLimit := p.detourLimit
+	var ok bool
+	if p.pairTurns {
+		_, height := d2target.DefaultArrowhead.Dimensions(other.StrokeWidth())
+		trial.detourLimit = maxDetourFactor * geo.Route(other.Route).Length()
+		nextLimit = maxDetourFactor * geo.Route(e.Route).Length()
+		if min(trial.detourLimit, nextLimit) == 0 {
+			return false
+		}
+		ok = trial.twoTurns(&other, block, height/2, false)
+	} else {
+		ok = trial.clearOpening(&other, block, otherMode, false)
+	}
 	if ok {
 		trial.edges = append(trial.edges, e)
 		trial.captions = nil
+		trial.detourLimit = nextLimit
 		ok = trial.clearOpening(e, block, mode, exterior) || !exterior && trial.routeAround(e, block)
 	}
 	p.searches, p.portsTested = trial.searches, trial.portsTested
@@ -253,18 +299,31 @@ func hitsInterior(path geo.Route, marks tipBoxes, n *d2graph.Object) bool {
 }
 
 // Bound outline traces and path checks across all obstructed links in a grid.
-const maxPortTrials = 512
+const (
+	maxPortTrials      = 512
+	maxCaptionSearches = 64
+	// Allow a trip out and back, each at most the original length.
+	maxDetourFactor = 3
+)
+
+func (p *loopPlan) portLimit() int {
+	if p.pairTurns {
+		// Each trial needs ports for two paths.
+		return 2 * maxPortTrials
+	}
+	return maxPortTrials
+}
 
 // Try a single bend first. Start near the middle of each face, then
 // use narrower openings on either side. Each leg must be clear all
 // the way from the actual outline to the bend.
 func (p *loopPlan) routeAround(e *d2graph.Edge, block *geo.Box) bool {
-	if p.portsTested >= maxPortTrials || !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
+	if p.portsTested >= p.portLimit() || !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
 		return false
 	}
 	_, height := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
 	half := height / 2
-	if p.detourLimit > 0 {
+	if p.detourLimit > 0 && !p.pairTurns {
 		// Try a bend just outside either edge of the caption.
 		for _, horizontal := range [...]bool{true, false} {
 			lo, hi := loopSpan(block, !horizontal)
@@ -300,15 +359,15 @@ func (p *loopPlan) routeAround(e *d2graph.Edge, block *geo.Box) bool {
 	}
 	// Check both axes before taking a longer path around the cells.
 	return p.twoTurns(e, block, half, false) ||
-		p.portsTested < maxPortTrials && p.twoTurns(e, block, half, true)
+		!p.pairTurns && p.portsTested < maxPortTrials && p.twoTurns(e, block, half, true)
 }
 
 func (p *loopPlan) tryBend(e *d2graph.Edge, bend *geo.Point, horizontal bool, half float64) bool {
-	u := p.cornerPort(e, e.Src, bend, horizontal, half)
+	u := p.cornerPort(e, e.Src, bend, horizontal, half, nil, nil)
 	if u == nil {
 		return false
 	}
-	v := p.cornerPort(e, e.Dst, bend, !horizontal, half)
+	v := p.cornerPort(e, e.Dst, bend, !horizontal, half, nil, nil)
 	return v != nil && p.takePath(e, geo.Route{u, bend, v})
 }
 
@@ -360,7 +419,7 @@ func (p *loopPlan) bendSlots(face, block *geo.Box, horizontal bool, half float64
 	start, end = start-half-2, end+half+2
 	// A caption can sit between two parallel calls. Aim for a
 	// marker's width inside the face when its corner is already taken.
-	if p.detourLimit > 0 && hi-lo >= 4*half+4 {
+	if p.detourLimit > 0 && !p.pairTurns && hi-lo >= 4*half+4 {
 		start, end = lo+2*half+2, hi-2*half-2
 	}
 	return [...]float64{
@@ -373,6 +432,17 @@ func (p *loopPlan) bendSlots(face, block *geo.Box, horizontal bool, half float64
 // between faces, then the sides of the obstruction and the two cells.
 // Stay inside the existing grid even when routing around all three.
 func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64, wide bool) bool {
+	// All candidates move just this edge. Snapshot the other arrows
+	// once for the two terminal legs and the lane between them.
+	var markers []tipBoxes
+	if len(p.edges) > 1 {
+		markers = make([]tipBoxes, len(p.edges))
+		for i, other := range p.edges {
+			if other != e {
+				markers[i] = linkMarkers(other)
+			}
+		}
+	}
 	run := minimumTurnGap(e) / 2
 	for _, horizontal := range [...]bool{true, false} {
 		srcLo, srcHi := loopSpan(e.Src.Box, !horizontal)
@@ -382,6 +452,10 @@ func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64, wide 
 		start, end := loopSpan(p.inner, !horizontal)
 		from := p.bendSlots(e.Src.Box, block, horizontal, half)
 		to := p.bendSlots(e.Dst.Box, block, horizontal, half)
+		// Moving the middle lane along either axis leaves the outline
+		// hit at a given slot unchanged until the approach switches sides.
+		var starts, ends [len(from)][2]*geo.Point
+
 		// Keep the original middle segment if both ends can
 		// still reach it. Its caption may already have room there.
 		previous := math.Inf(1)
@@ -400,7 +474,24 @@ func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64, wide 
 			left - half - 2, right + half + 2, left - 3, right + 3,
 			min(srcLo, dstLo, left) - run, max(srcHi, dstHi, right) + run,
 		}
-		if wide {
+		if p.pairTurns {
+			// Two paths can fit beside the next cell even when every
+			// lane close to the obstruction is taken. Try the center
+			// of that gap before skirting the neighboring outline.
+			for _, n := range p.objects {
+				if n == e.Src || n == e.Dst || n.Box == block {
+					continue
+				}
+				a, b := loopSpan(n.Box, !horizontal)
+				if b < left {
+					lanes = append(lanes, (left+b)/2)
+				}
+				if a > right {
+					lanes = append(lanes, (right+a)/2)
+				}
+				lanes = append(lanes, a-3, b+3)
+			}
+		} else if wide {
 			// A second call may already occupy the nearest opening.
 			// Leave a full marker and margin between the next lanes.
 			step := 3*half + 2
@@ -413,12 +504,12 @@ func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64, wide 
 			// A destination leg depends on its own slot and this lane.
 			// Reuse its trace and clearance test across all source slots.
 			var targets [len(to)]struct{ bend, port *geo.Point }
-			for _, s := range from {
-				if p.portsTested >= maxPortTrials {
+			for i, s := range from {
+				if p.portsTested >= p.portLimit() {
 					return false
 				}
 				a := lanePoint(at, s, horizontal)
-				u := p.cornerPort(e, e.Src, a, horizontal, half)
+				u := p.cornerPort(e, e.Src, a, horizontal, half, &starts[i], markers)
 				if u == nil {
 					continue
 				}
@@ -429,10 +520,10 @@ func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64, wide 
 					q := &targets[j]
 					if q.bend == nil {
 						q.bend = lanePoint(at, t, horizontal)
-						q.port = p.cornerPort(e, e.Dst, q.bend, horizontal, half)
+						q.port = p.cornerPort(e, e.Dst, q.bend, horizontal, half, &ends[j], markers)
 					}
 					b, v := q.bend, q.port
-					if v != nil && p.clear(e, a, b, tipTurn{relocate: true}, 2) && p.takePath(e, geo.Route{u, a, b, v}) {
+					if v != nil && p.clear(e, a, b, tipTurn{relocate: true, markers: markers}, 2) && p.takePath(e, geo.Route{u, a, b, v}) {
 						return true
 					}
 				}
@@ -442,8 +533,8 @@ func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64, wide 
 	return false
 }
 
-func (p *loopPlan) cornerPort(e *d2graph.Edge, n *d2graph.Object, bend *geo.Point, horizontal bool, half float64) *geo.Point {
-	if p.portsTested >= maxPortTrials {
+func (p *loopPlan) cornerPort(e *d2graph.Edge, n *d2graph.Object, bend *geo.Point, horizontal bool, half float64, ports *[2]*geo.Point, markers []tipBoxes) *geo.Point {
+	if p.portsTested >= p.portLimit() {
 		return nil
 	}
 	along, across := bend.X, bend.Y
@@ -458,16 +549,27 @@ func (p *loopPlan) cornerPort(e *d2graph.Edge, n *d2graph.Object, bend *geo.Poin
 	if lo < along && along < hi {
 		return nil
 	}
-	side := lo
+	side, index := lo, 0
 	if along >= hi {
-		side = hi
+		side, index = hi, 1
 	}
 	p.portsTested++
-	pt := slideHit(n, lanePoint(side, across, horizontal), bend, horizontal)
+	if ports == nil {
+		ports = &[2]*geo.Point{}
+	}
+	if ports[index] == nil {
+		ports[index] = slideHit(n, lanePoint(side, across, horizontal), bend, horizontal)
+	}
+	pt := ports[index]
 	if pt == nil || math.Abs(pt.X-bend.X)+math.Abs(pt.Y-bend.Y) < minimumTurnGap(e)/2 {
 		return nil
 	}
-	if p.occupied(e, n, pt, half) || !p.clear(e, pt, bend, tipTurn{node: n, relocate: true}, 2) {
+	if p.pairTurns && (n == e.Src && !e.SrcArrow || n == e.Dst && !e.DstArrow) {
+		// An unmarked end can approach another shaft more closely.
+		// Keep the full corner margin and still check the other arrows.
+		half = 2 * e.StrokeWidth()
+	}
+	if p.occupied(e, n, pt, half) || !p.clear(e, pt, bend, tipTurn{node: n, relocate: true, markers: markers}, 2) {
 		return nil
 	}
 	return pt

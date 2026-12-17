@@ -40,6 +40,12 @@ func (p *parallelLinks) add(e *d2graph.Edge) {
 	}
 }
 
+// A group accepts either direction. Only map keys need the
+// canonical ID order, so compare the endpoints directly in searches.
+func (p cellPair) connects(e *d2graph.Edge) bool {
+	return p.a == e.Src && p.b == e.Dst || p.a == e.Dst && p.b == e.Src
+}
+
 func linkPair(a, b *d2graph.Object) cellPair {
 	if a.ID > b.ID {
 		a, b = b, a
@@ -217,7 +223,7 @@ func (t *axisTracks) widenRun(a, b *d2graph.Object, deficit float64) {
 func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y *axisTracks, col, row int) bool {
 	key := linkPair(a, b)
 	group := gd.links[key]
-	if group.count < 2 || group.count > 4 || linkPair(e.Src, e.Dst) != key {
+	if group.count < 2 || group.count > 4 || !key.connects(e) {
 		return false
 	}
 	n := float64(group.count)

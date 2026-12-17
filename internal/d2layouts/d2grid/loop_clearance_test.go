@@ -21,7 +21,7 @@ func TestGridBendOnFace(t *testing.T) {
 		horizontal bool
 	}{{10, 50, true}, {90, 50, true}, {50, 20, false}, {50, 80, false}} {
 		bend := geo.NewPoint(v.x, v.y)
-		if p := plan.cornerPort(e, a, bend, v.horizontal, 6); p != nil {
+		if p := plan.cornerPort(e, a, bend, v.horizontal, 6, nil, nil); p != nil {
 			t.Errorf("bend at %v reaches the opposite face at %v", bend, p)
 		}
 	}
@@ -457,5 +457,57 @@ func TestGridExchangeImpossibleFirstLabel(t *testing.T) {
 	search := callExchange{loopPlan: p}
 	if search.exchange(o, e, nil, 6) || search.searches != 1 {
 		t.Fatalf("wanted one failed caption search, got %d", search.searches)
+	}
+}
+
+// Both calls initially run through the middle cell. Moving the first
+// one is safe only if the other path and its label also fit.
+func TestGridDetourPairRollback(t *testing.T) {
+	for _, width := range []int{500, 35} {
+		plan := oppositeCalls(width)
+		plan.pairTurns = true
+		block := &d2graph.Object{ID: "c", Box: geo.NewBox(geo.NewPoint(130, 40), 50, 32)}
+		plan.objects = append(plan.objects, block)
+		e, o := plan.edges[0], plan.edges[1]
+		routes := []string{geo.Points(e.Route).ToString(), geo.Points(o.Route).ToString()}
+		positions := []*string{e.LabelPosition, o.LabelPosition}
+		ok := plan.tryPair(o, e, block.Box, pairLane, openLane, false)
+		if ok != (width == 35) {
+			t.Errorf("reply width %d gave success %v", width, ok)
+		}
+		if plan.portsTested == 0 || plan.portsTested > 2*maxPortTrials || plan.searches < 2 || plan.searches > maxCaptionSearches {
+			t.Errorf("unexpected trial counts %d ports and %d captions", plan.portsTested, plan.searches)
+		}
+		for i, edge := range plan.edges {
+			if ok {
+				if _, hit := plan.blockedCell(edge); hit || geo.Route(edge.Route).Length() > 3*170 {
+					t.Errorf("invalid replacement for edge %d", i)
+				}
+			} else if geo.Points(edge.Route).ToString() != routes[i] || edge.LabelPercentage != nil || edge.LabelPosition != positions[i] {
+				t.Errorf("failed placement changed edge %d", i)
+			}
+		}
+	}
+}
+
+// A slot can face two sides of the same shape. Reuse the outline hit
+// only on the same side, and always recheck clearance up to the new bend.
+func TestGridBendPortReuse(t *testing.T) {
+	plan := oppositeCalls(35)
+	e := plan.edges[0]
+	a := e.Src
+	a.Shape.Value = "oval"
+	plan.edges = plan.edges[:1]
+	plan.objects = append(plan.objects, &d2graph.Object{Box: geo.NewBox(geo.NewPoint(160, 45), 20, 10)})
+	var slot [2]*geo.Point
+	port := func(x float64) *geo.Point {
+		return plan.cornerPort(e, a, geo.NewPoint(x, 50), true, 6, &slot, nil)
+	}
+	first := port(106)
+	if first == nil || first.X < 60 || port(137) != first || port(195) != nil {
+		t.Fatal("an open slot must still check for a later obstruction")
+	}
+	if other := port(-40); other == nil || other.X > 10 {
+		t.Fatal("opposite approach reused the original side")
 	}
 }
