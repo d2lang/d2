@@ -141,8 +141,61 @@ func checkParallelGrid(t *testing.T, src string, points int) {
 	}
 }
 
+func TestGridBranchTurns(t *testing.T) {
+	const cells = "Cart; Orders; Search; Catalog; Pricing; Ledger\n"
+	for _, tc := range []struct{ name, src string }{
+		{"into shared service", `layout: grid {columns: 2; gap: 0}
+Cart; Orders; Search; Catalog
+Catalog -> Cart: events
+Orders -> Cart`},
+		{"out of shared service", "layout: grid {columns: 3; gap: 8}\n" + cells + `Search -> Cart: update
+Search -> Pricing: lookup`},
+		{"inside turn", "layout: grid {columns: 3; gap: 20}\n" + cells + `Pricing -> Cart: events
+Search -> Cart: publish`},
+		{"two forward turns", "layout: grid {columns: 3; gap: 8}\n" + cells + `Queue; Audit; Events
+Events -> Catalog
+Events -> Pricing`},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkParallelGrid(t, tc.src, 4) })
+	}
+}
+
 func TestGridCrowdedTurns(t *testing.T) {
 	for _, tc := range []struct{ name, src string }{
+		{"two sets on one face", `layout: grid {gap: 0; map: |
+a a a a a
+f e d c b
+f i h g b
+f l k j b
+m m m m m
+|}
+m <- d: check order
+d -> m: poll for changes
+m <- d
+d -> m: deliver invoices
+d <- e: deliver invoices
+e -> d: check order
+d <- e: payment status
+e -> d: payment status`},
+		{"caption between columns", `layout: grid {gap: 0; map: |
+a a a a
+b c d e
+b f g h
+b i j k
+|}
+a: Queue {shape: queue}
+b: Inbox
+c: API {shape: cylinder}
+d: API
+e: Store
+f: Store
+g: Accounts
+h: API {shape: cylinder}
+i: Oregon
+j: Accounts {shape: queue}
+k: Inbox
+j -> d: poll for changes
+d -> i`},
 		{"narrow bars", `layout: grid {gap: 4; map: |
 j j j j j
 f i h g b

@@ -143,3 +143,51 @@ func TestGridTurnReservations(t *testing.T) {
 		}
 	}
 }
+
+func TestGridBranchReservations(t *testing.T) {
+	for _, mode := range []string{"clear", "fixed", "partial", "occupied", "body", "budget"} {
+		t.Run(mode, func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			cell := func(x, y, w, h float64) *layoutgraph.Node {
+				n := layoutgraph.NewNode(layoutgraph.EntityID(len(g.Nodes)+1), w, h)
+				n.TopLeft = geo.NewPoint(x, y)
+				n.GridCell = true
+				g.AddNewNodeToContainer(nil, n)
+				return n
+			}
+			hub, left, right := cell(100, 0, 80, 60), cell(100, 140, 80, 60), cell(240, 140, 80, 60)
+			turn, line := g.Connect(right, hub), g.Connect(left, hub)
+			turn.Points = shortcutTestPoints(280, 140, 280, 100, 120, 100, 120, 60)
+			line.Points = shortcutTestPoints(160, 140, 160, 60)
+			edges := g.Edges
+			guard, err := newRouteWorkGuard(t.Context(), "branches", maxRouteStageWorkUnits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch mode {
+			case "fixed":
+				turn.KeepExplicit = true
+			case "partial":
+				edges = edges[:1]
+			case "occupied":
+				extra := g.Connect(left, right)
+				extra.Points = shortcutTestPoints(180, 170, 240, 170)
+				edges = g.Edges
+			case "body":
+				cell(110, 110, 20, 20)
+			case "budget":
+				guard.limit = 64
+			}
+			if err := separateGridLinks(g, edges, guard); err != nil {
+				t.Fatal(err)
+			}
+			x, y := 120., 160.
+			if mode == "clear" {
+				x, y = y, x
+			}
+			if len(turn.Points) != 4 || turn.Points[2].X != x || turn.Points[3].X != x || len(line.Points) != 2 || line.Points[0].X != y || line.Points[1].X != y {
+				t.Errorf("unexpected turn %v or straight route %v", turn.Points, line.Points)
+			}
+		})
+	}
+}

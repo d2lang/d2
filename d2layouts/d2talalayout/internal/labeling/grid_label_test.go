@@ -210,3 +210,34 @@ func TestGridLabelMarkerIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestGridCaptionLaneClearance(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	a, b := g.AddNode(layoutgraph.NewNode(1, 80, 80)), g.AddNode(layoutgraph.NewNode(2, 80, 80))
+	e, other := g.Connect(a, b), g.Connect(b, a)
+	e.Points = []*geo.Point{geo.NewPoint(80, 40), geo.NewPoint(200, 40), geo.NewPoint(200, 170)}
+	guard, err := newLabelPlacementWorkGuard(t.Context(), "detour", maxLabelPlacementWorkUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		a, b  geo.Point
+		clear bool
+	}{
+		{geo.Point{X: 180, Y: 40}, geo.Point{X: 110, Y: 40}, false},
+		{geo.Point{X: 130, Y: 55}, geo.Point{X: 210, Y: 55}, false},
+		{geo.Point{X: 130, Y: 56}, geo.Point{X: 210, Y: 56}, true},
+		{geo.Point{X: 190, Y: 110}, geo.Point{X: 190, Y: 60}, false},
+		{geo.Point{X: 200, Y: 180}, geo.Point{X: 200, Y: 270}, true},
+		{geo.Point{X: 150, Y: 10}, geo.Point{X: 150, Y: 80}, true},
+	} {
+		other.Points = []*geo.Point{&tc.a, &tc.b}
+		if ok, err := guard.freeGridLane(g, e); err != nil || ok != tc.clear {
+			t.Errorf("lane beside %v to %v: clear=%t, err=%v", tc.a, tc.b, ok, err)
+		}
+	}
+	guard.limit = guard.used
+	if ok, err := guard.freeGridLane(g, e); ok || err == nil {
+		t.Error("accepted an unchecked detour")
+	}
+}
