@@ -1,6 +1,7 @@
 package d2lib
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -208,5 +209,86 @@ Poll -> Scheduler
 Webhook <- Scheduler: retry
 Scheduler -> Webhook: invalidate`)
 	checkGridArrowSpacing(t, d, "Webhook", 2)
+	checkGridCaptionWires(t, d)
+}
+
+// The circle occupies the middle of the row. Three parallel calls
+// still fit beside it, even when the UI cell only fits its name.
+func TestGridParallelCallsBesideFittedCell(t *testing.T) {
+	const cells = `layout: grid {
+  gap: %d
+  map: |
+    Jobs    Jobs    UI
+    Cache   Cache   Cache
+    Viewer  Viewer  Notifications
+  |
+}
+UI.shape: oval
+UI.width: fit
+Cache.shape: circle
+Viewer.shape: diamond
+Notifications.shape: oval
+`
+	const calls = `UI -> Notifications: copy
+UI <-> Notifications: data feed
+UI <-> Notifications: copy`
+	for _, gap := range []int{0, 1, 2, 4, 8, 16} {
+		t.Run(fmt.Sprintf("gap_%d", gap), func(t *testing.T) {
+			src := fmt.Sprintf(cells, gap)
+			plain, _ := compileSizedGrid(t, src)
+			d, _ := compileSizedGrid(t, src+calls)
+			checkGridArrowSpacing(t, d, "Notifications", 3)
+			checkGridArrowSpacing(t, d, "UI", 2)
+			checkGridCaptionWires(t, d)
+			lo, hi := plain.InkBoundingBox()
+			left, right := d.InkBoundingBox()
+			if right.X-left.X > hi.X-lo.X || right.Y-left.Y > hi.Y-lo.Y {
+				t.Errorf("calls grew the drawing from %v..%v to %v..%v", lo, hi, left, right)
+			}
+		})
+	}
+}
+
+func TestGridParallelCallsAcrossRows(t *testing.T) {
+	d, _ := compileSizedGrid(t, `layout: grid {
+  gap: 24
+  map: |
+    API   IAM  WWW
+    Auth  IAM  WWW
+    Auth  IAM  Edge
+  |
+}
+Edge.shape: circle
+Auth.shape: oval
+WWW.shape: square
+IAM.shape: circle
+API.shape: diamond
+Edge.height: fit
+Edge -> Auth: retry
+Edge <-> Auth: put
+Edge <-> Auth: render`)
+	checkGridArrowSpacing(t, d, "Auth", 3)
+	checkGridCaptionWires(t, d)
+}
+
+func TestGridNestedParallelCalls(t *testing.T) {
+	d, _ := compileSizedGrid(t, `West: {
+  layout: grid {
+    gap: 2
+    map: |
+      UI             Jobs           Jobs
+      Cache          Cache          Cache
+      Notifications  Notifications  Viewer
+    |
+  }
+  UI.shape: oval
+  UI.width: fit
+  Notifications.shape: square
+  Jobs.shape: square
+  Cache.shape: circle
+  Viewer.shape: diamond
+  UI -> Notifications: copy
+  UI <-> Notifications: data feed
+}`)
 	checkGridCaptionWires(t, d)
 }

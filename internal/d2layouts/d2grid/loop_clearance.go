@@ -145,6 +145,20 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 				plan.turnDiagonal(e, half)
 			}
 		}
+		// Once all independent moves are exhausted, a group of parallel
+		// calls may still share a terminal. Give the pair search its own
+		// fixed set of trials and share the remaining caption searches.
+		if container == nil {
+			// The first moves may already have brought an outside route in.
+			plan.inner = p.routeBounds(nil)
+		}
+		plan.portsTested = 0
+		for range 3 {
+			plan.captions = nil
+			if !plan.spreadCalls(half) {
+				break
+			}
+		}
 	}
 }
 

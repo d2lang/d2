@@ -285,3 +285,30 @@ func TestGridFinalHalfPixelLane(t *testing.T) {
 		}
 	}
 }
+
+// The first caption fits, but the return label is wider than the
+// entire panel. A failed pair search must leave both edges alone.
+func TestGridFailedParallelLabels(t *testing.T) {
+	a := &d2graph.Object{ID: "a", Box: geo.NewBox(geo.NewPoint(0, 0), 70, 120)}
+	b := &d2graph.Object{ID: "b", Box: geo.NewBox(geo.NewPoint(240, 0), 70, 120)}
+	e := &d2graph.Edge{Src: a, Dst: b, DstArrow: true, Route: geo.Route{{X: 70, Y: 50}, {X: 240, Y: 50}}, LabelPosition: new(label.UnlockedMiddle.String())}
+	o := &d2graph.Edge{Src: b, Dst: a, DstArrow: true, Route: geo.Route{{X: 240, Y: 52}, {X: 70, Y: 52}}, LabelPosition: new(label.UnlockedTop.String())}
+	e.Label.Value = "read"
+	e.LabelDimensions.Width, e.LabelDimensions.Height = 35, 17
+	o.Label.Value = "query result"
+	o.LabelDimensions.Width, o.LabelDimensions.Height = 500, 17
+	routes := []string{geo.Points(e.Route).ToString(), geo.Points(o.Route).ToString()}
+	positions := []*string{e.LabelPosition, o.LabelPosition}
+	plan := loopPlan{inner: geo.NewBox(geo.NewPoint(0, 0), 310, 120), objects: []*d2graph.Object{a, b}, edges: []*d2graph.Edge{e, o}, final: true}
+	if plan.spreadPair(e, o, 6) {
+		t.Fatal("accepted an oversized label")
+	}
+	if plan.portsTested == 0 || plan.portsTested > maxPortTrials || plan.searches < 2 || plan.searches > 64 {
+		t.Fatalf("unexpected trial counts: %d routes, %d captions", plan.portsTested, plan.searches)
+	}
+	for i, edge := range plan.edges {
+		if geo.Points(edge.Route).ToString() != routes[i] || edge.LabelPercentage != nil || edge.LabelPosition != positions[i] {
+			t.Errorf("failed placement changed edge %d", i)
+		}
+	}
+}
