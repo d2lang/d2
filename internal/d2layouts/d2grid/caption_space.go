@@ -3,7 +3,6 @@ package d2grid
 import (
 	"math"
 
-	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
@@ -175,7 +174,7 @@ func (p *Placement) spaceCaptions() {
 		if e.Label.Value == "" || e.LabelPosition == nil {
 			continue
 		}
-		d2exporter.ExportConnectionForLayout(&c, e, nil)
+		exportRoute(&c, e)
 		b := captionBox(&c)
 		if b.TopLeft == nil {
 			continue
@@ -287,7 +286,7 @@ func (p *Placement) applyCaptionGaps(x, y captionGaps) {
 		if e.Label.Value == "" || e.LabelPosition == nil {
 			continue
 		}
-		d2exporter.ExportConnectionForLayout(&c, e, nil)
+		exportRoute(&c, e)
 		b := captionBox(&c)
 		m := captionMove{edge: e}
 		if b.TopLeft == nil || captionBlocked(e, b, occupied, nil) || m.coversWire(captionBody(e, b), moved) {

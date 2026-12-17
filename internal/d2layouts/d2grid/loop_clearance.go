@@ -3,7 +3,6 @@ package d2grid
 import (
 	"math"
 
-	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/geomath"
@@ -514,9 +513,9 @@ func anchorLoopCaption(e *d2graph.Edge, path geo.Route, end int) bool {
 		return false
 	}
 	var c d2target.Connection
-	d2exporter.ExportConnectionForLayout(&c, e, nil)
+	exportRoute(&c, e)
 	old := c.GetLabelTopLeft()
-	pos, at := label.FromString(c.LabelPosition).RouteFraction(c.LabelPercentage)
+	pos, at := captionFraction(e)
 	before, after := geo.Route(e.Route).Length(), path.Length()
 	dist := at * before
 	if end == 0 {
@@ -527,7 +526,10 @@ func anchorLoopCaption(e *d2graph.Edge, path geo.Route, end int) bool {
 	}
 	at = dist / after
 	text := pos.String()
-	c.Route, c.LabelPosition, c.LabelPercentage = path, text, float64(float32(at))
+	// The new port may need a different correction for a rounded corner.
+	trial := *e
+	trial.Route, trial.LabelPosition, trial.LabelPercentage = path, &text, &at
+	exportRoute(&c, &trial)
 	next := c.GetLabelTopLeft()
 	if old == nil || next == nil || !old.Equals(next) {
 		return false

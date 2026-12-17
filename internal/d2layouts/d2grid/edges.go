@@ -5,7 +5,6 @@ import (
 	"math"
 	"strings"
 
-	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/gridmap"
@@ -261,9 +260,11 @@ func separatePairCaptions(a, b *d2graph.Edge) {
 	var boxes [2][3]geo.Box
 	for i, e := range []*d2graph.Edge{a, b} {
 		var c d2target.Connection
-		d2exporter.ExportConnectionForLayout(&c, e, nil)
+		adj := exportRoute(&c, e)
 		for j, p := range positions {
-			c.LabelPosition = p.String()
+			side, mid := p.RouteFraction(0)
+			c.LabelPosition = side.String()
+			c.LabelPercentage = adj.Project(mid)
 			boxes[i][j] = geo.Box{TopLeft: c.GetLabelTopLeft(), Width: float64(c.LabelWidth), Height: float64(c.LabelHeight)}
 		}
 	}
@@ -333,7 +334,7 @@ func routeBounds(e *d2graph.Edge) (left, top, right, bottom float64) {
 	decorated := e.Label.Value != "" || e.HasIcon() || e.SrcArrowhead != nil || e.DstArrowhead != nil
 	var c d2target.Connection
 	if decorated {
-		d2exporter.ExportConnectionForLayout(&c, e, nil)
+		exportRoute(&c, e)
 		if c.IconAnimation != nil {
 			radius = max(radius, float64(c.IconSize())/2)
 		}

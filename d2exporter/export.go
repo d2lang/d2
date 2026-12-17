@@ -744,8 +744,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 // ExportConnectionForLayout writes the same geometry and styles as ToConnection,
 // omitting the three formatted IDs. A clearance check may try several
-// positions for the same edge before the diagram is exported.
-func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Edge, theme *d2themes.Theme) {
+// positions for the same edge before the diagram is exported. Use
+// the returned adjustment to try a different layout label fraction.
+func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Edge, theme *d2themes.Theme) LabelAdjustment {
 	*connection = *d2target.BaseConnection()
 	if scope := edge.Src.SequenceTimelineOwner(); scope != nil {
 		switch {
@@ -925,7 +926,7 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 		connection.Route = append(connection.Route, p)
 	}
 
-	roundConnectionPorts(connection, edge, theme)
+	adj := roundConnectionPorts(connection, edge, theme)
 	connection.IsCurve = edge.IsCurve
 	// The last turn of a wire between scopes may be closer to its
 	// endpoint than the corner radius. Keep both terminal tangents
@@ -955,6 +956,7 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 	if connection.IconAnimation != nil && edge.Label.Value != "" {
 		connection.IconLabelInsets = connection.EndpointInsets(edge.EndpointStrokeWidths())
 	}
+	return adj
 }
 
 // Index the vertical extents so a long sequence with many disjoint bars
