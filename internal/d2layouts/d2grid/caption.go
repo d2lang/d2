@@ -110,6 +110,7 @@ func (p *Placement) canCheckCaptions() bool {
 // stay fixed, and the label background rounds to whole pixels. Check
 // the final positions of automatically placed captions in small panels.
 func (p *Placement) checkCaptions(container *d2graph.Object) {
+	p.hiddenWire = false
 	if !p.canCheckCaptions() {
 		return
 	}
@@ -144,11 +145,13 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 		}
 		if b.TopLeft == nil {
 			if len(labels) == 1 {
+				p.hiddenWire = true
 				continue
 			}
 			b = m.place(inner, occupied, nil, p.direct)
 			if b.TopLeft == nil || !m.makeRoom(b, inner, occupied, labels, p.direct) {
 				m.side = ""
+				p.hiddenWire = true
 				continue
 			}
 		}

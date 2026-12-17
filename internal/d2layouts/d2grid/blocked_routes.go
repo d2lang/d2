@@ -244,6 +244,26 @@ func (p *loopPlan) routeAround(e *d2graph.Edge, block *geo.Box) bool {
 	}
 	_, height := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
 	half := height / 2
+	if p.detourLimit > 0 {
+		// Try a bend just outside either edge of the caption.
+		for _, horizontal := range [...]bool{true, false} {
+			lo, hi := loopSpan(block, !horizontal)
+			for _, first := range [...]bool{true, false} {
+				face := e.Src
+				if !first {
+					face = e.Dst
+				}
+				start, end := loopSpan(face.Box, horizontal)
+				for _, at := range [...]float64{lo - half - 2, hi + half + 2} {
+					bend := lanePoint(at, (start+end)/2, horizontal)
+					// The source leg runs perpendicular to the destination leg.
+					if p.tryBend(e, bend, first == horizontal, half) {
+						return true
+					}
+				}
+			}
+		}
+	}
 	for _, q := range [...][2]float64{
 		{.5, .5},
 		{.25, .25}, {.75, .75}, {.25, .75}, {.75, .25},
@@ -253,12 +273,7 @@ func (p *loopPlan) routeAround(e *d2graph.Edge, block *geo.Box) bool {
 			srcLo, srcHi := loopSpan(e.Src.Box, horizontal)
 			dstLo, dstHi := loopSpan(e.Dst.Box, !horizontal)
 			bend := lanePoint(dstLo+float64(q[1]*(dstHi-dstLo)), srcLo+float64(q[0]*(srcHi-srcLo)), horizontal)
-			u := p.cornerPort(e, e.Src, bend, horizontal, half)
-			if u == nil {
-				continue
-			}
-			v := p.cornerPort(e, e.Dst, bend, !horizontal, half)
-			if v != nil && p.takePath(e, geo.Route{u, bend, v}) {
+			if p.tryBend(e, bend, horizontal, half) {
 				return true
 			}
 		}
@@ -268,7 +283,19 @@ func (p *loopPlan) routeAround(e *d2graph.Edge, block *geo.Box) bool {
 		p.portsTested < maxPortTrials && p.twoTurns(e, block, half, true)
 }
 
+func (p *loopPlan) tryBend(e *d2graph.Edge, bend *geo.Point, horizontal bool, half float64) bool {
+	u := p.cornerPort(e, e.Src, bend, horizontal, half)
+	if u == nil {
+		return false
+	}
+	v := p.cornerPort(e, e.Dst, bend, !horizontal, half)
+	return v != nil && p.takePath(e, geo.Route{u, bend, v})
+}
+
 func (p *loopPlan) takePath(e *d2graph.Edge, path geo.Route) bool {
+	if p.detourLimit > 0 && path.Length() > p.detourLimit {
+		return false
+	}
 	if e.Label.Value != "" && !p.acceptCaption(e, path, true) {
 		return false
 	}
@@ -279,7 +306,7 @@ func (p *loopPlan) takePath(e *d2graph.Edge, path geo.Route) bool {
 // Keep an existing crossing only in the same direction and clear
 // of both ends. Terminal legs facing the same side travel in opposite
 // directions, so they cannot both claim the same crossing.
-func (t tipTurn) keepsCrossing(e *d2graph.Edge, s geo.Segment, a, b *geo.Point) bool {
+func (t tipTurn) keepsCrossing(e *d2graph.Edge, s geo.Segment, a, b *geo.Point, strict bool) bool {
 	if s.Start.X != s.End.X && s.Start.Y != s.End.Y || !crossesLane(s, a, b) {
 		return false
 	}
@@ -288,7 +315,11 @@ func (t tipTurn) keepsCrossing(e *d2graph.Edge, s geo.Segment, a, b *geo.Point) 
 	}
 	for i, q := range e.Route[1:] {
 		p := e.Route[i]
-		if (q.X-p.X)*(b.X-a.X)+(q.Y-p.Y)*(b.Y-a.Y) > 0 && geo.IntersectionPoint(s.Start, s.End, p, q) != nil {
+		if (q.X-p.X)*(b.X-a.X)+(q.Y-p.Y)*(b.Y-a.Y) <= 0 {
+			continue
+		}
+		// A brush at an endpoint is not an existing crossing.
+		if strict && crossesLane(s, p, q) || !strict && geo.IntersectionPoint(s.Start, s.End, p, q) != nil {
 			return true
 		}
 	}
@@ -303,12 +334,18 @@ func lanePoint(along, across float64, horizontal bool) *geo.Point {
 	return geo.NewPoint(across, along)
 }
 
-func bendSlots(face, block *geo.Box, horizontal bool, half float64) [7]float64 {
+func (p *loopPlan) bendSlots(face, block *geo.Box, horizontal bool, half float64) [7]float64 {
 	lo, hi := loopSpan(face, horizontal)
 	start, end := loopSpan(block, horizontal)
+	start, end = start-half-2, end+half+2
+	// A caption can sit between two parallel calls. Aim for a
+	// marker's width inside the face when its corner is already taken.
+	if p.detourLimit > 0 && hi-lo >= 4*half+4 {
+		start, end = lo+2*half+2, hi-2*half-2
+	}
 	return [...]float64{
 		(lo + hi) / 2, (lo*3 + hi) / 4, (lo + hi*3) / 4,
-		lo + half + 1, hi - half - 1, start - half - 2, end + half + 2,
+		lo + half + 1, hi - half - 1, start, end,
 	}
 }
 
@@ -323,8 +360,8 @@ func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64, wide 
 		lo, hi := min(srcHi, dstHi), max(srcLo, dstLo)
 		left, right := loopSpan(block, !horizontal)
 		start, end := loopSpan(p.inner, !horizontal)
-		from := bendSlots(e.Src.Box, block, horizontal, half)
-		to := bendSlots(e.Dst.Box, block, horizontal, half)
+		from := p.bendSlots(e.Src.Box, block, horizontal, half)
+		to := p.bendSlots(e.Dst.Box, block, horizontal, half)
 		// Keep the original middle segment if both ends can
 		// still reach it. Its caption may already have room there.
 		previous := math.Inf(1)

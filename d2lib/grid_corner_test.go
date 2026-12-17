@@ -710,3 +710,120 @@ func TestGridCaptionOnBypass(t *testing.T) {
 	checkTurnClearance(t, d, g)
 	checkGridCaptionWires(t, d)
 }
+
+// The opposite direction of a call should still be visible when the label
+// cannot slide along its current path. Prefer moving a straight wire before
+// adding a turn. Keep the new path inside the existing lanes.
+func TestGridCaptionOverParallelWire(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		legs         []int
+	}{
+		{"slide the labeled call", `layout: grid {
+  gap: 12
+  map: |
+    Backup  MQ
+    Auth    Auth
+    Auth    Auth
+    DB      Agent
+  |
+}
+Auth.shape: square
+MQ <- Agent: persist response
+Agent <-> Backup`, []int{1, 4}},
+		{"turn beside the caption", `Cluster: {
+  width: 1293
+  layout: grid {
+    gap: 0
+    padding: 0
+    widths: auto
+    map: |
+      DB  Agent Agent Backup
+      DB  Logs  _     Backup
+      DB  Auth  _     Backup
+      MQ  MQ    MQ    MQ
+    |
+  }
+  Agent.shape: circle
+  Auth.shape: circle
+  Logs.shape: hexagon
+  Agent -> MQ: retry
+  MQ <-> Agent: publish event
+  Agent <-> MQ: send update
+}`, []int{1, 1, 2}},
+		{"return above checkout", `Zone: {
+  width: 360
+  layout: grid {
+    gap: 0
+    padding: 60
+    heights: fit 2 2
+    map: |
+      Payment  Dedup  Checkout
+      Payment  Dedup  Checkout
+      Fraud    Dedup  Store
+    |
+  }
+  Payment.width: fit
+  Dedup.height: fit
+  Store <-> Dedup
+  Store <-> Payment: invalidate
+  Checkout <-> Payment: retry
+  Payment <-> Checkout
+  Checkout <-> Payment: authorize
+  Store -> Checkout: invalidate
+}`, []int{2, 3, 1, 3, 1, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.source)
+			checkTurnClearance(t, d, g)
+			checkGridCornerMarkers(t, d, g)
+			checkGridCaptionWires(t, d)
+			if len(d.Connections) != len(tc.legs) {
+				t.Fatalf("got %d connections, want %d", len(d.Connections), len(tc.legs))
+			}
+			for i, c := range d.Connections {
+				if n := len(c.Route) - 1; n < 1 || n > tc.legs[i] {
+					t.Errorf("%s to %s has %d segments, want 1 to %d", c.Src, c.Dst, n, tc.legs[i])
+				}
+			}
+		})
+	}
+}
+
+// There is room for the write caption below EDGE. Moving the turn above
+// the cell instead would cross the call that approaches EDGE from Tasks.
+func TestGridPreserveClearCaption(t *testing.T) {
+	d, g := compileSizedGrid(t, `Zone: {
+  width: 960
+  height: 2930
+  layout: grid {
+    gap: 8
+    padding: 20
+    map: |
+      Tasks  API  Logs
+      EDGE   API  Replay
+    |
+  }
+  API.shape: square
+  Logs.shape: cylinder
+  EDGE.shape: square
+  Replay.shape: oval
+  EDGE <- Replay
+  Tasks -> Replay: write events
+  Replay -> Logs: retry
+  EDGE <- Tasks
+}`)
+	checkTurnClearance(t, d, g)
+	checkGridCaptionWires(t, d)
+	if len(d.Connections) != 4 {
+		t.Fatalf("got %d connections, want 4", len(d.Connections))
+	}
+	a, b := d.Connections[1].Route, d.Connections[3].Route
+	for i, v := range a[1:] {
+		for j, w := range b[1:] {
+			if p := geo.IntersectionPoint(a[i], v, b[j], w); p != nil {
+				t.Fatalf("write crosses the call to EDGE at %v", p)
+			}
+		}
+	}
+}
