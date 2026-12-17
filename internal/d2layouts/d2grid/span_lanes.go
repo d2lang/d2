@@ -156,7 +156,7 @@ func (t axisTracks) openBetween(line int, a, b *d2graph.Object) bool {
 // spans it. For a longer diagonal, reserve an exit on one axis and
 // an entrance on the other. Keep the opposite sides joined if the
 // resulting path is clear.
-func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y axisTracks) bool {
+func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y axisTracks, col, row int) bool {
 	if e.Src != a && e.Dst != b {
 		return false // both endpoints have separate panel exits
 	}
@@ -165,26 +165,25 @@ func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Ed
 	if gap >= need {
 		return false
 	}
-	c, cols := x.adjacent(a, b)
-	r, rows := y.adjacent(a, b)
+
 	interior := func(n *d2graph.Object) bool {
 		col, row := x.slots[n], y.slots[n]
 		return col.track > 0 && row.track > 0 && col.last+1 < len(x.extra) && row.last+1 < len(y.extra)
 	}
 	flush := gd.horizontalGap == 0 && gd.verticalGap == 0
 	sealed := gd.mapped != nil && gap < need/2
-	if !rows && !cols || sealed && (!rows || !cols) {
+	if row == 0 && col == 0 || sealed && (row == 0 || col == 0) {
 		if !interior(a) && !interior(b) && e.Label.Value == "" && !(gd.mapped != nil && flush) {
 			return true
 		}
-		if rows && x.openBetween(r, a, b) {
-			y.makeRoom(r, gd.verticalGap, need)
-			y.reserveTurn(r, gd.verticalGap, e.LabelDimensions.Height, e)
+		if row != 0 && x.openBetween(row, a, b) {
+			y.makeRoom(row, gd.verticalGap, need)
+			y.reserveTurn(row, gd.verticalGap, e.LabelDimensions.Height, e)
 			return true
 		}
-		if cols && y.openBetween(c, a, b) {
-			x.makeRoom(c, gd.horizontalGap, need)
-			x.reserveTurn(c, gd.horizontalGap, e.LabelDimensions.Width, e)
+		if col != 0 && y.openBetween(col, a, b) {
+			x.makeRoom(col, gd.horizontalGap, need)
+			x.reserveTurn(col, gd.horizontalGap, e.LabelDimensions.Width, e)
 			return true
 		}
 		alongRow := gd.mapped != nil || gd.rowDirected
@@ -210,11 +209,11 @@ func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Ed
 	// An interior endpoint cannot use the perimeter detour normally
 	// available to the outermost touching cells.
 	if flush && e.Label.Value == "" && (interior(a) || interior(b)) {
-		if rows {
-			y.makeRoom(r, 0, need)
+		if row != 0 {
+			y.makeRoom(row, 0, need)
 		}
-		if cols {
-			x.makeRoom(c, 0, need)
+		if col != 0 {
+			x.makeRoom(col, 0, need)
 		}
 	}
 	return false

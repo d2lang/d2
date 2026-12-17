@@ -183,23 +183,19 @@ func nameBox(o *d2graph.Object) geo.Box {
 // revisit each name within the final bounds. A side label can return
 // to the bottom if the new frame has opened up enough space.
 func (p *Placement) placeNames(container *d2graph.Object) {
-	if len(p.gd.names) == 0 || len(p.direct) == 0 || len(p.gd.objects) > 128 || len(p.direct) > 64 {
+	if len(p.direct) == 0 || len(p.gd.objects) > 128 || len(p.direct) > 64 {
 		return
 	}
-	plan := loopPlan{objects: p.gd.objects, edges: p.direct, final: true}
+	plan := loopPlan{frame: container, objects: p.gd.objects, edges: p.direct, final: true}
 	if !plan.bounded() {
 		return
 	}
 	var inner *geo.Box
-	if container != nil {
-		inner = container.LayoutInnerBox()
+	if container != nil || p.moveTips {
+		inner = p.routeBounds(container)
 	}
 	if p.moveTips {
 		plan.inner = inner
-		if plan.inner == nil {
-			l, t, r, b := p.gd.routeExtent(p.direct)
-			plan.inner = geo.NewBox(geo.NewPoint(l, t), r-l, b-t)
-		}
 		// Try to keep the usual name position by sliding a straight link.
 		for _, e := range p.direct {
 			if len(e.Route) != 2 || e.Src == e.Dst {
@@ -240,7 +236,7 @@ func (p *Placement) placeNames(container *d2graph.Object) {
 	for i, o := range moving {
 		idx := n + i
 		clear := func(b geo.Box) bool {
-			if inner != nil && (!inner.Contains(b.TopLeft) || !inner.Contains(geo.NewPoint(b.TopLeft.X+b.Width, b.TopLeft.Y+b.Height))) {
+			if container != nil && (!inner.Contains(b.TopLeft) || !inner.Contains(geo.NewPoint(b.TopLeft.X+b.Width, b.TopLeft.Y+b.Height))) {
 				return false
 			}
 			b.TopLeft = geo.NewPoint(b.TopLeft.X-2, b.TopLeft.Y-2)

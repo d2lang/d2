@@ -71,6 +71,16 @@ func captionObstacles(objects []*d2graph.Object, edges []*d2graph.Edge, containe
 	return occupied
 }
 
+// Work within the final panel. Before measuring its parent, use the
+// footprint of the grid including any outside lanes it already needs.
+func (p *Placement) routeBounds(container *d2graph.Object) *geo.Box {
+	if container != nil {
+		return container.LayoutInnerBox()
+	}
+	l, t, r, b := p.gd.routeExtent(p.direct)
+	return geo.NewBox(geo.NewPoint(l, t), r-l, b-t)
+}
+
 // A panel can stretch a line or change its angle. Text and marker sizes
 // stay fixed, and the label background rounds to whole pixels. Check
 // the final positions of automatically placed captions in small panels.
@@ -92,15 +102,7 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 	}
 	occupied := captionObstacles(p.gd.objects, p.direct, container, count)
 	labels := routeLabels(p.direct, count)
-	var inner *geo.Box
-	if container != nil {
-		inner = container.LayoutInnerBox()
-	} else {
-		// Before the parent is measured, try to uncover the wire without
-		// growing the footprint of the grid or any of its outside lanes.
-		l, t, r, b := p.gd.routeExtent(p.direct)
-		inner = geo.NewBox(geo.NewPoint(l, t), r-l, b-t)
-	}
+	inner := p.routeBounds(container)
 	// First try to uncover a wire without disturbing the rest of the panel.
 	// Keep an explicit position or an attached icon with its owner.
 	for i := range labels {

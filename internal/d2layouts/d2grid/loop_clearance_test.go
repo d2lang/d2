@@ -117,3 +117,17 @@ func TestGridDistantOvalPorts(t *testing.T) {
 		}
 	}
 }
+
+// Two incoming paths almost share a lane. Separating their tips can
+// turn a junction into a crossing if the other lane lies just in front.
+func TestGridFinalHalfPixelLane(t *testing.T) {
+	turn := tipTurn{old: geo.NewPoint(40, 40)}
+	tip, bend := geo.NewPoint(20, 0), geo.NewPoint(20, 40)
+	marker := geo.Box{TopLeft: geo.NewPoint(14, 0), Width: 12, Height: 12}
+	for _, y := range []float64{39.5, 40, 40.5} {
+		lane := geo.Segment{Start: geo.NewPoint(0, y), End: geo.NewPoint(40, y)}
+		if turn.preservesCrossing(lane, tip, bend, marker, true, false, true) != (y >= 40) {
+			t.Errorf("unexpected crossing check on lane at %v", y)
+		}
+	}
+}

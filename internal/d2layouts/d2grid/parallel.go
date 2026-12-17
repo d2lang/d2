@@ -214,14 +214,14 @@ func (t axisTracks) widenRun(a, b *d2graph.Object, deficit float64) {
 
 // Separate two to four diagonal links in one unobstructed gutter. Prefer
 // horizontal runs so long captions don't set the width of every lane.
-func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y axisTracks) bool {
+func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y axisTracks, col, row int) bool {
 	key := linkPair(a, b)
 	group := gd.links[key]
 	if group.count < 2 || group.count > 4 || linkPair(e.Src, e.Dst) != key {
 		return false
 	}
 	n := float64(group.count)
-	if row, ok := y.adjacent(a, b); ok && x.openBetween(row, a, b) {
+	if row != 0 && x.openBetween(row, a, b) {
 		y.makeRoom(row, gd.verticalGap, n*max(28, group.labelHeight+3*label.PADDING)+16)
 		y.reserveTurn(row, gd.verticalGap, e.LabelDimensions.Height, e)
 		// Curved cells and repeated two-way arrows can use both side
@@ -229,14 +229,14 @@ func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Ed
 		// columns joined.
 		narrow := group.allBidirectional && float64(gd.horizontalGap) < e.StrokeWidth()
 		if gd.horizontalGap > 0 && (!plainCell(a) || !plainCell(b) || narrow) {
-			if col, ok := x.adjacent(a, b); ok {
+			if col != 0 {
 				x.makeRoom(col, gd.horizontalGap, minimumTurnGap(e))
 			}
 		}
 		x.widenRun(a, b, group.labelWidth+24-math.Abs(a.Center().X-b.Center().X))
 		return true
 	}
-	if col, ok := x.adjacent(a, b); ok && y.openBetween(col, a, b) {
+	if col != 0 && y.openBetween(col, a, b) {
 		x.makeRoom(col, gd.horizontalGap, (n+1)*max(24, group.labelWidth/2+12))
 		y.widenRun(a, b, 2*group.labelHeight+28-math.Abs(a.Center().Y-b.Center().Y))
 		return true
