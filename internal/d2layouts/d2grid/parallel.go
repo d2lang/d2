@@ -196,6 +196,13 @@ func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Ed
 	if row, ok := y.adjacent(a, b); ok && x.openBetween(row, a, b) {
 		y.makeRoom(row, gd.verticalGap, n*max(28, group.labelHeight+3*label.PADDING)+16)
 		y.reserveTurn(row, gd.verticalGap, e.LabelDimensions.Height, e)
+		// The sloped or curved end may use a side port instead of
+		// the wide row gap. Leave deliberately flush columns together.
+		if gd.horizontalGap > 0 && (!plainCell(a) || !plainCell(b)) {
+			if col, ok := x.adjacent(a, b); ok {
+				x.makeRoom(col, gd.horizontalGap, minimumTurnGap(e))
+			}
+		}
 		x.widenRun(a, b, group.labelWidth+24-math.Abs(a.Center().X-b.Center().X))
 		return true
 	}

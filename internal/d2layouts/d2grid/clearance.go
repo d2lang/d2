@@ -44,10 +44,11 @@ func captionSpace(extent int) float64 {
 }
 
 type axisTracks struct {
-	spans   [][]blockedRun
-	slots   map[*d2graph.Object]cellSlot
-	extra   []float64
-	gutters []gutter
+	spans       [][]blockedRun
+	throughHole map[cellPair]bool
+	slots       map[*d2graph.Object]cellSlot
+	extra       []float64
+	gutters     []gutter
 }
 
 func (t axisTracks) overlap(a, b *d2graph.Object) bool {
@@ -106,6 +107,14 @@ func (gd *gridDiagram) clearanceTracks(slots map[*d2graph.Object]*slotBounds) (x
 			}
 			for j := line; j < line+count; j++ {
 				if j > line {
+					// A bar can face another cell across a hole on a later
+					// line, even when its first line has a different neighbor.
+					if p := prev[j]; p != nil && p != tracks.slots[o].prev && tracks.slots[p].last+1 < start {
+						if tracks.throughHole == nil {
+							tracks.throughHole = make(map[cellPair]bool)
+						}
+						tracks.throughHole[cellPair{p, o}] = true
+					}
 					tracks.spans[j] = append(tracks.spans[j], blockedRun{start, start + span - 1})
 				}
 				prev[j] = o
@@ -728,6 +737,16 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 				}
 			}
 			continue
+		}
+		// Reserve space for a possible straight caption through the
+		// hole. The router can still choose either bypass below.
+		if extent > 0 && along.throughHole[cellPair{a, b}] {
+			gap := b.TopLeft.X - a.TopLeft.X - a.Width
+			if !horizontal {
+				gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
+			}
+			i := along.slots[b].track
+			along.extra[i] = max(along.extra[i], minimumLinkGap(e, extent, true)-gap)
 		}
 		// A shared row does not guarantee both gutters are usable.
 		// A spanning cell may close one or both of them.
