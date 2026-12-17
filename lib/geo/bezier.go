@@ -127,187 +127,111 @@ func (bc BezierCurve) At(point float64) *Point {
 	return NewPoint(curvePoint.X, curvePoint.Y)
 }
 
-// nolint
+// ComputeIntersections returns intersections of a cubic Bézier with a
+// segment, in parameter order along the curve. Keep the three candidate
+// roots on the stack. Most outline sections have no hit on this segment.
 func ComputeIntersections(px, py, lx, ly []float64) []*Point {
+	a := ly[1] - ly[0]
+	b := lx[0] - lx[1]
+	c := lx[0]*(ly[0]-ly[1]) + ly[0]*(lx[1]-lx[0])
+	bx := bezierCoeffs(px[0], px[1], px[2], px[3])
+	by := bezierCoeffs(py[0], py[1], py[2], py[3])
+	roots := cubicRoots(
+		a*bx[0]+b*by[0],
+		a*bx[1]+b*by[1],
+		a*bx[2]+b*by[2],
+		a*bx[3]+b*by[3]+c,
+	)
 	out := make([]*Point, 0)
-
-	var A = ly[1] - ly[0]
-	var B = lx[0] - lx[1]
-	var C = lx[0]*(ly[0]-ly[1]) + ly[0]*(lx[1]-lx[0])
-
-	var bx = bezierCoeffs(px[0], px[1], px[2], px[3])
-	var by = bezierCoeffs(py[0], py[1], py[2], py[3])
-
-	P := make([]float64, 4)
-	P[0] = A*bx[0] + B*by[0]
-	P[1] = A*bx[1] + B*by[1]
-	P[2] = A*bx[2] + B*by[2]
-	P[3] = A*bx[3] + B*by[3] + C
-
-	var r = cubicRoots(P)
-
-	for i := 0; i < 3; i++ {
-		t := r[i]
-
-		point := &Point{
-			X: bx[0]*t*t*t + bx[1]*t*t + bx[2]*t + bx[3],
-			Y: by[0]*t*t*t + by[1]*t*t + by[2]*t + by[3],
+	for _, t := range roots {
+		if !unitParameter(t) {
+			continue
 		}
-
+		x := bx[0]*t*t*t + bx[1]*t*t + bx[2]*t + bx[3]
+		y := by[0]*t*t*t + by[1]*t*t + by[2]*t + by[3]
 		var s float64
-		if (lx[1] - lx[0]) != 0 {
-			s = (point.X - lx[0]) / (lx[1] - lx[0])
+		if lx[1] != lx[0] {
+			s = (x - lx[0]) / (lx[1] - lx[0])
 		} else {
-			s = (point.Y - ly[0]) / (ly[1] - ly[0])
+			s = (y - ly[0]) / (ly[1] - ly[0])
 		}
-
-		tLT0 := PrecisionCompare(t, 0, PRECISION) < 0
-		tGT1 := PrecisionCompare(t, 1, PRECISION) > 0
-		sLT0 := PrecisionCompare(s, 0, PRECISION) < 0
-		sGT1 := PrecisionCompare(s, 1, PRECISION) > 0
-		if !(tLT0 || tGT1 || sLT0 || sGT1) {
-			out = append(out, point)
+		if unitParameter(s) {
+			out = append(out, NewPoint(x, y))
 		}
 	}
-
 	return out
 }
 
-// nolint
-func cubicRoots(P []float64) []float64 {
-	if PrecisionCompare(P[0], 0, PRECISION) == 0 {
-		if PrecisionCompare(P[1], 0, PRECISION) == 0 {
-			t := make([]float64, 3)
-			t[0] = -1 * (P[3] / P[2])
-			t[1] = -1
-			t[2] = -1
+func unitParameter(v float64) bool {
+	return PrecisionCompare(v, 0, PRECISION) >= 0 && PrecisionCompare(v, 1, PRECISION) <= 0
+}
 
-			for i := 0; i < 1; i++ {
-				tiLT0 := PrecisionCompare(t[i], 0, PRECISION) < 0
-				tiGT1 := PrecisionCompare(t[i], 1, PRECISION) > 0
-				if tiLT0 || tiGT1 {
-					t[i] = -1
-				}
+// Solve a*t³ + b*t² + c*t + d = 0, keeping repeated roots and
+// ordering them as on the curve. Mark unused slots with -1, which
+// the caller discards along with the other out-of-range roots.
+func cubicRoots(a, b, c, d float64) [3]float64 {
+	t := [3]float64{-1, -1, -1}
+	if PrecisionCompare(a, 0, PRECISION) == 0 {
+		if PrecisionCompare(b, 0, PRECISION) == 0 {
+			if c != 0 {
+				t[0] = -d / c
 			}
-
-			t = sortSpecial(t)
 			return t
 		}
-
-		var DQ = math.Pow(P[2], 2) - 4*P[1]*P[3]
-		if PrecisionCompare(DQ, 0, PRECISION) >= 0 {
-			DQ = math.Sqrt(DQ)
-			t := make([]float64, 3)
-			t[0] = -1 * ((DQ + P[2]) / (2 * P[1]))
-			t[1] = ((DQ - P[2]) / (2 * P[1]))
-			t[2] = -1
-
-			//lint:ignore SA4008 TODO this returns before looping?
-			for i := 0; i < 2; i++ {
-				tiLT0 := PrecisionCompare(t[i], 0, PRECISION) < 0
-				tiGT1 := PrecisionCompare(t[i], 1, PRECISION) > 0
-				if tiLT0 || tiGT1 {
-					t[i] = -1
-				}
-
-				t = sortSpecial(t)
-
-				//lint:ignore SA4004 TODO this always returns on the first iteration
-				return t
-			}
+		delta := float64(c*c) - 4*b*d
+		if delta < 0 {
+			return t
 		}
+		v := math.Sqrt(delta)
+		t[0] = -(v + c) / (2 * b)
+		t[1] = (v - c) / (2 * b)
+		if PrecisionCompare(t[0], t[1], PRECISION) > 0 {
+			t[0], t[1] = t[1], t[0]
+		}
+		return t
 	}
-
-	var a = P[0]
-	var b = P[1]
-	var c = P[2]
-	var d = P[3]
-
-	var A = b / a
-	var B = c / a
-	var C = d / a
-
-	var Q, R, D, Im float64
-
-	Q = (3*B - math.Pow(A, 2)) / 9
-	R = (9*A*B - 27*C - 2*math.Pow(A, 3)) / 54
-	D = math.Pow(Q, 3) + math.Pow(R, 2)
-
-	t := make([]float64, 3)
-
+	// Use explicit rounding for the powers. A fused multiply-add can
+	// change the sign of the discriminant near a tangent.
+	A, B, C := b/a, c/a, d/a
+	a2 := float64(A * A)
+	Q := (3*B - a2) / 9
+	R := (9*A*B - 27*C - 2*float64(A*a2)) / 54
+	q3 := float64(Q * float64(Q*Q))
+	D := q3 + float64(R*R)
 	if PrecisionCompare(D, 0, PRECISION) >= 0 {
-		var S = sgn(R+math.Sqrt(D)) * math.Pow(math.Abs(R+math.Sqrt(D)), (1/3.0))
-		var T = sgn(R-math.Sqrt(D)) * math.Pow(math.Abs(R-math.Sqrt(D)), (1/3.0))
-
+		h := math.Sqrt(D)
+		S, T := signedCubeRoot(R+h), signedCubeRoot(R-h)
 		t[0] = -A/3 + (S + T)
-		t[1] = -A/3 - (S+T)/2
-		t[2] = -A/3 - (S+T)/2
-		Im = math.Abs(math.Sqrt(3) * (S - T) / 2)
-
-		if PrecisionCompare(Im, 0, PRECISION) != 0 {
-			t[1] = -1
-			t[2] = -1
+		if PrecisionCompare(math.Abs(math.Sqrt(3)*(S-T)/2), 0, PRECISION) != 0 {
+			return t
 		}
-
+		t[1] = -A/3 - (S+T)/2
+		t[2] = t[1]
 	} else {
-		var th = math.Acos(R / math.Sqrt(-math.Pow(Q, 3)))
-
+		th := math.Acos(R / math.Sqrt(-q3))
 		t[0] = 2*math.Sqrt(-Q)*math.Cos(th/3) - A/3
 		t[1] = 2*math.Sqrt(-Q)*math.Cos((th+2*math.Pi)/3) - A/3
 		t[2] = 2*math.Sqrt(-Q)*math.Cos((th+4*math.Pi)/3) - A/3
-		Im = 0.0
 	}
-
-	for i := 0; i < 3; i++ {
-		tiLT0 := PrecisionCompare(t[i], 0, PRECISION) < 0
-		tiGT1 := PrecisionCompare(t[i], 1, PRECISION) > 0
-		if tiLT0 || tiGT1 {
-			t[i] = -1
+	for i := 1; i < len(t); i++ {
+		for j := i; j > 0 && PrecisionCompare(t[j-1], t[j], PRECISION) > 0; j-- {
+			t[j-1], t[j] = t[j], t[j-1]
 		}
 	}
-
-	t = sortSpecial(t)
-
 	return t
 }
 
-// nolint
-func sortSpecial(a []float64) []float64 {
-	var flip bool
-	var temp float64
-
-	for {
-		flip = false
-		for i := 0; i < len(a)-1; i++ {
-			ai1GTEQ0 := PrecisionCompare(a[i+1], 0, PRECISION) >= 0
-			aiGTai1 := PrecisionCompare(a[i], a[i+1], PRECISION) > 0
-			aiLT0 := PrecisionCompare(a[i], 0, PRECISION) < 0
-			if (ai1GTEQ0 && aiGTai1) || (aiLT0 && ai1GTEQ0) {
-				flip = true
-				temp = a[i]
-				a[i] = a[i+1]
-				a[i+1] = temp
-
-			}
-		}
-		if !flip {
-			break
-		}
+// Keep the power-based evaluation used to project ports onto outlines.
+func signedCubeRoot(x float64) float64 {
+	v := math.Pow(math.Abs(x), 1.0/3)
+	if x < 0 {
+		return -v
 	}
-	return a
+	return v
 }
 
-// nolint
-func sgn(x float64) float64 {
-	if x < 0.0 {
-		return -1
-	}
-	return 1
-}
-
-// nolint
-func bezierCoeffs(P0, P1, P2, P3 float64) []float64 {
-	Z := make([]float64, 4)
+func bezierCoeffs(P0, P1, P2, P3 float64) [4]float64 {
+	var Z [4]float64
 	Z[0] = -P0 + 3*P1 + -3*P2 + P3
 	Z[1] = 3*P0 - 6*P1 + 3*P2
 	Z[2] = -3*P0 + 3*P1

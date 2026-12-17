@@ -185,6 +185,9 @@ func shortcutOrthogonal(points []*geo.Point) bool {
 	return len(points) >= 2
 }
 
+// Keep one copy of the length loop for the route comparisons.
+//
+//go:noinline
 func shortcutLength(points []*geo.Point) float64 {
 	length := 0.0
 	for i := 1; i < len(points); i++ {
