@@ -220,3 +220,17 @@ func TestTraceToShapeBorderVertex(t *testing.T) {
 		}
 	}
 }
+
+// A diagonal entering the top of a tall hexagon can travel farther
+// than the width of the box before reaching the sloping side.
+func TestTraceBorderHit(t *testing.T) {
+	h := NewHexagon(geo.NewBox(geo.NewPoint(0, 0), 100, 800))
+	a := geo.NewPoint(1, 0)
+	hit, ok := TraceBorderHit(h, a, geo.NewPoint(0, -100))
+	if !ok || hit.X != 4 || hit.Y != 331 {
+		t.Errorf("long ray got %v, %t", hit, ok)
+	}
+	if pt, ok := TraceBorderHit(h, geo.NewPoint(0, 2), geo.NewPoint(-10, 12)); ok {
+		t.Errorf("ray through empty corner hit %v", pt)
+	}
+}

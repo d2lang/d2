@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -18,6 +19,8 @@ import (
 // parent again could send a local call through its title or another panel.
 type routeStretch struct {
 	x, y   routeAxis
+	inset  []*d2graph.Object
+	loops  map[*d2graph.Object]*geo.Box
 	dx, dy float64
 }
 
@@ -32,13 +35,73 @@ func (p *Placement) measureRoutes(x, y []float64, dx, dy float64) *routeStretch 
 	if len(p.children) > 0 || len(p.cross) > 0 {
 		return nil
 	}
+	var loops map[*d2graph.Object]*geo.Box
 	for _, e := range p.direct {
 		if len(e.Route) < 2 || e.IsCurve || e.Attributes.LabelPosition != nil || e.HasIcon() ||
 			e.SrcEdge != nil || e.DstEdge != nil || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil {
 			return nil
 		}
+		// A fixed-size shape can move inside its slot. Its loop belongs
+		// to the shape, even when the loop passes through another track.
+		if e.Src == e.Dst && !plainCell(e.Src) && loops[e.Src] == nil {
+			if loops == nil {
+				loops = make(map[*d2graph.Object]*geo.Box)
+			}
+			loops[e.Src] = e.Src.Box.Copy()
+		}
 	}
-	return &routeStretch{x: p.gd.routeAxis(x, true), y: p.gd.routeAxis(y, false), dx: dx, dy: dy}
+	return &routeStretch{loops: loops, x: p.gd.routeAxis(x, true), y: p.gd.routeAxis(y, false), dx: dx, dy: dy}
+}
+
+// A shape with a fixed aspect ratio can grow sideways when only the other
+// dimension of its track grew. Project the old sides through the same
+// transformation as the bends. Preserve the center and natural size.
+func (r *routeStretch) keepLanes(o *d2graph.Object, before geo.Box, slot slotBounds, dx, dy float64, edges []*d2graph.Edge) {
+	x, y := before.TopLeft.X, before.TopLeft.Y
+	if len(edges) <= 64 && len(r.inset) < 128 {
+		r.inset = append(r.inset, o)
+	}
+	w, h := o.Width, o.Height
+	if slot.insetX > 0 && w > before.Width {
+		mid := x + dx + w/2 - r.dx
+		w = min(w, max(before.Width, 2*min(mid-r.x.project(x), r.x.project(x+before.Width)-mid)))
+	}
+	if slot.insetY > 0 && h > before.Height {
+		mid := y + dy + h/2 - r.dy
+		h = min(h, max(before.Height, 2*min(mid-r.y.project(y), r.y.project(y+before.Height)-mid)))
+	}
+	if w == o.Width && h == o.Height {
+		return
+	}
+	if !r.laneInBox(o, dx, dy, edges) {
+		return
+	}
+	o.Width, o.Height = w, h
+	fitGridAspectRatio(o, before.Width, before.Height)
+}
+
+// Unused space is available to the cell. Bound the search on dense
+// panels by preserving the existing lanes when there are too many.
+func (r *routeStretch) laneInBox(o *d2graph.Object, dx, dy float64, edges []*d2graph.Edge) bool {
+	if len(edges) > 64 {
+		return true
+	}
+	box := *o.Box
+	box.TopLeft = geo.NewPoint(o.TopLeft.X+dx, o.TopLeft.Y+dy)
+	for _, e := range edges {
+		if e.Src == o || e.Dst == o || len(e.Route) > 64 {
+			return true
+		}
+		a := r.point(e.Route[0])
+		for _, q := range e.Route[1:] {
+			b := r.point(q)
+			if hitsLoopStrip(box, geo.Segment{Start: a, End: b}) {
+				return true
+			}
+			a = b
+		}
+	}
+	return false
 }
 
 // Record the old track boundaries in diagram coordinates. Mapped tracks
@@ -98,7 +161,8 @@ func (gd *gridDiagram) routeAxis(offsets []float64, horizontal bool) routeAxis {
 	// Translate its interior ports by the same distance.
 	if gd.slots != nil {
 		for j, o := range gd.objects {
-			if o.GridSizing != nil && (horizontal && o.GridSizing.FitWidth || !horizontal && o.GridSizing.FitHeight) {
+			s := o.GridSizing
+			if gridAspectLimit(o.Shape.Value) == 1 || s != nil && (horizontal && s.FitWidth || !horizontal && s.FitHeight) {
 				i, n, _ := gd.span(j, horizontal)
 				if n == 1 {
 					bands[i].fit = true
@@ -138,6 +202,65 @@ func (r *routeStretch) point(p *geo.Point) *geo.Point {
 	return geo.NewPoint(r.dx+r.x.project(p.X), r.dy+r.y.project(p.Y))
 }
 
+// A fitted shape moves with the center of its entire span. An orthogonal
+// lane passing the shape may move with just one of the tracks underneath.
+// Keep the lane alongside the new outline, inside both endpoint faces.
+func (r *routeStretch) clearSpans(e *d2graph.Edge, path geo.Route) {
+	if len(r.inset) == 0 || len(path) > 64 || e.Src == e.Dst {
+		return
+	}
+	for i, b := range path[1:] {
+		a := path[i]
+		horizontal := a.Y == b.Y
+		if !horizontal && a.X != b.X {
+			continue
+		}
+		at, x, y := a.Y, a.X, b.X
+		if !horizontal {
+			at, x, y = a.X, a.Y, b.Y
+		}
+		// A translated segment cannot leave a face or reverse a turn.
+		fits := func(slot float64, n *d2graph.Object, next int) bool {
+			if next < 0 || next >= len(path) {
+				lo, hi := loopSpan(n.Box, horizontal)
+				return slot >= lo+4 && slot <= hi-4
+			}
+			stop := path[next].X
+			if horizontal {
+				stop = path[next].Y
+			}
+			return (at-stop)*(slot-stop) > 0
+		}
+		for _, o := range r.inset {
+			if o == e.Src || o == e.Dst {
+				continue
+			}
+			lo, hi := loopSpan(o.Box, horizontal)
+			l, h := loopSpan(o.Box, !horizontal)
+			if at <= lo || at >= hi || min(x, y) >= h || max(x, y) <= l {
+				continue
+			}
+			// Prefer the nearer side, leaving space for the outline and shaft.
+			lo -= 8
+			hi += 8
+			if at-lo > hi-at {
+				lo, hi = hi, lo
+			}
+			for _, slot := range [...]float64{lo, hi} {
+				if fits(slot, e.Src, i-1) && fits(slot, e.Dst, i+2) {
+					if horizontal {
+						a.Y, b.Y = slot, slot
+					} else {
+						a.X, b.X = slot, slot
+					}
+					at = slot
+					break
+				}
+			}
+		}
+	}
+}
+
 // A diagonal crossing several tracks can cut a corner if only its ends
 // move. Split at the crossed boundaries, leaving room for the arrowheads.
 func (a routeAxis) breaks(ts []float64, u, v float64) ([]float64, bool) {
@@ -160,7 +283,7 @@ func (a routeAxis) breaks(ts []float64, u, v float64) ([]float64, bool) {
 	return ts, true
 }
 
-func (r *routeStretch) diagonal(path, old geo.Route, reach float64) (geo.Route, []float64) {
+func (r *routeStretch) diagonal(path, old geo.Route, reach float64, e *d2graph.Edge) (geo.Route, []float64) {
 	a, b := old[0], old[1]
 	ts, ok := r.x.breaks(nil, a.X, b.X)
 	if !ok {
@@ -180,7 +303,16 @@ func (r *routeStretch) diagonal(path, old geo.Route, reach float64) (geo.Route, 
 	for _, t := range ts {
 		q := r.point(a.Interpolate(b, t))
 		prev := path[len(path)-1]
-		if math.Hypot(q.X-prev.X, q.Y-prev.Y) > reach && math.Hypot(q.X-last.X, q.Y-last.Y) > reach {
+		// Keep close interior bends on either side of a narrow gap.
+		// Once clear of the endpoint boxes only the first and last
+		// segments have to fit a marker.
+		spacing := 1.
+		if e.Src.Box.Contains(prev) || e.Dst.Box.Contains(q) {
+			spacing = reach
+		}
+		if math.Hypot(q.X-prev.X, q.Y-prev.Y) > spacing &&
+			math.Hypot(q.X-path[0].X, q.Y-path[0].Y) > reach &&
+			math.Hypot(q.X-last.X, q.Y-last.Y) > reach {
 			path = append(path, q)
 			kept = append(kept, t)
 		}
@@ -188,11 +320,14 @@ func (r *routeStretch) diagonal(path, old geo.Route, reach float64) (geo.Route, 
 	return append(path, last), kept
 }
 
-// A fitted cell can move inside its slot. Turn into its nearer face
-// when the original lane now runs past the cell instead of through it.
-func attachRoute(path geo.Route, n *d2graph.Object, first, arrow bool, reach float64) (geo.Route, bool) {
+// Turn into the nearer face if the projected lane misses a fitted cell.
+// For a diagonal, retain its old port as a bend when projecting it outside
+// the cell. A shortcut to the center can now cut across another row.
+func attachRoute(path geo.Route, e *d2graph.Edge, first bool, reach float64) (geo.Route, bool) {
+	n, arrow := e.Src, e.SrcArrow
 	i, j := 0, 1
 	if !first {
+		n, arrow = e.Dst, e.DstArrow
 		i = len(path) - 1
 		j = i - 1
 	}
@@ -200,7 +335,16 @@ func attachRoute(path geo.Route, n *d2graph.Object, first, arrow bool, reach flo
 	x, y := n.TopLeft.X, n.TopLeft.Y
 	outside := a.Y == b.Y && (a.Y < y || a.Y > y+n.Height) ||
 		a.X == b.X && (a.X < x || a.X > x+n.Width)
-	if n.GridSizing != nil && outside {
+	var port *geo.Point
+	if a.X != b.X && a.Y != b.Y && !plainCell(n) {
+		switch {
+		case x <= a.X && a.X <= x+n.Width && (a.Y < y-reach || a.Y > y+n.Height+reach):
+			port = geo.NewPoint(a.X, y+n.Height/2)
+		case y <= a.Y && a.Y <= y+n.Height && (a.X < x-reach || a.X > x+n.Width+reach):
+			port = geo.NewPoint(x+n.Width/2, a.Y)
+		}
+	}
+	if outside {
 		corner := *a
 		mid := n.Center()
 		if a.Y == b.Y {
@@ -219,10 +363,10 @@ func attachRoute(path geo.Route, n *d2graph.Object, first, arrow bool, reach flo
 			}
 		}
 		gap := math.Hypot(corner.X-mid.X, corner.Y-mid.Y)
-		if gap >= reach || gap >= 1 && len(path) > 2 {
+		if gap >= reach || gap > 0 && len(path) > 2 {
 			// If the last elbow is too close for an arrowhead,
 			// back up along the preceding segment.
-			if gap < reach {
+			if arrow && gap < reach {
 				if corner.X == mid.X {
 					corner.Y = mid.Y + math.Copysign(reach+1, corner.Y-mid.Y)
 					b.Y = corner.Y
@@ -232,89 +376,244 @@ func attachRoute(path geo.Route, n *d2graph.Object, first, arrow bool, reach flo
 				}
 			}
 			*a = corner
-			if first {
-				path = append(path, nil)
-				copy(path[1:], path)
-				path[0] = mid
-			} else {
-				path = append(path, mid)
-				i++
-			}
-			a, b = mid, a
+			port = mid
 		}
+	}
+	if port != nil {
+		if first {
+			path = slices.Insert(path, 0, port)
+		} else {
+			path = append(path, port)
+			i++
+		}
+		a, b = port, a
 	}
 	switch {
 	case a.Y == b.Y:
 		a.Y = max(y, min(y+n.Height, a.Y))
-		b.Y = a.Y
-		if a.X < b.X {
+		// The other end may have been traced to a sloping face.
+		// Only slide it along a flat edge, within that edge.
+		if first || len(path) > 2 || plainCell(e.Src) && a.Y >= e.Src.TopLeft.Y && a.Y <= e.Src.TopLeft.Y+e.Src.Height {
+			b.Y = a.Y
+		}
+		if b.X > x+n.Width || b.X >= x && a.X < b.X {
 			a.X = x + n.Width
 		} else {
 			a.X = x
 		}
 	case a.X == b.X:
 		a.X = max(x, min(x+n.Width, a.X))
-		b.X = a.X
-		if a.Y < b.Y {
+		if first || len(path) > 2 || plainCell(e.Src) && a.X >= e.Src.TopLeft.X && a.X <= e.Src.TopLeft.X+e.Src.Width {
+			b.X = a.X
+		}
+		if b.Y > y+n.Height || b.Y >= y && a.Y < b.Y {
 			a.Y = y + n.Height
 		} else {
 			a.Y = y
 		}
 	case !plainCell(n) || math.Abs(max(x-a.X, a.X-x-n.Width, y-a.Y, a.Y-y-n.Height)) > 1:
-		// Only recast a diagonal that missed the new outline. A
-		// corner port on a wide bar can be far from its center.
-		if hits := n.Box.Intersections(geo.Segment{Start: b, End: n.Center()}); len(hits) > 0 {
+		target := diagonalTarget(n, a, b, reach, len(path) == 2)
+		if hits := n.Box.Intersections(geo.Segment{Start: b, End: target}); len(hits) > 0 {
 			a = hits[0]
 		}
 	}
 	if !plainCell(n) {
-		// A diagonal may pass through the bounding box of a non-rectangular
-		// shape. Keep a bend on that boundary clear of the actual arrow.
-		if math.Hypot(a.X-b.X, a.Y-b.Y) < 1 && len(path) > 2 {
+		// Make room for a marker or reopen a collapsed bend. An unmarked
+		// half-pixel leg in a narrow gutter must keep its original turn.
+		const epsilon = .01 // The intersection and projected bend can differ by rounding.
+		gap := math.Hypot(a.X-b.X, a.Y-b.Y)
+		if (gap < epsilon || arrow && gap < 1) && len(path) > 2 && !n.Box.Contains(b) {
 			original := path[i]
 			switch {
-			case a.X == x || a.X == x+n.Width:
+			case math.Abs(a.X-x) < epsilon || math.Abs(a.X-x-n.Width) < epsilon:
 				a.Y = max(y, min(y+n.Height, original.Y))
 				b.X, b.Y = a.X+math.Copysign(reach+1, a.X-n.Center().X), a.Y
-			case a.Y == y || a.Y == y+n.Height:
+			case math.Abs(a.Y-y) < epsilon || math.Abs(a.Y-y-n.Height) < epsilon:
 				a.X = max(x, min(x+n.Width, original.X))
 				b.X, b.Y = a.X, a.Y+math.Copysign(reach+1, a.Y-n.Center().Y)
 			}
 		}
-		a = shape.TraceToShapeBorder(n.ToShape(), a, b)
+		a = tracePort(n, a, b)
 	}
 	path[i] = a
 	// An unmarked end can turn halfway across a one-pixel gap. Discarding
 	// that short leg would route the wire again after sizing the panel,
 	// potentially taking a detour through its title or a neighboring panel.
 	return path, math.Hypot(b.X-a.X, b.Y-a.Y) >= 1 ||
-		!arrow && len(path) > 2 && *b != *a && plainCell(n)
+		!arrow && len(path) > 2 && *b != *a
+}
+
+// Project long diagonals to their original port. A shortcut to the
+// center of a long bar can cross several unrelated cells. For a short
+// turn prefer a direct approach to the face, unless the bend is already
+// too close to that face to fit an arrow.
+func diagonalTarget(n *d2graph.Object, a, b *geo.Point, reach float64, straight bool) *geo.Point {
+	mid := n.Center()
+	if plainCell(n) || !n.Box.Contains(a) {
+		return mid
+	}
+	// Approach a pointed vertex through the center to clear both slopes.
+	if n.Shape.Value == d2target.ShapeDiamond && (max(n.Width, n.Height) <= 2*min(n.Width, n.Height) ||
+		math.Min(math.Abs(a.X-mid.X), math.Abs(a.Y-mid.Y)) <= 1) {
+		return mid
+	}
+	length := math.Hypot(a.X-b.X, a.Y-b.Y)
+	gap := max(math.Abs(b.X-mid.X)-n.Width/2, math.Abs(b.Y-mid.Y)-n.Height/2)
+	if straight || length > 2*reach || length > reach && gap < reach {
+		return a
+	}
+	return mid
+}
+
+// A bend in the corner of an oval or hexagon may be inside the bounding
+// box but outside the shape. Approach the same face from just beyond the
+// box, keeping the direction of the last segment.
+func tracePort(n *d2graph.Object, a, b *geo.Point) *geo.Point {
+	if n.Box.Contains(b) {
+		x, y := n.TopLeft.X, n.TopLeft.Y
+		if a.Y == b.Y && (a.X == x || a.X == x+n.Width) {
+			b = geo.NewPoint(a.X+math.Copysign(2, a.X-n.Center().X), b.Y)
+		} else if a.X == b.X && (a.Y == y || a.Y == y+n.Height) {
+			b = geo.NewPoint(b.X, a.Y+math.Copysign(2, a.Y-n.Center().Y))
+		}
+	}
+	s := n.ToShape()
+	pt, ok := shape.TraceBorderHit(s, a, b)
+	if ok {
+		return pt
+	}
+	// The projected ray can pass through an empty corner. Approach
+	// through the center instead of ending the wire in empty space.
+	mid := n.Center()
+	if hits := n.Box.Intersections(geo.Segment{Start: b, End: mid}); len(hits) > 0 {
+		if hit, yes := shape.TraceBorderHit(s, hits[0], b); yes {
+			return hit
+		}
+	}
+	return pt
+}
+
+// Only drop a bend that is actually covered by the new outline.
+func coveredBend(n *d2graph.Object, a, b *geo.Point) bool {
+	if !n.Box.Contains(b) {
+		return false
+	}
+	x, y := n.TopLeft.X, n.TopLeft.Y
+	if a.X == b.X {
+		if a.Y < b.Y {
+			y += n.Height
+		}
+		tip := tracePort(n, geo.NewPoint(b.X, y), b)
+		return (a.Y-b.Y)*(tip.Y-b.Y) <= 0
+	}
+	if a.Y == b.Y {
+		if a.X < b.X {
+			x += n.Width
+		}
+		tip := tracePort(n, geo.NewPoint(x, b.Y), b)
+		return (a.X-b.X)*(tip.X-b.X) <= 0
+	}
+	return true
+}
+
+// The tracer snaps a port to a pixel. A fraction of a pixel at one end
+// of a straight run can grow to a long diagonal when its track stretches.
+// Detect the alignment on the measured path, before scaling the bend.
+func alignProjectedPort(n *d2graph.Object, path, old geo.Route, i, j int) {
+	if plainCell(n) {
+		return
+	}
+	dx, dy := math.Abs(old[i].X-old[j].X), math.Abs(old[i].Y-old[j].Y)
+	if dx <= .5 && dy > 1 {
+		path[i].X = path[j].X
+	}
+	if dy <= .5 && dx > 1 {
+		path[i].Y = path[j].Y
+	}
 }
 
 func (r *routeStretch) apply(e *d2graph.Edge) bool {
+	if e.Src == e.Dst {
+		if b := r.loops[e.Src]; b != nil && b.Width == e.Src.Width && b.Height == e.Src.Height {
+			e.Move(e.Src.TopLeft.X-b.TopLeft.X, e.Src.TopLeft.Y-b.TopLeft.Y)
+			return true
+		}
+	}
 	old := geo.Route(e.Route)
 	path := make(geo.Route, len(old))
 	for i, p := range old {
 		path[i] = r.point(p)
 	}
+	alignProjectedPort(e.Src, path, old, 0, 1)
+	last := len(old) - 1
+	alignProjectedPort(e.Dst, path, old, last, last-1)
+	r.clearSpans(e, path)
 	// Allow for the actual marker, including heavier strokes.
 	left, right, shaft := wireDimensions(e)
 	from, to := e.EndpointStrokeWidths()
 	reach := math.Ceil(max(left+from/2, right+to/2, shaft))
 	var stops []float64
-	if len(old) == 2 && old[0].X != old[1].X && old[0].Y != old[1].Y {
-		path, stops = r.diagonal(path, old, reach)
+	// Ignore the half-pixel difference from snapping a straight port.
+	if len(old) == 2 && math.Abs(path[0].X-path[1].X) > .5 && math.Abs(path[0].Y-path[1].Y) > .5 {
+		path, stops = r.diagonal(path, old, reach, e)
 		if len(path) < 2 {
 			return false
 		}
 	}
+	// A shape can cover an old bend when growing into a larger slot.
+	// Keep projected breakpoints in step with their path. If the changed
+	// segment carried an anchored label, reroute it with the panel.
+	for _, first := range [...]bool{true, false} {
+		node := e.Src
+		if !first {
+			node = e.Dst
+		}
+		if plainCell(node) {
+			continue
+		}
+		for len(path) > 2 {
+			i, j := 0, 1
+			if !first {
+				i, j = len(path)-1, len(path)-2
+			}
+			if !coveredBend(node, path[i], path[j]) {
+				break
+			}
+			if len(stops) > 0 {
+				if first {
+					stops = stops[1:]
+				} else {
+					stops = stops[:len(stops)-1]
+				}
+			} else if e.LabelPosition != nil && e.Label.Value != "" {
+				return false
+			}
+			if first {
+				path = path[1:]
+			} else {
+				path = path[:len(path)-1]
+			}
+		}
+	}
+	vertical := len(path) == 2 && path[0].X == path[1].X
+	horizontal := len(path) == 2 && path[0].Y == path[1].Y
 	count := len(path)
-	path, ok := attachRoute(path, e.Src, true, e.SrcArrow, reach)
+	path, ok := attachRoute(path, e, true, reach)
 	if !ok {
 		return false
 	}
 	start := len(path) - count
-	path, ok = attachRoute(path, e.Dst, false, e.DstArrow, reach)
+	// Snapping the first end to the border must not turn a straight
+	// line into a diagonal when we project the other end.
+	if len(path) == 2 {
+		if vertical && math.Abs(path[0].X-path[1].X) <= .5 {
+			path[1].X = path[0].X
+		}
+		if horizontal && math.Abs(path[0].Y-path[1].Y) <= .5 {
+			path[1].Y = path[0].Y
+		}
+	}
+	path, ok = attachRoute(path, e, false, reach)
 	if !ok {
 		return false
 	}

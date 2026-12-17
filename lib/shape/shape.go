@@ -331,20 +331,36 @@ func NewShape(shapeType string, box *geo.Box) Shape {
 // . │   xxxx             xxxx      │
 // . └──────xxxxxxxxxxxxxx──────────┘
 func TraceToShapeBorder(shape Shape, rectBorderPoint, prevPoint *geo.Point) *geo.Point {
-	if shape.Is("") || shape.IsRectangular() {
-		return rectBorderPoint
-	}
+	pt, _ := traceBorder(shape, rectBorderPoint, prevPoint, false)
+	return pt
+}
 
+// TraceBorderHit reports whether the ray through the bounding box
+// actually meets the outline. A diagonal can pass through an empty
+// corner. In that case the caller can choose a different approach.
+func TraceBorderHit(shape Shape, rectBorderPoint, prevPoint *geo.Point) (*geo.Point, bool) {
+	return traceBorder(shape, rectBorderPoint, prevPoint, true)
+}
+
+func traceBorder(shape Shape, rectBorderPoint, prevPoint *geo.Point, full bool) (*geo.Point, bool) {
+	if shape.Is("") || shape.IsRectangular() {
+		return rectBorderPoint, true
+	}
 	// We want to extend the line all the way through to the other end of the shape to get the intersections
 	scaleSize := shape.GetBox().Width
 	if prevPoint.X == rectBorderPoint.X {
 		scaleSize = shape.GetBox().Height
 	}
+	// A steep diagonal through a tall cell may need more than its
+	// width to reach the outline.
+	if full && prevPoint.X != rectBorderPoint.X && prevPoint.Y != rectBorderPoint.Y {
+		scaleSize = math.Hypot(shape.GetBox().Width, shape.GetBox().Height)
+	}
 	vector := prevPoint.VectorTo(rectBorderPoint)
 	vector = vector.AddLength(scaleSize)
 
 	closestD := math.Inf(1)
-	closestPoint := rectBorderPoint
+	var closestPoint *geo.Point
 
 	// The same search, done while the outline is drawn instead of over a
 	// Perimeter() built for it, on point values: the segment's ends, read
@@ -374,8 +390,12 @@ func TraceToShapeBorder(shape Shape, rectBorderPoint, prevPoint *geo.Point) *geo
 		}
 	}
 
+	hit := closestPoint != nil
+	if !hit {
+		closestPoint = rectBorderPoint
+	}
 	closestPoint.TruncateFloat32()
-	return geo.NewPoint(math.Round(closestPoint.X), math.Round(closestPoint.Y))
+	return geo.NewPoint(math.Round(closestPoint.X), math.Round(closestPoint.Y)), hit
 }
 
 func LimitAR(width, height, aspectRatio float64) (float64, float64) {

@@ -213,5 +213,8 @@
 # Share lane sizing and route parallel links around shaped grid cells.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,896,921 / 4,702,625 on 511be5c and 13,900,898 / 4,705,530 here.
-raw 13904000
-brotli 4707000
+# Keep resized panels attached to their shaped cells and clear the arrows.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,900,912 / 4,705,158 on 72c51f5 and 13,915,670 / 4,712,278 here.
+raw 13919000
+brotli 4714500
