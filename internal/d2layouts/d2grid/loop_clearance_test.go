@@ -80,11 +80,22 @@ func TestGridLoopCollinearTurn(t *testing.T) {
 	loop, wire := g.Edges[0], g.Edges[1]
 	loop.Route = geo.Route{{X: 0, Y: 10}, {X: -30, Y: 10}, {X: -30, Y: -30}, {X: 20, Y: -30}, {X: 20, Y: 0}}
 	wire.Route = geo.Route{{X: 30, Y: -30}, {X: 36, Y: -30}}
-	plan := loopPlan{edges: g.Edges}
-	if plan.clear(loop, geo.NewPoint(50, 0), geo.NewPoint(50, -30), loop.Route[3], 6) {
+	plan := loopPlan{edges: g.Edges, final: true}
+	turn := tipTurn{node: loop.Src, old: loop.Route[3], next: loop.Route[2]}
+	if plan.clear(loop, geo.NewPoint(50, 0), geo.NewPoint(50, -30), turn, 6) {
 		t.Fatal("extended loop would cover a wire")
 	}
-	if !plan.clear(loop, geo.NewPoint(6, 0), geo.NewPoint(6, -30), loop.Route[3], 6) {
+	if !plan.clear(loop, geo.NewPoint(6, 0), geo.NewPoint(6, -30), turn, 6) {
 		t.Fatal("shortening the loop should leave the wire clear")
+	}
+
+	// Sharing a bend allows a move away from an existing segment,
+	// never an extension over the top of it.
+	wire.Route = geo.Route{{X: 60, Y: -30}, {X: 20, Y: -30}, {X: 20, Y: 0}}
+	if !plan.clear(loop, geo.NewPoint(6, 0), geo.NewPoint(6, -30), turn, 6) {
+		t.Fatal("the shared bend prevented the two arrivals from separating")
+	}
+	if plan.clear(loop, geo.NewPoint(50, 0), geo.NewPoint(50, -30), turn, 6) {
+		t.Fatal("the two routes would overlap along the extension")
 	}
 }
