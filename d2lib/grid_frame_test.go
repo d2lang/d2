@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -115,4 +116,153 @@ Storage: %s {layout: grid {rows: 1}; Redis; DB; Kafka; %s}
 			}
 		}
 	}
+}
+
+// The parent temporarily treats a nested panel as a single cell with
+// a centered caption. The panel itself puts its title at the top.
+func TestGridCaptionsClearPanelTitle(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"pair", `Active: {
+  layout: grid {columns: 2; gap: 0}
+  API; Queue; Search; DB
+  Queue -> API: "place order\nwith retries"
+  Queue -> API: status
+}
+Standby: {height: 120}`},
+		{"mapped", `Active: {
+  layout: grid {gap: 0; map: |
+    Service Books
+    Outbox Catalog
+  |}
+  Books -> Service: |md **notify** |
+  Books -> Service: |md **return order status** |
+}
+Standby: {height: 120}`},
+		{"offset", `Standby: {height: 120}
+Active: {
+  layout: grid {columns: 2; gap: 0}
+  Console; Outbox; Jobs; Stock; Cache; Web; Auth; Shipping
+  Jobs <-> Auth: "lookup\nrecord event"
+  Outbox -> Console: "schedule delivery\nschedule delivery"
+}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, "layout: grid {columns: 2; gap: 12}\n"+tc.body)
+			checkGridRoutes(t, g)
+			checkTurnClearance(t, d, g)
+			panel := g.Root.Children["active"]
+			title := geo.NewBox(panel.GetLabelTopLeft(), float64(panel.LabelDimensions.Width), float64(panel.LabelDimensions.Height))
+			if len(d.Connections) != 2 {
+				t.Fatalf("got %d connections", len(d.Connections))
+			}
+			for _, c := range d.Connections {
+				pt := c.GetLabelTopLeft()
+				if pt == nil {
+					t.Fatalf("missing caption on %s", c.ID)
+				}
+				x, y, w, h := c.LabelFillBounds(pt.X, pt.Y)
+				b := geo.NewBox(geo.NewPoint(x, y), w, h)
+				if b.Overlaps(*title) {
+					t.Errorf("%q covers the panel title at %v", c.Label, title)
+				}
+				if !panel.Box.Contains(b.TopLeft) || !panel.Box.Contains(geo.NewPoint(x+w, y+h)) {
+					t.Errorf("%q is outside its panel", c.Label)
+				}
+			}
+		})
+	}
+}
+
+func TestGridFilledPanelCaptionClearsLoop(t *testing.T) {
+	d, g := compileSizedGrid(t, `Region: {
+  width: 1021
+  height: 520
+  layout: grid {columns: 3; gap: 0}
+  Cart; Invoices; Bus
+  Client; Billing; Tax
+  Billing -> Bus
+  Invoices -> Bus: publish
+  Tax -> Bus
+  Bus -> Bus
+}`)
+	checkGridRoutes(t, g)
+	checkTurnClearance(t, d, g)
+	checkGridCaptionWires(t, d)
+}
+
+// A label can cover its own wire, but another wire should not disappear
+// into its background.
+func checkGridCaptionWires(t *testing.T, d *d2target.Diagram) {
+	t.Helper()
+	for i, c := range d.Connections {
+		if c.Label == "" {
+			continue
+		}
+		p := c.GetLabelTopLeft()
+		if p == nil {
+			t.Fatalf("missing position for caption %q", c.Label)
+		}
+		x, y, w, h := c.LabelFillBounds(p.X, p.Y)
+		b := geo.NewBox(geo.NewPoint(x, y), w, h)
+		for j, other := range d.Connections {
+			if j == i {
+				continue
+			}
+			for k, v := range other.Route[1:] {
+				u := other.Route[k]
+				if b.Contains(u) || b.Contains(v) || b.Intersects(geo.Segment{Start: u, End: v}, 0) {
+					t.Errorf("%q covers the wire from %s to %s", c.Label, other.Src, other.Dst)
+					break
+				}
+			}
+		}
+	}
+}
+func TestGridPanelCaptionPair(t *testing.T) {
+	d, g := compileSizedGrid(t, `layout: grid {columns: 2; gap: 12}
+Active: {
+  layout: grid {columns: 2; gap: 0}
+  Books; Gateway; Jobs; Payments; Billing; Index; Orders; Store
+  Index -> Index: poll
+  Jobs -> Index: |md **pack and dispatch** |
+  Payments <-> Index: |md **ship item** |
+  Jobs <- Index
+}
+Standby: {height: 804}`)
+	if len(d.Connections) != 4 {
+		t.Fatalf("expected four calls, got %d", len(d.Connections))
+	}
+	checkGridRoutes(t, g)
+	checkTurnClearance(t, d, g)
+	checkGridCaptionWires(t, d)
+}
+
+func TestGridMarkdownArrowClearance(t *testing.T) {
+	d, g := compileSizedGrid(t, `layout: grid {columns: 2; gap: 12}
+Active: {
+  layout: grid {gap: 0; map: |
+    Console Books Replica
+    Console Region Cache
+  |}
+  Console -> Cache: |md **record event** |
+  Books -> Region: |md **sync** |
+}
+Standby: {height: 120}`)
+	checkGridRoutes(t, g)
+	checkTurnClearance(t, d, g)
+	for _, c := range d.Connections {
+		if c.Dst != "Active.Region" {
+			continue
+		}
+		p := c.GetLabelTopLeft()
+		// The mask clears two more pixels at the left and right of the viewport.
+		mask := geo.NewBox(geo.NewPoint(p.X-2, p.Y), float64(c.LabelWidth+4), float64(c.LabelHeight))
+		i := len(c.Route) - 1
+		lo, hi, ok := c.DstArrow.MarkerBounds(c.Route[i-1], c.Route[i], c.StrokeWidth, shapeByID(t, d, c.Dst).StrokeWidth)
+		if !ok || mask.Overlaps(*geo.NewBox(&lo, hi.X-lo.X, hi.Y-lo.Y)) {
+			t.Fatalf("Markdown mask covers the arrow into %s", c.Dst)
+		}
+		return
+	}
+	t.Fatal("missing call to Region")
 }
