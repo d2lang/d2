@@ -174,6 +174,40 @@ Active: {
 	}
 }
 
+// When the hexagon gets wider, its loop needs a new path. The old
+// path left the sync label clear, but the new one runs under Store.
+func TestGridCaptionAfterReroutingLoop(t *testing.T) {
+	const src = `Production: {
+  width: 923
+  layout: grid {
+    gap: 0
+    heights: equal
+    map: |
+      Store    Reader
+      DB       DB
+      DB       DB
+      Standby  Writer
+    |
+  }
+  Store.shape: cylinder
+  DB.shape: hexagon
+  Standby.width: fit
+  DB <-> DB: sync
+  Reader <-> Store: cache miss
+}`
+	for _, s := range []string{src, "layout: grid {columns: 1}\n" + src} {
+		d, g := compileSizedGrid(t, s)
+		if len(d.Connections) != 2 {
+			t.Fatalf("got %d connections, want 2", len(d.Connections))
+		}
+		if c := d.Connections[0]; c.Src != c.Dst || c.Label != "sync" || len(c.Route) < 2 {
+			t.Fatal("missing the labeled loop")
+		}
+		checkTurnClearance(t, d, g)
+		checkGridCaptionWires(t, d)
+	}
+}
+
 func TestGridFilledPanelCaptionClearsLoop(t *testing.T) {
 	d, g := compileSizedGrid(t, `Region: {
   width: 1021

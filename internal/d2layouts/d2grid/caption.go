@@ -46,6 +46,15 @@ func routeLabels(edges []*d2graph.Edge, count int) []captionMove {
 	return labels
 }
 
+func panelHeading(container *d2graph.Object) geo.Box {
+	if container != nil && container.HasLabel() && container.LabelPosition != nil {
+		if pt := container.GetLabelTopLeft(); pt != nil {
+			return geo.Box{TopLeft: pt, Width: float64(container.LabelDimensions.Width), Height: float64(container.LabelDimensions.Height)}
+		}
+	}
+	return geo.Box{}
+}
+
 // Collect all obstructions at the current size. The caller may be
 // testing a proposed route, so use the current tips and tangents.
 func captionObstacles(objects []*d2graph.Object, edges []*d2graph.Edge, container *d2graph.Object, extra int) []geo.Box {
@@ -53,10 +62,8 @@ func captionObstacles(objects []*d2graph.Object, edges []*d2graph.Edge, containe
 	for _, o := range objects {
 		occupied = append(occupied, *o.Box)
 	}
-	if container != nil && container.HasLabel() && container.LabelPosition != nil {
-		if pt := container.GetLabelTopLeft(); pt != nil {
-			occupied = append(occupied, geo.Box{TopLeft: pt, Width: float64(container.LabelDimensions.Width), Height: float64(container.LabelDimensions.Height)})
-		}
+	if heading := panelHeading(container); heading.TopLeft != nil {
+		occupied = append(occupied, heading)
 	}
 	for _, e := range edges {
 		src, dst := e.Arrowheads()
@@ -81,11 +88,17 @@ func (p *Placement) routeBounds(container *d2graph.Object) *geo.Box {
 	return geo.NewBox(geo.NewPoint(l, t), r-l, b-t)
 }
 
+// A panel with cross-cell links or nested diagrams cannot check
+// its captions against just the cells and direct connections.
+func (p *Placement) canCheckCaptions() bool {
+	return len(p.direct) > 0 && len(p.direct) <= 64 && len(p.gd.objects) <= 128 && len(p.children) == 0 && len(p.cross) == 0
+}
+
 // A panel can stretch a line or change its angle. Text and marker sizes
 // stay fixed, and the label background rounds to whole pixels. Check
 // the final positions of automatically placed captions in small panels.
 func (p *Placement) checkCaptions(container *d2graph.Object) {
-	if len(p.direct) == 0 || len(p.direct) > 64 || len(p.gd.objects) > 128 || len(p.children) > 0 || len(p.cross) > 0 {
+	if !p.canCheckCaptions() {
 		return
 	}
 	count := 0

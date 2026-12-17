@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -89,23 +90,428 @@ Standby: {height: 804}`,
 			checkGridRoutes(t, g)
 			checkTurnClearance(t, d, g)
 			checkGridCaptionWires(t, d)
-			for _, c := range d.Connections {
-				check := func(head d2target.Arrowhead, id string, a, b *geo.Point) {
-					t.Helper()
-					lo, hi, ok := head.MarkerBounds(a, b, c.StrokeWidth, shapeByID(t, d, id).StrokeWidth)
-					if !ok {
-						return
-					}
-					marker := geo.NewBox(&lo, hi.X-lo.X, hi.Y-lo.Y)
-					for _, o := range g.Objects {
-						if !o.IsContainer() && o.AbsID() != id && marker.Overlaps(*o.Box) {
-							t.Errorf("%s marker at %s overlaps %s", c.ID, id, o.AbsID())
-						}
-					}
+			checkGridCornerMarkers(t, d, g)
+		})
+	}
+}
+
+func checkGridCornerMarkers(t *testing.T, d *d2target.Diagram, g *d2graph.Graph) {
+	t.Helper()
+	for _, c := range d.Connections {
+		check := func(head d2target.Arrowhead, id string, a, b *geo.Point) {
+			t.Helper()
+			lo, hi, ok := head.MarkerBounds(a, b, c.StrokeWidth, shapeByID(t, d, id).StrokeWidth)
+			if !ok {
+				return
+			}
+			marker := geo.NewBox(&lo, hi.X-lo.X, hi.Y-lo.Y)
+			for _, o := range g.Objects {
+				if !o.IsContainer() && o.AbsID() != id && marker.Overlaps(*o.Box) {
+					t.Errorf("%s marker at %s overlaps %s", c.ID, id, o.AbsID())
 				}
-				last := len(c.Route) - 1
-				check(c.SrcArrow, c.Src, c.Route[1], c.Route[0])
-				check(c.DstArrow, c.Dst, c.Route[last-1], c.Route[last])
+			}
+		}
+		last := len(c.Route) - 1
+		if last < 1 {
+			t.Fatalf("missing route %s", c.ID)
+		}
+		check(c.SrcArrow, c.Src, c.Route[1], c.Route[0])
+		check(c.DstArrow, c.Dst, c.Route[last-1], c.Route[last])
+	}
+}
+
+func TestGridCaptionBesideOuterTrack(t *testing.T) {
+	t.Run("above a square", func(t *testing.T) {
+		d, g := compileSizedGrid(t, `layout: grid {gap: 1; heights: 1 1; map: |
+  MQ     Auth _    Agent
+  Backup Auth User DB
+|}
+Auth.shape: square
+MQ <-> Agent: write events`)
+		checkGridCornerMarkers(t, d, g)
+		c := d.Connections[0]
+		r := c.Route
+		if len(r) != 2 || r[0].Y != r[1].Y {
+			t.Fatalf("expected a straight call, got %s", geo.Points(r).ToString())
+		}
+		_, hi, ok := c.SrcArrow.MarkerBounds(r[1], r[0], c.StrokeWidth, shapeByID(t, d, c.Src).StrokeWidth)
+		auth := g.Root.Children["auth"]
+		if !ok || hi.Y >= auth.TopLeft.Y-auth.StrokeWidth()/2 {
+			t.Errorf("wing at %g touches the outline of Auth at %g", hi.Y, auth.TopLeft.Y)
+		}
+		checkTurnClearance(t, d, g)
+	})
+	t.Run("at the left edge", func(t *testing.T) {
+		d, g := compileSizedGrid(t, `Zone: {
+  layout: grid {gap: 0; padding: 0; heights: equal; map: |
+    Agent DB
+    Auth  Auth
+    MQ    Backup
+  |}
+  Agent.shape: hexagon
+  Auth.shape: square
+  MQ.shape: diamond
+  MQ.width: fit
+  MQ <-> Agent: persist response
+}`)
+		checkGridCornerMarkers(t, d, g)
+		zone := g.Root.Children["zone"]
+		c := d.Connections[0]
+		p := c.GetLabelTopLeft()
+		if p == nil {
+			t.Fatal("missing response caption")
+		}
+		x, _, w, _ := c.LabelFillBounds(p.X, p.Y)
+		if x < zone.TopLeft.X || x+w > zone.Children["auth"].TopLeft.X {
+			t.Errorf("caption from %g to %g does not fit beside Auth", x, x+w)
+		}
+	})
+}
+
+func TestGridTurnAroundBlockedCell(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{
+		{"caption beside the middle row", `Plane: {
+  width: 723
+  layout: grid {gap: 1; padding: 48; map: |
+    UI     UI             UI
+    Cache  Jobs           U
+    Cache  Viewer         U
+    SMS    Notifications  Notifications
+  |}
+  UI.shape: circle
+  Cache.shape: oval
+  U.shape: square
+  Notifications.shape: square
+  UI <- Notifications: look up permissions
+}`},
+		{"arrow at a short turn", `Production: {
+  layout: grid {gap: 4; heights: equal; map: |
+    Cache  Proxy     Agent     Backup
+    Cache  API       Auth      Frontend
+    DB     API       Auth      Frontend
+    DB     Firewall  Firewall  _
+  |}
+  Auth.shape: square
+  Frontend.shape: oval
+  Firewall.shape: cylinder
+  Frontend <- Proxy
+  Auth <-> API: write events
+}`},
+		{"above the queue", `Cluster: {
+  width: 2390
+  height: 1985
+  layout: grid {gap: 2; heights: equal; map: |
+    DB     Queue  Tier   Auth
+    DB     Queue  _      Auth
+    Proxy  Proxy  Agent  Service
+  |}
+  DB.shape: square
+  Proxy.shape: oval
+  DB -> Service
+  Proxy <- Tier
+}`},
+		{"a narrow gap for the shaft", `Production: {
+  height: 810
+  layout: grid {
+    gap: 8
+    padding: 32
+    map: |
+      Clients  API      Router
+      Clients  Watcher  Router
+      Clients  Billing  Router
+    |
+  }
+  Clients.height: fit
+  Router.shape: circle
+  Router.height: fit
+  Billing.shape: oval
+  Clients <- Router: lookup
+  Clients <-> Router: reserve
+}`},
+		{"one existing crossing", `Production: {
+  height: 810
+  layout: grid {
+    gap: 8
+    padding: 8
+    map: |
+      Watcher  Router    API       Clients
+      Billing  Router    API       Clients
+      Billing  Postgres  Postgres  Postgres
+    |
+  }
+  Watcher.shape: square
+  API.width: fit
+  Clients.shape: square
+  Postgres.shape: oval
+  Clients -> Router: run checks
+  Billing <-> API: ack
+  Watcher <- Postgres
+  Router -> API: retry
+}`},
+		{"an empty corner followed by a square", `Plane: {
+  height: 1080
+  layout: grid {
+    gap: 0
+    padding: 12
+    map: |
+      Replica  Auth  Indexer  Indexer
+      Replica  Auth  Web      Web
+      Journal  HTTP  Web      Web
+    |
+  }
+  Replica.shape: diamond
+  Auth.shape: square
+  Indexer.shape: square
+  Web.shape: oval
+  Journal.shape: cylinder
+  HTTP.height: fit
+  Replica <-> Indexer: rollback
+  Indexer <-> Journal: serve
+}`},
+		{"a circular obstruction", `Zone: {
+  width: 1360
+  height: 2930
+  layout: grid {
+    gap: 0
+    padding: 6
+    map: |
+      Replay  _    Logs
+      Replay  API  EDGE
+      Logs2   API  EDGE
+    |
+  }
+  Replay.shape: diamond
+  API.shape: circle
+  API.width: fit
+  EDGE.shape: diamond
+  Logs2.shape: cylinder
+  Replay -> EDGE
+  Logs2 -> Logs: retry
+  EDGE <-> API: retry
+}`},
+		{"a sloping face", `Production: {
+  height: 810
+  layout: grid {
+    gap: 52
+    padding: 0
+    widths: equal
+    map: |
+      Clients  API      API      Watcher  Router
+      Clients  _        _        Watcher  Router
+      Clients  Billing  Billing  Billing  Router
+    |
+  }
+  Clients.height: fit
+  API.width: fit
+  Watcher.shape: hexagon
+  Billing.shape: circle
+  Clients <-> Router: ack
+  Clients <- API: "retry\nwith backoff"
+  Billing -> Router
+  Clients <-> Billing
+  Billing -> Watcher
+  Clients <-> Billing: get inventory
+  Watcher -> Clients: update cache
+}`},
+		{"a crossing beside the arrow", `layout: grid {
+  gap: 1
+  heights: equal
+  map: |
+    MQ  Backup  Backup  Backup
+    MQ  _       _       Agent
+    MQ  Auth    Logs    Agent
+    MQ  DB      DB      DB
+  |
+}
+MQ.shape: hexagon
+Backup.shape: queue
+Agent.shape: diamond
+Auth.shape: square
+Logs.shape: square
+Agent <- MQ: launch job
+Auth <-> Backup: write events`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.source)
+			checkTurnClearance(t, d, g)
+			checkGridCornerMarkers(t, d, g)
+			checkGridCaptionWires(t, d)
+		})
+	}
+}
+
+func TestGridPairBesideCell(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, node string
+		tips               int
+	}{
+		{"inset between the faces", `Plane: {
+  height: 367
+  layout: grid {
+    gap: 1
+    padding: 20
+    map: |
+      Replica  Replica  Web
+      Auth     Auth     Web
+      Auth     Auth     Indexer
+      HTTP     Docs     Indexer
+    |
+  }
+  Replica.shape: cylinder
+  Auth.shape: square
+  Indexer.shape: circle
+  Docs.shape: circle
+  Indexer <-> Replica: notify
+  HTTP <-> Replica: verify
+  Replica <-> HTTP
+}`, "Plane.HTTP", 2},
+		{"return beside the caption", `Plane: {
+  layout: grid {
+    gap: 0
+    padding: 0
+    map: |
+      Jobs    Jobs    UI
+      Cache   Cache   Cache
+      Viewer  Viewer  Notifications
+    |
+  }
+  Jobs.shape: hexagon
+  UI.shape: diamond
+  UI.height: fit
+  Cache.shape: square
+  Viewer.height: fit
+  Notifications.shape: queue
+  UI <-> Notifications: record payment received
+  Notifications <-> UI
+}`, "Plane.UI", 2},
+		{"parallel above a square", `layout: grid {
+  gap: 6
+  widths: 3 2 1 2
+  map: |
+    Reader  _       API  Writer
+    Store   Client  API  Standby
+  |
+}
+Reader.shape: hexagon
+API.shape: square
+Standby.height: fit
+Reader <-> Writer: fetch
+Writer <-> Reader`, "Writer", 2},
+		{"retain one outside turn", `Zone: {
+  layout: grid {
+    gap: 0
+    padding: 20
+    widths: 2 2 2 2
+    map: |
+      MQ  Backup  Backup  Backup
+      MQ  _       _       Agent
+      MQ  Auth    Logs    Agent
+      MQ  DB      DB      DB
+    |
+  }
+  Agent.shape: circle
+  Auth.shape: circle
+  Logs.shape: hexagon
+  Agent <-> MQ: send update
+  Agent -> MQ: retry
+  MQ <-> Agent: apply change
+}`, "Zone.MQ", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.source)
+			checkGridCornerMarkers(t, d, g)
+			checkGridArrowSpacing(t, d, tc.node, tc.tips)
+			checkTurnClearance(t, d, g)
+			checkGridCaptionWires(t, d)
+			// At least one path should now fit between the two cells.
+			direct := false
+			for _, c := range d.Connections {
+				direct = direct || len(c.Route) == 2
+			}
+			if !direct {
+				t.Error("both calls still detour around the grid")
+			}
+		})
+	}
+}
+
+func TestGridDiagonalMarker(t *testing.T) {
+	// The bounding box of the rotated marker extends past the top
+	// right of Logs. Its wings clear Payouts without a detour.
+	d, _ := compileSizedGrid(t, `layout: grid {columns: 3; gap: 0}
+Cart
+Auth
+Search
+Shipping
+Logs
+Payouts
+Shipping <-> Logs
+Search -> Logs
+Logs -> Logs
+Cart -> Logs
+Payouts -> Logs
+Auth <-> Logs`)
+	r := d.Connections[1].Route
+	if len(r) != 2 || r[0].X == r[1].X || r[0].Y == r[1].Y {
+		t.Errorf("expected a direct diagonal to Logs, got %s", geo.Points(r).ToString())
+	}
+}
+
+func TestGridTurnBesideDiamond(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{
+		{"one bend", `layout: grid {gap: 10; map: |
+  DB        DB        Cache     Cache
+  Firewall  API       API       Proxy
+  Firewall  Auth      Auth      Agent
+  _         Frontend  Frontend  Backup
+|}
+API.shape: diamond
+Proxy.shape: oval
+Auth.shape: circle
+Frontend.shape: oval
+Backup.shape: oval
+Proxy -> Frontend`},
+		{"two bends", `Cluster: {
+  height: 525
+  layout: grid {gap: 4; map: |
+    _         Frontend  Frontend  Backup
+    Firewall  Auth      Auth      Agent
+    Firewall  API       API       Proxy
+    DB        DB        Cache     Cache
+  |}
+  Frontend.shape: queue
+  Auth.shape: diamond
+  Agent.shape: square
+  Proxy.shape: oval
+  Proxy <-> Frontend
+}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.source)
+			checkGridCornerMarkers(t, d, g)
+			// An open corner of a diamond can carry a wire, but a line
+			// crossing the sloped face is still blocked.
+			var diamond *d2graph.Object
+			for _, n := range g.Objects {
+				if n.Shape.Value == d2target.ShapeDiamond {
+					diamond = n
+				}
+			}
+			if diamond == nil {
+				t.Fatal("missing diamond")
+			}
+			center := diamond.Center()
+			path := d.Connections[0].Route
+			for i, b := range path[1:] {
+				a := path[i]
+				if a.X != b.X && a.Y != b.Y || *a == *b {
+					t.Fatalf("expected an orthogonal turn, got %s", geo.Points(path).ToString())
+				}
+				dx := max(0, min(a.X, b.X)-center.X, center.X-max(a.X, b.X))
+				dy := max(0, min(a.Y, b.Y)-center.Y, center.Y-max(a.Y, b.Y))
+				if dx/diamond.Width+dy/diamond.Height <= .5 {
+					t.Errorf("wire crosses %s in %s", diamond.ID, geo.Points(path).ToString())
+				}
 			}
 		})
 	}

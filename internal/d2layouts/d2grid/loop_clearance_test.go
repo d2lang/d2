@@ -8,6 +8,41 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+// A bend exactly on a face has no room for a terminal segment.
+// Tracing it from the opposite face would run through the cell.
+func TestGridBendOnFace(t *testing.T) {
+	a := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(10, 20), 80, 60)}
+	b := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(110, 120), 80, 60)}
+	e := &d2graph.Edge{Src: a, Dst: b, DstArrow: true}
+	plan := loopPlan{objects: []*d2graph.Object{a, b}}
+	for _, v := range []struct {
+		x, y       float64
+		horizontal bool
+	}{{10, 50, true}, {90, 50, true}, {50, 20, false}, {50, 80, false}} {
+		bend := geo.NewPoint(v.x, v.y)
+		if p := plan.cornerPort(e, a, bend, v.horizontal, 6); p != nil {
+			t.Errorf("bend at %v reaches the opposite face at %v", bend, p)
+		}
+	}
+}
+
+// A thin row can take one straight link, but not both. The failed
+// trial must leave the original bend and its backing slice alone.
+func TestGridPairWithoutRoom(t *testing.T) {
+	a := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(0, 0), 40, 14)}
+	b := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(190, 0), 40, 14)}
+	e := &d2graph.Edge{Src: a, Dst: b, SrcArrow: true, DstArrow: true, Route: geo.Route{geo.NewPoint(40, 7), geo.NewPoint(190, 7)}}
+	o := &d2graph.Edge{Src: b, Dst: a, SrcArrow: true, DstArrow: true, Route: geo.Route{geo.NewPoint(190, 7), geo.NewPoint(160, 7), geo.NewPoint(160, 5), geo.NewPoint(40, 5)}}
+	plan := loopPlan{inner: geo.NewBox(geo.NewPoint(0, 0), 230, 23), objects: []*d2graph.Object{a, b}, edges: []*d2graph.Edge{e, o}, final: true}
+	before := geo.Points(o.Route).ToString()
+	if plan.pairedOpening(e, geo.NewBox(geo.NewPoint(90, 12), 40, 11), false) || before != geo.Points(o.Route).ToString() {
+		t.Errorf("failed trial changed %s to %s", before, geo.Points(o.Route).ToString())
+	}
+	if plan.portsTested == 0 || plan.portsTested > maxPortTrials {
+		t.Errorf("unexpected number of port trials %d", plan.portsTested)
+	}
+}
+
 func TestGridSlideAcrossDiagonal(t *testing.T) {
 	for _, tc := range []struct {
 		name string

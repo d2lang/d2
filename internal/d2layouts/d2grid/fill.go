@@ -79,13 +79,26 @@ func (p *Placement) fillFrame(ctx context.Context, g *d2graph.Graph, root, owner
 	if changed.bars != nil {
 		ctx = context.WithValue(ctx, barRoutesKey{}, changed.bars)
 	}
-	return p.router(ctx, g, changed.edges)
+	if err := p.router(ctx, g, changed.edges); err != nil {
+		return err
+	}
+	for _, panel := range changed.panels {
+		panel.grid.checkCaptions(panel.box)
+		panel.grid.finishRoutes(panel.box)
+	}
+	return nil
+}
+
+type routedPanel struct {
+	grid *Placement
+	box  *d2graph.Object
 }
 
 type changedRoutes struct {
-	edges []*d2graph.Edge
-	lanes map[*d2graph.Edge]clearanceLane
-	bars  map[*d2graph.Edge][2]geo.Point
+	panels []routedPanel
+	edges  []*d2graph.Edge
+	lanes  map[*d2graph.Edge]clearanceLane
+	bars   map[*d2graph.Edge][2]geo.Point
 }
 
 func (r *changedRoutes) add(gd *gridDiagram, edges []*d2graph.Edge) {
@@ -231,9 +244,13 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 			}
 		}
 	}
-	p.checkCaptions(container)
 	if len(changed.edges) == prior {
+		p.checkCaptions(container)
 		p.finishRoutes(container)
+	} else if p.canCheckCaptions() {
+		// A stretched loop can be replaced by the router. Check captions
+		// in small, self-contained panels only once the new path exists.
+		changed.panels = append(changed.panels, routedPanel{p, container})
 	}
 	if resized || nestedChanged {
 		changed.edges = append(changed.edges, p.cross...)

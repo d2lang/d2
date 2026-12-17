@@ -224,5 +224,8 @@
 # Clear captions and arrowheads beside fitted and spanning grid cells.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,921,269 / 4,713,057 on 976fc96 and 13,929,853 / 4,717,604 here.
-raw 13933000
-brotli 4719000
+# Check final grid captions and route parallel calls around blocked cells.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,932,008 / 4,717,843 on 44dfc6e and 13,937,604 / 4,721,169 here.
+raw 13940000
+brotli 4723000
