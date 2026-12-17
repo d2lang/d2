@@ -56,7 +56,7 @@ func (p *loopPlan) turnDiagonal(e *d2graph.Edge, half float64) bool {
 			}
 			path := geo.Route{u, v}
 			path[end] = tip
-			if p.clearDiagonal(e, path, old, other) && p.takePath(e, path) {
+			if p.clearLine(e, path, old, other) && p.takePath(e, path) {
 				return true
 			}
 		}
@@ -78,9 +78,9 @@ func leavesFace(n *d2graph.Object, a, b *geo.Point) bool {
 }
 
 // Check the shaft and the rotated markers. Both ends can turn
-// even when only one port moves. Retain existing crossings only
-// where both lines have enough room on either side.
-func (p *loopPlan) clearDiagonal(e *d2graph.Edge, path geo.Route, old, other *geo.Point) bool {
+// even when only one port moves. A rotated diagonal can keep a
+// crossing with enough room on either side. A new lane must be empty.
+func (p *loopPlan) clearLine(e *d2graph.Edge, path geo.Route, old, other *geo.Point) bool {
 	a, b := path[0], path[1]
 	s := geo.Segment{Start: a, End: b}
 	marks := pathMarkers(e, path)
@@ -124,7 +124,7 @@ func (p *loopPlan) clearDiagonal(e *d2graph.Edge, path geo.Route, old, other *ge
 					return false
 				}
 			}
-			if s.Intersects(wire) && (!crossesLane(wire, old, other) || !crossesLane(wire, a, b)) {
+			if s.Intersects(wire) && (old == nil || !crossesLane(wire, old, other) || !crossesLane(wire, a, b)) {
 				return false
 			}
 		}

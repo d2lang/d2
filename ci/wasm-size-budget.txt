@@ -233,5 +233,8 @@
 # Stop grid connections on the near face of a fitted or curved cell.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,941,039 / 4,722,939 on 60336bb and 13,947,461 / 4,724,969 here.
-raw 13950000
-brotli 4728000
+# Place parallel grid connections together when one cannot move alone.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,947,461 / 4,724,969 on 8aa1d7f and 13,954,847 / 4,727,427 here.
+raw 13957000
+brotli 4730000
