@@ -331,6 +331,64 @@ func (r *routeStretch) diagonal(path, old geo.Route, reach float64, e *d2graph.E
 	return append(path, last), kept
 }
 
+// Find the first outline hit along a projected segment. The box
+// intersections are in side order, and a ray may reach the shape
+// beyond the segment when it passes through an empty corner.
+func projectedHit(n *d2graph.Object, from, to *geo.Point, reach float64) *geo.Point {
+	if n.Box.Contains(from) {
+		return nil
+	}
+	hits := n.Box.Intersections(geo.Segment{Start: from, End: to})
+	if len(hits) == 0 {
+		return nil
+	}
+	at := hits[0]
+	for _, pt := range hits[1:] {
+		if math.Hypot(pt.X-from.X, pt.Y-from.Y) < math.Hypot(at.X-from.X, at.Y-from.Y) {
+			at = pt
+		}
+	}
+	q, ok := shape.TraceBorderHit(n.ToShape(), at, from)
+	if !ok || (to.X-q.X)*(from.X-q.X)+(to.Y-q.Y)*(from.Y-q.Y) >= 0 || math.Hypot(q.X-from.X, q.Y-from.Y) < reach {
+		return nil
+	}
+	return q
+}
+
+// A track boundary can put an intermediate segment across
+// the cell before the projected turn. A bare line can stop
+// there without moving a caption anchored on a later segment.
+func trimProjectedRoute(e *d2graph.Edge, path geo.Route, reach float64) geo.Route {
+	for _, first := range [...]bool{true, false} {
+		node := e.Dst
+		if first {
+			node = e.Src
+		}
+		if plainCell(node) {
+			continue
+		}
+		for k := 0; k+2 < len(path); k++ {
+			i, j := k, k+1
+			if first {
+				i, j = len(path)-1-k, len(path)-2-k
+			}
+			if !throughCell(geo.Route{path[i], path[j]}, node.Box) {
+				continue
+			}
+			if q := projectedHit(node, path[i], path[j], reach); q != nil {
+				path[j] = q
+				if first {
+					path = path[j:]
+				} else {
+					path = path[:j+1]
+				}
+				break
+			}
+		}
+	}
+	return path
+}
+
 // Turn into the nearer face if the projected lane misses a fitted cell.
 // For a diagonal, retain its old port as a bend when projecting it outside
 // the cell. A shortcut to the center can now cut across another row.
@@ -405,6 +463,14 @@ func (r *routeStretch) attachRoute(path geo.Route, e *d2graph.Edge, first bool, 
 			}
 			*a = corner
 			port = mid
+		}
+	}
+	// A projected diagonal may already go through the fitted cell.
+	// Stop at the near edge before adding a turn back from the far side.
+	if port != nil && !outside {
+		if q := projectedHit(n, b, a, reach); q != nil {
+			path[i] = q
+			return path, true
 		}
 	}
 	if port != nil {
@@ -678,6 +744,9 @@ func (r *routeStretch) apply(e *d2graph.Edge) bool {
 	path, ok = r.attachRoute(path, e, false, reach)
 	if !ok {
 		return false
+	}
+	if len(stops) > 0 && len(path) > 2 && len(path) <= 32 && e.Label.Value == "" {
+		path = trimProjectedRoute(e, path, reach)
 	}
 	if e.Label.Value != "" && e.LabelPosition != nil && !r.anchor(e, path, stops, start) {
 		return false

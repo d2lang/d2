@@ -93,7 +93,10 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 			continue
 		}
 		if !measure {
-			plan.routeAround(e, block.Box)
+			if !plan.routeAround(e, block.Box) && len(e.Route) == 2 {
+				_, h := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
+				plan.turnDiagonal(e, h/2)
+			}
 		}
 	}
 	if measure || len(p.direct) == 1 {
@@ -130,6 +133,16 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 			plan.captions = nil
 			if !plan.uncover(half) {
 				break
+			}
+		}
+	}
+	if plan.inner != nil {
+		plan.detourLimit = 0
+		// Settle the existing bends first. A neighboring elbow can
+		// already have made room for a diagonal arrival.
+		for _, e := range p.direct {
+			if len(e.Route) == 2 && plan.crowdedTip(e, half) != nil {
+				plan.turnDiagonal(e, half)
 			}
 		}
 	}
@@ -304,7 +317,7 @@ func (p *loopPlan) neighbor(e *d2graph.Edge, node *d2graph.Object, tip *geo.Poin
 				clearance = half + 2
 			}
 			dx, dy := math.Abs(q.X-tip.X), math.Abs(q.Y-tip.Y)
-			if p.inner != nil && arrow && dx+dy < 5*half && (tip == e.Route[0] || tip == e.Route[len(e.Route)-1]) {
+			if (p.final && len(e.Route) == 2 || p.inner != nil) && arrow && dx+dy < 5*half && (tip == e.Route[0] || tip == e.Route[len(e.Route)-1]) {
 				u, v := e.Route[1], o.Route[1]
 				if tip != e.Route[0] {
 					u = e.Route[len(e.Route)-2]
@@ -561,8 +574,8 @@ func (m *tipBoxes) overlaps(b geo.Box) bool {
 	return m[0].TopLeft != nil && b.Overlaps(m[0]) || m[1].TopLeft != nil && b.Overlaps(m[1])
 }
 
-func linkMarkers(e *d2graph.Edge) (m tipBoxes) {
-	path := e.Route
+func linkMarkers(e *d2graph.Edge) tipBoxes { return pathMarkers(e, e.Route) }
+func pathMarkers(e *d2graph.Edge, path geo.Route) (m tipBoxes) {
 	if e.SrcArrow {
 		m[0] = loopMarker(e, e.Src, path[0], path[1])
 	}
@@ -738,6 +751,10 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 		slots = []float64{(lo + hi) / 2, (lo + left) / 2, (right + hi) / 2, left - half - 2, right + half + 2, lo + half, hi - half, left - offset, right + offset}
 		if len(e.Route) != 2 {
 			slots = slots[:7]
+			// A second arrival can occupy the corner of a fitted cell.
+			if obstacle == e.Src.Box || obstacle == e.Dst.Box {
+				slots = append(slots, lo+height+1, hi-height-1)
+			}
 		}
 		if move == outsideLane && solidFace(e.Src) && solidFace(e.Dst) && e.Src.Style.BorderRadius == nil && e.Dst.Style.BorderRadius == nil {
 			// A wing can extend beyond a straight face by two pixels.

@@ -123,6 +123,13 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 			count++
 		}
 	}
+	// Trace approaches after fitting a nested panel and before
+	// testing the label positions on those final routes.
+	if container != nil && p.moveTips {
+		for _, e := range p.direct {
+			stopAtOutline(e)
+		}
+	}
 	if count == 0 {
 		return
 	}
