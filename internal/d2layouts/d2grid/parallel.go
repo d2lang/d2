@@ -239,18 +239,24 @@ func (group parallelLinks) spaceBypass(a, b *d2graph.Object, along, across axisT
 }
 
 // A second pass is only useful for small, flexible grids. Fixed labels,
-// nested diagrams, loops and authored tracks keep their original slots.
+// nested diagrams and authored tracks keep their original slots.
 func (gd *gridDiagram) canSpaceArrows(edges []*d2graph.Edge) bool {
-	if len(edges) < 3 || len(edges) > 256 || len(gd.objects) > 256 || gd.fitted ||
+	if len(edges) < 2 || len(edges) > 256 || len(gd.objects) > 256 || gd.fitted ||
 		len(gd.widths) > 0 || len(gd.heights) > 0 || gd.rows == 0 || gd.columns == 0 {
 		return false
 	}
+	loop, link := false, false
 	for _, e := range edges {
-		if e.Src == e.Dst || !automaticGridRoute(e) {
+		if !automaticGridRoute(e) {
 			return false
 		}
+		if e.Src == e.Dst {
+			loop = true
+		} else {
+			link = true
+		}
 	}
-	return true
+	return link && (loop || len(edges) >= 3)
 }
 
 func automaticGridRoute(e *d2graph.Edge) bool {
@@ -270,12 +276,17 @@ func (gd *gridDiagram) spaceArrows(edges []*d2graph.Edge) bool {
 	type lanes struct {
 		tips          [maxLanes]float64
 		count, arrows int
-		crowded       bool
+		crowded, loop bool
 	}
 	_, height := d2target.DefaultArrowhead.Dimensions(edges[0].StrokeWidth())
 	arrivals := make(map[face]*lanes)
 	crowded := false
-	add := func(o *d2graph.Object, tip, bend *geo.Point, arrow bool) {
+	add := func(e *d2graph.Edge, start bool) {
+		last := len(e.Route) - 1
+		o, tip, bend, arrow := e.Src, e.Route[0], e.Route[1], e.SrcArrow
+		if !start {
+			o, tip, bend, arrow = e.Dst, e.Route[last], e.Route[last-1], e.DstArrow
+		}
 		side := bend.GetOrientation(tip)
 		if side == geo.NONE || side.IsDiagonal() {
 			return
@@ -287,6 +298,7 @@ func (gd *gridDiagram) spaceArrows(edges []*d2graph.Edge) bool {
 			arrivals[key] = group
 		}
 		group.count++
+		group.loop = group.loop || e.Src == e.Dst
 		if !arrow || group.arrows == maxLanes || group.crowded {
 			return
 		}
@@ -304,12 +316,11 @@ func (gd *gridDiagram) spaceArrows(edges []*d2graph.Edge) bool {
 		group.arrows++
 	}
 	for _, e := range edges {
-		last := len(e.Route) - 1
-		if last < 1 || e.IsCurve {
+		if len(e.Route) < 2 || e.IsCurve {
 			continue
 		}
-		add(e.Src, e.Route[0], e.Route[1], e.SrcArrow)
-		add(e.Dst, e.Route[last], e.Route[last-1], e.DstArrow)
+		add(e, true)
+		add(e, false)
 	}
 	if !crowded {
 		return false
@@ -329,10 +340,15 @@ func (gd *gridDiagram) spaceArrows(edges []*d2graph.Edge) bool {
 		a := gd.area(i)
 		for _, side := range [...]geo.Orientation{geo.Top, geo.Bottom, geo.Left, geo.Right} {
 			group := arrivals[face{o, side}]
-			if group == nil || !group.crowded || group.count < 3 {
+			if group == nil || !group.crowded || group.count < 3 && !group.loop {
 				continue
 			}
 			need := float64(min(group.count, maxLanes)) * (height + 4)
+			if group.loop {
+				// A loop uses the quarter point. Leave one marker and
+				// a pixel of clearance between it and the center port.
+				need = max(need, 4*(height+1))
+			}
 			if side.IsVertical() {
 				x[a.Column+1] = max(x[a.Column+1], need-o.Width)
 			} else {
@@ -348,6 +364,10 @@ func (gd *gridDiagram) spaceArrows(edges []*d2graph.Edge) bool {
 	dx, dy := x[cols], y[rows]
 	if dx == 0 && dy == 0 || gd.width+dx > maxGridExtent || gd.height+dy > maxGridExtent {
 		return false
+	}
+	if gd.mapped != nil {
+		gd.shiftMap(x, y, true)
+		return true
 	}
 	for i, o := range gd.objects {
 		a := gd.area(i)
