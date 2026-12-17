@@ -711,10 +711,14 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 	case pairLane:
 		slots = []float64{lo + half, hi - half, (lo + left) / 2, (right + hi) / 2}
 	case openLane, outsideLane:
-		// The last two slots leave room for a crossing arrow.
+		// The final two slots clear a crossing arrow. Outside the
+		// grid, leave enough room for a second parallel call.
 		offset := height + half + 1
+		if move == outsideLane {
+			offset = height + half + 4
+		}
 		slots = []float64{(lo + hi) / 2, (lo + left) / 2, (right + hi) / 2, left - half - 2, right + half + 2, lo + half, hi - half, left - offset, right + offset}
-		if move != openLane || len(e.Route) != 2 {
+		if len(e.Route) != 2 {
 			slots = slots[:7]
 		}
 		if move == outsideLane && solidFace(e.Src) && solidFace(e.Dst) && e.Src.Style.BorderRadius == nil && e.Dst.Style.BorderRadius == nil {
@@ -931,8 +935,11 @@ func (p *loopPlan) canCross(e *d2graph.Edge, a, b *geo.Point, horizontal bool, h
 	}
 	// An overlapping arrival can block the original position. A
 	// completely empty destination needs no crossing to be preserved.
+	// The original caption can occupy the new lane. For a straight
+	// replacement it moves with the line and is checked below.
+	straight := move == pairLane || move == outsideLane || move == openLane && len(e.Route) == 2
 	if !sweepEmpty(e, p.edges, loopStrip(e.Route[0], b, 1), *a, *b, !horizontal) &&
-		(p.inner == nil || !p.clear(e, a, b, tipTurn{straight: move == openLane && len(e.Route) == 2}, half)) {
+		(p.inner == nil || !p.clear(e, a, b, tipTurn{straight: straight}, half)) {
 		return false
 	}
 	for _, o := range p.edges {

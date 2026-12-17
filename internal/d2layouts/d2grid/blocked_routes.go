@@ -130,6 +130,10 @@ func (p *loopPlan) clearOpening(e *d2graph.Edge, block *geo.Box, mode lineMove, 
 	inner := p.inner
 	_, height := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
 	pad := height/2 + 2
+	if mode == outsideLane {
+		// The return path took the nearer slot. Allow one more lane.
+		pad += height + 4
+	}
 	p.inner = geo.NewBox(geo.NewPoint(inner.TopLeft.X-pad, inner.TopLeft.Y-pad), inner.Width+2*pad, inner.Height+2*pad)
 	ok := p.placeLine(e, &u, &v, horizontal, block, outsideLane)
 	p.inner = inner
@@ -147,35 +151,43 @@ func (p *loopPlan) pairedOpening(e *d2graph.Edge, block *geo.Box, exterior bool)
 		if o == e || !same && !reverse {
 			continue
 		}
-		// placeLine replaces both entries of the route slice.
-		other := *o
-		other.Route = append(geo.Route(nil), o.Route...)
-		trial := *p
-		trial.edges = make([]*d2graph.Edge, 0, len(p.edges))
-		for _, a := range p.edges {
-			if a == e {
-				continue
-			}
-			if a == o {
-				a = &other
-			}
-			trial.edges = append(trial.edges, a)
-		}
-		trial.captions = nil
-		ok := trial.clearOpening(&other, block, pairLane, false)
-		if ok {
-			trial.edges = append(trial.edges, e)
-			trial.captions = nil
-			ok = trial.clearOpening(e, block, openLane, exterior) || !exterior && trial.routeAround(e, block)
-		}
-		p.searches, p.portsTested = trial.searches, trial.portsTested
-		if ok {
-			o.Route, o.LabelPosition, o.LabelPercentage = other.Route, other.LabelPosition, other.LabelPercentage
-			p.captions = nil
-		}
-		return ok
+		// Try the outer slot first. For a caption already outside
+		// the grid, also try putting the other line next to the
+		// obstruction and the labeled one farther out.
+		return p.tryPair(e, o, block, pairLane, openLane, exterior) ||
+			exterior && p.tryPair(e, o, block, shiftLane, outsideLane, true)
 	}
 	return false
+}
+
+func (p *loopPlan) tryPair(e, o *d2graph.Edge, block *geo.Box, otherMode, mode lineMove, exterior bool) bool {
+	// placeLine replaces both entries of the route slice.
+	other := *o
+	other.Route = append(geo.Route(nil), o.Route...)
+	trial := *p
+	trial.edges = make([]*d2graph.Edge, 0, len(p.edges))
+	for _, a := range p.edges {
+		if a == e {
+			continue
+		}
+		if a == o {
+			a = &other
+		}
+		trial.edges = append(trial.edges, a)
+	}
+	trial.captions = nil
+	ok := trial.clearOpening(&other, block, otherMode, false)
+	if ok {
+		trial.edges = append(trial.edges, e)
+		trial.captions = nil
+		ok = trial.clearOpening(e, block, mode, exterior) || !exterior && trial.routeAround(e, block)
+	}
+	p.searches, p.portsTested = trial.searches, trial.portsTested
+	if ok {
+		o.Route, o.LabelPosition, o.LabelPercentage = other.Route, other.LabelPosition, other.LabelPercentage
+		p.captions = nil
+	}
+	return ok
 }
 
 // Before adding bends, distinguish an empty corner from a real
@@ -199,8 +211,11 @@ func hitsInterior(path geo.Route, marks tipBoxes, n *d2graph.Object) bool {
 		if hitsLoopStrip(*inner, s) {
 			return true
 		}
+		// The inner text box of a cylinder or queue excludes its cap.
+		// Test that outline just as we do the sloping sides of a diamond.
 		switch n.Shape.Value {
-		case d2target.ShapeOval, d2target.ShapeCircle, d2target.ShapeHexagon, d2target.ShapeDiamond:
+		case d2target.ShapeOval, d2target.ShapeCircle, d2target.ShapeHexagon,
+			d2target.ShapeDiamond, d2target.ShapeCylinder, d2target.ShapeQueue:
 			if !hitsLoopStrip(*n.Box, s) {
 				continue
 			}
@@ -248,7 +263,9 @@ func (p *loopPlan) routeAround(e *d2graph.Edge, block *geo.Box) bool {
 			}
 		}
 	}
-	return p.twoTurns(e, block, half)
+	// Check both axes before taking a longer path around the cells.
+	return p.twoTurns(e, block, half, false) ||
+		p.portsTested < maxPortTrials && p.twoTurns(e, block, half, true)
 }
 
 func (p *loopPlan) takePath(e *d2graph.Edge, path geo.Route) bool {
@@ -298,7 +315,7 @@ func bendSlots(face, block *geo.Box, horizontal bool, half float64) [7]float64 {
 // Parallel terminal segments need a connecting lane. Try the gap
 // between faces, then the sides of the obstruction and the two cells.
 // Stay inside the existing grid even when routing around all three.
-func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64) bool {
+func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64, wide bool) bool {
 	run := minimumTurnGap(e) / 2
 	for _, horizontal := range [...]bool{true, false} {
 		srcLo, srcHi := loopSpan(e.Src.Box, !horizontal)
@@ -320,12 +337,19 @@ func (p *loopPlan) twoTurns(e *d2graph.Edge, block *geo.Box, half float64) bool 
 				previous = a.Y
 			}
 		}
-		for _, at := range [...]float64{
+		lanes := []float64{
 			previous, (hi + lo) / 2, (2*hi + lo) / 3, (hi + 2*lo) / 3, lo + run, hi - run,
 			// A narrow gap can take the shaft by itself.
 			left - half - 2, right + half + 2, left - 3, right + 3,
 			min(srcLo, dstLo, left) - run, max(srcHi, dstHi, right) + run,
-		} {
+		}
+		if wide {
+			// A second call may already occupy the nearest opening.
+			// Leave a full marker and margin between the next lanes.
+			step := 3*half + 2
+			lanes = []float64{left - step, right + step, left - 2*step, right + 2*step, left - 3*step, right + 3*step}
+		}
+		for _, at := range lanes {
 			if at < start+half || at > end-half || srcLo < at && at < srcHi || dstLo < at && at < dstHi {
 				continue
 			}
