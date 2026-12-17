@@ -551,3 +551,64 @@ func TestGridFittedDatabasePorts(t *testing.T) {
 	}
 	t.Fatal("missing database")
 }
+
+func TestGridResizedOvalTangent(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		link         int
+		vertical     bool
+	}{
+		{"left", `Zone: {width: 960; height: 2930
+  layout: grid {gap: 0; padding: 0; map: |
+    Replay Logs DB
+    _      API  Cache
+    EDGE   EDGE EDGE
+  |}
+  Replay.shape: diamond
+  Replay.width: fit
+  API.shape: square
+  EDGE.shape: oval
+  EDGE -> Replay
+}`, 0, true},
+		{"caption", `Zone: {width: 1360; height: 2930
+  layout: grid {gap: 6; widths: 2 1 6; padding: 6; map: |
+    EDGE   EDGE    EDGE
+    _      API     API
+    Replay Replay1 Replay1
+  |}
+  EDGE.shape: oval
+  API.shape: oval
+  Replay.shape: hexagon
+  Replay -> EDGE
+  EDGE -> Replay
+  API -> Replay
+  Replay1 <- EDGE: load
+}`, 3, true},
+		{"top", `Zone: {width: 3911; height: 541
+  layout: grid {gap: 4; heights: 3 1 6; padding: 20; map: |
+    EDGE Cache _
+    EDGE Cache Replay
+    EDGE API   Replay
+  |}
+  EDGE.shape: oval
+  EDGE.height: fit
+  Replay.shape: circle
+  Replay <-> EDGE: retry
+  API <-> EDGE: write events
+  EDGE -> Cache
+  Cache <-> API: retry
+}`, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.source)
+			path := d.Connections[tc.link].Route
+			if len(path) != 2 || tc.vertical && math.Abs(path[0].X-path[1].X) > 1 || !tc.vertical && math.Abs(path[0].Y-path[1].Y) > 1 {
+				t.Fatalf("expected a straight lane, got %s", geo.Points(path).ToString())
+			}
+			api := g.Root.Children["zone"].Children["api"]
+			if api.Box.Intersects(geo.Segment{Start: path[0], End: path[1]}, 1) {
+				t.Errorf("lane cuts through API")
+			}
+		})
+	}
+}
