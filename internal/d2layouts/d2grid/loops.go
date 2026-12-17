@@ -10,6 +10,20 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+// Only adjust automatic links. Port projections and cross-grid routes
+// can reserve space outside this set of cells.
+func (gd *gridDiagram) canMoveTips(ctx context.Context, g *d2graph.Graph, direct []*d2graph.Edge) bool {
+	if len(direct) < 2 || len(direct) > 128 || len(gd.objects) > 128 || len(direct) != len(g.Edges) || portLayout(ctx) != nil {
+		return false
+	}
+	for _, e := range direct {
+		if !automaticGridRoute(e) || e.Attributes.LabelPosition != nil || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // A loop needs space outside its owner, even on a grid with no gutter.
 // Measure the routed loops first, then route the remaining links between
 // the final cell positions with the loop paths already in place.
@@ -24,17 +38,7 @@ func (gd *gridDiagram) routeCells(ctx context.Context, g *d2graph.Graph, direct 
 		return router(gd.withBarRoutes(ctx, direct), g, direct)
 	}
 
-	// Only adjust automatic links. Port projections and cross-grid
-	// routes can reserve space outside this set of cells.
-	adjust := len(direct) <= 128 && len(gd.objects) <= 128 && len(direct) == len(g.Edges) && portLayout(ctx) == nil
-	if adjust {
-		for _, e := range direct {
-			if !automaticGridRoute(e) || e.Attributes.LabelPosition != nil || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil {
-				adjust = false
-				break
-			}
-		}
-	}
+	adjust := gd.canMoveTips(ctx, g, direct)
 
 	// A standalone router requires a complete route for each unselected
 	// edge in its graph. The ordinary links have no routes yet.

@@ -200,3 +200,81 @@ h -> h: retry`)
 		}
 	})
 }
+
+// A turn can leave the loop at their old junction, or move a second
+// arrival instead. The caption should stay on the same segment.
+func TestGridSharedTurns(t *testing.T) {
+	for _, tc := range []struct {
+		name, cell string
+		arrows     int
+		src        string
+	}{
+		{"move loop", "DB", 3, `layout: grid {columns: 2; gap: 16}
+Payouts; API
+Client; DB
+Client -> DB
+DB -> API
+Payouts -> DB
+DB -> DB: exponential backoff`},
+		{"move incoming call", "DB", 4, `layout: grid {columns: 2; gap: 0}
+Client; Users
+Pricing; DB
+Client -> DB
+Pricing -> DB
+Users -> DB
+DB -> DB: retry`},
+		{"keep caption", "services.API", 4, `services: {
+  layout: grid {columns: 2; gap: 40}
+  Catalog; Store
+  Tax; API
+  Store <-> API
+  Tax -> API
+  Catalog -> API: call
+  API -> API: retry
+}`},
+		{"without loop", "Cache", 3, `layout: grid {columns: 2; gap: 0}
+Payments; Cache
+Cart; Pricing
+Catalog; Billing
+Billing -> Cache: cache
+Pricing -> Cache
+Billing -> Catalog
+Cache <-> Billing: ack`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkGridRoutes(t, g)
+			checkTurnClearance(t, d, g)
+			checkGridArrowSpacing(t, d, tc.cell, tc.arrows)
+		})
+	}
+}
+
+// The loop's ports can be close on perpendicular faces. Both should
+// remain clear of the other calls that arrive on those faces.
+func TestGridLoopAtCorner(t *testing.T) {
+	d, g := compileSizedGrid(t, `layout: grid {columns: 3; gap: 0}
+Cache; Auth; Catalog
+API; DB; Payouts
+Auth -> Cache
+Cache <-> Cache: retry
+DB <-> Cache
+Payouts -> Cache
+Catalog -> Cache
+API -> Cache`)
+	checkGridRoutes(t, g)
+	checkTurnClearance(t, d, g)
+	loop := d.Connections[1].Route
+	for j, c := range d.Connections {
+		if j == 1 {
+			continue
+		}
+		at := c.Route[len(c.Route)-1]
+		for _, i := range [...]int{0, len(loop) - 1} {
+			p := loop[i]
+			if math.Hypot(at.X-p.X, at.Y-p.Y) < 13 {
+				t.Errorf("call from %s at %v crowds loop port %v", c.Src, at, p)
+			}
+		}
+	}
+}

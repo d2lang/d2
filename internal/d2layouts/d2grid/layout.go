@@ -69,6 +69,7 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 		// Only the first route tells us which face a turn actually uses.
 		// Allow one more routing pass if crowded arrows need a larger track.
 		flexible := len(links.links) == 0 && len(shared) == 0 && portLayout(ctx) == nil && gd.canSpaceArrows(p.direct)
+		moveTips := len(links.links) == 0 && len(shared) == 0 && gd.canMoveTips(ctx, g, p.direct)
 		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
 			return nil, err
 		}
@@ -78,6 +79,14 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 			}
 			if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
 				return nil, err
+			}
+		}
+		// Once the tracks are final, a turn may use a narrower slot at
+		// the end of a face without changing any of the measured gaps.
+		if moveTips {
+			plan := loopPlan{objects: gd.objects, edges: p.direct, final: true}
+			if plan.bounded() {
+				plan.separateTips(p.direct)
 			}
 		}
 		if err := checkExtent(gd.width, gd.height); err != nil {
