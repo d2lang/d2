@@ -260,7 +260,8 @@ func separatePairCaptions(a, b *d2graph.Edge) {
 	positions := [...]label.Position{label.InsideMiddleCenter, label.OutsideTopCenter, label.OutsideBottomCenter}
 	var boxes [2][3]geo.Box
 	for i, e := range []*d2graph.Edge{a, b} {
-		c := d2exporter.ToConnection(e, nil)
+		var c d2target.Connection
+		d2exporter.ExportConnectionForLayout(&c, e, nil)
 		for j, p := range positions {
 			c.LabelPosition = p.String()
 			boxes[i][j] = geo.Box{TopLeft: c.GetLabelTopLeft(), Width: float64(c.LabelWidth), Height: float64(c.LabelHeight)}
@@ -332,7 +333,7 @@ func routeBounds(e *d2graph.Edge) (left, top, right, bottom float64) {
 	decorated := e.Label.Value != "" || e.HasIcon() || e.SrcArrowhead != nil || e.DstArrowhead != nil
 	var c d2target.Connection
 	if decorated {
-		c = d2exporter.ToConnection(e, nil)
+		d2exporter.ExportConnectionForLayout(&c, e, nil)
 		if c.IconAnimation != nil {
 			radius = max(radius, float64(c.IconSize())/2)
 		}

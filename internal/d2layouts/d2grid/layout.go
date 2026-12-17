@@ -62,19 +62,19 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 		}
 	}
 	ctx = gd.withClearance(ctx, p.direct, links)
-	gd.links = nil
 	if err := checkExtent(gd.width, gd.height); err != nil {
 		return nil, err
 	}
 	if len(p.direct) != 0 {
-		// Only the first route tells us which face a turn actually uses.
-		// Allow one more routing pass if crowded arrows need a larger track.
+		// The first route reveals which face a turn uses and which
+		// openings a straight wire takes. Share one retry between
+		// crowded arrows and captions that need a wider gap.
 		flexible := len(links.links) == 0 && len(shared) == 0 && portLayout(ctx) == nil && gd.canSpaceArrows(p.direct)
 		p.moveTips = len(links.links) == 0 && len(shared) == 0 && gd.canMoveTips(ctx, g, p.direct)
 		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
 			return nil, err
 		}
-		if flexible && gd.spaceArrows(p.direct) {
+		if flexible && gd.spaceArrows(p.direct) || p.openCaptions(obj) {
 			for _, e := range p.direct {
 				e.Route, e.LabelPosition, e.LabelPercentage = nil, nil, nil
 			}
@@ -101,6 +101,7 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 			return nil, err
 		}
 	}
+	gd.links = nil
 	return p, nil
 }
 

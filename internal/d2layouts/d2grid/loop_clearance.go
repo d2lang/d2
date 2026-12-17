@@ -520,7 +520,8 @@ func anchorLoopCaption(e *d2graph.Edge, path geo.Route, end int) bool {
 	if e.LabelPosition == nil {
 		return false
 	}
-	c := d2exporter.ToConnection(e, nil)
+	var c d2target.Connection
+	d2exporter.ExportConnectionForLayout(&c, e, nil)
 	old := c.GetLabelTopLeft()
 	pos, at := label.FromString(c.LabelPosition).RouteFraction(c.LabelPercentage)
 	before, after := geo.Route(e.Route).Length(), path.Length()
@@ -720,6 +721,7 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 			right + half + 2, left - half - 2, left - 4, right + 4,
 			left - height - 4, right + height + 4, left - 2*height - 4, right + 2*height + 4,
 			lo + half, hi - half,
+			left - height, right + height,
 		}
 	}
 	for _, slot := range slots {

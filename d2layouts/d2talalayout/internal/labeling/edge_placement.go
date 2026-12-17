@@ -106,7 +106,7 @@ func placeMovableEdgeLabels(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obs
 			}
 		}
 		if detour != nil && best.conflicts >= threshold && edge.From.GridCell && edge.To.GridCell && remaining > 0 && guard.used < guard.limit/2 {
-			path, err := detour(edge, obstacles)
+			path, err := detour(edge, obstacles, threshold == gridWireConflict)
 			if err != nil {
 				return err
 			}

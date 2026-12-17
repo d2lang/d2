@@ -14,7 +14,7 @@ import (
 // bounded by the number of slots in the map.
 type blockedRun struct{ first, last int }
 
-func (t axisTracks) blocked(line, start, end int) bool {
+func (t *axisTracks) blocked(line, start, end int) bool {
 	if t.spans == nil {
 		return false
 	}
@@ -29,7 +29,7 @@ func (t axisTracks) blocked(line, start, end int) bool {
 // pair can use the gutter on either side. A bar can also meet the wire
 // midway along its face. Probe a fixed number of candidates even when
 // a single cell covers thousands of tracks.
-func (along axisTracks) skipLane(start, end int, a, b cellSlot) int {
+func (along *axisTracks) skipLane(start, end int, a, b cellSlot) int {
 	lo, hi := max(a.track, b.track), min(a.last, b.last)
 	mid := (lo + hi + 1) / 2
 	best, score := -1, math.MaxInt
@@ -53,25 +53,27 @@ func (along axisTracks) skipLane(start, end int, a, b cellSlot) int {
 	return best
 }
 
-func (t axisTracks) makeRoom(i, gap int, need float64) {
+// Share the bounds check and gutter update across the different turn cases.
+//
+//go:noinline
+func (t *axisTracks) makeRoom(i, gap int, need float64) {
 	if i > 0 && i < len(t.extra) {
 		t.extra[i] = max(t.extra[i], need-float64(gap))
 	}
 }
 
-func (t axisTracks) sameTrack(a, b *d2graph.Object) bool {
-	left, right := t.slots[a], t.slots[b]
+func sameTrack(left, right cellSlot) bool {
 	return left.track == left.last && left.track == right.track && left.last == right.last
 }
 
-func (t axisTracks) flanked(track int) bool {
+func (t *axisTracks) flanked(track int) bool {
 	return t.spans != nil && (len(t.spans[track]) >= 2 || len(t.spans[track+1]) >= 2)
 }
 
 // When an endpoint is wider than the skipped cell, a usable lane may
 // end halfway along the endpoint's face. Give the router room for the
 // last turn. If every local lane is blocked, it needs turns at both ends.
-func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, along, across axisTracks, horizontal bool) {
+func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, along, across *axisTracks, horizontal bool) {
 	gap, crossGap := gd.horizontalGap, gd.verticalGap
 	extent, thickness := e.LabelDimensions.Width, e.LabelDimensions.Height
 	if !horizontal {
@@ -79,8 +81,9 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 		extent, thickness = thickness, extent
 	}
 	left, right := across.slots[a], across.slots[b]
-	start, end := along.slots[a].last+1, along.slots[b].track
-	if across.sameTrack(a, b) && !along.blocked(left.track, start, end) && !along.blocked(left.track+1, start, end) {
+	l, r := along.slots[a], along.slots[b]
+	start, end := l.last+1, r.track
+	if sameTrack(left, right) && !along.blocked(left.track, start, end) && !along.blocked(left.track+1, start, end) {
 		if group := gd.links[linkPair(a, b)]; group.count >= 2 && group.count <= 4 {
 			group.spaceBypass(a, b, along, across, horizontal, crossGap)
 			return
@@ -91,7 +94,6 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 		(left.track != left.last || right.track != right.last || lane > 0 && lane < len(across.extra) && along.spans != nil && len(along.spans[lane]) > 1) {
 		// A turn can land halfway along a spanning service. Allow a
 		// caption between the facing side and the other cell's center.
-		l, r := along.slots[a], along.slots[b]
 		i, cols := start, gd.mapped.x
 		lo, hi := cols[l.last].end, cols[r.track].start
 		if left.track == left.last {
@@ -117,7 +119,7 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 		// A bar can seal one side of a stack. When every link must
 		// turn on the same side, each lane needs half a caption plus
 		// room to turn. Allow an extra pitch for the two outer margins.
-		if !horizontal && across.sameTrack(a, b) {
+		if !horizontal && sameTrack(left, right) {
 			group := gd.links[linkPair(a, b)]
 			if group.count >= 2 && group.count <= 4 && group.labels > 0 {
 				pitch := group.labelWidth/2 + 12
@@ -139,7 +141,7 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 	}
 }
 
-func (t axisTracks) facingGap(a, b *d2graph.Object) int {
+func (t *axisTracks) facingGap(a, b *d2graph.Object) int {
 	s := t.slots[a]
 	if s.track > t.slots[b].last {
 		return s.track
@@ -147,7 +149,7 @@ func (t axisTracks) facingGap(a, b *d2graph.Object) int {
 	return s.last + 1
 }
 
-func (t axisTracks) openBetween(line int, a, b *d2graph.Object) bool {
+func (t *axisTracks) openBetween(line int, a, b *d2graph.Object) bool {
 	l, r := t.slots[a], t.slots[b]
 	return !t.blocked(line, min(l.last, r.last)+1, max(l.track, r.track))
 }
@@ -156,7 +158,7 @@ func (t axisTracks) openBetween(line int, a, b *d2graph.Object) bool {
 // spans it. For a longer diagonal, reserve an exit on one axis and
 // an entrance on the other. Keep the opposite sides joined if the
 // resulting path is clear.
-func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y axisTracks, col, row int) bool {
+func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y *axisTracks, col, row int) bool {
 	if e.Src != a && e.Dst != b {
 		return false // both endpoints have separate panel exits
 	}

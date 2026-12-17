@@ -8,6 +8,37 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+func TestGridSlideAcrossDiagonal(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		a, b *geo.Point
+		want bool
+	}{
+		{"same crossing", geo.NewPoint(30, -40), geo.NewPoint(130, 60), true},
+		{"shared port", geo.NewPoint(0, 0), geo.NewPoint(80, 80), false},
+		{"new crossing", geo.NewPoint(20, 8), geo.NewPoint(120, 80), false},
+		{"near new port", geo.NewPoint(80, -30), geo.NewPoint(-20, 50), false},
+		{"near bend", geo.NewPoint(48, -40), geo.NewPoint(96, 29), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &d2graph.Edge{Route: geo.Route{geo.NewPoint(0, 0), geo.NewPoint(160, 0)}}
+			other := &d2graph.Edge{Route: geo.Route{tc.a, tc.b}}
+			a, b := geo.NewPoint(0, 24), geo.NewPoint(160, 24)
+			got := sweepEmpty(e, []*d2graph.Edge{e, other}, loopStrip(e.Route[0], b, 1), *a, *b, false)
+			if got != tc.want {
+				t.Errorf("can move lane = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	t.Run("bend in other connection", func(t *testing.T) {
+		e := &d2graph.Edge{Route: geo.Route{geo.NewPoint(0, 0), geo.NewPoint(160, 0)}}
+		bent := &d2graph.Edge{Route: geo.Route{geo.NewPoint(0, -40), geo.NewPoint(30, -40), geo.NewPoint(130, 60)}}
+		a, b := geo.NewPoint(0, 24), geo.NewPoint(160, 24)
+		if sweepEmpty(e, []*d2graph.Edge{e, bent}, loopStrip(e.Route[0], b, 1), *a, *b, false) {
+			t.Error("kept a crossing with the last leg of a turned connection")
+		}
+	})
+}
 func TestGridLoopReservations(t *testing.T) {
 	for _, mode := range []string{"available", "projected ports", "fixed path", "marker", "table", "curve", "waypoints", "missing route", "fixed label", "blocked"} {
 		t.Run(mode, func(t *testing.T) {

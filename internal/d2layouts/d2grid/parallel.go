@@ -160,7 +160,7 @@ func (gd *gridDiagram) measureLinks(g *d2graph.Graph) {
 // Vertical captions can spill into the space between neighboring
 // columns. Find the nearest bars that actually span this row boundary,
 // opening only the two gaps beside those bars.
-func (gd *gridDiagram) fitBetweenBars(x, y axisTracks, a, b *d2graph.Object, count int, width float64) {
+func (gd *gridDiagram) fitBetweenBars(x, y *axisTracks, a, b *d2graph.Object, count int, width float64) {
 	if x.spans == nil {
 		return
 	}
@@ -200,7 +200,7 @@ func (gd *gridDiagram) fitBetweenBars(x, y axisTracks, a, b *d2graph.Object, cou
 
 // The main run between two turns needs room for a caption. Split any
 // deficit between the two facing gaps, including when both are the same.
-func (t axisTracks) widenRun(a, b *d2graph.Object, deficit float64) {
+func (t *axisTracks) widenRun(a, b *d2graph.Object, deficit float64) {
 	if deficit <= 0 {
 		return
 	}
@@ -214,7 +214,7 @@ func (t axisTracks) widenRun(a, b *d2graph.Object, deficit float64) {
 
 // Separate two to four diagonal links in one unobstructed gutter. Prefer
 // horizontal runs so long captions don't set the width of every lane.
-func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y axisTracks, col, row int) bool {
+func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y *axisTracks, col, row int) bool {
 	key := linkPair(a, b)
 	group := gd.links[key]
 	if group.count < 2 || group.count > 4 || linkPair(e.Src, e.Dst) != key {
@@ -246,7 +246,7 @@ func (gd *gridDiagram) spaceParallelDiagonal(a, b *d2graph.Object, e *d2graph.Ed
 
 // Go around the skipped cells on both sides. The outermost row or
 // column can use the open perimeter for the larger half of an odd group.
-func (group parallelLinks) spaceBypass(a, b *d2graph.Object, along, across axisTracks, horizontal bool, gap int) {
+func (group parallelLinks) spaceBypass(a, b *d2graph.Object, along, across *axisTracks, horizontal bool, gap int) {
 	first := across.slots[a].track
 	low, high := first, first+1
 	if high == len(across.extra) {
@@ -393,17 +393,23 @@ func (gd *gridDiagram) spaceArrows(edges []*d2graph.Edge) bool {
 			}
 		}
 	}
+	return gd.adjustTracks(x, y, true)
+}
+
+// Add up shifts once for each axis. Growing a track moves its
+// far edge too. Opening a gap leaves both adjacent sizes intact.
+func (gd *gridDiagram) adjustTracks(x, y []float64, grow bool) bool {
 	for _, d := range [][]float64{x, y} {
 		for i := 1; i < len(d); i++ {
 			d[i] += d[i-1]
 		}
 	}
-	dx, dy := x[cols], y[rows]
+	dx, dy := x[len(x)-1], y[len(y)-1]
 	if dx == 0 && dy == 0 || gd.width+dx > maxGridExtent || gd.height+dy > maxGridExtent {
 		return false
 	}
 	if gd.mapped != nil {
-		gd.shiftMap(x, y, true)
+		gd.shiftMap(x, y, grow)
 		return true
 	}
 	for i, o := range gd.objects {
