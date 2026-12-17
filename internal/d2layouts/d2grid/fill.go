@@ -53,12 +53,23 @@ func (p *Placement) Fill(ctx context.Context, g *d2graph.Graph, container *d2gra
 		ports.placement = p
 		return nil
 	}
-	return p.fillFrame(ctx, g, container, 0, 0)
+	return p.fillFrame(ctx, g, g.Root, container)
 }
 
-func (p *Placement) fillFrame(ctx context.Context, g *d2graph.Graph, container *d2graph.Object, dx, dy float64) error {
+// The parent's placeholder may sit anywhere on the board and still
+// have a centered label. Check local captions against the nested root,
+// which has the actual title position. Only its final size comes from
+// the parent. PositionNested will later translate the entire panel.
+func (p *Placement) fillFrame(ctx context.Context, g *d2graph.Graph, root, owner *d2graph.Object) error {
+	var dx, dy float64
+	if root.Width != owner.Width || root.Height != owner.Height {
+		before := root.LayoutInnerBox()
+		root.Width, root.Height = owner.Width, owner.Height
+		after := root.LayoutInnerBox()
+		dx, dy = after.TopLeft.X-before.TopLeft.X, after.TopLeft.Y-before.TopLeft.Y
+	}
 	var changed changedRoutes
-	p.fill(container, dx, dy, &changed)
+	p.fill(root, dx, dy, &changed)
 	if len(changed.edges) == 0 {
 		return nil
 	}

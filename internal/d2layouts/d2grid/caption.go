@@ -13,6 +13,12 @@ import (
 func captionBox(c *d2target.Connection) geo.Box {
 	if p := c.GetLabelTopLeft(); p != nil {
 		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+		// The SVG stroke mask extends two pixels past the text on each side.
+		// Plain captions already reserve a wider painted background.
+		if c.Language != "" {
+			x -= 2
+			w += 4
+		}
 		return geo.Box{TopLeft: geo.NewPoint(x, y), Width: w, Height: h}
 	}
 	return geo.Box{}
@@ -72,30 +78,95 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 		}
 	}
 
+	inner := container.LayoutInnerBox()
+	// First try to uncover a wire without disturbing the rest of the panel.
+	// Keep an explicit position or an attached icon with its owner.
+	for i := range labels {
+		m := &labels[i]
+		if !m.movable() {
+			continue
+		}
+		if !captionBlocked(m.edge, m.original, occupied, labels) && !m.coversWire(m.original, p.direct) {
+			continue
+		}
+		b := m.place(inner, occupied, labels, p.direct)
+		if b.TopLeft == nil {
+			if len(labels) == 1 {
+				continue
+			}
+			b = m.place(inner, occupied, nil, p.direct)
+			if b.TopLeft == nil || !m.makeRoom(b, inner, occupied, labels, p.direct) {
+				m.side = ""
+				continue
+			}
+		}
+		m.apply(b)
+	}
+
+	// Two or more blocked captions can require a coordinated move.
+	// Commit only if the entire group fits.
 	var moves []captionMove
 	for _, l := range labels {
-		if l.edge.Attributes.LabelPosition == nil && !l.edge.HasIcon() && captionBlocked(l.edge, l.original, occupied, labels) {
+		if l.movable() && captionBlocked(l.edge, l.original, occupied, labels) {
 			moves = append(moves, l)
 		} else {
 			occupied = append(occupied, l.original)
 		}
 	}
-	if len(moves) == 0 {
-		return
-	}
-	inner := container.LayoutInnerBox()
 	for i := range moves {
-		box := moves[i].place(inner, occupied, moves[i+1:], p.direct)
+		m := &moves[i]
+		remaining := moves[i+1:]
+		box := m.place(inner, occupied, remaining, p.direct)
+		if box.TopLeft == nil && len(remaining) > 0 {
+			box = m.place(inner, occupied, nil, p.direct)
+		}
 		if box.TopLeft == nil {
 			return
 		}
 		occupied = append(occupied, box)
 	}
-	// Two captions may have to move together. Commit only a complete set.
 	for i := range moves {
 		m := &moves[i]
 		m.edge.LabelPosition, m.edge.LabelPercentage = &m.side, &m.at
 	}
+}
+
+// Each caption can move at most once. A failed candidate leaves no reservation.
+func (m *captionMove) movable() bool {
+	return m.side == "" && m.edge.Attributes.LabelPosition == nil && !m.edge.HasIcon()
+}
+
+func (m *captionMove) apply(b geo.Box) {
+	m.original = b
+	m.edge.LabelPosition, m.edge.LabelPercentage = &m.side, &m.at
+}
+
+// If only one caption is in the way, see if it can use the other side
+// of its own wire. Reserve the proposed spot during that one search.
+func (m *captionMove) makeRoom(b geo.Box, inner *geo.Box, occupied []geo.Box, labels []captionMove, edges []*d2graph.Edge) bool {
+	var neighbor *captionMove
+	for i := range labels {
+		n := &labels[i]
+		if n == m || !n.original.Overlaps(b) {
+			continue
+		}
+		if neighbor != nil || !n.movable() {
+			return false
+		}
+		neighbor = n
+	}
+	if neighbor == nil {
+		return false
+	}
+	old := m.original
+	m.original = b
+	next := neighbor.place(inner, occupied, labels, edges)
+	m.original = old
+	if next.TopLeft == nil {
+		return false
+	}
+	neighbor.apply(next)
+	return true
 }
 
 func captionBlocked(e *d2graph.Edge, b geo.Box, occupied []geo.Box, remaining []captionMove) bool {
@@ -121,33 +192,27 @@ func (m *captionMove) place(inner *geo.Box, occupied []geo.Box, remaining []capt
 		return geo.Box{}
 	}
 
-	// Prefer a small shift along the wire. First leave the other captions
-	// where they are, then allow the ones still to be placed to move away.
-	for {
-		for _, s := range [...]label.Position{side, label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
-			c.LabelPosition = s.String()
-			for _, delta := range [...]float64{0, 2, -2, 5, -5, 10, -10, 16, -16, 24, -24, 40, -40, 64, -64} {
-				v := float64(float32(at + delta/length))
-				if v < 0 || v > 1 {
-					continue
-				}
-				c.LabelPercentage = v
-				b := captionBox(&c)
-				if b.TopLeft == nil || !inner.Contains(b.TopLeft) || !inner.Contains(&geo.Point{X: b.TopLeft.X + b.Width, Y: b.TopLeft.Y + b.Height}) || captionBlocked(m.edge, b, occupied, remaining) {
-					continue
-				}
-				if m.coversWire(b, edges) {
-					continue
-				}
-				m.side, m.at = c.LabelPosition, v
-				return b
+	// Prefer a small shift along the wire.
+	for _, s := range [...]label.Position{side, label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
+		c.LabelPosition = s.String()
+		for _, delta := range [...]float64{0, 2, -2, 5, -5, 10, -10, 16, -16, 24, -24, 40, -40, 64, -64} {
+			v := float64(float32(at + delta/length))
+			if v < 0 || v > 1 {
+				continue
 			}
+			c.LabelPercentage = v
+			b := captionBox(&c)
+			if b.TopLeft == nil || !inner.Contains(b.TopLeft) || !inner.Contains(&geo.Point{X: b.TopLeft.X + b.Width, Y: b.TopLeft.Y + b.Height}) || captionBlocked(m.edge, b, occupied, remaining) {
+				continue
+			}
+			if m.coversWire(b, edges) {
+				continue
+			}
+			m.side, m.at = c.LabelPosition, v
+			return b
 		}
-		if len(remaining) == 0 {
-			return geo.Box{}
-		}
-		remaining = nil
 	}
+	return geo.Box{}
 }
 
 func (m *captionMove) coversWire(b geo.Box, edges []*d2graph.Edge) bool {
@@ -156,7 +221,12 @@ func (m *captionMove) coversWire(b geo.Box, edges []*d2graph.Edge) bool {
 			continue
 		}
 		for j, q := range e.Route[1:] {
-			if hitsLoopStrip(b, geo.Segment{Start: e.Route[j], End: q}) {
+			p := e.Route[j]
+			if max(p.X, q.X) < b.TopLeft.X || min(p.X, q.X) > b.TopLeft.X+b.Width ||
+				max(p.Y, q.Y) < b.TopLeft.Y || min(p.Y, q.Y) > b.TopLeft.Y+b.Height {
+				continue
+			}
+			if hitsLoopStrip(b, geo.Segment{Start: p, End: q}) {
 				return true
 			}
 		}

@@ -27,11 +27,7 @@ func (p *PortLayout) Fill(ctx context.Context, g *d2graph.Graph, owner *d2graph.
 	if p == nil || p.placement == nil {
 		return nil
 	}
-	root := p.Frame
-	before := root.LayoutInnerBox()
-	root.Width, root.Height = owner.Width, owner.Height
-	after := root.LayoutInnerBox()
-	return p.placement.fillFrame(ctx, g, root, after.TopLeft.X-before.TopLeft.X, after.TopLeft.Y-before.TopLeft.Y)
+	return p.placement.fillFrame(ctx, g, p.Frame, owner)
 }
 
 type portKey struct{}
