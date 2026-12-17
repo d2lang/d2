@@ -15,6 +15,9 @@ import (
 type captionGap struct{ at, size float64 }
 type captionGaps []captionGap
 
+// Share this loop across the projections of cell edges, bends and label anchors.
+//
+//go:noinline
 func (g captionGaps) project(v float64, after bool) float64 {
 	x := v
 	for _, gap := range g {

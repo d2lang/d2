@@ -124,7 +124,7 @@ func sideName(pos label.Position) bool {
 
 // Side labels in different rows can share a gutter. Leave space for
 // both when two labels face each other across the same gap.
-func (gd *gridDiagram) spaceNames(x axisTracks) {
+func (gd *gridDiagram) spaceNames(x *axisTracks) {
 	var sides [][2]float64
 	for o, pos := range gd.names {
 		if !sideName(pos) {

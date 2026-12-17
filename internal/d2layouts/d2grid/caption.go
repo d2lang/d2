@@ -2,6 +2,7 @@ package d2grid
 
 import (
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
@@ -10,6 +11,79 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+// A fitted cell can leave an opening in an otherwise occupied track.
+// The router may take it, or bypass the whole row. Widen only those
+// gaps where a straight caption covers a cell, marker or other caption.
+func (p *Placement) openCaptions(root *d2graph.Object) bool {
+	gd := p.gd
+	// moveTips also excludes ports, shared tracks, fixed connections
+	// and grids with more than 128 cells.
+	if !p.moveTips || gd.mapped == nil || len(p.direct) > 64 {
+		return false
+	}
+	if root.WidthAttr != nil {
+		// A wider gap can use up the room needed to separate three
+		// or more parallel calls when filling a fixed width.
+		for _, group := range gd.links {
+			if group.count > 2 && group.labels > 1 {
+				return false
+			}
+		}
+	}
+	plan := loopPlan{edges: p.direct}
+	if !plan.bounded() {
+		return false
+	}
+	var x, y []float64
+	var occupied []geo.Box
+	for _, m := range plan.labels() {
+		e := m.edge
+		if len(e.Route) != 2 || e.Src == e.Dst {
+			continue
+		}
+		a, b := e.Src, e.Dst
+		i, j := slices.Index(gd.objects, a), slices.Index(gd.objects, b)
+		if i < 0 || j < 0 {
+			continue
+		}
+		s, t := gd.area(i), gd.area(j)
+		horizontal := s.Row < t.Row+t.Rows && t.Row < s.Row+s.Rows
+		if horizontal && s.Column > t.Column || !horizontal && s.Row > t.Row {
+			a, b, s, t = b, a, t, s
+		}
+		gap := b.TopLeft.X - a.TopLeft.X - a.Width
+		extent := e.LabelDimensions.Width
+		if !horizontal {
+			if s.Column >= t.Column+t.Columns || t.Column >= s.Column+s.Columns {
+				continue
+			}
+			gap = b.TopLeft.Y - a.TopLeft.Y - a.Height
+			extent = e.LabelDimensions.Height
+		}
+		extra := minimumLinkGap(e, extent, true) - gap
+		if extra <= 0 {
+			continue
+		}
+		if occupied == nil {
+			occupied = captionObstacles(gd.objects, p.direct, nil, 0)
+		}
+		if !captionBlocked(e, m.original, occupied, plan.captions) {
+			continue
+		}
+		if x == nil {
+			x, y = make([]float64, gd.columns), make([]float64, gd.rows)
+		}
+		if horizontal {
+			x[t.Column] = max(x[t.Column], extra)
+		} else {
+			y[t.Row] = max(y[t.Row], extra)
+		}
+	}
+	if x == nil {
+		return false
+	}
+	return gd.adjustTracks(x, y, false)
+}
 func captionBox(c *d2target.Connection) geo.Box {
 	if p := c.GetLabelTopLeft(); p != nil {
 		x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
@@ -352,6 +426,21 @@ func crossesStrip(s geo.Segment, a, b *geo.Point, lo, hi float64, vertical bool)
 	return x == u && min(a.X, b.X) < x && x < max(a.X, b.X) && min(y, v) < lo && max(y, v) > hi
 }
 
+// Leave a full port pitch at both ends of both segments. A shared
+// endpoint is not a crossing that can be preserved by moving a line.
+func crossesLane(s geo.Segment, a, b *geo.Point) bool {
+	hit := geo.IntersectionPoint(a, b, s.Start, s.End)
+	if hit == nil {
+		return false
+	}
+	for _, p := range [...]*geo.Point{a, b, s.Start, s.End} {
+		if math.Hypot(p.X-hit.X, p.Y-hit.Y) <= 16 {
+			return false
+		}
+	}
+	return true
+}
+
 func sweepEmpty(e *d2graph.Edge, edges []*d2graph.Edge, box geo.Box, a, b geo.Point, vertical bool) bool {
 	lo, hi := loopSpan(&box, !vertical)
 	for _, o := range edges {
@@ -369,9 +458,17 @@ func sweepEmpty(e *d2graph.Edge, edges []*d2graph.Edge, box geo.Box, a, b geo.Po
 					continue
 				}
 			}
-			if !crossesStrip(s, &a, &b, lo, hi, vertical) && hitsLoopStrip(box, s) {
-				return false
+			if crossesStrip(s, &a, &b, lo, hi, vertical) || !hitsLoopStrip(box, s) {
+				continue
 			}
+			// Preserve a crossing between two straight connections only.
+			// The last segment of a turn can move again when its panel
+			// stretches. Prefer a clear lane there.
+			if len(e.Route) == 2 && len(o.Route) == 2 && s.Start.X != q.X && s.Start.Y != q.Y &&
+				crossesLane(s, e.Route[0], e.Route[1]) && crossesLane(s, &a, &b) {
+				continue
+			}
+			return false
 		}
 	}
 	return true

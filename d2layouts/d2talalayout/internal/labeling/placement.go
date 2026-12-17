@@ -549,7 +549,8 @@ func PlaceNewEdges(ctx context.Context, graph *layoutgraph.Graph, edges []*layou
 
 // GridLabelDetour proposes a replacement if all positions for a movable
 // caption obscure content. The callback leaves the original route untouched.
-type GridLabelDetour func(*layoutgraph.Edge, layoutgraph.Nodes) ([]*geo.Point, error)
+// wireOnly indicates a wire behind the text with no marker or cell hidden.
+type GridLabelDetour func(e *layoutgraph.Edge, obstacles layoutgraph.Nodes, wireOnly bool) ([]*geo.Point, error)
 
 // PlaceNewEdgesWithDetour can try one alternate route per obstructed
 // grid caption. A failed request restores both placement and routes.

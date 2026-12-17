@@ -82,11 +82,11 @@ func (p *PortLayout) spaceStaggered(gd *gridDiagram) {
 
 // Collect protrusions at each track boundary. Spanning cells have ports
 // only on their outer faces. A different column can keep its authored gap.
-func (p *PortLayout) spaceTabs(gd *gridDiagram, x, y axisTracks) {
+func (p *PortLayout) spaceTabs(gd *gridDiagram, x, y *axisTracks) {
 	if p == nil || len(p.tabs) == 0 {
 		return
 	}
-	reserve := func(axis axisTracks, gap int, horizontal bool) {
+	reserve := func(axis *axisTracks, gap int, horizontal bool) {
 		type faces struct{ before, after float64 }
 		var boundary []faces
 		for _, o := range gd.objects {
