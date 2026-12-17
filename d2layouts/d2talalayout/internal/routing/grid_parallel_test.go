@@ -192,6 +192,58 @@ func TestGridBranchReservations(t *testing.T) {
 	}
 }
 
+func TestGridSharedEnd(t *testing.T) {
+	// The first 60 pixels of the turn lie on a straight route. A swap
+	// may move the bend toward their common endpoint, never away from it.
+	for _, mode := range []string{"same", "shorter", "reversed", "longer", "moved", "other port", "fixed", "crossing", "budget", "single"} {
+		t.Run(mode, func(t *testing.T) {
+			g := layoutgraph.NewGraph()
+			cell := func() *layoutgraph.Node {
+				n := layoutgraph.NewNode(layoutgraph.EntityID(len(g.Nodes)+1), 40, 40)
+				n.GridCell = true
+				g.AddNewNodeToContainer(nil, n)
+				return n
+			}
+			a, b, c, d := cell(), cell(), cell(), cell()
+			turn, line, partner := g.Connect(a, b), g.Connect(c, a), g.Connect(b, d)
+			turn.Points = shortcutTestPoints(0, 0, 60, 0, 60, 80, 120, 80)
+			line.Points = shortcutTestPoints(100, 0, 0, 0)
+			path := shortcutTestPoints(0, 0, 40, 0, 40, 80, 120, 80)
+			guard, err := newRouteWorkGuard(t.Context(), "branches", maxRouteStageWorkUnits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := panelPlan{guard: guard, remaining: 1000}
+			switch mode {
+			case "same":
+				path = shortcutTestPoints(0, 0, 60, 0, 60, 65, 120, 65)
+			case "reversed":
+				turn.From, turn.To = b, a
+				turn.Points = shortcutTestPoints(120, 80, 60, 80, 60, 0, 0, 0)
+				path = shortcutTestPoints(120, 80, 40, 80, 40, 0, 0, 0)
+			case "longer":
+				path[1].X, path[2].X = 70, 70
+			case "moved":
+				path[0].X = 10
+			case "other port":
+				line.Points[1].X = 10
+			case "fixed":
+				line.KeepExplicit = true
+			case "crossing":
+				g.Connect(c, d).Points = shortcutTestPoints(30, 20, 50, 20)
+			case "budget":
+				p.remaining = 8
+			case "single":
+				partner = nil
+			}
+			want := mode == "same" || mode == "shorter" || mode == "reversed"
+			if got := p.clearBranch(g, turn, partner, path); got != want {
+				t.Errorf("accepted shared approach = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // Four arrows on a 44 px face leave 28 px between the two outer
 // ports. With fused arithmetic the first lane can fall just below 8,
 // which truncates to 7.999 and can change the panel's rounded bounds.

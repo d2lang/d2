@@ -512,6 +512,45 @@ Writer <-> Reader: reserve capacity`)
 	}
 }
 
+func TestGridTurnsAtSharedEnd(t *testing.T) {
+	d, _ := compileSizedGrid(t, `Plane: {
+  height: 367
+  layout: grid {
+    gap: 16
+    padding: 28
+    map: |
+      Z              Z      SMS
+      Notifications  U      UI
+      Notifications  Cache  UI
+      Viewer         Cache  Jobs
+    |
+  }
+  Notifications.shape: diamond
+  Notifications.width: fit
+  U.shape: circle
+  UI.shape: diamond
+  Viewer.shape: oval
+  Notifications <- UI: look up permissions
+  Jobs <-> Notifications
+  Jobs <-> U
+  Z -> Notifications: data feed
+  UI <-> Notifications: record payment received
+}`)
+	checkGridArrowSpacing(t, d, "Plane.Jobs", 2)
+	checkGridCaptionWires(t, d)
+	a, b := d.Connections[1].Route, d.Connections[2].Route
+	if len(a) != 4 || len(b) != 4 {
+		t.Fatalf("expected two turns per call out of Jobs, got %v and %v", a, b)
+	}
+	for i := 1; i < len(a); i++ {
+		for j := 1; j < len(b); j++ {
+			if geo.NewSegment(a[i-1], a[i]).Intersects(geo.Segment{Start: b[j-1], End: b[j]}) {
+				t.Errorf("calls out of Jobs cross at segments %v and %v", i, j)
+			}
+		}
+	}
+}
+
 func TestGridCaptionKeepsArrivalsSeparate(t *testing.T) {
 	t.Run("return beside a bypass", func(t *testing.T) {
 		d, _ := compileSizedGrid(t, `Zone: {

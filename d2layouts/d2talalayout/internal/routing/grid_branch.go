@@ -151,11 +151,30 @@ func (p *panelPlan) clearBranch(g *layoutgraph.Graph, e, partner *layoutgraph.Ed
 		if o == e || o == partner || o.IsInvisible {
 			continue
 		}
-		if after := p.gridContacts(path, o.Points); after == math.MaxInt || after > 0 && after > p.gridContacts(e.Points, o.Points) {
+		old, next := e.Points, path
+		// Until the tips are separated, a straight link can cover
+		// the other end of a branch. If the swap keeps or shortens
+		// that shared run, compare the rest, including both bends.
+		if partner != nil && len(o.Points) == 2 && len(next) >= 4 && len(old) == len(next) {
+			last := len(next) - 1
+			switch {
+			case keepsGridEnd(e.From, old[0], old[1], next[0], next[1], o):
+				old, next = old[1:], next[1:]
+			case keepsGridEnd(e.To, old[last], old[last-1], next[last], next[last-1], o):
+				old, next = old[:last], next[:last]
+			}
+		}
+		if after := p.gridContacts(next, o.Points); after == math.MaxInt || after > 0 && after > p.gridContacts(old, o.Points) {
 			return false
 		}
 	}
 	return true
+}
+
+func keepsGridEnd(n *layoutgraph.Node, tip, bend, port, turn *geo.Point, line *layoutgraph.Edge) bool {
+	a, b := line.Points[0], line.Points[1]
+	return *tip == *port && (n == line.From && *tip == *a || n == line.To && *tip == *b) &&
+		shortcutPointOnSegment(bend, a, b) && shortcutPointOnSegment(turn, tip, bend) && gridLaneEdge(line)
 }
 
 // Keep unrelated paths clear. Never turn a crossing into a shared run.
