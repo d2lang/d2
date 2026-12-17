@@ -1,11 +1,9 @@
-// bezier.go is a manual translation of the code from (including some amendments in the comments section)
+// The curve/line intersection follows the approach described at
 // https://www.particleincell.com/2013/cubic-line-intersection/
 
 package geo
 
-import (
-	"math"
-)
+import "math"
 
 // How precise should comparisons be, avoid being too precise due to floating point issues
 const PRECISION = 0.0001
@@ -133,108 +131,137 @@ func (bc BezierCurve) At(point float64) *Point {
 func ComputeIntersections(px, py, lx, ly []float64) []*Point {
 	a := ly[1] - ly[0]
 	b := lx[0] - lx[1]
-	c := lx[0]*(ly[0]-ly[1]) + ly[0]*(lx[1]-lx[0])
-	bx := bezierCoeffs(px[0], px[1], px[2], px[3])
-	by := bezierCoeffs(py[0], py[1], py[2], py[3])
-	roots := cubicRoots(
-		a*bx[0]+b*by[0],
-		a*bx[1]+b*by[1],
-		a*bx[2]+b*by[2],
-		a*bx[3]+b*by[3]+c,
-	)
+	if a == 0 && b == 0 {
+		return []*Point{}
+	}
+	// The signed distances of the control points from the line, up
+	// to a common factor, form a scalar cubic. Take the differences
+	// first so translating a panel doesn't affect its coefficients.
+	// A cubic stays in the convex hull of its control points. Most
+	// pieces of an outline lie entirely on one side of this line.
+	var v [4]float64
+	for i := range v {
+		x, y := float64(a*(px[i]-lx[0])), float64(b*(py[i]-ly[0]))
+		v[i] = x + y
+		// Keep an exact vertex when the two products round apart.
+		if math.Abs(v[i]) <= 1e-15*(math.Abs(x)+math.Abs(y)) {
+			v[i] = 0
+		}
+	}
+	if min(v[0], v[1], v[2], v[3]) > 0 || max(v[0], v[1], v[2], v[3]) < 0 {
+		return []*Point{}
+	}
+	roots := cubicRoots(v)
 	out := make([]*Point, 0)
 	for _, t := range roots {
-		if !unitParameter(t) {
+		if t < 0 {
 			continue
 		}
-		x := bx[0]*t*t*t + bx[1]*t*t + bx[2]*t + bx[3]
-		y := by[0]*t*t*t + by[1]*t*t + by[2]*t + by[3]
-		var s float64
-		if lx[1] != lx[0] {
-			s = (x - lx[0]) / (lx[1] - lx[0])
-		} else {
-			s = (y - ly[0]) / (ly[1] - ly[0])
+		x := cubicValue([4]float64(px), t)
+		y := cubicValue([4]float64(py), t)
+		// Clip on the dominant axis. A relative tolerance on the segment
+		// parameter would accept a miss of a whole pixel on a long link.
+		pos, lo, hi := x, lx[0], lx[1]
+		if math.Abs(a) > math.Abs(b) {
+			pos, lo, hi = y, ly[0], ly[1]
 		}
-		if unitParameter(s) {
+		if pos >= min(lo, hi)-1e-7 && pos <= max(lo, hi)+1e-7 {
 			out = append(out, NewPoint(x, y))
 		}
 	}
 	return out
 }
 
-func unitParameter(v float64) bool {
-	return PrecisionCompare(v, 0, PRECISION) >= 0 && PrecisionCompare(v, 1, PRECISION) <= 0
+// A scalar cubic is monotone between its turning points. Bracket each
+// intersection on [0,1] instead of normalizing by the leading coefficient.
+// That coefficient can be tiny relative to the others for the shallow
+// curves on a wide document or the rounded end of a narrow queue.
+func cubicRoots(v [4]float64) [3]float64 {
+	roots := [3]float64{-1, -1, -1}
+	// The derivative divided by three is a*t² + 2*b*t + p.
+	p, q, r := v[1]-v[0], v[2]-v[1], v[3]-v[2]
+	a, b := p-2*q+r, q-p
+	var cuts [4]float64
+	n := 1
+	if a == 0 {
+		if b != 0 {
+			if t := -p / (2 * b); t >= 0 && t <= 1 {
+				cuts[n] = t
+				n++
+			}
+		}
+	} else if disc := float64(q*q) - float64(p*r); disc >= 0 {
+		// Use the larger numerator, then the product of the roots to
+		// avoid cancellation. At a double root the two cuts coincide.
+		x, y := -b/a, -b/a
+		if disc > 0 {
+			z := -b - math.Copysign(math.Sqrt(disc), b)
+			x, y = z/a, p/z
+			if x > y {
+				x, y = y, x
+			}
+		}
+		for _, t := range [...]float64{x, y} {
+			if t >= 0 && t <= 1 {
+				cuts[n] = t
+				n++
+			}
+		}
+	}
+	cuts[n] = 1
+	// Adjacent intervals both contribute a hit at a tangent. If the
+	// whole curve lies on the line, keep its two boundary points.
+	eps := 1e-15 * (math.Abs(v[0]) + math.Abs(v[1]) + math.Abs(v[2]) + math.Abs(v[3]))
+	if eps == 0 {
+		return [3]float64{0, 1, -1}
+	}
+	f := v[0]
+	for j := 1; j <= n; j++ {
+		lo, hi := cuts[j-1], cuts[j]
+		g := cubicValue(v, hi)
+		switch {
+		case math.Abs(f) <= eps:
+			roots[j-1] = lo
+		case math.Abs(g) <= eps:
+			roots[j-1] = hi
+		case (f < 0) != (g < 0):
+			roots[j-1] = bracketedRoot(v, lo, hi, f, g, a, b, p)
+		}
+		f = g
+	}
+	return roots
 }
 
-// Solve a*t³ + b*t² + c*t + d = 0, keeping repeated roots and
-// ordering them as on the curve. Mark unused slots with -1, which
-// the caller discards along with the other out-of-range roots.
-func cubicRoots(a, b, c, d float64) [3]float64 {
-	t := [3]float64{-1, -1, -1}
-	if PrecisionCompare(a, 0, PRECISION) == 0 {
-		if PrecisionCompare(b, 0, PRECISION) == 0 {
-			if c != 0 {
-				t[0] = -d / c
+// Newton steps accelerate the usual case. Maintain the bracket
+// and bisect when the tangent is too flat or the step leaves it.
+func bracketedRoot(v [4]float64, lo, hi, f, g, a, b, p float64) float64 {
+	t := lo + (hi-lo)*f/(f-g)
+	for k := 0; k < 56; k++ {
+		y := cubicValue(v, t)
+		if y == 0 {
+			break
+		}
+		if (y < 0) == (f < 0) {
+			lo = t
+		} else {
+			hi = t
+		}
+		if slope := 3 * ((a*t+2*b)*t + p); k < 8 && slope != 0 {
+			next := t - y/slope
+			if math.Abs(next-t) < 1e-15 {
+				break
 			}
-			return t
+			if lo < next && next < hi {
+				t = next
+				continue
+			}
 		}
-		delta := float64(c*c) - 4*b*d
-		if delta < 0 {
-			return t
-		}
-		v := math.Sqrt(delta)
-		t[0] = -(v + c) / (2 * b)
-		t[1] = (v - c) / (2 * b)
-		if PrecisionCompare(t[0], t[1], PRECISION) > 0 {
-			t[0], t[1] = t[1], t[0]
-		}
-		return t
-	}
-	// Use explicit rounding for the powers. A fused multiply-add can
-	// change the sign of the discriminant near a tangent.
-	A, B, C := b/a, c/a, d/a
-	a2 := float64(A * A)
-	Q := (3*B - a2) / 9
-	R := (9*A*B - 27*C - 2*float64(A*a2)) / 54
-	q3 := float64(Q * float64(Q*Q))
-	D := q3 + float64(R*R)
-	if PrecisionCompare(D, 0, PRECISION) >= 0 {
-		h := math.Sqrt(D)
-		S, T := signedCubeRoot(R+h), signedCubeRoot(R-h)
-		t[0] = -A/3 + (S + T)
-		if PrecisionCompare(math.Abs(math.Sqrt(3)*(S-T)/2), 0, PRECISION) != 0 {
-			return t
-		}
-		t[1] = -A/3 - (S+T)/2
-		t[2] = t[1]
-	} else {
-		th := math.Acos(R / math.Sqrt(-q3))
-		t[0] = 2*math.Sqrt(-Q)*math.Cos(th/3) - A/3
-		t[1] = 2*math.Sqrt(-Q)*math.Cos((th+2*math.Pi)/3) - A/3
-		t[2] = 2*math.Sqrt(-Q)*math.Cos((th+4*math.Pi)/3) - A/3
-	}
-	for i := 1; i < len(t); i++ {
-		for j := i; j > 0 && PrecisionCompare(t[j-1], t[j], PRECISION) > 0; j-- {
-			t[j-1], t[j] = t[j], t[j-1]
-		}
+		t = (lo + hi) / 2
 	}
 	return t
 }
 
-// Keep the power-based evaluation used to project ports onto outlines.
-func signedCubeRoot(x float64) float64 {
-	v := math.Pow(math.Abs(x), 1.0/3)
-	if x < 0 {
-		return -v
-	}
-	return v
-}
-
-func bezierCoeffs(P0, P1, P2, P3 float64) [4]float64 {
-	var Z [4]float64
-	Z[0] = -P0 + 3*P1 + -3*P2 + P3
-	Z[1] = 3*P0 - 6*P1 + 3*P2
-	Z[2] = -3*P0 + 3*P1
-	Z[3] = P0
-	return Z
+func cubicValue(v [4]float64, t float64) float64 {
+	u := 1 - t
+	return float64(u*u*(u*v[0]+3*t*v[1])) + float64(t*t*(3*u*v[2]+t*v[3]))
 }

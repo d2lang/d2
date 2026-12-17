@@ -518,7 +518,7 @@ func slideHit(n *d2graph.Object, a, b *geo.Point, horizontal bool) *geo.Point {
 			return nil
 		}
 		delta := radius * math.Sqrt(max(0, axis*axis-off*off)) / axis
-		hit := math.Round(float64(float32(mid + math.Copysign(delta, side-mid))))
+		hit := geo.RoundToPixel(mid + math.Copysign(delta, side-mid))
 		if horizontal {
 			a.X = hit
 		} else {
@@ -609,6 +609,34 @@ func (p *loopPlan) slideLink(e *d2graph.Edge, obstacle geo.Box, crossing bool) b
 	return false
 }
 
+// Check only the rounded ends. The sides of a cylinder or queue
+// are straight and can accept a port close to the corner.
+func onRim(n *d2graph.Object, a, b *geo.Point, half float64) bool {
+	horizontal := math.Abs(a.Y-b.Y) <= .5
+	if !horizontal && math.Abs(a.X-b.X) > .5 {
+		return false
+	}
+	switch n.Shape.Value {
+	case d2target.ShapeCylinder:
+		if horizontal {
+			return false
+		}
+	case d2target.ShapeQueue:
+		if !horizontal {
+			return false
+		}
+	case d2target.ShapeCircle, d2target.ShapeOval:
+	default:
+		return false
+	}
+	lo, hi := loopSpan(n.Box, horizontal)
+	v := a.X
+	if horizontal {
+		v = a.Y
+	}
+	return min(v-lo, hi-v) < half
+}
+
 // A line through an empty slot can miss a neighboring cell by less
 // than half an arrowhead. Slide the whole line into the open lane.
 func (p *loopPlan) freeStraight(links []*d2graph.Edge) {
@@ -629,6 +657,15 @@ next:
 			}
 			if pt == nil && e.DstArrow {
 				pt, _ = p.neighbor(e, e.Dst, b, h/2)
+			}
+			// If a projected line runs along the edge of a rounded face,
+			// its marker lands tangent to the outline. Treat the rim as
+			// an occupied port and try the adjacent lane.
+			if pt == nil && e.SrcArrow && onRim(e.Src, a, b, h/2) {
+				pt = a
+			}
+			if pt == nil && e.DstArrow && onRim(e.Dst, b, a, h/2) {
+				pt = b
 			}
 			if pt != nil && p.slideLink(e, loopStrip(pt, pt, h/2), true) {
 				continue

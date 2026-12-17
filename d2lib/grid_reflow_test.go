@@ -498,3 +498,56 @@ func TestGridResizedQueuePort(t *testing.T) {
 	}
 	t.Fatal("lost the reply from DB")
 }
+
+// When the lanes fan out over a fitted cylinder, the outside lane can
+// run along the side wall. It should approach the top beside the other
+// link while leaving both captions clear.
+func TestGridFittedDatabasePorts(t *testing.T) {
+	d, _ := compileSizedGrid(t, `Region: {
+  width: 550
+  height: 420
+  layout: grid {gap: 12; map: |
+    Web    Mobile  _
+    API    API     Logs
+    Orders Billing Logs
+    DB     DB      Logs
+  |}
+  DB: Primary database {shape: cylinder; width: fit}
+  Logs.shape: queue
+  Mobile.shape: square
+  API.shape: oval
+
+  Mobile <- Billing
+  API -> Billing: requests
+  Billing -> DB: reply
+  DB <-> Billing: get
+}`)
+	const db = "Region.DB"
+	checkGridCaptionWires(t, d)
+	checkGridArrowSpacing(t, d, db, 2)
+	for _, s := range d.Shapes {
+		if s.ID != db {
+			continue
+		}
+		for _, c := range d.Connections {
+			if c.Src != db && c.Dst != db {
+				continue
+			}
+			if len(c.Route) != 2 {
+				t.Fatalf("expected a single segment for %s, got %d points", c.ID, len(c.Route))
+			}
+			if math.Abs(c.Route[0].X-c.Route[1].X) > .5 {
+				t.Errorf("expected a vertical lane for %s, got %v to %v", c.ID, c.Route[0], c.Route[1])
+			}
+			p := c.Route[0]
+			if c.Dst == db {
+				p = c.Route[len(c.Route)-1]
+			}
+			if p.X < float64(s.Pos.X+5) || p.X > float64(s.Pos.X+s.Width-5) || p.Y > float64(s.Pos.Y+12) {
+				t.Errorf("%s meets the side of the database at %v", c.ID, p)
+			}
+		}
+		return
+	}
+	t.Fatal("missing database")
+}
