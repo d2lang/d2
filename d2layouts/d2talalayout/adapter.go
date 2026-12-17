@@ -695,9 +695,9 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		if !bound || !found {
 			return fmt.Errorf("could not find edge %#v in graph", e.AbsID())
 		}
-		// Keep the grid's straight bar attachments in the graph as fixed
-		// routes, so the remaining edges can route around them.
-		if path := d2grid.BarRoute(ctx, e); path != nil {
+		// Keep paths reserved by the grid in the graph so the
+		// remaining connections can route around them.
+		if path := d2grid.FixedRoute(ctx, e); path != nil {
 			talaEdge.Points = path
 			if talaEdge.ReversedForLayout {
 				slices.Reverse(talaEdge.Points)

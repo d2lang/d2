@@ -38,7 +38,7 @@ func RouteEdges(ctx context.Context, _ *d2graph.Graph, edges []*d2graph.Edge) er
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if path := BarRoute(ctx, e); path != nil {
+		if path := barRoute(ctx, e); path != nil {
 			e.Route, e.IsCurve = path, false
 			continue
 		}
