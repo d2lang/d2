@@ -216,5 +216,10 @@
 # Keep resized panels attached to their shaped cells and clear the arrows.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,900,912 / 4,705,158 on 72c51f5 and 13,915,670 / 4,712,278 here.
-raw 13919000
-brotli 4714500
+# Reserve and reroute automatic names beside people and images in grids.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,914,265 / 4,710,176 on 4fcfcf3 and 13,925,260 / 4,714,102 here.
+# CI measured 4,714,554 compressed bytes for the same 13,925,260-byte
+# module size. Leave room for differences in the embedded version.
+raw 13929000
+brotli 4716000

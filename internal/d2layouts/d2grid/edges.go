@@ -297,6 +297,12 @@ func (gd *gridDiagram) fitRoutes(edges []*d2graph.Edge) {
 
 func (gd *gridDiagram) routeExtent(edges []*d2graph.Edge) (left, top, right, bottom float64) {
 	right, bottom = gd.width, gd.height
+	// Names can use an outside lane beyond the last cell.
+	for o := range gd.names {
+		box := nameBox(o)
+		left, top = min(left, box.TopLeft.X), min(top, box.TopLeft.Y)
+		right, bottom = max(right, box.TopLeft.X+box.Width), max(bottom, box.TopLeft.Y+box.Height)
+	}
 	for _, e := range edges {
 		x1, y1, x2, y2 := routeBounds(e)
 		left, top = min(left, x1), min(top, y1)

@@ -13,7 +13,7 @@ import (
 // Keep loops and ordinary arrivals clear of one another after the
 // router has chosen their sides and placed their labels.
 type loopPlan struct {
-	inner    *geo.Box // Set when rechecking routes projected into a resized frame.
+	inner    *geo.Box // Bounds for a final pass over projected routes or exterior names.
 	final    bool     // Tracks have their final sizes. No more rerouting for spacing.
 	objects  []*d2graph.Object
 	edges    []*d2graph.Edge
@@ -125,6 +125,16 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
 					hi += half / 2
 				}
 			}
+			var minGap float64
+			if curved {
+				// The name already has its own margin. Reserve just this
+				// terminal marker between the bend and the outline.
+				if n.HasOutsideBottomLabel() {
+					minGap = minimumTurnGap(e) / 2
+				} else {
+					minGap = minimumLinkGap(e, 0, false)
+				}
+			}
 			t := tipTurn{node: n, old: turn, next: corner}
 			for _, slot := range choices {
 				if slot < lo || slot > hi || slot == z {
@@ -138,7 +148,7 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
 				}
 				if curved {
 					point := slideHit(n, &a, &b, horizontal)
-					if point == nil || math.Hypot(b.X-point.X, b.Y-point.Y) < minimumLinkGap(e, 0, false) {
+					if point == nil || math.Hypot(b.X-point.X, b.Y-point.Y) < minGap {
 						continue
 					}
 					a = *point
@@ -209,6 +219,13 @@ func (p *loopPlan) occupied(e *d2graph.Edge, node *d2graph.Object, tip *geo.Poin
 func (p *loopPlan) labels() []captionMove {
 	if p.captions == nil {
 		p.captions = routeLabels(p.edges, 0)
+		if p.inner != nil {
+			for _, o := range p.objects {
+				if o.HasOutsideBottomLabel() && o.HasLabel() && o.LabelPosition != nil {
+					p.captions = append(p.captions, captionMove{original: nameBox(o)})
+				}
+			}
+		}
 	}
 	return p.captions
 }
@@ -452,6 +469,9 @@ func (p *loopPlan) canSlide(n *d2graph.Object) bool {
 	if plainCell(n) {
 		return true
 	}
+	if p.inner != nil && n.HasOutsideBottomLabel() && n.Attributes.LabelPosition == nil {
+		return true
+	}
 	if p.inner != nil && n.GetMargin() == (geo.Spacing{}) {
 		switch n.Shape.Value {
 		case d2target.ShapeSquare, d2target.ShapeCircle, d2target.ShapeOval, d2target.ShapeDiamond, d2target.ShapeHexagon, d2target.ShapeQueue, d2target.ShapeCylinder:
@@ -515,15 +535,26 @@ func slideHit(n *d2graph.Object, a, b *geo.Point, horizontal bool) *geo.Point {
 	return hit
 }
 
+// A person or image can have a shallow approach because a label
+// offsets its cell. Try replacing it with a straight lane, tracing both
+// ends against the actual outlines and testing the whole new segment.
+func (p *loopPlan) straightTolerance(e *d2graph.Edge) float64 {
+	if p.inner == nil {
+		return 0
+	}
+	if e.Src.HasOutsideBottomLabel() || e.Dst.HasOutsideBottomLabel() {
+		a, b := e.Route[0], e.Route[1]
+		return max(.5, min(20, math.Hypot(a.X-b.X, a.Y-b.Y)/5))
+	}
+	return .5
+}
+
 func (p *loopPlan) slideLink(e *d2graph.Edge, obstacle geo.Box, crossing bool) bool {
 	if len(e.Route) != 2 || !crossing && e.Label.Value != "" || !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
 		return false
 	}
 	u, v := e.Route[0], e.Route[1]
-	tolerance := 0.
-	if p.inner != nil {
-		tolerance = .5
-	}
+	tolerance := p.straightTolerance(e)
 	horizontal := math.Abs(u.Y-v.Y) <= tolerance
 	if !horizontal && math.Abs(u.X-v.X) > tolerance {
 		return false
@@ -535,7 +566,11 @@ func (p *loopPlan) slideLink(e *d2graph.Edge, obstacle geo.Box, crossing bool) b
 	left, right := loopSpan(&obstacle, horizontal)
 	slots := []float64{left - half - 1, right + half + 1}
 	if crossing {
-		slots = []float64{left - 4, right + 4, left - height - 4, right + height + 4, left - 2*height - 4, right + 2*height + 4, max(startMin, endMin) + half, min(startMax, endMax) - half}
+		slots = []float64{
+			right + half + 2, left - half - 2, left - 4, right + 4,
+			left - height - 4, right + height + 4, left - 2*height - 4, right + 2*height + 4,
+			max(startMin, endMin) + half, min(startMax, endMax) - half,
+		}
 	}
 	for _, slot := range slots {
 		if slot < max(startMin, endMin)+half || slot > min(startMax, endMax)-half {
@@ -583,7 +618,7 @@ next:
 			continue
 		}
 		a, b := e.Route[0], e.Route[1]
-		if a.X != b.X && a.Y != b.Y && (p.inner == nil || math.Min(math.Abs(a.X-b.X), math.Abs(a.Y-b.Y)) > .5) {
+		if a.X != b.X && a.Y != b.Y && math.Min(math.Abs(a.X-b.X), math.Abs(a.Y-b.Y)) > p.straightTolerance(e) {
 			continue
 		}
 		if p.inner != nil {
@@ -669,7 +704,7 @@ func (p *loopPlan) separateCrossings() {
 			continue
 		}
 		a, b := e.Route[0], e.Route[1]
-		if math.Min(math.Abs(a.X-b.X), math.Abs(a.Y-b.Y)) > .5 {
+		if math.Min(math.Abs(a.X-b.X), math.Abs(a.Y-b.Y)) > p.straightTolerance(e) {
 			continue
 		}
 		wire := loopStrip(a, b, 1)
@@ -697,7 +732,10 @@ func (p *loopPlan) canCross(e *d2graph.Edge, a, b *geo.Point, horizontal bool, h
 			return false
 		}
 	}
-	if !sweepEmpty(e, p.edges, loopStrip(e.Route[0], b, 1), *a, *b, !horizontal) {
+	// An overlapping arrival can block the original position. A
+	// completely empty destination needs no crossing to be preserved.
+	if !sweepEmpty(e, p.edges, loopStrip(e.Route[0], b, 1), *a, *b, !horizontal) &&
+		(p.inner == nil || !p.clear(e, a, b, tipTurn{}, half)) {
 		return false
 	}
 	for _, o := range p.edges {
