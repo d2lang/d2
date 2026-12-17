@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/geomath"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -167,9 +168,8 @@ func panelStrip(a, b *geo.Point) geo.Box {
 }
 
 func gridStrip(a, b *geo.Point, pitch float64) geo.Box {
-	pad := pitch / 2
-	return geo.Box{TopLeft: geo.NewPoint(min(a.X, b.X)-pad, min(a.Y, b.Y)-pad),
-		Width: math.Abs(a.X-b.X) + 2*pad, Height: math.Abs(a.Y-b.Y) + 2*pad}
+	x, y, w, h := geomath.SegmentBounds(a, b, pitch/2)
+	return geo.Box{TopLeft: geo.NewPoint(x, y), Width: w, Height: h}
 }
 
 func (p *panelPlan) clear(e *layoutgraph.Edge, path []*geo.Point) bool {

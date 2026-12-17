@@ -6,6 +6,7 @@ import (
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/geomath"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -34,7 +35,69 @@ func (p *loopPlan) bounded() bool {
 	return true
 }
 
-// Only the final positions show which arrivals still share a port.
+// A lane selected from the center of a wide cell can cross a neighbor.
+// Stretching a panel may also move an inset cell into a diagonal.
+// Only reconsider a link if its shaft or a marker hits another cell.
+func (p *loopPlan) blockedCell(e *d2graph.Edge) *geo.Box {
+	path := e.Route
+	last := len(path) - 1
+	if e.Src == e.Dst || last > 16 {
+		return nil
+	}
+	marks := linkMarkers(e)
+	for _, o := range p.objects {
+		if o == e.Src || o == e.Dst {
+			continue
+		}
+		if marks.overlaps(*o.Box) {
+			return o.Box
+		}
+		// Ignore a shaft on the boundary of a touching cell.
+		if o.Width <= 2 || o.Height <= 2 {
+			continue
+		}
+		x, y := o.TopLeft.X, o.TopLeft.Y
+		for i, q := range path[1:] {
+			a := path[i]
+			if geomath.SegmentIntersectsBoxBounds(a.X, a.Y, q.X, q.Y, x+1, y+1, x+o.Width-1, y+o.Height-1) {
+				return o.Box
+			}
+		}
+	}
+	return nil
+}
+
+type lineMove uint8
+
+const (
+	avoidObstacle lineMove = iota // Preserve all nearby wires and captions.
+	shiftLane                     // Keep existing crossings and let the caption follow.
+	openLane                      // Also allow a diagonal to become straight.
+)
+
+// Look for an opening on the part of the face shared by both cells.
+// Prefer the middle of the opening, then try beside the obstruction.
+func (p *loopPlan) clearOpening(e *d2graph.Edge, block *geo.Box) {
+	a, b := e.Src.Box, e.Dst.Box
+	horizontal := a.TopLeft.X+a.Width <= b.TopLeft.X || b.TopLeft.X+b.Width <= a.TopLeft.X
+	from, end := loopSpan(a, !horizontal)
+	start, to := loopSpan(b, !horizontal)
+	if end <= start {
+		from, to = end, start
+	} else if to > from {
+		return
+	}
+	if !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
+		return
+	}
+	u, v := geo.Point{X: from}, geo.Point{X: to}
+	if !horizontal {
+		u, v = geo.Point{Y: from}, geo.Point{Y: to}
+	}
+	p.placeLine(e, &u, &v, horizontal, block, openLane)
+}
+
+// Check for blocked lanes and shared ports at the final cell positions.
 // A nested panel can change size again, so defer this check until Fill.
 // Grids with outside names handle both jobs together in placeNames.
 func (p *Placement) finishRoutes(container *d2graph.Object) {
@@ -47,6 +110,22 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 	}
 	plan := loopPlan{objects: p.gd.objects, edges: p.direct, final: true, frame: container}
 	if !plan.bounded() {
+		return
+	}
+	// A stretched diagonal can have a short segment per track.
+	// On the root grid restrict the check to direct lines.
+	for _, e := range p.direct {
+		if len(e.Route) > 2 && container == nil {
+			continue
+		}
+		if block := plan.blockedCell(e); block != nil {
+			if plan.inner == nil {
+				plan.inner = p.routeBounds(container)
+			}
+			plan.clearOpening(e, block)
+		}
+	}
+	if len(p.direct) == 1 {
 		return
 	}
 	_, height := d2target.DefaultArrowhead.Dimensions(p.direct[0].StrokeWidth())
@@ -62,7 +141,7 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 			plan.inner = p.routeBounds(container)
 		}
 		if len(e.Route) == 2 {
-			plan.slideLink(e, loopStrip(pt, pt, half), true)
+			plan.slideLink(e, loopStrip(pt, pt, half), shiftLane)
 		}
 	}
 	if plan.inner != nil {
@@ -281,11 +360,8 @@ func (p *loopPlan) labels() []captionMove {
 // The terminal and its extension are axis-aligned. A strip also
 // catches a collinear wire or one entirely inside its bounds.
 func loopStrip(a, b *geo.Point, pad float64) geo.Box {
-	return geo.Box{
-		TopLeft: geo.NewPoint(min(a.X, b.X)-pad, min(a.Y, b.Y)-pad),
-		Width:   math.Abs(a.X-b.X) + 2*pad,
-		Height:  math.Abs(a.Y-b.Y) + 2*pad,
-	}
+	x, y, w, h := geomath.SegmentBounds(a, b, pad)
+	return geo.Box{TopLeft: geo.NewPoint(x, y), Width: w, Height: h}
 }
 
 func hitsLoopStrip(box geo.Box, s geo.Segment) bool {
@@ -466,6 +542,25 @@ func anchorLoopCaption(e *d2graph.Edge, path geo.Route, end int) bool {
 	return true
 }
 
+// Both ends in route order. Leave the box empty at an unmarked end.
+type tipBoxes [2]geo.Box
+
+func (m *tipBoxes) overlaps(b geo.Box) bool {
+	return m[0].TopLeft != nil && b.Overlaps(m[0]) || m[1].TopLeft != nil && b.Overlaps(m[1])
+}
+
+func linkMarkers(e *d2graph.Edge) (m tipBoxes) {
+	path := e.Route
+	if e.SrcArrow {
+		m[0] = loopMarker(e, e.Src, path[0], path[1])
+	}
+	if e.DstArrow {
+		last := len(path) - 1
+		m[1] = loopMarker(e, e.Dst, path[last], path[last-1])
+	}
+	return
+}
+
 // Check the full painted bounds, including the cell outline.
 func loopMarker(e *d2graph.Edge, n *d2graph.Object, tip, other *geo.Point) geo.Box {
 	return markerBox(e, n, d2target.DefaultArrowhead, tip, other)
@@ -484,19 +579,11 @@ func (p *loopPlan) maskedArrow(loops, links []*d2graph.Edge) bool {
 		return false
 	}
 	for _, e := range links {
-		path := e.Route
-		last := len(path) - 1
-		var from, to geo.Box
-		if e.SrcArrow {
-			from = loopMarker(e, e.Src, path[0], path[1])
-		}
-		if e.DstArrow {
-			to = loopMarker(e, e.Dst, path[last], path[last-1])
-		}
+		marks := linkMarkers(e)
 		for _, l := range captions {
 			box := l.original
-			if e.SrcArrow && box.Overlaps(from) || e.DstArrow && box.Overlaps(to) {
-				if !p.slideLink(e, box, false) {
+			if marks.overlaps(box) {
+				if !p.slideLink(e, box, avoidObstacle) {
 					return true
 				}
 				break
@@ -602,8 +689,8 @@ func (p *loopPlan) straightTolerance(e *d2graph.Edge) float64 {
 	return .5
 }
 
-func (p *loopPlan) slideLink(e *d2graph.Edge, obstacle geo.Box, crossing bool) bool {
-	if len(e.Route) != 2 || !crossing && e.Label.Value != "" || !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
+func (p *loopPlan) slideLink(e *d2graph.Edge, obstacle geo.Box, move lineMove) bool {
+	if len(e.Route) != 2 || move == avoidObstacle && e.Label.Value != "" || !p.canSlide(e.Src) || !p.canSlide(e.Dst) {
 		return false
 	}
 	u, v := e.Route[0], e.Route[1]
@@ -612,21 +699,31 @@ func (p *loopPlan) slideLink(e *d2graph.Edge, obstacle geo.Box, crossing bool) b
 	if !horizontal && math.Abs(u.X-v.X) > tolerance {
 		return false
 	}
+	return p.placeLine(e, u, v, horizontal, &obstacle, move)
+}
+
+// Keep both ends on their visible outlines. Commit the replacement
+// only once the line and any caption fit.
+func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, obstacle *geo.Box, move lineMove) bool {
 	_, height := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
 	half := height / 2
 	startMin, startMax := loopSpan(e.Src.Box, horizontal)
 	endMin, endMax := loopSpan(e.Dst.Box, horizontal)
-	left, right := loopSpan(&obstacle, horizontal)
+	lo, hi := max(startMin, endMin), min(startMax, endMax)
+	left, right := loopSpan(obstacle, horizontal)
 	slots := []float64{left - half - 1, right + half + 1}
-	if crossing {
+	switch move {
+	case openLane:
+		slots = []float64{(lo + hi) / 2, (lo + left) / 2, (right + hi) / 2, left - half - 2, right + half + 2, lo + half, hi - half}
+	case shiftLane:
 		slots = []float64{
 			right + half + 2, left - half - 2, left - 4, right + 4,
 			left - height - 4, right + height + 4, left - 2*height - 4, right + 2*height + 4,
-			max(startMin, endMin) + half, min(startMax, endMax) - half,
+			lo + half, hi - half,
 		}
 	}
 	for _, slot := range slots {
-		if slot < max(startMin, endMin)+half || slot > min(startMax, endMax)-half {
+		if slot < lo+half || slot > hi-half {
 			continue
 		}
 		a, b := *u, *v
@@ -649,13 +746,14 @@ func (p *loopPlan) slideLink(e *d2graph.Edge, obstacle geo.Box, crossing bool) b
 		if p.occupied(e, e.Src, &a, half) || p.occupied(e, e.Dst, &b, half) {
 			continue
 		}
-		if crossing {
+		if move != avoidObstacle {
 			if !p.canCross(e, &a, &b, horizontal, half) {
 				continue
 			}
 		} else if !p.clear(e, &a, &b, tipTurn{}, half) {
 			continue
 		}
+		e.Route = e.Route[:2]
 		e.Route[0], e.Route[1] = &a, &b
 		return true
 	}
@@ -714,18 +812,18 @@ next:
 			if pt == nil && e.DstArrow && onRim(e.Dst, b, a, h/2) {
 				pt = b
 			}
-			if pt != nil && p.slideLink(e, loopStrip(pt, pt, h/2), true) {
+			if pt != nil && p.slideLink(e, loopStrip(pt, pt, h/2), shiftLane) {
 				continue
 			}
 		}
-		src, dst := loopMarker(e, e.Src, a, b), loopMarker(e, e.Dst, b, a)
+		marks := linkMarkers(e)
 		if p.inner != nil && e.Label.Value != "" {
 			for _, m := range p.labels() {
 				if m.edge != e {
 					continue
 				}
-				if e.SrcArrow && src.Overlaps(m.original) || e.DstArrow && dst.Overlaps(m.original) {
-					if p.slideLink(e, m.original, true) {
+				if marks.overlaps(m.original) {
+					if p.slideLink(e, m.original, shiftLane) {
 						continue next
 					}
 				}
@@ -736,7 +834,7 @@ next:
 			if o == e.Src || o == e.Dst {
 				continue
 			}
-			if (e.SrcArrow && src.Overlaps(*o.Box) || e.DstArrow && dst.Overlaps(*o.Box)) && p.slideLink(e, *o.Box, false) {
+			if marks.overlaps(*o.Box) && p.slideLink(e, *o.Box, avoidObstacle) {
 				break
 			}
 		}
@@ -769,19 +867,9 @@ func (p *loopPlan) acceptCaption(e *d2graph.Edge, path geo.Route) bool {
 // A straight link crossing a hole may graze another arrow. Measure
 // each marker once, updating just the pair on a wire that moves.
 func (p *loopPlan) separateCrossings() {
-	boxes := make([][2]geo.Box, len(p.edges))
-	measure := func(i int, e *d2graph.Edge) {
-		r := e.Route
-		if e.SrcArrow {
-			boxes[i][0] = loopMarker(e, e.Src, r[0], r[1])
-		}
-		if e.DstArrow {
-			n := len(r) - 1
-			boxes[i][1] = loopMarker(e, e.Dst, r[n], r[n-1])
-		}
-	}
+	boxes := make([]tipBoxes, len(p.edges))
 	for i, e := range p.edges {
-		measure(i, e)
+		boxes[i] = linkMarkers(e)
 	}
 	for i, e := range p.edges {
 		if len(e.Route) != 2 {
@@ -799,8 +887,8 @@ func (p *loopPlan) separateCrossings() {
 			}
 			for _, m := range pair {
 				if m.TopLeft != nil && m.Overlaps(wire) {
-					if p.slideLink(e, m, true) {
-						measure(i, e)
+					if p.slideLink(e, m, shiftLane) {
+						boxes[i] = linkMarkers(e)
 					}
 					break search
 				}

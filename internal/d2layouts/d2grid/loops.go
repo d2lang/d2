@@ -13,7 +13,12 @@ import (
 // Only adjust automatic links. Port projections and cross-grid routes
 // can reserve space outside this set of cells.
 func (gd *gridDiagram) canMoveTips(ctx context.Context, g *d2graph.Graph, direct []*d2graph.Edge) bool {
-	if len(direct) < 2 || len(direct) > 128 || len(gd.objects) > 128 || len(direct) != len(g.Edges) || portLayout(ctx) != nil {
+	// One link may still need a different opening. Keep the existing
+	// placement of an isolated link beside an outside name.
+	if len(direct) == 0 || len(direct) == 1 && len(gd.names) > 0 {
+		return false
+	}
+	if len(direct) > 128 || len(gd.objects) > 128 || len(direct) != len(g.Edges) || portLayout(ctx) != nil {
 		return false
 	}
 	for _, e := range direct {

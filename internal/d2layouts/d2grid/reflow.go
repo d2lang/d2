@@ -464,6 +464,21 @@ func (r *routeStretch) attachRoute(path geo.Route, e *d2graph.Edge, first bool, 
 		a = tracePort(n, a, b)
 	}
 	path[i] = a
+	// Snapping the outline can consume the last pixel up to a bend.
+	// A bare shaft can start at the bend if the next segment stays
+	// outside the cell. Keep labels on their measured segment.
+	if !arrow && *a == *b && len(path) > 2 && e.Label.Value == "" && !n.Box.Contains(b) {
+		k := 2
+		if !first {
+			k = i - 2
+		}
+		if *path[k] != *b && !n.Box.Intersects(geo.Segment{Start: b, End: path[k]}, 0) {
+			if first {
+				return path[1:], true
+			}
+			return path[:i], true
+		}
+	}
 	// An unmarked end can turn halfway across a one-pixel gap. Discarding
 	// that short leg would route the wire again after sizing the panel,
 	// potentially taking a detour through its title or a neighboring panel.
