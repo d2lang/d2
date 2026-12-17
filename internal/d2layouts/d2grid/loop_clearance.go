@@ -19,6 +19,7 @@ type loopPlan struct {
 	objects     []*d2graph.Object
 	edges       []*d2graph.Edge
 	captions    []captionMove
+	detourLimit float64 // Maximum replacement length when clearing a caption.
 	portsTested int
 	searches    int // Bound the extra caption searches when several arrows need to move.
 }
@@ -116,6 +117,21 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 	}
 	if plan.inner != nil {
 		plan.separateTips(p.direct)
+	}
+	// A shifted caption may still hide another wire. Only revisit
+	// panels where the first pass ran out of clear positions.
+	if p.hiddenWire {
+		if plan.inner == nil {
+			plan.inner = p.routeBounds(container)
+		}
+		// Several calls can cover one another. Bound this work
+		// across the whole panel, sharing the port and caption budgets.
+		for range 3 {
+			plan.captions = nil
+			if !plan.uncover(half) {
+				break
+			}
+		}
 	}
 }
 
@@ -424,7 +440,7 @@ func (p *loopPlan) clear(e *d2graph.Edge, a, b *geo.Point, turn tipTurn, half fl
 				continue
 			}
 			// A replacement can keep a crossing away from bends and markers.
-			if (turn.straight || turn.relocate) && !extension && turn.keepsCrossing(e, s, a, b) {
+			if (turn.straight || turn.relocate) && !extension && turn.keepsCrossing(e, s, a, b, p.detourLimit > 0) {
 				continue
 			}
 			if old == nil || o == e || !p.final {
@@ -754,6 +770,12 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 		} else {
 			a.X, b.X = slot, slot
 		}
+		if p.detourLimit > 0 {
+			if p.portsTested >= maxPortTrials {
+				return false
+			}
+			p.portsTested++
+		}
 		if p.inner != nil {
 			x, y := slideHit(e.Src, &a, &b, horizontal), slideHit(e.Dst, &b, &a, horizontal)
 			if x == nil || y == nil {
@@ -766,6 +788,9 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 			}
 		}
 		if p.occupied(e, e.Src, &a, half) || p.occupied(e, e.Dst, &b, half) {
+			continue
+		}
+		if p.detourLimit > 0 && math.Hypot(a.X-b.X, a.Y-b.Y) > p.detourLimit {
 			continue
 		}
 		if move != avoidObstacle {
@@ -875,7 +900,19 @@ func (p *loopPlan) acceptCaption(e *d2graph.Edge, path geo.Route, keepBends bool
 	labels := p.labels()
 	saved := e.Route
 	e.Route = path
-	occupied := captionObstacles(p.objects, p.edges, p.frame, 0)
+	extra := 0
+	if keepBends && p.detourLimit > 0 {
+		extra = len(path) - 2
+	}
+	occupied := captionObstacles(p.objects, p.edges, p.frame, extra)
+	if extra > 0 {
+		// The current path is already blocked. Let the search
+		// consider other positions clear of the new bends.
+		for _, turn := range path[1 : len(path)-1] {
+			occupied = append(occupied, loopStrip(turn, turn, 3))
+		}
+		keepBends = false
+	}
 	b := m.place(p.inner, occupied, labels, p.edges)
 	e.Route = saved
 	if b.TopLeft == nil {
@@ -939,8 +976,8 @@ func (p *loopPlan) canCross(e *d2graph.Edge, a, b *geo.Point, horizontal bool, h
 	// completely empty destination needs no crossing to be preserved.
 	// The original caption can occupy the new lane. For a straight
 	// replacement it moves with the line and is checked below.
-	straight := move == pairLane || move == outsideLane || move == openLane && len(e.Route) == 2
-	if !sweepEmpty(e, p.edges, loopStrip(e.Route[0], b, 1), *a, *b, !horizontal) &&
+	straight := p.detourLimit > 0 || move == pairLane || move == outsideLane || move == openLane && len(e.Route) == 2
+	if (p.detourLimit > 0 || !sweepEmpty(e, p.edges, loopStrip(e.Route[0], b, 1), *a, *b, !horizontal)) &&
 		(p.inner == nil || !p.clear(e, a, b, tipTurn{straight: straight}, half)) {
 		return false
 	}
@@ -965,4 +1002,60 @@ func (p *loopPlan) canCross(e *d2graph.Edge, a, b *geo.Point, horizontal bool, h
 		}
 	}
 	return e.Label.Value == "" || p.acceptCaption(e, geo.Route{a, b}, false)
+}
+
+// Keep the caption on its wire if the corner of a shaped cell
+// has room. Otherwise try moving the wire it hides, then its own
+// wire. A changed path invalidates the cached positions and markers.
+func (p *loopPlan) uncover(half float64) bool {
+	labels := p.labels()
+	var occupied []geo.Box
+	for i := range labels {
+		m := &labels[i]
+		if m.edge == nil || !m.movable() || m.edge.Src == m.edge.Dst {
+			continue
+		}
+		b := m.original
+		if !m.coversWire(b, p.edges) {
+			continue
+		}
+		if occupied == nil {
+			occupied = captionObstacles(p.objects, p.edges, p.frame, 0)
+		}
+		if at := m.placeBeside(p.inner, occupied, labels, p.edges, p.objects); at.TopLeft != nil && !m.coversWire(at, p.edges) {
+			m.apply(at)
+			continue
+		}
+		// Leave a passing line alone when only the background
+		// brushes it and the arrows already fit.
+		if !m.coversWire(captionBody(m.edge, b), p.edges) && p.crowdedTip(m.edge, half) == nil {
+			continue
+		}
+		// Try both straight replacements before adding any bends.
+		for _, straight := range [...]bool{true, false} {
+			for j, e := range p.edges {
+				if e.Src != e.Dst && m.coversWire(b, p.edges[j:j+1]) && p.bypassLabel(e, &b, straight) {
+					return true
+				}
+			}
+			if p.bypassLabel(m.edge, &b, straight) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A short link should not travel around the grid to dodge a word.
+// Bound both the proportional increase and the distance past the text.
+func (p *loopPlan) bypassLabel(e *d2graph.Edge, box *geo.Box, straight bool) bool {
+	if p.portsTested >= maxPortTrials || len(e.Route) > 17 {
+		return false
+	}
+	length := geo.Route(e.Route).Length()
+	p.detourLimit = length + min(length*.8, max(box.Width, box.Height)+2*minimumTurnGap(e))
+	if straight {
+		return p.slideLink(e, *box, shiftCaption) || len(e.Route) > 2 && p.clearOpening(e, box, openLane, false)
+	}
+	return p.routeAround(e, box)
 }

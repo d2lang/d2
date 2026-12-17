@@ -38,6 +38,7 @@ type Placement struct {
 	direct, cross []*d2graph.Edge
 	router        d2graph.RouteEdges
 	children      map[*d2graph.Object]nestedCell
+	hiddenWire    bool // A caption could not find room on its current path.
 	moveTips      bool // Only the original automatic routes may change ports during fill.
 }
 

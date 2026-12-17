@@ -227,5 +227,8 @@
 # Check final grid captions and route parallel calls around blocked cells.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,932,008 / 4,717,843 on 44dfc6e and 13,937,604 / 4,721,169 here.
-raw 13940000
-brotli 4723000
+# Move wires and labels around one another in crowded grid panels.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,938,477 / 4,720,405 on ab86232 and 13,941,039 / 4,722,939 here.
+raw 13943000
+brotli 4726000
