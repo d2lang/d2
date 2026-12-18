@@ -132,7 +132,7 @@ func (m captionMarker) reserve(gd *gridDiagram, b geo.Box, a *geo.Point, x, y *c
 // automatic connections. Respect explicit dimensions and shared tracks.
 func (p *Placement) spaceCaptions() {
 	gd := p.gd
-	if len(p.direct) > 64 || gd.slots != nil || gd.fitted || len(gd.widths) > 0 || len(gd.heights) > 0 {
+	if gd.slots != nil || gd.fitted || len(gd.widths) > 0 || len(gd.heights) > 0 {
 		return
 	}
 	for _, o := range gd.objects {

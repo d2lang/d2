@@ -10,7 +10,7 @@ import (
 
 // A diagonal can turn onto either face. It doesn't by itself require
 // an extra lane next to a bottom label, even when all four sides are busy.
-func TestNameLane(t *testing.T) {
+func TestGridNameLane(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		peers []int

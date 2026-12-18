@@ -10,15 +10,26 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+// Each repair pass compares links with cells and other links. Bound
+// that work across the whole panel, so a sparse grid gets the same
+// checks as a smaller, busier one. Always consider every obstacle.
+// Limit even a single scan, since a detour can try many ports.
+func (gd *gridDiagram) canInspectRoutes(links int) bool {
+	const maxPairs = 1 << 15 // 128 links against 128 links and 128 cells
+	const maxObstacles = 1 << 10
+	// Divide first to avoid overflow on 32-bit targets.
+	return links > 0 && len(gd.objects) <= min(maxObstacles, maxPairs/links)-links
+}
+
 // Only adjust automatic links. Port projections and cross-grid routes
 // can reserve space outside this set of cells.
 func (gd *gridDiagram) canMoveTips(ctx context.Context, g *d2graph.Graph, direct []*d2graph.Edge) bool {
 	// One link may still need a different opening. Keep the existing
 	// placement of an isolated link beside an outside name.
-	if len(direct) == 0 || len(direct) == 1 && len(gd.names) > 0 {
+	if len(direct) == 1 && len(gd.names) > 0 {
 		return false
 	}
-	if len(direct) > 128 || len(gd.objects) > 128 || len(direct) != len(g.Edges) || portLayout(ctx) != nil {
+	if !gd.canInspectRoutes(len(direct)) || len(direct) != len(g.Edges) || portLayout(ctx) != nil {
 		return false
 	}
 	for _, e := range direct {

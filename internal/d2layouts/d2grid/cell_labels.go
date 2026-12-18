@@ -200,7 +200,7 @@ func nameBox(o *d2graph.Object) geo.Box {
 // revisit each name within the final bounds. A side label can return
 // to the bottom if the new frame has opened up enough space.
 func (p *Placement) placeNames(container *d2graph.Object) {
-	if len(p.direct) == 0 || len(p.gd.objects) > 128 || len(p.direct) > 64 {
+	if !p.gd.canInspectRoutes(len(p.direct)) {
 		return
 	}
 	plan := loopPlan{frame: container, objects: p.gd.objects, edges: p.direct, final: true}
