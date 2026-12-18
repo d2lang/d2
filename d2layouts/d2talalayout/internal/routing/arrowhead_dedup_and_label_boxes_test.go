@@ -14,6 +14,36 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+func TestArrowheadLabelAtExactPadding(t *testing.T) {
+	t.Parallel()
+
+	// The router scores the last leg into a Redis node before it has
+	// the full path. The 21 px badge ends exactly 5 px above the node.
+	g := layoutgraph.NewGraph()
+	src := layoutgraph.NewNode(1, 100, 60)
+	src.TopLeft = geo.NewPoint(1836, 1600)
+	dst := layoutgraph.NewNode(2, 180, 160)
+	dst.TopLeft = geo.NewPoint(1796, 1794)
+	g.AddNewNodeToContainer(nil, src)
+	g.AddNewNodeToContainer(nil, dst)
+	edge := g.Connect(src, dst)
+	edge.TargetArrowheadLabel = &layoutgraph.Label{Text: "6379", Width: 40, Height: 21}
+	leg := geo.Route{{X: 1886, Y: 1774}, {X: 1886, Y: 1794}}
+	badge := labeling.PositionArrowheadLabel(edge, true, leg)
+	guard, err := newRouteWorkGuard(context.Background(), t.Name(), maxRouteStageWorkUnits)
+	require.NoError(t, err)
+
+	cost := func() float64 {
+		t.Helper()
+		c, err := positionedArrowheadLabelCostGuarded(*badge, []*layoutgraph.Node{dst}, nil, nil, nil, guard)
+		require.NoError(t, err)
+		return c
+	}
+	assert.Zero(t, cost(), "a label at the required distance must fit")
+	badge.TopLeft.Y += 0.01
+	assert.Positive(t, cost(), "a label inside the required gap must still pay the penalty")
+}
+
 func TestPositionedArrowheadLabelCostRejectsOffsetSameText(t *testing.T) {
 	t.Parallel()
 
