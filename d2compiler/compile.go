@@ -356,12 +356,8 @@ func (c *compiler) validateGridDimensions(g *d2graph.Graph) {
 		if c.stopped() {
 			return
 		}
-		if obj.WidthAttr != nil && obj.WidthAttr.Value == "fit" {
-			c.compileCellFit(obj, &obj.WidthAttr, "width")
-		}
-		if obj.HeightAttr != nil && obj.HeightAttr.Value == "fit" {
-			c.compileCellFit(obj, &obj.HeightAttr, "height")
-		}
+		c.compileCellDimension(obj, &obj.WidthAttr, "width")
+		c.compileCellDimension(obj, &obj.HeightAttr, "height")
 		if obj.GridMap != nil {
 			c.validateGridMap(obj)
 			continue
@@ -613,6 +609,7 @@ type pendingSequenceEdge struct {
 
 type compiler struct {
 	gridMaps            map[*d2ast.BlockString]*gridmap.Map
+	gridDefaults        map[*d2graph.Scalar]gridPriority
 	connections         map[string]connectionFamily
 	sequenceEdges       []pendingSequenceEdge
 	sequenceNoteSources map[*d2graph.Object]sequenceNoteSource
@@ -1382,6 +1379,9 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		return
 	}
 	if attrs.GridMap != nil && (keyword == "grid-rows" || keyword == "grid-columns") {
+		if gridSource(c.inClass(), f.Primary().FromGlob()) > c.gridDefaults[attrs.GridRows] {
+			return
+		}
 		c.errorf(fieldErrorNode(f), mixedGridPlacement)
 		return
 	}
@@ -1518,6 +1518,14 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 	case "annotation":
 		c.compileAnnotation(attrs, f)
 	case "width", "height":
+		dst := &attrs.WidthAttr
+		if keyword == "height" {
+			dst = &attrs.HeightAttr
+		}
+		if _, null := scalar.(*d2ast.Null); null {
+			*dst = nil
+			return
+		}
 		value := scalar.ScalarString()
 		if strings.EqualFold(value, "fit") {
 			if attrs != &obj.Attributes {
@@ -1533,11 +1541,7 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		}
 		dimension := &d2graph.Scalar{Value: value, MapKey: f.PrimarySourceKey()}
 		c.markImplicitScalar(dimension, c.isImplicitPrimary(f))
-		if keyword == "width" {
-			attrs.WidthAttr = dimension
-		} else {
-			attrs.HeightAttr = dimension
-		}
+		*dst = dimension
 	case "top":
 		v, err := strconv.Atoi(scalar.ScalarString())
 		if err != nil {
@@ -1601,7 +1605,7 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		attrs.Constraint = append(attrs.Constraint, c.compileConstraint(scalar))
 		c.setImplicitConstraint(attrs, c.isImplicitPrimary(f))
 	case "grid-rows", "grid-columns", "grid-gap", "vertical-gap", "horizontal-gap":
-		c.compileGridAttribute(attrs, f, keyword)
+		c.compileGridAttribute(attrs, f, keyword, c.inClass())
 	case "class":
 		attrs.Classes = append(attrs.Classes, scalar.ScalarString())
 	case "classes":

@@ -2,6 +2,7 @@ package d2lib
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/d2lang/d2/d2target"
@@ -50,7 +51,7 @@ func TestGridHandoffRollsChangedSuffix(t *testing.T) {
 	if other[1].Pos != prefix.Pos {
 		t.Fatal("prefix moved during handoff")
 	}
-	edges := gridEdgeShapeMap(h.edgeShapes(mid))
+	edges := h.edgeShapes(mid)
 	if !sameSlot(edges["pg03"], edges["pg09"]) {
 		t.Fatal("old and new connections must stay on the same outline")
 	}
@@ -106,7 +107,8 @@ steps: {promote: {a: null; b: pg-09 {class: cell}; service -> b}}`
 	prev, g := compileGridMotionTest(t, src)
 	next := prev.Steps[0]
 	m := newGridMotion(prev, next, g, g.Steps[0])
-	for _, ms := range []int{0, 105, 210, 315, 420, 900} {
+	before, after := slices.Clone(prev.Connections), slices.Clone(next.Connections)
+	for _, ms := range []int{0, 105, 210, 315, 420, 900, 105} {
 		frame := m.sample(next, float64(ms), 900)
 		if err := d2target.ValidateRenderTarget(frame); err != nil {
 			t.Fatal(err)
@@ -124,5 +126,29 @@ steps: {promote: {a: null; b: pg-09 {class: cell}; service -> b}}`
 				t.Fatalf("time %d ms: missing painted endpoint on %s -> %s", ms, e.Src, e.Dst)
 			}
 		}
+	}
+	if !reflect.DeepEqual(before, prev.Connections) || !reflect.DeepEqual(after, next.Connections) {
+		t.Fatal("sampling rebound a connection on an authored board")
+	}
+}
+
+// An intermediate paint sample can have connections even when no routes
+// need interpolation. A handoff must still bind a private copy.
+func TestGridHandoffKeepsPaintSample(t *testing.T) {
+	prev, g := compileGridMotionTest(t, gridHandoffSource)
+	next := prev.Steps[0]
+	m := newGridMotion(prev, next, g, g.Steps[0])
+	paint := *next
+	paint.Connections = []d2target.Connection{
+		{ID: "faded", Src: "anchor", Dst: "pg09"},
+		{ID: "visible", Src: "pg09", Dst: "anchor", Opacity: 1},
+	}
+	orig := slices.Clone(paint.Connections)
+	frame := m.sample(&paint, 100, 900)
+	if len(frame.Connections) != 1 || frame.Connections[0].ID != "visible" || frame.Connections[0].Src != "pg03" {
+		t.Fatal("expected a single connection bound to the old occupant")
+	}
+	if !reflect.DeepEqual(paint.Connections, orig) {
+		t.Fatal("sampling modified the intermediate paint board")
 	}
 }

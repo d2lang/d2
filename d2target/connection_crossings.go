@@ -195,6 +195,11 @@ func spaceCrossingGaps(gaps []ConnectionGap, locations []locatedGap, strokeWidth
 		// They need one opening sized for the widest of those strokes.
 		if n := len(unique); n > 0 && g.distance-unique[n-1].distance < 1e-6 {
 			prev := &unique[n-1]
+			// Tiny differences in arc length can put a later duplicate
+			// first after sorting. Keep the first opening in the SVG.
+			if g.index < prev.index {
+				prev.index, g.index = g.index, prev.index
+			}
 			prev.maxRadius = max(prev.maxRadius, g.maxRadius)
 			prev.minRadius = max(prev.minRadius, g.minRadius)
 			gaps[prev.index].Radius = prev.maxRadius
@@ -279,20 +284,41 @@ func properCrossing(a []geo.Point, i int, b []geo.Point, j int) *geo.Point {
 	// must agree about whether the intersection falls on a vertex.
 	ax, ay := a[i+1].X-a[i].X, a[i+1].Y-a[i].Y
 	bx, by := b[j+1].X-b[j].X, b[j+1].Y-b[j].Y
-	denom := ax*by - ay*bx
+	// Round products separately on CPUs with fused multiply-add. Both
+	// segments must agree about which side of the bend the crossing is on.
+	denom := float64(ax*by) - float64(ay*bx)
 	if denom == 0 {
 		return nil
 	}
 	dx, dy := b[j].X-a[i].X, b[j].Y-a[i].Y
-	t, u := (dx*by-dy*bx)/denom, (dx*ay-dy*ax)/denom
+	t := (float64(dx*by) - float64(dy*bx)) / denom
+	u := (float64(dx*ay) - float64(dy*ax)) / denom
 	// Half-open segments give a vertex to its outgoing segment exactly once.
 	const epsilon = 1e-10
 	if t < -epsilon || t >= 1-epsilon || u < -epsilon || u >= 1-epsilon {
 		return nil
 	}
-	p := &geo.Point{X: a[i].X + t*ax, Y: a[i].Y + t*ay}
+	// Keep the exact coordinate of an axis-aligned stroke. Interpolating
+	// it along the other stroke can move a crossing just past the marker
+	// clearance threshold, even when both coordinates are integers.
+	p := &geo.Point{X: a[i].X + float64(t*ax), Y: a[i].Y + float64(t*ay)}
+	if bx == 0 {
+		p.X = b[j].X
+	}
+	if by == 0 {
+		p.Y = b[j].Y
+	}
+	const angularEpsilon = 1e-9
 	atA, atB := t <= epsilon, u <= epsilon
 	if !atA && !atB {
+		// Different arrowhead insets can leave two copies of a shared
+		// shaft a few rounding steps apart. Apply the same angular
+		// tolerance as at a vertex. The cross product divided by the
+		// dot product is the tangent of the angle between the lines.
+		dot := float64(ax*bx) + float64(ay*by)
+		if math.Abs(denom) <= angularEpsilon*math.Abs(dot) {
+			return nil
+		}
 		return p
 	}
 	if (atA && i == 0) || (atB && j == 0) {
@@ -311,7 +337,6 @@ func properCrossing(a []geo.Point, i int, b []geo.Point, j int) *geo.Point {
 	base := angle(prevA)
 	relative := func(q geo.Point) float64 { return math.Mod(angle(q)-base+2*math.Pi, 2*math.Pi) }
 	endA, firstB, lastB := relative(a[i+1]), relative(prevB), relative(b[j+1])
-	const angularEpsilon = 1e-9
 	for _, v := range []float64{firstB, lastB} {
 		if v < angularEpsilon || 2*math.Pi-v < angularEpsilon || math.Abs(endA-v) < angularEpsilon {
 			return nil

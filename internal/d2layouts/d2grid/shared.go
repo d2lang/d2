@@ -7,13 +7,18 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/gridmap"
-	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
 
 // SharedTracks holds slot minima independently of the measured shapes.
 // A compact badge still occupies its natural size inside a taller shared row.
-type SharedTracks map[*d2graph.Object]geo.Box
+type SharedTracks map[*d2graph.Object]sharedTrack
+
+type sharedTrack struct {
+	width, height float64
+	// Extra space immediately before this cell, shared only along one axis.
+	dx, dy float64
+}
 
 // ShareTracks runs after measurement, while the parent can still see the links
 // between panels. Once extracted, each panel will lay out its own cells using
@@ -32,6 +37,7 @@ func ShareTracks(g *d2graph.Graph) SharedTracks {
 		cells                []*d2graph.Object
 		gap, padding, header int
 		policy               d2graph.GridTracks
+		gaps                 []float64
 		// Evidence of correspondence with the next panel.
 		first            int
 		matched, crossed bool
@@ -62,6 +68,8 @@ func ShareTracks(g *d2graph.Graph) SharedTracks {
 		line.gap, line.padding = DEFAULT_GAP, CONTAINER_PADDING
 		if gap != nil {
 			line.gap, _ = strconv.Atoi(gap.Value)
+		}
+		if gap != nil || p.Layout != nil && p.Layout.Value == d2target.LayoutGrid {
 			line.padding = line.gap
 		}
 		if s := p.GridSizing; s != nil {
@@ -111,8 +119,31 @@ func ShareTracks(g *d2graph.Graph) SharedTracks {
 		p := &lines[a.panel]
 		switch {
 		case a.panel == b.panel:
-			// Internal routes can change the panel's gaps and outer bounds.
-			p.cells = nil
+			// A single link to the next cell needs the same local clearance
+			// in every matching panel. Detours may change the frame itself.
+			if p.cells == nil || a.track+1 != b.track && b.track+1 != a.track ||
+				e.HasIcon() || e.SrcArrowhead != nil || e.DstArrowhead != nil ||
+				e.SrcEdge != nil || e.DstEdge != nil || p.gap == 0 && e.Label.Value == "" {
+				p.cells = nil
+				continue
+			}
+			if p.gaps == nil {
+				p.gaps = make([]float64, len(p.cells))
+			}
+			before := max(a.track, b.track) - 1
+			if p.gaps[before] > 0 {
+				// Parallel and return links can bend outside the panel.
+				p.cells = nil
+				continue
+			}
+			extent := 0
+			if e.Label.Value != "" {
+				extent = e.LabelDimensions.Width
+				if rows {
+					extent = e.LabelDimensions.Height
+				}
+			}
+			p.gaps[before] = minimumLinkGap(e, extent, rows)
 		case a.panel+1 != b.panel:
 			continue
 		case a.track != b.track:
@@ -137,18 +168,24 @@ func ShareTracks(g *d2graph.Graph) SharedTracks {
 		}
 		if j > i+1 {
 			for k := range lines[i].cells {
-				var minimum geo.Box
+				var minimum sharedTrack
 				for _, line := range lines[i:j] {
 					cell := line.cells[k]
+					var extra float64
+					if line.gaps != nil {
+						extra = line.gaps[k] - float64(line.gap)
+					}
 					if rows {
-						minimum.Height = max(minimum.Height, cell.Height)
+						minimum.height = max(minimum.height, cell.Height)
+						minimum.dy = max(minimum.dy, extra)
 					} else {
-						minimum.Width = max(minimum.Width, cell.Width)
+						minimum.width = max(minimum.width, cell.Width)
+						minimum.dx = max(minimum.dx, extra)
 					}
 				}
 				for _, line := range lines[i:j] {
 					cell := line.cells[k]
-					if minimum.Height > cell.Height || minimum.Width > cell.Width {
+					if minimum.height > cell.Height || minimum.width > cell.Width || minimum.dx > 0 || minimum.dy > 0 {
 						if shared == nil {
 							shared = make(SharedTracks)
 						}
@@ -176,7 +213,11 @@ func singleLine(o *d2graph.Object, horizontal bool) []*d2graph.Object {
 	if across == nil {
 		// A list or count can imply one full line in a matrix, but
 		// legacy single-axis declarations use dynamic tracks.
-		if along == nil || o.Layout == nil || o.Layout.Value != d2target.LayoutGrid {
+		if o.Layout == nil || o.Layout.Value != d2target.LayoutGrid {
+			return nil
+		}
+		// The default square matrix is a single line only for a pair.
+		if along == nil && (n != 2 || horizontal != (o.GridRowsFirst == nil || *o.GridRowsFirst)) {
 			return nil
 		}
 	} else if across.Value != "1" {

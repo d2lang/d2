@@ -21,11 +21,13 @@ const (
 
 // Layout places the grid and routes connections using straight joins between cells.
 func Layout(ctx context.Context, g *d2graph.Graph) error {
-	p, err := PlaceCells(ctx, g, nil, RouteEdges)
+	p, err := PlaceCells(ctx, g, nil, CrossLinks{}, RouteEdges)
 	if err != nil {
 		return err
 	}
-	p.Fit(g, nil)
+	if err := p.Fit(g, nil); err != nil {
+		return err
+	}
 	return p.Fill(ctx, g, g.Root)
 }
 
@@ -36,16 +38,18 @@ type Placement struct {
 	direct, cross []*d2graph.Edge
 	router        d2graph.RouteEdges
 	children      map[*d2graph.Object]nestedCell
+	hiddenWire    bool // A caption could not find room on its current path.
+	moveTips      bool // Only the original automatic routes may change ports during fill.
 }
 
 // PlaceCells positions the cells and routes their direct edges. Call Fit
 // after restoring nested diagrams and routing cross-cell connections.
-func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, router d2graph.RouteEdges) (*Placement, error) {
+func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, links CrossLinks, router d2graph.RouteEdges) (*Placement, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	obj := g.Root
-	gd, err := layoutGrid(g, shared)
+	gd, err := layoutGrid(g, shared, portLayout(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -58,15 +62,54 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, rout
 			p.direct = append(p.direct, e)
 		}
 	}
+	ctx = gd.withClearance(ctx, p.direct, links)
+	if err := checkExtent(gd.width, gd.height); err != nil {
+		return nil, err
+	}
 	if len(p.direct) != 0 {
+		// The first route reveals which face a turn uses and which
+		// openings a straight wire takes. Share one retry between
+		// crowded arrows and captions that need a wider gap.
+		flexible := len(links.links) == 0 && len(shared) == 0 && portLayout(ctx) == nil && gd.canSpaceArrows(p.direct)
+		p.moveTips = len(links.links) == 0 && len(shared) == 0 && gd.canMoveTips(ctx, g, p.direct)
 		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
 			return nil, err
 		}
+		if flexible && gd.spaceArrows(p.direct) || p.openCaptions(obj) {
+			for _, e := range p.direct {
+				e.Route, e.LabelPosition, e.LabelPercentage = nil, nil, nil
+			}
+			if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
+				return nil, err
+			}
+		}
+		// Once the tracks are final, a turn may use a narrower slot at
+		// the end of a face without changing any of the measured gaps.
+		if p.moveTips && len(p.direct) > 1 {
+			plan := loopPlan{objects: gd.objects, edges: p.direct, final: true}
+			if plan.bounded() {
+				plan.separateTips(p.direct)
+				// Try the existing lanes before asking for extra space.
+				if gd.frame == nil {
+					// Nested panels check their captions after stretching.
+					p.checkCaptions(nil)
+				}
+				p.spaceCaptions()
+			}
+		} else if p.moveTips && gd.frame == nil && gd.mapped != nil && gd.hasInsetCells {
+			// Even a single call can pass beside an inset cell.
+			p.checkCaptions(nil)
+		}
+		p.finishRoutes(nil)
+		if err := checkExtent(gd.width, gd.height); err != nil {
+			return nil, err
+		}
 	}
+	gd.links = nil
 	return p, nil
 }
 
-func (p *Placement) Fit(g *d2graph.Graph, cross []*d2graph.Edge) {
+func (p *Placement) Fit(g *d2graph.Graph, cross []*d2graph.Edge) error {
 	p.cross = cross
 	gd := p.gd
 	// All child diagrams now use this grid's coordinate system. Shift their
@@ -76,11 +119,27 @@ func (p *Placement) Fit(g *d2graph.Graph, cross []*d2graph.Edge) {
 		gd.fitRoutes(append(p.direct, cross...))
 	}
 	gd.fitContainer(g)
+	// Routes, padding, a nonrectangular frame or an explicit minimum
+	// can push an otherwise valid grid past the rendering limit.
+	if g.RootLevel > 0 && g.Root.Box != nil {
+		return checkExtent(g.Root.Width, g.Root.Height)
+	}
+	return nil
+}
+
+func checkExtent(width, height float64) error {
+	if width > maxGridExtent || height > maxGridExtent {
+		return fmt.Errorf("grid exceeds %d pixels. Reduce the track proportions, gaps or cell sizes", maxGridExtent)
+	}
+	return nil
 }
 
 func (gd *gridDiagram) padding(obj *d2graph.Object) (int, int) {
 	if s := obj.GridSizing; s != nil && s.Padding != nil {
 		return *s.Padding, *s.Padding
+	}
+	if obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid {
+		return gd.horizontalGap, gd.verticalGap
 	}
 	x, y := CONTAINER_PADDING, CONTAINER_PADDING
 	if obj.GridGap != nil || obj.HorizontalGap != nil {
@@ -179,6 +238,17 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 			}
 		}
 
+		// Port labels and markers share the frame's existing padding.
+		if gd.frame != nil {
+			m := gd.frame.insets
+			padding.Top = max(padding.Top, m.Top)
+			padding.Bottom = max(padding.Bottom, m.Bottom)
+			padding.Left = max(padding.Left, m.Left)
+			padding.Right = max(padding.Right, m.Right)
+		}
+		if labelPosition == label.InsideTopCenter && labelHeight > 0 {
+			padding.Top = max(padding.Top, labelHeight+gd.titleGap)
+		}
 		padding.Top = math.Max(padding.Top, float64(verticalPadding))
 		padding.Bottom = math.Max(padding.Bottom, float64(verticalPadding))
 		padding.Left = math.Max(padding.Left, float64(horizontalPadding))
@@ -231,7 +301,7 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 	}
 }
 
-func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
+func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*gridDiagram, error) {
 	obj := g.Root
 	gd, err := newGridDiagram(obj)
 	if err != nil {
@@ -240,10 +310,12 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
 
 	if g.RootLevel > 0 && obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid {
 		gd.frame = &gridFrame{}
+		if ports != nil && ports.Frame == obj {
+			gd.frame.insets = ports.Insets
+		}
 	}
 
 	// Position labels and icons before checking the outside margins.
-	needsFit := false
 	for _, o := range gd.objects {
 		positionedLabel := false
 		if o.Icon != nil && o.IconPosition == nil {
@@ -262,30 +334,45 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
 			if len(o.ChildrenArray) > 0 {
 				o.LabelPosition = go2.Pointer(label.OutsideTopCenter.String())
 			} else if o.HasOutsideBottomLabel() {
-				o.LabelPosition = go2.Pointer(label.OutsideBottomCenter.String())
+				if gd.names == nil && gd.rows > 0 && gd.columns > 0 && len(g.Edges) != 0 {
+					gd.planNames(g.Edges)
+				}
+				pos, ok := gd.names[o]
+				if !ok {
+					pos = label.OutsideBottomCenter
+				}
+				// A side label fits in the gutter. Measure it there, once,
+				// instead of widening every cell in this column.
+				if !sideName(pos) || float64(o.LabelDimensions.Height)+2*label.PADDING > o.Height {
+					o.LabelPosition = new(pos.String())
+				}
 			} else if o.Icon != nil {
 				o.LabelPosition = go2.Pointer(label.InsideTopCenter.String())
 			} else {
 				o.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
 			}
 		}
-		if o.GridSizing != nil && (o.GridSizing.FitWidth || o.GridSizing.FitHeight) {
+		if fittedCell(o) {
 			gd.fitted = true
 		}
-		needsFit = needsFit || gd.fitted || !plainCell(o)
+		gd.hasInsetCells = gd.hasInsetCells || gd.fitted || !plainCell(o)
 	}
 
 	// In a plain rectangular grid the object already is its slot.
 	placeWithinCells := func() {}
-	if needsFit {
+	if gd.hasInsetCells {
 		placeWithinCells = gd.reserveCellMargins()
 	}
 
+	gd.measureLinks(g)
 	// Apply shared minima after capturing each cell's natural fit dimensions.
 	if len(shared) != 0 {
 		for _, o := range gd.objects {
 			if minimum, ok := shared[o]; ok {
-				o.Width, o.Height = max(o.Width, minimum.Width), max(o.Height, minimum.Height)
+				o.Width, o.Height = max(o.Width, minimum.width), max(o.Height, minimum.height)
+				if minimum.dx > 0 || minimum.dy > 0 {
+					gd.sharedGaps = shared
+				}
 			}
 		}
 	}
@@ -297,17 +384,22 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks) (*gridDiagram, error) {
 			gd.mapped.fit, gd.mapped.x, gd.mapped.y = placeWithinCells, x, y
 		}
 		gd.placeTracks(x, y)
-		if (len(gd.widths) > 0 || len(gd.heights) > 0) && (gd.width > maxGridExtent || gd.height > maxGridExtent) {
-			return nil, fmt.Errorf("grid exceeds %d pixels. Reduce the track proportions, gaps or cell sizes", maxGridExtent)
-		}
 	} else if gd.rows != 0 && gd.columns != 0 {
 		gd.layoutEvenly(g, obj)
 	} else {
+		ports.spaceStaggered(gd)
 		gd.layoutDynamic(g, obj)
 	}
 
+	if err := checkExtent(gd.width, gd.height); err != nil {
+		return nil, err
+	}
 	placeWithinCells()
-
+	for o, pos := range gd.names {
+		if o.LabelPosition == nil {
+			o.LabelPosition = new(pos.String())
+		}
+	}
 	return gd, nil
 }
 
@@ -1000,6 +1092,7 @@ func getDistToTarget(layout [][]*d2graph.Object, targetSize float64, horizontalG
 type measuredCell struct {
 	margin        geo.Spacing
 	width, height float64
+	labelPosition *string
 }
 
 func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
@@ -1012,7 +1105,7 @@ func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
 	}
 	for i, o := range gd.objects {
 		margin := o.GetMargin()
-		cells[i] = measuredCell{margin, o.Width, o.Height}
+		cells[i] = measuredCell{margin, o.Width, o.Height, o.LabelPosition}
 
 		o.Height += margin.Top + margin.Bottom
 		o.Width += margin.Left + margin.Right
@@ -1101,6 +1194,13 @@ func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
 // slot. A fitted dimension still participates in measuring the whole track.
 func (cell measuredCell) place(o *d2graph.Object, w, h float64) (float64, float64) {
 	m := cell.margin
+	// A route can move an automatic label to a different side. Use
+	// its measured position when reclaiming space inside this slot.
+	if cell.labelPosition != o.LabelPosition {
+		current := o.LabelPosition
+		o.LabelPosition = cell.labelPosition
+		defer func() { o.LabelPosition = current }()
+	}
 	dx, dy := m.Left+m.Right, m.Top+m.Bottom
 	fitX := o.GridSizing != nil && o.GridSizing.FitWidth
 	fitY := o.GridSizing != nil && o.GridSizing.FitHeight
@@ -1132,17 +1232,26 @@ func (cell measuredCell) place(o *d2graph.Object, w, h float64) (float64, float6
 	return margin.Left, margin.Top
 }
 
+func fittedCell(o *d2graph.Object) bool {
+	return o.GridSizing != nil && (o.GridSizing.FitWidth || o.GridSizing.FitHeight)
+}
+
+func gridAspectLimit(kind string) float64 {
+	switch kind {
+	case d2target.ShapeCircle, d2target.ShapeSquare:
+		return 1
+	case d2target.ShapePerson:
+		return shape.PERSON_AR_LIMIT
+	case d2target.ShapeOval:
+		return shape.OVAL_AR_LIMIT
+	}
+	return 0
+}
+
 // fitGridAspectRatio leaves the track intact and fits the painted shape inside it.
 func fitGridAspectRatio(o *d2graph.Object, measuredWidth, measuredHeight float64) bool {
-	var ratio float64
-	switch strings.ToLower(o.Shape.Value) {
-	case d2target.ShapeCircle, d2target.ShapeSquare:
-		ratio = 1
-	case d2target.ShapePerson:
-		ratio = shape.PERSON_AR_LIMIT
-	case d2target.ShapeOval:
-		ratio = shape.OVAL_AR_LIMIT
-	case d2target.ShapeC4Person:
+	kind := strings.ToLower(o.Shape.Value)
+	if kind == d2target.ShapeC4Person {
 		// The head radius is proportional to the outer width. Preserve the
 		// measured proportions so the body retains room for its contents.
 		if measuredWidth <= 0 || measuredHeight <= 0 {
@@ -1151,7 +1260,9 @@ func fitGridAspectRatio(o *d2graph.Object, measuredWidth, measuredHeight float64
 		scale := min(o.Width/measuredWidth, o.Height/measuredHeight)
 		o.Width, o.Height = measuredWidth*scale, measuredHeight*scale
 		return true
-	default:
+	}
+	ratio := gridAspectLimit(kind)
+	if ratio == 0 {
 		return false
 	}
 	o.Width = min(o.Width, max(measuredWidth, ratio*o.Height))

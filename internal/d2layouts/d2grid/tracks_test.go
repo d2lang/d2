@@ -29,7 +29,7 @@ layout: grid {
 		cells["a"].Width, cells["b"].Width = 20, 40
 		cells["fitbar"].Width = 100
 		cells["title"].Width = 420
-		gd, err := layoutGrid(g, nil)
+		gd, err := layoutGrid(g, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,7 @@ func TestGridSizingHolesAndColumnFlow(t *testing.T) {
   _ _ _
   c _ _
 |}`)
-	gd, err := layoutGrid(g, nil)
+	gd, err := layoutGrid(g, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestGridSizingHolesAndColumnFlow(t *testing.T) {
 	}
 	g = mapGraph(t, `layout: grid {flow: column; heights: 2 1; widths: 1 1 2; gap: 0}
 a; b; c; d; e`)
-	gd, err = layoutGrid(g, nil)
+	gd, err = layoutGrid(g, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,18 +88,18 @@ func TestGridSizingRejectsInvalidGraph(t *testing.T) {
 	} {
 		g := mapGraph(t, "layout: grid {columns: 2}; a; b")
 		g.Root.GridSizing = bad
-		if _, err := layoutGrid(g, nil); err == nil {
+		if _, err := layoutGrid(g, nil, nil); err == nil {
 			t.Fatalf("invalid grid sizing accepted: %+v", bad)
 		}
 	}
 	g := mapGraph(t, "grid-columns: 2; a; b")
 	g.Root.GridSizing = &d2graph.GridSizing{Widths: d2graph.GridTracks{1, 2}}
-	if _, err := layoutGrid(g, nil); err == nil {
+	if _, err := layoutGrid(g, nil, nil); err == nil {
 		t.Fatal("cannot size a serialized dynamic grid as a fixed grid")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := PlaceCells(ctx, g, nil, nil); err != context.Canceled {
+	if _, err := PlaceCells(ctx, g, nil, CrossLinks{}, nil); err != context.Canceled {
 		t.Fatalf("cancellation lost: %v", err)
 	}
 }
@@ -173,8 +173,24 @@ func TestGridTracksKeepContentAndRatios(t *testing.T) {
 func TestGridHugeSparseShares(t *testing.T) {
 	// Occupied storage should track the number of axes and actual children.
 	g := mapGraph(t, "layout: grid {rows: 100; widths: "+strings.Repeat("1 ", d2graph.MaxGridDimension)+"}; tiny")
-	gd, err := layoutGrid(g, nil)
+	gd, err := layoutGrid(g, nil, nil)
 	if err != nil || gd.width != 80*10000+DEFAULT_GAP*9999 {
 		t.Fatalf("largest legal sparse matrix: %v, %v", gd, err)
+	}
+}
+
+func TestGridAdjacentGap(t *testing.T) {
+	a, b := &d2graph.Object{}, &d2graph.Object{}
+	for _, test := range []struct{ first, last, next, want int }{
+		{0, 0, 1, 1}, {0, 2, 3, 3}, {2, 4, 5, 5},
+		{0, 1, 3, 0}, {1, 3, 2, 0}, {0, 0, 0, 0},
+	} {
+		axis := axisTracks{slots: map[*d2graph.Object]cellSlot{
+			a: {track: test.first, last: test.last},
+			b: {track: test.next, last: test.next},
+		}}
+		if got, back := axis.adjacentGap(a, b), axis.adjacentGap(b, a); got != test.want || back != test.want {
+			t.Errorf("tracks %d..%d and %d gave gaps %d and %d, want %d in both directions", test.first, test.last, test.next, got, back, test.want)
+		}
 	}
 }

@@ -437,7 +437,9 @@ func (router *ovgEdgeRouter) directedHubPeersAndPorts(
 		}
 		return cmp.Compare(a.X, b.X)
 	})
-	xsort.Func(peers, func(a, b directedEdgePeer) int {
+	// This sort is confined to the peers that fit on one stretched
+	// face. Share the sorter instead of specializing it for this record.
+	xsort.SharedFunc(peers, func(a, b directedEdgePeer) int {
 		if d := cmp.Compare(a.peerCross, b.peerCross); d != 0 {
 			return d
 		}

@@ -432,6 +432,11 @@ func applyPort(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Theme
 	}
 }
 
+const (
+	defaultLeafRadius      = 6
+	defaultContainerRadius = 10
+)
+
 func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	sequence := obj.SequenceTimelineOwner()
 	if obj.SequenceLifetimeEvent() == "delete" {
@@ -531,14 +536,14 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	if !obj.IsSequenceDiagram() && obj.OuterSequenceDiagram() == nil {
 		if obj.IsContainer() {
 			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
-				shape.BorderRadius = 10
+				shape.BorderRadius = defaultContainerRadius
 			}
 			if obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Stroke == nil && obj.Style.Opacity == nil {
 				shape.StrokeOpacity = 0.30
 			}
 		} else {
 			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
-				shape.BorderRadius = 6
+				shape.BorderRadius = defaultLeafRadius
 			}
 		}
 	}
@@ -739,8 +744,9 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 // ExportConnectionForLayout writes the same geometry and styles as ToConnection,
 // omitting the three formatted IDs. A clearance check may try several
-// positions for the same edge before the diagram is exported.
-func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Edge, theme *d2themes.Theme) {
+// positions for the same edge before the diagram is exported. Use
+// the returned adjustment to try a different layout label fraction.
+func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Edge, theme *d2themes.Theme) LabelAdjustment {
 	*connection = *d2target.BaseConnection()
 	if scope := edge.Src.SequenceTimelineOwner(); scope != nil {
 		switch {
@@ -920,12 +926,18 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 		connection.Route = append(connection.Route, p)
 	}
 
+	adj := roundConnectionPorts(connection, edge, theme)
 	connection.IsCurve = edge.IsCurve
 	// The last turn of a wire between scopes may be closer to its
 	// endpoint than the corner radius. Keep both terminal tangents
 	// pointing forward after the renderer applies its stroke insets.
-	if !edge.IsCurve && len(route) > 2 && (edge.Src.InCycle() || edge.Dst.InCycle()) {
-		connection.MotionCorners = true
+	if !edge.IsCurve && len(route) > 2 {
+		if edge.Src.InCycle() || edge.Dst.InCycle() {
+			connection.MotionCorners = true
+		} else if edge.Src.ClosestGridDiagram() != nil || edge.Dst.ClosestGridDiagram() != nil {
+			src, dst := edge.EndpointStrokeWidths()
+			connection.MotionCorners = connection.NeedsMotionCorners(connection.Route, src, dst)
+		}
 	}
 
 	if theme != nil && theme.SpecialRules.C4 {
@@ -944,6 +956,7 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 	if connection.IconAnimation != nil && edge.Label.Value != "" {
 		connection.IconLabelInsets = connection.EndpointInsets(edge.EndpointStrokeWidths())
 	}
+	return adj
 }
 
 // Index the vertical extents so a long sequence with many disjoint bars

@@ -143,7 +143,27 @@ layout: grid {
 Web: Merchant dashboard
 ```
 
-For a narrow label column and two data columns, add `widths: fit 2 1` inside `layout: grid`. The last two columns divide the remaining width in a 2:1 ratio. Use `heights: equal` for equal rows or `width: fit` on an individual cell to center it at its natural width. Set `padding` inside the grid frame and `gap` between cells.
+Use `widths` for columns and `heights` for rows. A list sets the count. Here `fit` keeps the region column at its natural width, and the service column gets twice the width of the status column. Set `width: fit` on a cell to center it at its natural width.
+
+```d2
+rollout: Checkout {
+  layout: grid {
+    widths: fit 2 1
+    gap: 8
+    padding: 20
+  }
+  East
+  Payments
+  Live
+  West
+  Search
+  Queued
+}
+```
+
+This leaves 8 px between cells and at least 20 px inside the frame. Without `padding`, the left and right insets follow `horizontal-gap`, and the top and bottom follow `vertical-gap`. Both gaps default to 40 px.
+
+When six cells need four rows, use `layout: grid {heights: 1 1 1 4; flow: column}` to put the fourth cell in the tall row. Row flow leaves the fourth row empty.
 
 Declare legends with `vars.d2-legend`. Because `a -> b` adds three entries (two shapes + one edge), set `style.opacity: 0` on dummy endpoints when you only want a connection style in the legend:
 

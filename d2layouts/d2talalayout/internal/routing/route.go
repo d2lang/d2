@@ -10,6 +10,7 @@ type Route struct {
 	OVGNodes []*OVGNode
 	FromPort geo.Point
 	ToPort   geo.Point
+	blind    bool // no clear path was found, including the straight-line fallback
 }
 
 func (r *Route) createSegmentEndpoints() []*geo.Point {

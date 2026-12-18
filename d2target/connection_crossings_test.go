@@ -137,3 +137,90 @@ func TestCrossingGapDoesNotCutFoldedRouteTwice(t *testing.T) {
 		t.Fatalf("gap radius %v must leave the 2-unit stroke centered at y=5 intact", r)
 	}
 }
+
+func TestCoincidentCrossingsKeepDiscoveryOrder(t *testing.T) {
+	// Two parallel strokes each cross the back route twice. Calculating
+	// the same intersection from different segments can change the
+	// accumulated distance by one floating-point step.
+	gaps := []ConnectionGap{
+		{Center: geo.Point{X: 10, Y: 20}, Radius: 5},
+		{Center: geo.Point{X: 10, Y: 60}, Radius: 5},
+		{Center: geo.Point{X: 10, Y: 20}, Radius: 7},
+		{Center: geo.Point{X: 10, Y: 60}, Radius: 7},
+	}
+	locations := []locatedGap{
+		{index: 0, distance: 20, maxRadius: 5},
+		{index: 1, distance: 60, maxRadius: 5},
+		{index: 2, distance: math.Nextafter(20, 0), maxRadius: 7},
+		{index: 3, distance: 60, maxRadius: 7},
+	}
+	got := spaceCrossingGaps(gaps, locations, 2)
+	if len(got) != 2 || got[0].Center.Y != 20 || got[1].Center.Y != 60 || got[0].Radius != 7 || got[1].Radius != 7 {
+		t.Fatalf("expected the widest openings in discovery order, got %v", got)
+	}
+}
+
+// The last leg in a grid passes from -62 to 33. A crossing at 18
+// leaves exactly the five-pixel gap radius and a ten-pixel arrowhead.
+// Interpolating the constant coordinate can change that decision.
+func TestCrossingAtMarkerBoundary(t *testing.T) {
+	for _, transpose := range []bool{false, true} {
+		point := func(x, y float64) geo.Point {
+			if transpose {
+				return geo.Point{X: y, Y: x}
+			}
+			return geo.Point{X: x, Y: y}
+		}
+		leg := crossingRoute{points: []geo.Point{point(224, -62), point(224, 33)}, dstMarker: 10}
+		for _, at := range []float64{1, 17.999, 18, 18.001} {
+			across := []geo.Point{point(380, at), point(105, at)}
+			for _, p := range []*geo.Point{properCrossing(leg.points, 0, across, 0), properCrossing(across, 0, leg.points, 0)} {
+				if p == nil || *p != point(224, at) {
+					t.Errorf("crossing = %v, want %v", p, point(224, at))
+				}
+				if p != nil && leg.touchesEndpoint(*p, 5) != (at >= 18) {
+					t.Errorf("wrong marker clearance at %v", p)
+				}
+			}
+		}
+	}
+}
+
+// A pair of routes can leave the same grid port and share a rounded
+// bend. Only one has a source arrowhead, so the visible shafts start
+// at different points on the same slightly sloped line.
+func TestSharedGridBend(t *testing.T) {
+	a := *BaseConnection()
+	a.Src, a.Dst, a.Stroke, a.StrokeWidth = "CDN", "App", "#123456", 1.5
+	a.DstArrow = TriangleArrowhead
+	a.Route = []*geo.Point{{X: 269, Y: 130}, {X: 129, Y: 129.5}, {X: 129, Y: 673}, {X: 249, Y: 673}}
+	b := a
+	b.SrcArrow = TriangleArrowhead
+	b.Route = []*geo.Point{a.Route[0], a.Route[1], {X: 129, Y: 594.5}, {X: 169, Y: 595}}
+	shapes := map[string]Shape{"CDN": {StrokeWidth: 1.5}, "App": {StrokeWidth: 1.5}}
+	for _, edges := range [][]Connection{{a, b}, {b, a}} {
+		for i, gaps := range ConnectionCrossings(edges, shapes, false, nil) {
+			if len(gaps) != 0 {
+				t.Fatalf("spurious crossing on edge %d at shared bend: %v", i, gaps)
+			}
+		}
+	}
+}
+
+// The length of the strokes must not change the angular tolerance.
+// A shallow crossing still cuts the line in both drawing directions.
+func TestShallowCrossing(t *testing.T) {
+	for _, scale := range []float64{.01, 1, 1e6} {
+		a := []geo.Point{{X: -scale}, {X: scale}}
+		for _, sign := range []float64{-1, 1} {
+			for _, slope := range []float64{1e-14, 1e-7} {
+				x := sign * scale
+				b := []geo.Point{{X: -x, Y: -x * slope}, {X: x, Y: x * slope}}
+				p := properCrossing(a, 0, b, 0)
+				if (p != nil) != (slope == 1e-7) {
+					t.Fatalf("scale %v, direction %v, slope %v: crossing %v", scale, sign, slope, p)
+				}
+			}
+		}
+	}
+}

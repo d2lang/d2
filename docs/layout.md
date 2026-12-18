@@ -52,7 +52,8 @@ let D2 calculate the other.
 - `flow: column` fills from top to bottom, then right. With no dimensions,
   five objects fill three rows and two columns.
 - When both dimensions are set and the grid overflows, row flow adds rows
-  and column flow adds columns. The order of the keys has no effect.
+  and column flow adds columns. A list of `heights` fixes the row count,
+  and a list of `widths` fixes the column count. The order of the keys has no effect.
 - `gap` sets both gaps in pixels. `horizontal-gap` and `vertical-gap` override
   the corresponding axis. Gaps can be zero.
 
@@ -79,9 +80,10 @@ layout: grid {
 Web: Merchant dashboard
 ```
 
-The map determines both dimensions and fill order. Leave out `rows`,
-`columns` and `flow`. Put `map` directly on the container because it declares
-objects. A class can still supply the layout mode, gaps and sizing.
+Put `map` directly on the container because it declares objects. The map
+sets both dimensions and the fill order, so leave out `rows`, `columns` and
+`flow` on that container. A local map replaces those three settings inherited
+from a class or wildcard. Inherited gaps and sizing still apply.
 
 ### Size columns and rows
 
@@ -124,10 +126,24 @@ column or row, separated by spaces. Match any explicit count or map.
 A list fixes the length of that axis, so overflow can only add tracks
 on an axis without a list. For a single count, use `columns` or `rows`.
 
+With six cells and four row heights, use `flow: column` to put **job1** in
+the tall fourth row. Row flow would fill three rows of two cells and
+leave the fourth row empty.
+
+```d2
+layout: grid {
+  flow: column
+  heights: 1 1 1 4
+}
+api1; api2; api3
+job1; job2; job3
+```
+
 Proportions apply to the final sizes, excluding gaps and fitted tracks.
 The grid grows as needed to fit the measured content. A spanning cell
 includes its internal gaps. D2 rounds at track boundaries, so widths or
-heights can differ by a pixel.
+heights can differ by a pixel. A row or column with an explicit hole
+and only spanning cells keeps at least 40 px under automatic sizing.
 
 - Set `width: fit` or `height: fit` on a cell to keep it at its measured
   size and center it on that axis. Use classes or globs such as
@@ -135,11 +151,12 @@ heights can differ by a pixel.
 - A numeric `width` or `height` sets the starting size of a cell or the
   minimum size of a named grid. In `auto`, a column whose cells all have
   a specified width does not take extra space. The same rule applies to rows.
-- `padding` sets a minimum inset inside a named grid, independently of its
-  gaps. Both can be zero. Titles, shape outlines and connections may need
-  more room. The defaults are 40 px between cells and 60 px inside the
-  frame. Setting a gap also sets the inset on that axis unless you supply
-  `padding`. For space outside the whole diagram, use `--pad`.
+- Inside a named grid, the left and right insets follow `horizontal-gap`.
+  The top and bottom insets follow `vertical-gap`. Both gaps default to
+  40 px. Set `padding` to override all four insets, even when the value is
+  zero. D2 can widen a gap to fit an arrow or caption. Titles and shape
+  outlines can also increase the minimum padding.
+  For space outside the whole diagram, use `--pad`.
 
 [Explore grid examples](examples/grid-sizing/) including a shared logging
 service, a retrieval pipeline, a packet header and a rollout table.

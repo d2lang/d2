@@ -162,7 +162,53 @@ func newGridMotion(from, to *d2target.Diagram, fromGraph, toGraph *d2graph.Graph
 		moving[id] = true
 	}
 	m.edges = newGridMotionEdges(from, to, fromGraph, toGraph, moving)
+	m.edges.handoffs = m.handoffs
 	return m
+}
+
+// A stroke tween already has layouts measured at the sampled widths.
+// Easing between the two held layouts again can put a growing marker
+// inside a caption. Keep those measurements when the first sample matches
+// the old slots and the step changes no membership, labels or arrowheads.
+func (m *gridMotion) canUseStrokeFrames(board *d2target.Diagram) bool {
+	if m == nil || m.hasEnter || m.hasExit || len(board.TweenFrames) < 2 {
+		return false
+	}
+	if m.edges == nil || len(m.edges.pairs) == 0 || len(m.edges.removed) != 0 {
+		return false
+	}
+	first, middle := board.TweenFrames[0], board.TweenFrames[len(board.TweenFrames)/2]
+	if len(first.Shapes) != len(board.Shapes) || len(middle.Shapes) != len(board.Shapes) ||
+		len(first.Connections) != len(board.Connections) || len(middle.Connections) != len(board.Connections) {
+		return false
+	}
+	// A class change alone can switch the stroke without interpolating it.
+	tween := func(a, x, b float64) bool { return a < x && x < b || b < x && x < a }
+	measured := false
+	for i := range first.Shapes {
+		s, mid := &first.Shapes[i], &middle.Shapes[i]
+		item := m.items[s.ID]
+		if item == nil || item.from == nil || item.to == nil || mid.ID != s.ID {
+			return false
+		}
+		if !sameSlot(item.from, s) || item.from.Label != item.to.Label || item.from.Type != item.to.Type {
+			return false
+		}
+		measured = measured || tween(item.from.StrokeWidth, mid.StrokeWidth, item.to.StrokeWidth)
+	}
+	for i := range middle.Connections {
+		e := &middle.Connections[i]
+		pair := m.edges.pairs[e.ID]
+		if pair == nil {
+			return false
+		}
+		a, b := pair.before.edge, pair.after.edge
+		if a == nil || b == nil || a.ID != b.ID || a.SrcArrow != b.SrcArrow || a.DstArrow != b.DstArrow || a.Label != b.Label {
+			return false
+		}
+		measured = measured || tween(a.StrokeWidth, e.StrokeWidth, b.StrokeWidth)
+	}
+	return measured
 }
 
 // An intermediate counter or label can shrink briefly, even when both
@@ -391,7 +437,7 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationM
 			visibility[pair.to.ID] = t
 		}
 	}
-	result.Connections = m.edges.sample(base.Connections, m.handoffs.edgeShapes(result.Shapes), travel, enterOpacity, exitOpacity, visibility)
+	result.Connections = m.edges.sample(base.Connections, result.Shapes, travel, enterOpacity, exitOpacity, visibility)
 	result.Connections = m.handoffs.bindEdges(result.Connections, elapsedMS, durationMS)
 	return &result
 }

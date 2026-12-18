@@ -71,7 +71,16 @@ func traceEndpointToShapeBorder(node *layoutgraph.Node, endpoint, adjacent *geo.
 			}
 		}
 	}
-	return shape.TraceToShapeBorder(node.Shape, endpoint, adjacent)
+	// Pass the underlying outline so tracing does not build the perimeter.
+	// A diagonal can approach a port on the far side of a curved
+	// cell. Trace the first visible edge if the port faces away
+	// from the preceding bend, or rounding could pass that bend.
+	if node.GridCell && !node.Shape.Shape.IsRectangular() && gridFaceHidden(node, endpoint, adjacent) {
+		if q, ok := shape.TraceBorderHit(node.Shape.Shape, endpoint, adjacent); ok {
+			return q
+		}
+	}
+	return shape.TraceToShapeBorder(node.Shape.Shape, endpoint, adjacent)
 }
 
 // A modifier can extend exactly to the other pinned shape. When tracing
@@ -114,4 +123,23 @@ func routeTouchingPins(edge *layoutgraph.Edge) {
 	}
 	edge.Points = []*geo.Point{start, &first, &last, end}
 	traceToShapeBorder(edge)
+}
+
+func gridFaceHidden(n *layoutgraph.Node, port, next *geo.Point) bool {
+	dx, dy := math.Abs(port.X-next.X), math.Abs(port.Y-next.Y)
+	if dx+dy <= 2 {
+		return true
+	}
+	// A panel can still stretch. Keep the direction of its
+	// diagonal until the tracks reach their final sizes.
+	if n.GridStretch {
+		return false
+	}
+	if dx == 0 || dy == 0 {
+		return false
+	}
+	x, y := n.TopLeft.X, n.TopLeft.Y
+	facing := port.X <= x && next.X < x || port.X >= x+n.Width && next.X > x+n.Width ||
+		port.Y <= y && next.Y < y || port.Y >= y+n.Height && next.Y > y+n.Height
+	return !facing
 }
