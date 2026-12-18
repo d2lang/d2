@@ -10,20 +10,25 @@ import (
 	"github.com/d2lang/d2/lib/shape"
 )
 
+// Leave this much space between an outside name and a passing arrow.
+const nameWireGap = 2
+
 // Pick a free face before measuring margins. Keep the bottom free for
 // a detour at a corner. For a spanning cell, prefer the side away from
 // its busiest neighbors. Explicit label positions never enter the plan.
 func (gd *gridDiagram) planNames(edges []*d2graph.Edge) {
 	type sides struct {
-		top, bottom, left, right bool
-		bias, calls              int
+		top, left, right bool
+		bottom           int
+		bottomLane       float64
+		bias, calls      int
 	}
 	cells := make(map[*d2graph.Object]int, len(gd.objects))
 	for i, o := range gd.objects {
 		cells[o] = i
 	}
 	busy := make([]sides, len(gd.objects))
-	add := func(o, p *d2graph.Object) {
+	add := func(o, p *d2graph.Object, e *d2graph.Edge) {
 		if !o.HasOutsideBottomLabel() || o == p || !o.HasLabel() || o.LabelPosition != nil || o.Attributes.LabelPosition != nil || len(o.ChildrenArray) != 0 {
 			return
 		}
@@ -45,13 +50,20 @@ func (gd *gridDiagram) planNames(edges []*d2graph.Edge) {
 			}
 		}
 		n.top = n.top || b.Row+b.Rows <= a.Row
-		n.bottom = n.bottom || b.Row >= a.Row+a.Rows
+		if b.Row >= a.Row+a.Rows {
+			n.bottom++
+			if b.Column < a.Column+a.Columns && a.Column < b.Column+b.Columns {
+				// Match the marker and the gap used by placeLine for shiftLane.
+				_, height := d2target.DefaultArrowhead.Dimensions(e.StrokeWidth())
+				n.bottomLane = height + nameWireGap
+			}
+		}
 		n.left = n.left || b.Column+b.Columns <= a.Column
 		n.right = n.right || b.Column >= a.Column+a.Columns
 	}
 	for _, e := range edges {
-		add(e.Src, e.Dst)
-		add(e.Dst, e.Src)
+		add(e.Src, e.Dst, e)
+		add(e.Dst, e.Src, e)
 	}
 	gd.names = make(map[*d2graph.Object]label.Position)
 	for i, n := range busy {
@@ -87,25 +99,30 @@ func (gd *gridDiagram) planNames(edges []*d2graph.Edge) {
 		switch {
 		case area.Rows > 1 && n.left && n.right:
 			gd.names[o] = label.OutsideLeftMiddle
-		case n.top && !n.bottom && n.right != n.left:
+		case n.top && n.bottom == 0 && n.right != n.left:
 			if n.right {
 				gd.names[o] = label.OutsideLeftMiddle
 			} else {
 				gd.names[o] = label.OutsideRightMiddle
 			}
-		case !n.bottom:
+		case n.bottom == 0:
 			gd.names[o] = label.OutsideBottomCenter
 		case !n.top:
 			gd.names[o] = label.OutsideTopCenter
 		case n.left && n.right:
-			gd.names[o] = label.OutsideLeftTop
-			// A single call on each face can slip past a centered name.
-			if n.calls == 4 && o.WidthAttr == nil {
+			// A diagonal can turn onto either face. Only reserve a lane
+			// beside the name for a call aligned with the bottom face.
+			// Calls on the other three sides do not consume this lane.
+			if n.bottomLane == 0 {
 				gd.names[o] = label.OutsideBottomCenter
-				const sideRoom = 14 // One default marker and clearance.
-				o.Width = max(o.Width, float64(o.LabelDimensions.Width)+2*sideRoom)
 				break
 			}
+			if n.bottom == 1 && o.WidthAttr == nil {
+				gd.names[o] = label.OutsideBottomCenter
+				o.Width = max(o.Width, float64(o.LabelDimensions.Width)+2*n.bottomLane)
+				break
+			}
+			gd.names[o] = label.OutsideLeftTop
 			// Keep the approach at mid-height clear of the label.
 			if o.HeightAttr == nil {
 				o.Height = max(o.Height, 2*float64(o.LabelDimensions.Height)+4*label.PADDING)
@@ -239,9 +256,9 @@ func (p *Placement) placeNames(container *d2graph.Object) {
 			if container != nil && (!inner.Contains(b.TopLeft) || !inner.Contains(geo.NewPoint(b.TopLeft.X+b.Width, b.TopLeft.Y+b.Height))) {
 				return false
 			}
-			b.TopLeft = geo.NewPoint(b.TopLeft.X-2, b.TopLeft.Y-2)
-			b.Width += 4
-			b.Height += 4
+			b.TopLeft = geo.NewPoint(b.TopLeft.X-nameWireGap, b.TopLeft.Y-nameWireGap)
+			b.Width += 2 * nameWireGap
+			b.Height += 2 * nameWireGap
 			for j, other := range fixed {
 				if j != idx && b.Overlaps(other) {
 					return false

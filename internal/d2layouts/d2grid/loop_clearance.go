@@ -813,7 +813,7 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 		}
 	case shiftLane, shiftCaption:
 		slots = []float64{
-			right + half + 2, left - half - 2, left - 4, right + 4,
+			right + half + nameWireGap, left - half - nameWireGap, left - 4, right + 4,
 			left - height - 4, right + height + 4, left - 2*height - 4, right + 2*height + 4,
 			lo + half, hi - half,
 			left - height, right + height,
