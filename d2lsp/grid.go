@@ -13,49 +13,86 @@ import (
 // Completion runs on incomplete source. Resolve the authored layout and
 // its same-file defaults without compiling an unfinished declaration.
 type layoutScope struct {
-	root      *d2ast.Map
-	owners    [][]*d2ast.StringBox
-	boardRoot bool
+	root       *d2ast.Map
+	owners     [][]*d2ast.StringBox
+	boardRoot  bool
+	inClass    bool
+	classCount int
 }
 
 func layoutAt(root *d2ast.Map, owner []*d2ast.StringBox) layoutScope {
 	board := boardPrefixOf(owner)
 	s := layoutScope{root: root, owners: [][]*d2ast.StringBox{owner}, boardRoot: len(board) == len(owner)}
-	if !s.boardRoot {
-		// *.layout and container.*.layout supply defaults for direct children.
-		wildcard := append(slices.Clip(owner[:len(owner)-1]), d2ast.MakeKeyPath([]string{"*"}).Path...)
-		s.owners = append(s.owners, wildcard)
+	if len(owner) == len(board)+2 && d2ast.Keyword(owner[len(board)].Unbox()) == "classes" {
+		s.inClass = true
+		return s
 	}
-	classKey := d2ast.MakeKeyPath([]string{"class"}).Path
-	for _, path := range s.owners {
-		classes := declaredKey(root, append(slices.Clip(path), classKey...))
+	// Class values override wildcard defaults, even if a wildcard
+	// supplied the class itself. Later classes win over earlier ones.
+	classKey := d2ast.RawStringBox("class", true)
+	classes, _ := declaredKey(root, append(slices.Clip(owner), classKey))
+	var wildcard []*d2ast.StringBox
+	if !s.boardRoot {
+		wildcard = append(slices.Clip(owner[:len(owner)-1]), d2ast.RawStringBox("*", true))
 		if classes == nil {
-			continue
+			classes, _ = declaredKey(root, append(slices.Clip(wildcard), classKey))
 		}
-		for _, name := range slices.Backward(classNamesFromKey(classes)) {
-			classPath := d2ast.MakeKeyPath([]string{"classes", name}).Path
-			s.owners = append(s.owners, append(slices.Clip(board), classPath...))
+	}
+	if classes != nil {
+		names := classNamesFromKey(classes)
+		s.classCount = len(names)
+		prefix := append(slices.Clip(board), d2ast.RawStringBox("classes", true))
+		for i := len(names) - 1; i >= 0; i-- {
+			s.owners = append(s.owners, append(slices.Clip(prefix), d2ast.RawStringBox(names[i], true)))
 		}
-		break
+	}
+	if wildcard != nil {
+		s.owners = append(s.owners, wildcard)
 	}
 	return s
 }
 
-func (s layoutScope) value(names ...string) d2ast.Scalar {
-	for _, owner := range s.owners {
-		for _, name := range names {
-			key := d2ast.MakeKeyPath(strings.Split(name, "."))
-			value := declaredScalar(s.root, append(slices.Clip(owner), key.Path...))
-			if value == nil {
-				continue
+func (s *layoutScope) value(name string) d2ast.Scalar {
+	value, _ := s.lookup(name)
+	return value
+}
+
+// Report whether an option was set on the object itself. Only a local
+// placement prevents a new map from overriding the defaults.
+func (s *layoutScope) lookup(name string) (d2ast.Scalar, bool) {
+	key := d2ast.MakeKeyPath(strings.Split(name, ".")).Path
+	var flat *d2ast.StringBox
+	if len(key) == 2 && name != "layout.flow" {
+		flat = d2ast.RawStringBox("grid-"+key[1].ScalarString(), true)
+	}
+	var skipGlob, skipClasses bool
+	for i, owner := range s.owners {
+		// The local owner comes first, then the applied classes, then *.
+		if i <= s.classCount && skipClasses || i > s.classCount && skipGlob {
+			continue
+		}
+		k, found := declaredKey(s.root, append(slices.Clip(owner), key...))
+		if k == nil && found {
+			// Wildcards apply directly to the object. Classes are merged
+			// separately, in order, before applying the object's fields.
+			if i == 0 {
+				skipGlob = true
+			} else {
+				skipClasses = true
 			}
+		}
+		if k == nil && flat != nil {
+			k, _ = declaredKey(s.root, append(slices.Clip(owner), flat))
+		}
+		if k != nil {
+			value := keyScalar(k)
 			if _, cleared := value.(*d2ast.Null); cleared {
-				return nil
+				return nil, false
 			}
-			return value
+			return value, i == 0
 		}
 	}
-	return nil
+	return nil, false
 }
 
 func (s completionScope) gridCell(owner []*d2ast.StringBox) bool {
@@ -79,27 +116,22 @@ func (s completionScope) gridCell(owner []*d2ast.StringBox) bool {
 	return near == nil || !d2ast.IsNearConstant(near.ScalarString())
 }
 
-// A map fixes both axes and the placement order. Track sizing can be
-// combined with either placement mode. A board has no frame to pad.
-func (s layoutScope) gridOptions() func(string) bool {
-	mapped := s.value("layout.map", "grid-map") != nil
-	placed := s.value("layout.rows", "grid-rows") != nil || s.value("layout.columns", "grid-columns") != nil || s.value("layout.flow") != nil
-	return func(name string) bool {
-		switch name {
-		case "padding":
-			return !s.boardRoot
-		case "map":
-			return !mapped && !placed
-		case "rows", "columns", "flow":
-			return !mapped
-		default:
-			return true
+// A grid map declares children and fixes both axes and the flow.
+func (s *layoutScope) gridPlacement() (mapped, canMap bool) {
+	block, local := s.lookup("layout.map")
+	if s.inClass || local {
+		return block != nil, false
+	}
+	for _, option := range []string{"layout.rows", "layout.columns", "layout.flow"} {
+		if _, local := s.lookup(option); local {
+			return block != nil, false
 		}
 	}
+	return block != nil, true
 }
 
-func (s layoutScope) trackCount(name string) int {
-	if block, ok := s.value("layout.map", "grid-map").(*d2ast.BlockString); ok {
+func (s *layoutScope) trackCount(name string) int {
+	if block, ok := s.value("layout.map").(*d2ast.BlockString); ok {
 		if m, err := gridmap.Parse(block); err == nil {
 			if name == "widths" {
 				return m.Columns
@@ -111,7 +143,7 @@ func (s layoutScope) trackCount(name string) int {
 	if name == "heights" {
 		axis = "rows"
 	}
-	if value := s.value("layout."+axis, "grid-"+axis); value != nil {
+	if value := s.value("layout." + axis); value != nil {
 		n, _ := strconv.Atoi(value.ScalarString())
 		return n
 	}
