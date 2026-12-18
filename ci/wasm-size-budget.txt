@@ -245,5 +245,10 @@
 # Keep a blocked grid call and its caption clear between facing sides.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,971,386 / 4,734,849 on 80a77c8 and 13,975,884 / 4,738,375 here.
-raw 13977000
-brotli 4739500
+# Challenge flawed dense layered drawings with the regular hierarchical layout.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,975,884 / 4,736,444 on bb92d82 and 14,014,901 / 4,746,369 here.
+# Brotli sizes of builds of the same code differ by up to 2 KB, so the
+# Brotli line leaves 4,000 bytes of room.
+raw 14017000
+brotli 4751000

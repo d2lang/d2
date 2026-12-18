@@ -194,7 +194,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # builds from 50,232,304 bytes on 10a8525 to 50,248,688 here.
 # Routing a blocked grid call between facing sides takes paired macOS/amd64
 # builds from 50,252,784 bytes on 80a77c8 to 50,265,184 here.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50268000}
+# Challenging flawed dense layered drawings with the regular hierarchical
+# layout takes paired macOS/amd64 builds from 50,265,184 bytes on bb92d82
+# to 50,344,800 here.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50350000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -307,7 +310,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50268000}
 # 20,851,817 bytes with libdeflate-gzip 1.26.
 # The matching archives grow from 20,853,536 to 20,860,539 bytes
 # with libdeflate-gzip 1.26.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20865000}
+# The dense-drawing challenge takes the matching archives from
+# 20,860,528 to 20,888,720 bytes with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20894000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
