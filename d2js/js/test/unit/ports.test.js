@@ -5,7 +5,7 @@ const payments = `
 direction: right
 payments: {
   charge.shape: port
-  paid: Settled {shape: port {side: right; marker: tab}}
+  paid: Settled {shape: port {side: right; icon: tab}}
   idle: "" {shape: port {side: bottom}}
   charge -> worker -> paid
 }
@@ -64,7 +64,7 @@ test("validation reports invalid port declarations before layout", async () => {
     for (const [source, message] of [
       ["pin.shape: port", "a port must be declared inside a shape"],
       ["svc.pin.shape: port {side: middle}", "port shape.side must be"],
-      ["svc.pin.shape: port {marker: dot}", "port shape.marker must be"],
+      ["svc.pin.shape: port {icon: dot}", "port shape.icon must be"],
     ]) {
       const report = await d2.validate(source);
       expect(report.valid).toBe(false);

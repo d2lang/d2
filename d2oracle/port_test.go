@@ -16,7 +16,7 @@ import (
 
 func TestEditPortOptions(t *testing.T) {
 	t.Parallel()
-	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(`svc.p: "" {shape: port {side: left; marker: square}}
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(`svc.p: "" {shape: port {side: left; icon: square}}
 client -> svc.p
 `), nil)
 	require.NoError(t, err)
@@ -24,7 +24,12 @@ client -> svc.p
 	g, err = d2oracle.Set(g, nil, "svc.p.shape.side", nil, &side)
 	require.NoError(t, err)
 	require.Equal(t, &d2graph.PortOptions{Side: "bottom", Marker: "square"}, g.Edges[0].Dst.Port)
-	g, err = d2oracle.Delete(g, nil, "svc.p.shape.marker")
+	icon := "tab"
+	g, err = d2oracle.Set(g, nil, "svc.p.shape.icon", nil, &icon)
+	require.NoError(t, err)
+	require.Equal(t, "tab", g.Edges[0].Dst.Port.Marker)
+	require.Nil(t, g.Edges[0].Dst.Icon)
+	g, err = d2oracle.Delete(g, nil, "svc.p.shape.icon")
 	require.NoError(t, err)
 	require.Equal(t, &d2graph.PortOptions{Side: "bottom", Marker: "none"}, g.Edges[0].Dst.Port)
 	g, err = d2oracle.Delete(g, nil, "svc.p.shape.side")
@@ -40,11 +45,11 @@ func TestResetInheritedPortOptions(t *testing.T) {
 		path         []string
 		fs           fstest.MapFS
 	}{
-		{"class", "classes.plug.shape: port {side: left; marker: tab}\nsvc.p.class: plug\nsvc.q.class: plug\n", nil, nil},
-		{"variable", "vars.socket.side: left; vars.socket.marker: tab\nsvc.p.shape: port {...${socket}}\nsvc.q.shape: port {...${socket}}\n", nil, nil},
-		{"glob", "svc: {p; q; *.shape: port {side: left; marker: tab}}\n", nil, nil},
-		{"scenario", "svc.p.shape: port {side: left; marker: tab}\nsvc.q.shape: port {side: left; marker: tab}\nscenarios: {alt: {}}\n", []string{"alt"}, nil},
-		{"import", "...@other\n", nil, fstest.MapFS{"other.d2": {Data: []byte("svc.p.shape: port {side: left; marker: tab}\nsvc.q.shape: port {side: left; marker: tab}\n")}}},
+		{"class", "classes.plug.shape: port {side: left; icon: tab}\nsvc.p.class: plug\nsvc.q.class: plug\n", nil, nil},
+		{"variable", "vars.socket.side: left; vars.socket.icon: tab\nsvc.p.shape: port {...${socket}}\nsvc.q.shape: port {...${socket}}\n", nil, nil},
+		{"glob", "svc: {p; q; *.shape: port {side: left; icon: tab}}\n", nil, nil},
+		{"scenario", "svc.p.shape: port {side: left; icon: tab}\nsvc.q.shape: port {side: left; icon: tab}\nscenarios: {alt: {}}\n", []string{"alt"}, nil},
+		{"import", "...@other\n", nil, fstest.MapFS{"other.d2": {Data: []byte("svc.p.shape: port {side: left; icon: tab}\nsvc.q.shape: port {side: left; icon: tab}\n")}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, _, err := d2compiler.Compile("main.d2", strings.NewReader(tc.source), &d2compiler.CompileOptions{FS: tc.fs})
@@ -52,7 +57,7 @@ func TestResetInheritedPortOptions(t *testing.T) {
 			g, err = d2oracle.Delete(g, tc.path, "svc.p.shape.side")
 			require.NoError(t, err)
 			require.Equal(t, &d2graph.PortOptions{Side: "auto", Marker: "tab"}, d2oracle.GetObj(g, tc.path, "svc.p").Port)
-			g, err = d2oracle.Delete(g, tc.path, "svc.p.shape.marker")
+			g, err = d2oracle.Delete(g, tc.path, "svc.p.shape.icon")
 			require.NoError(t, err)
 			require.Equal(t, &d2graph.PortOptions{Side: "auto", Marker: "square"}, d2oracle.GetObj(g, tc.path, "svc.p").Port)
 			shape := d2target.ShapeRectangle
@@ -69,7 +74,7 @@ func TestResetInheritedPortOptions(t *testing.T) {
 
 func TestReplacePort(t *testing.T) {
 	t.Parallel()
-	g, _, err := d2compiler.Compile("main.d2", strings.NewReader("svc.p.shape: port {side: left}\nsvc.p.shape.marker: tab\nclient -> svc.p\n"), nil)
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader("svc.p.shape: port {side: left}\nsvc.p.shape.icon: tab\nclient -> svc.p\n"), nil)
 	require.NoError(t, err)
 	shape := d2target.ShapeRectangle
 	g, err = d2oracle.Set(g, nil, "svc.p.shape", nil, &shape)
@@ -81,7 +86,7 @@ func TestReplacePort(t *testing.T) {
 func TestReplacePortWithSharedOptions(t *testing.T) {
 	t.Parallel()
 	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(`
-vars.socket: {side: left; marker: tab}
+vars.socket: {side: left; icon: tab}
 svc.p.shape: port {...${socket}}
 svc.q.shape: port {...${socket}}
 `), nil)
@@ -99,7 +104,7 @@ func TestDeletePort(t *testing.T) {
 		name, source string
 		path         []string
 	}{
-		{"dotted", "svc.p.shape: port {side: left}; svc.p.shape.marker: tab; client -> svc.p", nil},
+		{"dotted", "svc.p.shape: port {side: left}; svc.p.shape.icon: tab; client -> svc.p", nil},
 		{"nested", "svc: {p.shape: port}; client -> svc.p", nil},
 		{"scenario", "scenarios: {alt: {svc.p.shape: port}}", []string{"alt"}},
 	} {
@@ -212,7 +217,7 @@ func TestMovePort(t *testing.T) {
 		{"svc", "zone.new", "zone.new.p"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
-			g, _, err := d2compiler.Compile("main.d2", strings.NewReader("svc.p.shape: port {side: left; marker: tab}\nclient -> svc.p\nzone\n"), nil)
+			g, _, err := d2compiler.Compile("main.d2", strings.NewReader("svc.p.shape: port {side: left; icon: tab}\nclient -> svc.p\nzone\n"), nil)
 			require.NoError(t, err)
 			deltas, err := d2oracle.MoveIDDeltas(g, tc.key, tc.target, false)
 			require.NoError(t, err)

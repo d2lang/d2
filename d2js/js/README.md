@@ -281,8 +281,9 @@ the final sizes.
 When inspecting `diagram.connections`, check `srcIsConnection` and
 `dstIsConnection` independently. If a flag is true, the corresponding
 `src` or `dst` is an ID in the same board's `connections` array. A named
-port has its own shape ID and `portMarker`. Its declared side and marker
-are in the graph object's `attributes.port`.
+port has its own shape ID. Read its resolved `shape.icon` from `portMarker`.
+The graph object stores `shape.side` in `attributes.port.side` and
+`shape.icon` in `attributes.port.marker`.
 
 ## Development
 
