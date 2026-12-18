@@ -158,21 +158,41 @@ glob_overridden: {
 	}
 }
 
+func TestPortIconSpreadImport(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{"lib/ports.d2": {Data: []byte(`
+vars.socket: {icon: TAB; side: left}
+classes.input.shape: port {icon: tab}
+svc.in.class: input
+svc.out.shape: port {icon: none}
+`)}}
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(`...@lib/ports
+svc.extra.shape: port {...${socket}}`), &d2compiler.CompileOptions{FS: files})
+	require.NoError(t, err)
+	require.Equal(t, "tab", findObject(t, g, "svc.in").Port.Marker)
+	require.Equal(t, "none", findObject(t, g, "svc.out").Port.Marker)
+	require.Equal(t, "tab", findObject(t, g, "svc.extra").Port.Marker)
+}
+
 func TestPortImport(t *testing.T) {
 	t.Parallel()
-	files := fstest.MapFS{"worker.d2": {Data: []byte(`
-jobs.shape: port {side: left}
+	files := fstest.MapFS{"lib/worker.d2": {Data: []byte(`
+icon: ./worker.svg
+jobs.shape: port {side: left; icon: square}
 done.shape: port {side: right}
+done.shape.icon: tab
 jobs -> run -> done
 `)}}
 	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(`
-east: @worker
-west: @worker
+east: @lib/worker
+west: @lib/worker
 east.done -> west.jobs
 west.jobs.shape.icon: tab
 `), &d2compiler.CompileOptions{FS: files})
 	require.NoError(t, err)
 	require.Len(t, g.Edges, 5)
+	require.Equal(t, "lib/worker.svg", findObject(t, g, "east").Icon.Path)
+	require.Equal(t, "tab", findObject(t, g, "east.done").Port.Marker)
 	require.Equal(t, "square", findObject(t, g, "east.jobs").Port.Marker)
 	require.Equal(t, "tab", findObject(t, g, "west.jobs").Port.Marker)
 	done := findObject(t, g, "east.done")

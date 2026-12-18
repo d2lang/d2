@@ -3109,7 +3109,8 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 		if f.Name == nil {
 			continue
 		}
-		if d2ast.Keyword(f.Name) == "link" {
+		keyword := d2ast.Keyword(f.Name)
+		if keyword == "link" {
 			if nodeBoardKind != "" {
 				c.errorf(f.LastRef().AST(), "a board itself cannot be linked; only objects within a board can be linked")
 				continue
@@ -3143,7 +3144,7 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 			s := formatBoardPath(extendedIDA)
 			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(s)).ScalarBox().Unbox()
 		}
-		if (d2ast.Keyword(f.Name) == "icon" || isImageShapeSource(f)) && f.Primary() != nil {
+		if f.Primary() != nil && isImagePath(m, f, keyword) {
 			val := f.Primary().Value.ScalarString()
 			// It's likely a substitution
 			if val == "" {
@@ -3168,12 +3169,21 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 	}
 }
 
-func isImageShapeSource(f *Field) bool {
-	if !f.Name.IsUnquoted() || !strings.EqualFold(f.Name.ScalarString(), "src") {
-		return false
+func isImagePath(m *Map, f *Field, keyword string) bool {
+	if keyword == "icon" {
+		// A port's shape.icon selects a symbol, not a relative image.
+		if isTypedOptionMap(m) {
+			return false
+		}
+		// An imported variable can be spread into a port's option map
+		// later. Preserve built-in names while still resolving ./tab, etc.
+		if m.inVariableData() {
+			icons := d2target.FindShapeOption(d2target.ShapePort, "icon").Values.Allowed
+			return !slices.Contains(icons, strings.ToLower(f.Primary().Value.ScalarString()))
+		}
+		return true
 	}
-	m, ok := f.Parent().(*Map)
-	if !ok {
+	if !f.Name.IsUnquoted() || !strings.EqualFold(f.Name.ScalarString(), "src") {
 		return false
 	}
 	shape, ok := m.Parent().(*Field)
