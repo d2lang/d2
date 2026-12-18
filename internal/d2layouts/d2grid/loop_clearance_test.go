@@ -465,7 +465,7 @@ func TestGridExchangeImpossibleFirstLabel(t *testing.T) {
 func TestGridDetourPairRollback(t *testing.T) {
 	for _, width := range []int{500, 35} {
 		plan := oppositeCalls(width)
-		plan.pairTurns = true
+		plan.detourCalls = 2
 		block := &d2graph.Object{ID: "c", Box: geo.NewBox(geo.NewPoint(130, 40), 50, 32)}
 		plan.objects = append(plan.objects, block)
 		e, o := plan.edges[0], plan.edges[1]
@@ -509,5 +509,60 @@ func TestGridBendPortReuse(t *testing.T) {
 	}
 	if other := port(-40); other == nil || other.X > 10 {
 		t.Fatal("opposite approach reused the original side")
+	}
+}
+
+// Both faces are shorter than the obstruction. They can reach a lane
+// above or below it only by turning once on each side of that lane.
+func TestGridFacingDetour(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		labelWidth, used int
+		limit            float64
+		ok               bool
+	}{
+		{"clear", 35, 0, 510, true},
+		{"too long", 35, 0, 172, false},
+		{"oversized caption", 500, 0, 510, false},
+		{"last port", 35, maxPortTrials - 1, 510, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := oppositeCalls(tc.labelWidth)
+			plan.detourCalls, plan.detourLimit, plan.portsTested = 1, tc.limit, tc.used
+			// Neighbors above and below rule out the two-turn shortcut.
+			for _, n := range plan.objects {
+				n.TopLeft.Y, n.Height = 35, 50
+				for _, y := range []float64{0, 90} {
+					box := geo.NewBox(geo.NewPoint(n.TopLeft.X, y), n.Width, 30)
+					plan.objects = append(plan.objects, &d2graph.Object{Box: box})
+				}
+			}
+			block := &d2graph.Object{Box: geo.NewBox(geo.NewPoint(130, 30), 50, 60)}
+			plan.objects = append(plan.objects, block)
+			plan.edges = plan.edges[1:]
+			e := plan.edges[0]
+			before, position := geo.Points(e.Route).ToString(), e.LabelPosition
+			if plan.parallelTurns(e, block.Box, 6, false) != tc.ok {
+				t.Fatalf("unexpected detour %s", geo.Points(e.Route).ToString())
+			}
+			if plan.portsTested > maxPortTrials || plan.searches > maxCaptionSearches {
+				t.Fatalf("exceeded budget with %d ports and %d captions", plan.portsTested, plan.searches)
+			}
+			if !tc.ok {
+				if geo.Points(e.Route).ToString() != before || e.LabelPosition != position || e.LabelPercentage != nil {
+					t.Fatal("failed detour changed the route or its label")
+				}
+				return
+			}
+			if _, blocked := plan.blockedCell(e); blocked || len(e.Route) != 6 || geo.Route(e.Route).Length() > tc.limit {
+				t.Fatalf("invalid detour %s", geo.Points(e.Route).ToString())
+			}
+			for i, v := range e.Route[1:] {
+				u := e.Route[i]
+				if !plan.inner.Contains(v) || u.X != v.X && u.Y != v.Y || u.X == v.X && u.Y == v.Y {
+					t.Errorf("invalid segment %v to %v", u, v)
+				}
+			}
+		})
 	}
 }

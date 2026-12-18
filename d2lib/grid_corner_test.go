@@ -827,3 +827,73 @@ func TestGridPreserveClearCaption(t *testing.T) {
 		}
 	}
 }
+
+// With both outside lanes occupied, a call can still leave and arrive
+// on facing sides. Keep the whole route and its caption clear, including
+// after the parent applies a new width or height.
+func TestGridCallsBetweenFacingSides(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"vertical", `Region: {
+  width: 872
+  layout: grid {
+    gap: 0
+    map: |
+      Web      Web    Web    Web
+      Billing  _      _      Queue
+      Billing  Users  Users  Queue
+      API      API    API    API
+    |
+  }
+  Web.width: fit
+  API.width: fit
+  Queue.shape: circle
+  API <- Web
+  Web -> API: update order
+  API <-> Web: receipt
+  Billing -> Users: write
+}`},
+		{"horizontal", `Region: {
+  height: 798
+  layout: grid {
+    gap: 0
+    map: |
+      Publisher  Metrics  Metrics  _      Broker
+      Publisher  Schema   Schema   _      Broker
+      Publisher  _        Index    Index  Broker
+    |
+  }
+  Publisher.height: fit
+  Broker.height: fit
+  Broker.shape: oval
+  Publisher -- Broker: ack
+  Publisher <-> Broker: publish
+  Broker -> Publisher: commit
+  Publisher <-> Broker
+}`},
+		{"caption after stretch", `Region: {
+  height: 996
+  layout: grid {
+    gap: 18
+    heights: 2 1 2
+    map: |
+      Web  _      Billing  _      API
+      Web  Users  Users    Users  API
+      Web  _      Queue    _      API
+    |
+  }
+  Web.height: fit
+  API <-> Web
+  Web <-> API: receipt
+  API <-> Web
+  API -> Web: write
+  Web -> API: sync
+}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, tc.src)
+			checkTurnClearance(t, d, g)
+			checkGridCornerMarkers(t, d, g)
+			checkGridCaptionWires(t, d)
+		})
+	}
+}
