@@ -324,7 +324,13 @@ func (t *Ruler) scaleUnicode(w float64, font d2fonts.Font, s string) float64 {
 
 			mono := d2fonts.SourceCodePro.Font(font.Size, font.Style)
 			for graphemes.Next() {
-				if graphemes.Width() == 1 {
+				grapheme := graphemes.Str()
+				circledDigitFallback := graphemes.Width() == 1 && hasCircledDigit(grapheme)
+				if circledDigitFallback {
+					if _, supported := t.measureFontWidth(font, grapheme); supported {
+						continue
+					}
+				} else if graphemes.Width() == 1 {
 					continue
 				}
 				previous := rune(-1)
@@ -343,7 +349,11 @@ func (t *Ruler) scaleUnicode(w float64, font d2fonts.Font, s string) float64 {
 					previous = r
 				}
 				lineW -= bounds.w()
-				lineW += t.spaceWidth(mono) * float64(graphemes.Width())
+				if circledDigitFallback {
+					lineW += math.Max(bounds.w(), float64(font.Size))
+				} else {
+					lineW += t.spaceWidth(mono) * float64(graphemes.Width())
+				}
 			}
 			w = math.Max(w, lineW)
 		}
@@ -413,9 +423,10 @@ func (t *Ruler) scaleUnicodeFallback(w float64, font d2fonts.Font, s string, css
 				if cssEmoji {
 					if colorEmoji {
 						advance = math.Max(advance, float64(font.Size)*1.25)
-					} else if hasUnicodeSymbol(grapheme) {
-						// Text-presentation emoji-capable symbols such as bare ⚠
-						// occupy one em in Chromium's fallback font.
+					} else if hasUnicodeSymbol(grapheme) || hasCircledDigit(grapheme) {
+						// Text-presentation emoji-capable symbols such as bare ⚠ and
+						// circled digits absent from embedded fonts occupy ~1em in
+						// Chromium's fallback font.
 						advance = math.Max(advance, float64(font.Size))
 					}
 				}
@@ -476,6 +487,19 @@ func isColorEmojiGrapheme(s string) bool {
 func hasUnicodeSymbol(s string) bool {
 	for _, r := range s {
 		if unicode.IsSymbol(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCircledDigit(r rune) bool {
+	return (r >= '\u2460' && r <= '\u2473') || r == '\u24ea'
+}
+
+func hasCircledDigit(s string) bool {
+	for _, r := range s {
+		if isCircledDigit(r) {
 			return true
 		}
 	}
