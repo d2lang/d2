@@ -52,7 +52,8 @@ let D2 calculate the other.
 - `flow: column` fills from top to bottom, then right. With no dimensions,
   five objects fill three rows and two columns.
 - When both dimensions are set and the grid overflows, row flow adds rows
-  and column flow adds columns. The order of the keys has no effect.
+  and column flow adds columns. A list of `heights` fixes the row count,
+  and a list of `widths` fixes the column count. The order of the keys has no effect.
 - `gap` sets both gaps in pixels. `horizontal-gap` and `vertical-gap` override
   the corresponding axis. Gaps can be zero.
 
@@ -251,7 +252,7 @@ activations, lifetimes and branches. The options on an individual
 
 ## Compatibility
 
-- Quote an object named `"layout"` wherever you declare or reference it,
+- Quote an object named `"layout"` or `"grid-map"` wherever you declare or reference it,
   including in paths and connections such as `"layout".input -> render`.
 - Replace `shape: hierarchy` with `layout: hierarchical` and
   `shape: sequence-diagram` with `layout: sequence` ahead of D2 1.0.
