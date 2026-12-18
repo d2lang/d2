@@ -113,6 +113,9 @@ type RenderOpts struct {
 	NoXMLTag    *bool
 	Salt        *string
 	OmitVersion *bool
+	// Background overrides the default canvas fill when set to "transparent".
+	// Explicit root fills on the diagram take precedence.
+	Background string
 }
 
 func invalidPaddingError(pad int64) error {
@@ -2578,6 +2581,7 @@ func mergeRenderOpts(opts *RenderOpts, cfg *d2target.Config) *RenderOpts {
 		merged.AnimateProgressColor = cfg.ResolveAnimateProgressColor(merged.AnimateProgressColor)
 		merged.Title = cfg.ResolveTitle(merged.Title)
 		merged.Description = cfg.ResolveDescription(merged.Description)
+		merged.Background = cfg.ResolveBackground(merged.Background)
 	}
 	if merged.Scale != nil && *merged.Scale == -1 {
 		merged.Scale = nil
@@ -2601,6 +2605,9 @@ func RenderContext(ctx context.Context, diagram *d2target.Diagram, opts *RenderO
 	opts = mergeRenderOpts(opts, diagram.Config)
 	if err := d2target.ValidateAnimateProgressColor(opts.AnimateProgressColor); err != nil {
 		return nil, fmt.Errorf("animateProgressColor: %w", err)
+	}
+	if err := d2target.ValidateBackground(opts.Background); err != nil {
+		return nil, fmt.Errorf("background: %w", err)
 	}
 	if err := validateRenderLinks(diagram); err != nil {
 		return nil, err
@@ -2927,9 +2934,13 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	backgroundEl.Y = float64(top)
 	backgroundEl.Width = float64(w)
 	backgroundEl.Height = float64(h)
-	backgroundEl.Fill = color.GradientForBox(diagram.Root.Fill, float64(w), float64(h))
+	rootFill := diagram.Root.Fill
+	if strings.EqualFold(opts.Background, "transparent") && (rootFill == "" || rootFill == d2target.BG_COLOR) {
+		rootFill = "transparent"
+	}
+	backgroundEl.Fill = color.GradientForBox(rootFill, float64(w), float64(h))
 	backgroundEl.Stroke = color.GradientForBox(diagram.Root.Stroke, float64(w), float64(h))
-	if backgroundEl.Fill != diagram.Root.Fill {
+	if backgroundEl.Fill != rootFill {
 		definePaint(backgroundEl.Fill)
 	}
 	if backgroundEl.Stroke != diagram.Root.Stroke {
