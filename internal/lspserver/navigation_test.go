@@ -146,7 +146,7 @@ func TestL62_BrokenFileNavigation(t *testing.T) {
 
 func TestDeclaredSymbolHover(t *testing.T) {
 	for _, tc := range []struct{ source, heading, value string }{
-		{"svc.api.shape: port {side: left; marker: tab}\nx -> svc.a¦pi", "**svc.api** (shape)", "shape.side: left\nshape.marker: tab"},
+		{"svc.api.shape: port {side: left; icon: tab}\nx -> svc.a¦pi", "**svc.api** (shape)", "shape.side: left\nshape.icon: tab"},
 		{"box: {shape: package; layout: sequence {mirrored: true}; a -> b}\nx -> bo¦x", "**box** (shape)", "layout: sequence\nshape: package"},
 		{"box: {layout: grid {columns: 2}; a; b}\nx -> bo¦x", "**box** (shape)", "layout: grid"},
 		{"vars: {lay¦out: prod}", "(variable)", "value: prod"},

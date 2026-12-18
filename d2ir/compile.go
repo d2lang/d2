@@ -2501,7 +2501,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 			if name == d2target.ShapeSequenceDiagramV2 {
 				match = matchesNumberingFilterValue
 			}
-		case "side", "marker":
+		case "side", "icon":
 			match = matchesFoldedFilterValue
 		}
 	}
@@ -2626,7 +2626,7 @@ func (evaluation *globFilter) matchDefaultOption(owner Node, attribute *Field, k
 		return matchesNumberingFilterValue(d2ast.FlatUnquotedString(def), filter)
 	}
 	// An explicitly empty label makes the default port an invisible anchor.
-	if option.Name == "marker" && name == d2target.ShapePort {
+	if option.Name == "icon" && name == d2target.ShapePort {
 		label := owner.Primary()
 		kp := d2ast.MakeKeyPath([]string{"label"})
 		var fields []*Field

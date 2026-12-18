@@ -269,7 +269,7 @@ func validateRenderShape(targetShape Shape, path string) error {
 		return err
 	}
 	if targetShape.PortMarker != "" {
-		allowed := FindShapeOption(ShapePort, "marker").Values.Allowed
+		allowed := FindShapeOption(ShapePort, "icon").Values.Allowed
 		if !slices.Contains(allowed, targetShape.PortMarker) {
 			return invalidRenderField(path, "portMarker", targetShape.PortMarker, "must be one of "+strings.Join(allowed, ", "))
 		}

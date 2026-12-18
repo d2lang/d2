@@ -18,8 +18,8 @@ func densePortMesh() string {
 	src.WriteString(`direction: right
 classes: {
   tile: {width: 148; height: 184; label.near: center-center; style.font-size: 23}
-  west.shape: port {side: left; marker: square}
-  east.shape: port {side: right; marker: square}
+  west.shape: port {side: left; icon: square}
+  east.shape: port {side: right; icon: square}
 }
 `)
 	var names []string
@@ -36,8 +36,8 @@ classes: {
   oX: "" {class: east}
   E: "" {class: east}
   oY: "" {class: east}
-  N: "" {shape: port {side: top; marker: square}}
-  S: "" {shape: port {side: bottom; marker: square}}
+  N: "" {shape: port {side: top; icon: square}}
+  S: "" {shape: port {side: bottom; icon: square}}
 }
 `, name, x*282, y*294)
 		names = append(names, name)

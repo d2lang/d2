@@ -260,6 +260,11 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 						if edgeField == "connection.icon" || edgeField == "connection.icon.style" {
 							return edgeField + "."
 						}
+						// A port's shape.icon is a scalar and has no .near option.
+						if lastPart == "icon" && d2ast.Keyword(key.Path[pathLen-2].Unbox()) == "shape" &&
+							optionPath(s.qualified(key.Path[:pathLen-1])) {
+							return ""
+						}
 						if lastPart == "shape" || lastPart == "layout" {
 							if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
 								return ""
@@ -780,7 +785,7 @@ func getShapeCompletions(context string) []CompletionItem {
 			InsertText: shape,
 		}
 		if shape == d2target.ShapePort {
-			item.Detail = "Named connection point on the parent border. Set shape.side and shape.marker."
+			item.Detail = "Named connection point on the parent border. Set shape.side and shape.icon."
 		}
 		items = append(items, item)
 	}

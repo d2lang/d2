@@ -96,7 +96,7 @@ Use ports for a service interface. Here Audit records each delivery to Fulfillme
 direction: right
 orders: Orders {
   submit: "POST /orders" {shape: port}
-  created: Created {shape: port {marker: tab}}
+  created: Created {shape: port {icon: tab}}
   submit -> Validate -> created
 }
 Web -> orders.submit
@@ -104,7 +104,7 @@ orders.created -> Fulfillment
 (orders.created -> Fulfillment)[0] -> Audit
 ```
 
-Inputs face upstream and outputs face downstream. Set `shape.side` to `left`, `right`, `top` or `bottom` to pin a port. Ports on one side keep declaration order. An empty label hides the port unless you set a marker explicitly. A port cannot contain children, use `near` or appear inside a sequence diagram.
+Inputs face upstream and outputs face downstream. Set `shape.side` to `left`, `right`, `top` or `bottom` to pin a port. Ports on one side keep declaration order. Set `shape.icon` to `square`, `tab` or `none`. An empty label defaults to `none` for an invisible anchor. A port cannot contain children, use `near` or appear inside a sequence diagram.
 
 The index selects a connection in declaration order, starting at zero. D2 chooses where to attach the branch. You can connect two distinct lines with `(a -> b)[0] -> (c -> d)[0]`. The recursive connection glob `(** -> **)[*]` skips branches. To style all branches from the selected line to Audit, use `((orders.created -> Fulfillment)[0] -> Audit)[*].style.stroke: navy`.
 

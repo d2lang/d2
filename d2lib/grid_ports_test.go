@@ -19,8 +19,8 @@ func TestGridFacingPorts(t *testing.T) {
 		for _, gap := range []string{"", "gap: 40", "gap: 0", "gap: 3; " + flow.axis + ": 4", "gap: 140"} {
 			for _, caption := range []string{"", ": authorize payment"} {
 				src := fmt.Sprintf(`layout: grid {%s: 3; %s}
-Orders.Pay.shape: port {side: %s; marker: tab}
-Billing.Charge.shape: port {side: %s; marker: tab}
+Orders.Pay.shape: port {side: %s; icon: tab}
+Billing.Charge.shape: port {side: %s; icon: tab}
 Spare
 Orders.Pay -> Billing.Charge%s`, flow.count, gap, flow.side, flow.opp, caption)
 				d, _ := compileSizedGrid(t, src)
@@ -60,12 +60,12 @@ Orders.Pay -> Billing.Charge%s`, flow.count, gap, flow.side, flow.opp, caption)
 func TestGridPortGapUsesEveryWire(t *testing.T) {
 	const source = `layout: grid {columns: 2; gap: 0}
 a: {
- p.shape: port {side: right; marker: tab}
- q.shape: port {side: right; marker: tab}
+ p.shape: port {side: right; icon: tab}
+ q.shape: port {side: right; icon: tab}
 }
 b: {
- p.shape: port {side: left; marker: tab}
- q.shape: port {side: left; marker: tab}
+ p.shape: port {side: left; icon: tab}
+ q.shape: port {side: left; icon: tab}
 }
 `
 	const short = "a.p -> b.p: check"
@@ -143,7 +143,7 @@ Service: Payment processor {
  label.near: %s-%s
  layout: grid {columns: 2; padding: 0}
  a; b
- ingress.shape: port {side: %s; marker: %s}
+ ingress.shape: port {side: %s; icon: %s}
 }`, side, align, side, marker)
 				_, g := compileSizedGrid(t, src)
 				host := g.Root.Children["service"]
@@ -170,7 +170,7 @@ func TestGridInternalPortCaptions(t *testing.T) {
 					var src strings.Builder
 					fmt.Fprintf(&src, "Service: {\n layout: grid {%s: 1; gap: 8; padding: 18}\n", axis)
 					for i := range count {
-						fmt.Fprintf(&src, " In%d.shape: port {side: %s; marker: %s}\n Job%d\n", i, side, marker, i)
+						fmt.Fprintf(&src, " In%d.shape: port {side: %s; icon: %s}\n Job%d\n", i, side, marker, i)
 						if i%2 == 0 {
 							fmt.Fprintf(&src, " In%d -> Job%d: authenticate incoming requests\n", i, i)
 						} else {

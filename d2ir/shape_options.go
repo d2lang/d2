@@ -68,7 +68,7 @@ func clearedOptionKey(name d2ast.String) (string, bool) {
 	}
 	key := strings.ToLower(name.ScalarString())
 	switch key {
-	case "src", "fit", "position", "side", "marker", "center", "start", "numbered", "mirrored",
+	case "src", "fit", "position", "side", "icon", "center", "start", "numbered", "mirrored",
 		"orthogonal", "map", "rows", "columns", "widths", "heights", "padding",
 		"gap", "horizontal-gap", "vertical-gap", "flow":
 		return key, true
