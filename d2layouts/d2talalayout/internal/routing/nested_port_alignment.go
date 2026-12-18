@@ -46,7 +46,7 @@ func alignNestedPorts(tracks []*nestedTrack, guard *routeWorkGuard) error {
 			}
 			rr := owners[n]
 			if rr == nil {
-				rr = &row{span: faceHi - faceLo, pitch: fanMarkerPitch, margin: layoutgraph.MinPortClearance / 2}
+				rr = &row{span: faceHi - faceLo, pitch: fanMarkerPitch, margin: nestedCornerInset}
 				owners[n] = rr
 				rows = append(rows, rr)
 			}
@@ -64,18 +64,14 @@ func alignNestedPorts(tracks []*nestedTrack, guard *routeWorkGuard) error {
 		}
 		for _, r := range owners {
 			sort.SliceStable(r.list, func(i, j int) bool { return *r.list[i].p < *r.list[j].p })
-			span := r.span
-			if !r.marked {
-				// Unmarked source tails have no arrowheads; on compact boxes
-				// match allocateNestedTracks's corner margin and tighter tail pitch.
-				if span < float64(len(r.list)+1)*fanMarkerPitch {
-					r.margin = layoutgraph.MinPortClearance / 4
+			if room := r.span / float64(len(r.list)+1); room < fanMarkerPitch {
+				// On a crowded face, half a pitch at the corners will do. Take less
+				// where the default spacing is tight, or the ports may not fit.
+				// Source tails, which have no arrowheads, can be closer together.
+				r.margin = min(fanMarkerPitch/2, .75*room)
+				if !r.marked {
 					r.pitch = fanMarkerPitch / 2
 				}
-			} else if span < float64(len(r.list)+1)*fanMarkerPitch && span >= float64(len(r.list))*fanMarkerPitch {
-				// Match allocateNestedTracks: arrowheads need fanMarkerPitch between
-				// neighbors and half a pitch at the box corners.
-				r.margin = fanMarkerPitch / 2
 			}
 			for _, s := range r.list {
 				if !s.fixed {

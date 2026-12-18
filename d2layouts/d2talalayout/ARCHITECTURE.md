@@ -342,6 +342,10 @@ Runs between adjacent frames can share a bend coordinate when their transverse
 intervals are disjoint. Only overlapping intervals constrain the relative order
 of their channels. Centering each bend between its earliest and latest feasible
 channel makes opposite branches of a balanced fan reflect about its center.
+To go straight, a run may slide its ports along their faces, but it keeps them
+at least 12px from a corner, the width of a standard arrowhead. Any nearer, it
+would barely meet the shape. A short or crowded face leaves less room, so its
+ports can be nearer.
 
 For two facing panels whose leaves exchange directed handoffs, a direct drawing
 can express the entire graph in two columns. Each nested group must occupy

@@ -138,6 +138,10 @@ func fanTraversal(e *layoutgraph.Edge, fromBlock, toBlock *layoutgraph.Node) (*l
 	return nil, nil, false
 }
 
+// How near a corner a port may slide for its connection to run straight. A
+// standard arrowhead is 12px across, so it clears the corner by half its width.
+const nestedCornerInset = 12
+
 type nestedTrack struct {
 	edge                         *layoutgraph.Edge
 	from, to                     *layoutgraph.Node
@@ -234,19 +238,19 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 			slotMargin := layoutgraph.MinPortClearance / 4
 			if len(group) > 1 && step*span < fanMarkerPitch && span >= float64(len(group))*fanMarkerPitch &&
 				slices.ContainsFunc(group, func(t *nestedTrack) bool { return t.edge.HasArrowTo(n) }) {
-				// Arrowheads need a full pitch between middle ports; the two
-				// end margins each need only half a pitch (and at least 5% of the face).
+				// Arrowheads need a full pitch between ports, which leaves at
+				// least half a pitch at either end.
 				step = max(step, fanMarkerPitch/span)
 				slotMargin = fanMarkerPitch / 2
 			}
-			cornerMargin := faceCornerMargin(span, slotMargin)
+			cornerMargin := faceCornerMargin(span, nestedCornerInset)
 			for i, t := range group {
 				t.sharedFace = t.sharedFace || len(group) > 1
 				center := .5 + (float64(i)-float64(len(group)-1)/2)*step
 				p := t.face(n, out, center)
 				// Slot edges are halfway to the adjacent default ports; inset
-				// each by half the marker clearance so separated arrivals stay visible,
-				// while keeping the outer face ends clear of the closed 5% corners.
+				// each by slotMargin so separated arrivals stay visible, and the
+				// outer ends by cornerMargin.
 				l, h := t.face(n, out, center-step/2).Y, t.face(n, out, center+step/2).Y
 				loMargin, hiMargin := slotMargin, slotMargin
 				if i == 0 {
@@ -275,9 +279,10 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 	}
 	// A straight shaft is possible whenever the allowed source and target
 	// slots intersect, even if their node centers lie on different coordinates.
+	// On a short face a slot can be a single point, so allow for rounding.
 	for _, t := range tracks {
 		lo, hi := max(t.fromSlot[0], t.toSlot[0]), min(t.fromSlot[1], t.toSlot[1])
-		if lo <= hi {
+		if lo <= hi+channelEpsilon {
 			y := min(hi, max(lo, (t.fromPort.Y+t.toPort.Y)/2))
 			t.fromPort.Y, t.toPort.Y = y, y
 		}
