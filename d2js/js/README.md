@@ -90,6 +90,23 @@ try {
 Reuse the same instance for multiple diagrams before calling `dispose()`. Pass
 options as the second argument, for example `d2.renderSVG('x -> y', { sketch: true })`.
 
+On runtimes with explicit resource management support, such as Node.js 24,
+`await using` waits for worker cleanup when the block exits, including when
+rendering throws.
+
+```javascript
+import { D2 } from '@d2lang/d2';
+
+{
+  await using d2 = new D2();
+  console.log(await d2.renderSVG('x -> y'));
+}
+```
+
+Use the `try`/`finally` example above on runtimes without this support.
+For `await using` in TypeScript, use TypeScript 5.2 or later and include
+`ESNext.Disposable` in your project's libraries if your target does not include it.
+
 ### Open in Playground
 
 Use `d2.encode(source)` to put a diagram into a shareable Playground URL.

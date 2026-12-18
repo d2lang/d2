@@ -42,6 +42,16 @@ export class D2 {
   dispose(): Promise<void>;
 }
 
+// Keep manual disposal typed when the consumer's TypeScript libs lack Symbol.asyncDispose.
+type AsyncDisposeSymbol = typeof globalThis extends {
+  Symbol: { readonly asyncDispose: infer Key };
+}
+  ? Extract<Key, symbol>
+  : never;
+
+/** Calls dispose() when an await using scope exits. */
+export interface D2 extends Record<AsyncDisposeSymbol, () => Promise<void>> {}
+
 export interface ThemeOverrides {
   n1?: string | null;
   n2?: string | null;

@@ -1,5 +1,7 @@
 import { createWorker, isNode, loadFile } from "./platform.js";
 
+const asyncDispose = Symbol.asyncDispose ?? Symbol("D2.asyncDispose");
+
 function compileRequest(input, options) {
   return typeof input === "string"
     ? { fs: { index: input }, options }
@@ -199,5 +201,9 @@ export class D2 {
       if (worker) await worker.terminate();
     })();
     return this.disposePromise;
+  }
+
+  [asyncDispose]() {
+    return this.dispose();
   }
 }
