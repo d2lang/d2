@@ -13,6 +13,7 @@ import (
 	"io"
 	"iter"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -987,6 +988,27 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		effects.bands.add(maskTL.Y, maskHeight, labelMask)
 	}
 	path := pathData(&connection, srcAdj, dstAdj)
+	// Animated crow's feet keep the moving dashes on the shaft. A solid stub
+	// under the arrowhead holds the marker, so the circle and claws stay solid
+	// and the dashes stop at the back of the arrowhead instead of running
+	// through it to the endpoint.
+	var srcStub, dstStub string
+	if connection.Animated {
+		srcCover := crowsFootCover(connection.SrcArrow, connection.StrokeWidth, sketch)
+		dstCover := crowsFootCover(connection.DstArrow, connection.StrokeWidth, sketch)
+		if srcCover > 0 || dstCover > 0 {
+			cmds := make([]d2target.ConnectionPathCommand, 0, len(connection.Route))
+			for cmd := range connection.PathCommands(srcAdj, dstAdj) {
+				cmds = append(cmds, cmd)
+			}
+			middle, srcCmds, dstCmds := d2target.TrimPathEnds(cmds, srcCover, dstCover)
+			if len(srcCmds) > 0 || len(dstCmds) > 0 {
+				path = serializePath(slices.Values(middle))
+				srcStub = serializePath(slices.Values(srcCmds))
+				dstStub = serializePath(slices.Values(dstCmds))
+			}
+		}
+	}
 	crossing := effects.crossing
 	var pathAttrs []svg.Attribute
 	if effects.labelID != "" && !crossing.replacesEmptyMask {
@@ -1006,6 +1028,8 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			return "", err
 		}
 		fmt.Fprint(writer, out)
+		writeSolidShaft(writer, &connection, srcStub, inlineTheme, pathAttrs)
+		writeSolidShaft(writer, &connection, dstStub, inlineTheme, pathAttrs)
 
 		// render sketch arrowheads separately
 		sketchPaint := func(arrow d2target.Arrowhead, target bool, adjustment *geo.Point) string {
@@ -1033,6 +1057,13 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			pathEl.AddAttributes(append(attrs, pathAttrs...)...)
 			writer.element(pathEl)
 		}
+		dashStart, dashEnd := markerStart, markerEnd
+		if srcStub != "" {
+			dashStart = nil
+		}
+		if dstStub != "" {
+			dashEnd = nil
+		}
 		// If connection is animated and bidirectional
 		if connection.Animated && (connection.DstArrow == d2target.NoArrowhead) == (connection.SrcArrow == d2target.NoArrowhead) {
 			// There is no pure CSS way to animate bidirectional connections in two directions, so we split it up
@@ -1040,11 +1071,16 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			if err != nil {
 				return "", err
 			}
-			stroke(path1, "animation-direction: reverse;", markerStart...)
-			stroke(path2, "", markerEnd...)
+			stroke(path1, "animation-direction: reverse;", dashStart...)
+			stroke(path2, "", dashEnd...)
 		} else {
-			stroke(path, "", append(markerStart, markerEnd...)...)
+			stroke(path, "", append(dashStart, dashEnd...)...)
 		}
+		// Stubs follow the dashes so the marker covers any cap that would
+		// otherwise enter the arrowhead. The marker references this solid
+		// stroke, so the crow's foot does not inherit the dash pattern.
+		writeSolidShaft(writer, &connection, srcStub, inlineTheme, append(markerStart, pathAttrs...))
+		writeSolidShaft(writer, &connection, dstStub, inlineTheme, append(markerEnd, pathAttrs...))
 	}
 
 	if wrapCrossing {
