@@ -68,7 +68,7 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 	var layout layoutScope
 	keyword := completionScope{root: ast, layout: &layout}.keywordContext(text, ast, line, column, utf16Pos)
 	if owner, field, ok := strings.Cut(keyword, ".layout."); ok {
-		return getLayoutOptionCompletions(owner, field, layout), nil
+		return getLayoutOptionCompletions(owner, field, &layout), nil
 	}
 	if owner, field, ok := strings.Cut(keyword, ".shape."); ok {
 		if field == "" {
@@ -87,8 +87,6 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 	switch keyword {
 	case "annotation.style.font-color:", "annotation.style.stroke:":
 		return []CompletionItem{{Label: "(color name or hex code)", Kind: KeywordCompletion, Detail: `e.g. blue or "#ff0000"`}}, nil
-	case "grid-map:":
-		return getLayoutOptionCompletions(d2target.LayoutGrid, "map:", layout), nil
 	case "layout:":
 		return getLayoutCompletions(), nil
 	case "style", "style.":
@@ -382,11 +380,14 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			if edgeField == "connection.icon.near" || edgeField == "connection.icon.shape" || edgeField == "connection.icon.style.animated" {
 				return edgeField + ":"
 			}
-			if lastKeyword == "layout" {
+			if lastKeyword == "layout" || lastKeyword == "grid-map" {
 				if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
 					return ""
 				}
-				return "layout:"
+				if lastKeyword == "layout" {
+					return "layout:"
+				}
+				return s.optionsContext(key.Path, true)
 			}
 			if edgeField == "" && (lastKeyword == "width" || lastKeyword == "height") && s.gridCell(s.qualified(key.Path[:len(key.Path)-1])) {
 				return "grid-cell." + lastKeyword + ":"
@@ -532,14 +533,10 @@ func optionPath(full []*d2ast.StringBox) bool {
 	if len(full) == 0 {
 		return false
 	}
-	for _, seg := range full {
-		if d2ast.Keyword(seg.Unbox()) == "vars" {
-			return false
-		}
-	}
-	if len(full) >= 2 {
-		switch d2ast.Keyword(full[len(full)-2].Unbox()) {
-		case "annotation", "icon", "source-arrowhead", "target-arrowhead":
+	// Options belong to shapes and containers. A quoted keyword
+	// is an ordinary name, including inside a board or a class.
+	for _, seg := range full[:len(full)-1] {
+		if d2ast.Keyword(seg.Unbox()) != "" {
 			return false
 		}
 	}
@@ -553,9 +550,18 @@ func (s completionScope) optionsContext(path []*d2ast.StringBox, atValue bool) s
 	if !optionPath(full) {
 		return ""
 	}
-	if d2ast.Keyword(path[len(path)-1].Unbox()) == "layout" {
-		*s.layout = layoutAt(s.root, full[:len(full)-1])
+	keyword := d2ast.Keyword(path[len(path)-1].Unbox())
+	if keyword == "layout" || keyword == "grid-map" {
+		owner := full[:len(full)-1]
+		*s.layout = layoutAt(s.root, owner)
 		value := s.layout.value("layout")
+		if keyword == "grid-map" {
+			// Resolve the flat spelling in the same scope as layout.map.
+			if value != nil && !strings.EqualFold(value.ScalarString(), d2target.LayoutGrid) {
+				return ""
+			}
+			return "grid.layout.map:"
+		}
 		if value == nil {
 			return ".layout."
 		}
@@ -587,20 +593,22 @@ func hasShapeOptions(shape string) bool {
 // Scenarios and steps can inherit their layout and shape from the base
 // board. A layer starts a fresh scope.
 func declaredScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
-	if k := declaredKey(m, path); k != nil {
-		return shapeScalar(k)
+	if k, _ := declaredKey(m, path); k != nil {
+		return keyScalar(k)
 	}
 	return nil
 }
 
-func declaredKey(m *d2ast.Map, path []*d2ast.StringBox) *d2ast.Key {
+// A nil key with found=true marks a mode change. It stops lookup of
+// earlier grid options, including those on a parent board.
+func declaredKey(m *d2ast.Map, path []*d2ast.StringBox) (*d2ast.Key, bool) {
 	for {
-		if value := localKey(m, path); value != nil {
-			return value
+		if value, found := localKey(m, path); found {
+			return value, true
 		}
 		board := boardPrefixOf(path)
 		if len(board) == 0 || d2ast.Keyword(board[len(board)-2].Unbox()) == "layers" {
-			return nil
+			return nil, false
 		}
 		n := len(board) - 2
 		path = append(path[:n:n], path[n+2:]...)
@@ -608,7 +616,7 @@ func declaredKey(m *d2ast.Map, path []*d2ast.StringBox) *d2ast.Key {
 }
 
 // A declaration for a.b.shape may be split across maps or dotted keys.
-func localKey(m *d2ast.Map, path []*d2ast.StringBox) *d2ast.Key {
+func localKey(m *d2ast.Map, path []*d2ast.StringBox) (*d2ast.Key, bool) {
 	for i := len(m.Nodes) - 1; i >= 0; i-- {
 		k := m.Nodes[i].MapKey
 		if k == nil || len(k.Edges) != 0 || k.NotAmpersand || k.Key == nil {
@@ -620,8 +628,14 @@ func localKey(m *d2ast.Map, path []*d2ast.StringBox) *d2ast.Key {
 		}
 		if n < len(path) {
 			if k.Value.Map != nil {
-				if value := localKey(k.Value.Map, path[n:]); value != nil {
-					return value
+				if value, found := localKey(k.Value.Map, path[n:]); found {
+					return value, true
+				}
+			}
+			// Repeating the same layout keeps its options.
+			if n+1 == len(path) && d2ast.Keyword(k.Key.Last().Unbox()) == "layout" {
+				if mode := keyScalar(k); mode != nil && !strings.EqualFold(mode.ScalarString(), d2target.LayoutGrid) {
+					return nil, true
 				}
 			}
 			continue
@@ -629,14 +643,14 @@ func localKey(m *d2ast.Map, path []*d2ast.StringBox) *d2ast.Key {
 		if !k.Key.Last().Unbox().IsUnquoted() {
 			continue
 		}
-		if shapeScalar(k) != nil || k.Value.Array != nil {
-			return k
+		if keyScalar(k) != nil || k.Value.Array != nil {
+			return k, true
 		}
 	}
-	return nil
+	return nil, false
 }
 
-func shapeScalar(k *d2ast.Key) d2ast.Scalar {
+func keyScalar(k *d2ast.Key) d2ast.Scalar {
 	if primary := k.Primary.Unbox(); primary != nil {
 		return primary
 	}
@@ -796,19 +810,32 @@ func getLayoutCompletions() []CompletionItem {
 	return items
 }
 
-func getLayoutOptionCompletions(owner, field string, scope layoutScope) []CompletionItem {
+func getLayoutOptionCompletions(owner, field string, scope *layoutScope) []CompletionItem {
 	var items []CompletionItem
 	for _, layout := range d2target.Layouts {
 		if owner != "" && owner != layout {
 			continue
 		}
-		var allowed func(string) bool
+		var mapped, canMap bool
 		if layout == d2target.LayoutGrid {
-			allowed = scope.gridOptions()
+			mapped, canMap = scope.gridPlacement()
 		}
 		for _, option := range d2target.LayoutOptions(layout) {
-			if allowed != nil && !allowed(option.Name) {
-				continue
+			if layout == d2target.LayoutGrid {
+				switch option.Name {
+				case "padding":
+					if scope.boardRoot {
+						continue
+					}
+				case "map":
+					if !canMap {
+						continue
+					}
+				case "rows", "columns", "flow":
+					if mapped {
+						continue
+					}
+				}
 			}
 			if field == "" {
 				// An unknown mode can offer the same option from multiple layouts.

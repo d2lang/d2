@@ -26,6 +26,17 @@ Alerts -> OnCall
 Incidents <- OnCall
 OnCall <-> Pager
 OnCall -> Runbook`},
+		{"return call on the side", `layout: grid {gap: 24; map: |
+  _      Alerts _
+  Pager  Ops    Issues
+  _      Manual _
+|}
+Ops: Incident commander {shape: person}
+Alerts -> Ops
+Pager -> Ops
+Ops -> Pager
+Ops -> Issues
+Ops -> Manual`},
 		{"parallel images", `layout: grid {gap: 0; map: |
   A A
   B B

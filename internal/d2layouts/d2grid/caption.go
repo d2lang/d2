@@ -105,7 +105,7 @@ func (p *Placement) routeBounds(container *d2graph.Object) *geo.Box {
 // A panel with cross-cell links or nested diagrams cannot check
 // its captions against just the cells and direct connections.
 func (p *Placement) canCheckCaptions() bool {
-	return len(p.direct) > 0 && len(p.direct) <= 64 && len(p.gd.objects) <= 128 && len(p.children) == 0 && len(p.cross) == 0
+	return p.gd.canInspectRoutes(len(p.direct)) && len(p.children) == 0 && len(p.cross) == 0
 }
 
 // A panel can stretch a line or change its angle. Text and marker sizes
@@ -187,7 +187,7 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 		}
 		if box.TopLeft == nil {
 			// A line can move with its caption once the panel is final.
-			if p.moveTips && p.gd.hasInsetCells && len(p.direct) <= 32 && len(p.gd.names) == 0 &&
+			if p.moveTips && p.gd.hasInsetCells && len(p.gd.names) == 0 &&
 				(container != nil || p.gd.frame == nil) {
 				plan := loopPlan{objects: p.gd.objects, edges: p.direct, frame: container, inner: inner, final: true, captions: labels}
 				if plan.bounded() {

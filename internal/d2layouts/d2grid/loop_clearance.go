@@ -57,7 +57,7 @@ func (p *Placement) finishRoutes(container *d2graph.Object) {
 		p.placeNames(container)
 		return
 	}
-	if !p.moveTips || len(p.direct) > 32 {
+	if !p.moveTips {
 		return
 	}
 	plan := loopPlan{objects: p.gd.objects, edges: p.direct, final: true, frame: container}
@@ -195,7 +195,8 @@ func (p *loopPlan) crowdedTip(e *d2graph.Edge, half float64) *geo.Point {
 
 // A terminal can slide along a face if the next segment
 // can follow it. Keep the other bends and the painted label in place.
-func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
+func (p *loopPlan) separateTips(edges []*d2graph.Edge) bool {
+	moved := false
 	_, height := d2target.DefaultArrowhead.Dimensions(edges[0].StrokeWidth())
 	half, pitch := height/2, height+3
 	for _, e := range edges {
@@ -274,7 +275,7 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
 			choices := slots[:7]
 			if p.final {
 				choices = slots[:11]
-				if p.inner != nil && len(p.edges) <= 32 {
+				if p.inner != nil {
 					// The cell may now have room for several arrivals on one side.
 					choices = slots[:]
 				}
@@ -322,10 +323,12 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) {
 					continue
 				}
 				e.Route = path
+				moved = true
 				break
 			}
 		}
 	}
+	return moved
 }
 
 // Return the first interfering endpoint and the space required beside
@@ -813,7 +816,7 @@ func (p *loopPlan) placeLine(e *d2graph.Edge, u, v *geo.Point, horizontal bool, 
 		}
 	case shiftLane, shiftCaption:
 		slots = []float64{
-			right + half + 2, left - half - 2, left - 4, right + 4,
+			right + half + nameWireGap, left - half - nameWireGap, left - 4, right + 4,
 			left - height - 4, right + height + 4, left - 2*height - 4, right + 2*height + 4,
 			lo + half, hi - half,
 			left - height, right + height,
@@ -999,7 +1002,8 @@ func (p *loopPlan) acceptCaption(e *d2graph.Edge, path geo.Route, keepBends bool
 
 // A straight link crossing a hole may graze another arrow. Measure
 // each marker once, updating just the pair on a wire that moves.
-func (p *loopPlan) separateCrossings() {
+func (p *loopPlan) separateCrossings() bool {
+	moved := false
 	boxes := make([]tipBoxes, len(p.edges))
 	for i, e := range p.edges {
 		boxes[i] = linkMarkers(e)
@@ -1022,12 +1026,14 @@ func (p *loopPlan) separateCrossings() {
 				if m.TopLeft != nil && m.Overlaps(wire) {
 					if p.slideLink(e, m, shiftLane) {
 						boxes[i] = linkMarkers(e)
+						moved = true
 					}
 					break search
 				}
 			}
 		}
 	}
+	return moved
 }
 
 func (p *loopPlan) canCross(e *d2graph.Edge, a, b *geo.Point, horizontal bool, half float64, move lineMove) bool {

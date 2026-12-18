@@ -15,10 +15,10 @@ import (
 // the maximum shortfall at each boundary so calls can share the gap.
 func (p *Placement) openCaptions(root *d2graph.Object) bool {
 	gd := p.gd
-	// moveTips excludes ports, shared tracks, fixed connections and grids
-	// with more than 128 cells.
+	// moveTips excludes ports, shared tracks, fixed connections and
+	// grids that exceed the inspection budget.
 	plan := loopPlan{edges: p.direct}
-	if !p.moveTips || gd.mapped == nil || len(p.direct) > 64 || !plan.bounded() {
+	if !p.moveTips || gd.mapped == nil || !plan.bounded() {
 		return false
 	}
 	var x, y, pending []float64

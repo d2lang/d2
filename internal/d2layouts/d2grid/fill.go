@@ -221,7 +221,7 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 			// The router needs the final bar positions, after moving all cells.
 			changed.add(gd, p.direct)
 		} else {
-			if p.moveTips && len(gd.names) > 0 && len(p.direct) <= 64 {
+			if p.moveTips && len(gd.names) > 0 {
 				stretch.orderTurns(p.direct)
 			}
 			for _, e := range p.direct {
@@ -237,9 +237,9 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 		plan := loopPlan{frame: container, objects: gd.objects, edges: p.direct, final: true, inner: container.LayoutInnerBox()}
 		if plan.bounded() {
 			plan.freeStraight(p.direct)
-			plan.separateTips(p.direct)
-			plan.separateCrossings()
-			if len(p.direct) <= 16 {
+			// A moved turn or crossing can free a lane for an earlier tip.
+			moved := plan.separateTips(p.direct)
+			if plan.separateCrossings() || moved {
 				plan.separateTips(p.direct)
 			}
 		}

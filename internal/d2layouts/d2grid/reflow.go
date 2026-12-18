@@ -24,6 +24,7 @@ type routeStretch struct {
 	dx, dy         float64
 	turns          []projectedTurn
 	automaticNames bool
+	preserveLanes  bool
 }
 
 type routeBand struct {
@@ -52,7 +53,7 @@ func (p *Placement) measureRoutes(x, y []float64, dx, dy float64) *routeStretch 
 			loops[e.Src] = e.Src.Box.Copy()
 		}
 	}
-	return &routeStretch{loops: loops, x: p.gd.routeAxis(x, true), y: p.gd.routeAxis(y, false), dx: dx, dy: dy}
+	return &routeStretch{preserveLanes: !p.gd.canInspectRoutes(len(p.direct)), loops: loops, x: p.gd.routeAxis(x, true), y: p.gd.routeAxis(y, false), dx: dx, dy: dy}
 }
 
 // A shape with a fixed aspect ratio can grow sideways when only the other
@@ -60,7 +61,7 @@ func (p *Placement) measureRoutes(x, y []float64, dx, dy float64) *routeStretch 
 // transformation as the bends. Preserve the center and natural size.
 func (r *routeStretch) keepLanes(o *d2graph.Object, before geo.Box, slot slotBounds, dx, dy float64, edges []*d2graph.Edge) {
 	x, y := before.TopLeft.X, before.TopLeft.Y
-	if len(edges) <= 64 && len(r.inset) < 128 {
+	if !r.preserveLanes {
 		r.inset = append(r.inset, o)
 	}
 	w, h := o.Width, o.Height
@@ -85,7 +86,7 @@ func (r *routeStretch) keepLanes(o *d2graph.Object, before geo.Box, slot slotBou
 // Unused space is available to the cell. Bound the search on dense
 // panels by preserving the existing lanes when there are too many.
 func (r *routeStretch) laneInBox(o *d2graph.Object, dx, dy float64, edges []*d2graph.Edge) bool {
-	if len(edges) > 64 {
+	if r.preserveLanes {
 		return true
 	}
 	box := *o.Box
@@ -861,8 +862,7 @@ func (r *routeStretch) turnOffset(point *geo.Point) float64 {
 
 // Keep parallel calls in order when their old tracks move past a
 // fitted cell. The lane nearest a new face must turn into it first.
-// Each incoming direction gets half of that face. Only small automatic
-// panels reach this pass, with at most 64 links. Rank just the missed
+// Each incoming direction gets half of that face. Rank just the missed
 // endpoints, breaking ties in declaration order.
 func (r *routeStretch) orderTurns(edges []*d2graph.Edge) {
 	r.automaticNames = true
