@@ -67,6 +67,7 @@ type Config struct {
 	LayoutEngine         *string         `json:"layoutEngine"`
 	Title                string          `json:"title,omitempty"`
 	Description          string          `json:"description,omitempty"`
+	Background           string          `json:"background,omitempty"`
 	ThemeOverrides       *ThemeOverrides `json:"themeOverrides,omitempty"`
 	DarkThemeOverrides   *ThemeOverrides `json:"darkThemeOverrides,omitempty"`
 	// Data is a data structure for holding user-defined data
@@ -117,6 +118,22 @@ func (c *Config) ResolveDescription(override string) string {
 		return override
 	}
 	return c.Description
+}
+
+// ResolveBackground gives a nonempty render setting precedence over the source.
+func (c *Config) ResolveBackground(override string) string {
+	if override != "" || c == nil {
+		return override
+	}
+	return c.Background
+}
+
+// ValidateBackground permits an unset override or "transparent".
+func ValidateBackground(bg string) error {
+	if bg == "" || strings.EqualFold(bg, "transparent") {
+		return nil
+	}
+	return fmt.Errorf(`expected "transparent", got %q`, bg)
 }
 
 // ValidateAnimateProgressColor permits an unset override or a solid, opaque

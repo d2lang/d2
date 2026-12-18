@@ -123,6 +123,7 @@ type CompileOptions struct {
 	Center               *bool
 	Title                string
 	Description          string
+	Background           string
 	AnimateProgress      *bool
 	AnimateProgressColor string
 
@@ -177,6 +178,9 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 
 	if err := d2target.ValidateAnimateProgressColor(compileOpts.AnimateProgressColor); err != nil {
 		return nil, nil, fmt.Errorf("animateProgressColor: %w", err)
+	}
+	if err := d2target.ValidateBackground(compileOpts.Background); err != nil {
+		return nil, nil, fmt.Errorf("background: %w", err)
 	}
 	g, config, err := d2compiler.Compile(compileOpts.InputPath, strings.NewReader(input), &d2compiler.CompileOptions{
 		Context:              ctx,
@@ -776,6 +780,7 @@ func applyCompileConfig(config *d2target.Config, compileOpts *CompileOptions) {
 	}
 	config.Title = config.ResolveTitle(compileOpts.Title)
 	config.Description = config.ResolveDescription(compileOpts.Description)
+	config.Background = config.ResolveBackground(compileOpts.Background)
 	if compileOpts.ThemeOverrides != nil {
 		config.ThemeOverrides = compileOpts.ThemeOverrides
 	}
