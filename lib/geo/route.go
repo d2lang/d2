@@ -34,9 +34,21 @@ func (route Route) pointAtDistance(distance float64) (Point, int) {
 		length = EuclideanDistance(curr.X, curr.Y, next.X, next.Y)
 
 		if remaining <= length {
-			t := remaining / length
-			// point t% of the way between curr and next
-			return *curr.Interpolate(next, t), i
+			// On an orthogonal segment the distance is already the
+			// coordinate offset. A round trip through a fraction can
+			// make a label at exactly its required gap look too close.
+			// Keep extrapolation on the original interpolation path.
+			switch {
+			case remaining == length:
+				return *next, i
+			case remaining >= 0 && curr.X == next.X:
+				dy := math.Copysign(remaining, next.Y-curr.Y)
+				return Point{X: curr.X, Y: curr.Y + dy}, i
+			case remaining >= 0 && curr.Y == next.Y:
+				dx := math.Copysign(remaining, next.X-curr.X)
+				return Point{X: curr.X + dx, Y: curr.Y}, i
+			}
+			return *curr.Interpolate(next, remaining/length), i
 		}
 		remaining -= length
 	}
