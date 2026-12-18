@@ -23,8 +23,8 @@ func TestPortExport(t *testing.T) {
 direction: right
 service: {
   charge: {shape: port {side: left}; style.fill: magenta}
-  refund: {shape: port {side: left; marker: none}}
-  settled: {shape: port {side: right; marker: tab}; style.fill: gold}
+  refund: {shape: port {side: left; icon: none}}
+  settled: {shape: port {side: right; icon: tab}; style.fill: gold}
   hidden: "" {shape: port {side: bottom}}
 }
 checkout -> service.charge
@@ -132,7 +132,7 @@ func TestPortASCIISharedEndpoint(t *testing.T) {
 direction: right
 payments: {
   charge.shape: port
-  paid: Settled {shape: port {side: right; marker: tab}; style.font-color: transparent}
+  paid: Settled {shape: port {side: right; icon: tab}; style.font-color: transparent}
   charge -> worker -> paid
 }
 web -> payments.charge
@@ -169,7 +169,7 @@ func TestPortASCIICaptionBounds(t *testing.T) {
 		{"right", "none"},
 	} {
 		const caption = "initial file listing with ids"
-		d, err := compile(ctx, "db: Storage {input: "+caption+" {shape: port {side: "+tc.side+"; marker: "+tc.marker+"}}}")
+		d, err := compile(ctx, "db: Storage {input: "+caption+" {shape: port {side: "+tc.side+"; icon: "+tc.marker+"}}}")
 		require.NoError(t, err)
 		for _, charset := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
 			grid, err := d2ascii.Render(ctx, d, &d2ascii.RenderOpts{Charset: charset})
@@ -195,7 +195,7 @@ func TestPortMarkerNoneAndCodeLabel(t *testing.T) {
 direction: right
 svc: {
   ghost: Ghost {
-    shape: port {side: left; marker: none}
+    shape: port {side: left; icon: none}
     style: {
       fill: "#ff0000"
       stroke: "#00ff00"

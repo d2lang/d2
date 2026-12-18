@@ -323,6 +323,7 @@ type HierarchyOptions struct {
 }
 
 // PortOptions places a named connection endpoint on its parent's boundary.
+// Marker holds shape.icon, distinct from an object's image icon.
 type PortOptions struct {
 	Side   string `json:"side,omitempty"`
 	Marker string `json:"marker,omitempty"`

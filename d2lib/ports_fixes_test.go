@@ -235,10 +235,10 @@ func TestPortGridAlignmentAndTabGap(t *testing.T) {
 	d := compileTALAPorts(t, `grid-rows: 2
 grid-columns: 2
 a: Alpha {
-  out: "export.v1/records" {shape: port {side: right; marker: tab}}
+  out: "export.v1/records" {shape: port {side: right; icon: tab}}
 }
 b: Beta {
-  in: "ingest.v2/records" {shape: port {side: left; marker: tab}}
+  in: "ingest.v2/records" {shape: port {side: left; icon: tab}}
 }
 c: Gamma
 d: Delta
@@ -263,8 +263,8 @@ a.out -> b.in
 	nested := compileTALAPorts(t, `panel: {
   grid-rows: 2
   grid-columns: 2
-  a: Alpha {out: "export.v1/records" {shape: port {side: right; marker: tab}}}
-  b: Beta {in: "ingest.v2/records" {shape: port {side: left; marker: tab}}}
+  a: Alpha {out: "export.v1/records" {shape: port {side: right; icon: tab}}}
+  b: Beta {in: "ingest.v2/records" {shape: port {side: left; icon: tab}}}
   c: Gamma
   d: Delta
   a.out -> b.in
@@ -307,7 +307,7 @@ func TestPortDiamondSingleTopBottomWidthAndCaption(t *testing.T) {
 check: Check {
   shape: diamond
   in: authentication_gateway {shape: port {side: top}}
-  out: rejection_handler {shape: port {side: bottom; marker: tab}}
+  out: rejection_handler {shape: port {side: bottom; icon: tab}}
 }
 check.out -> b
 `)

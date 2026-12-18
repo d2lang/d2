@@ -351,7 +351,7 @@ d <- c
 
 func TestTALAJunctionTurnedPorts(t *testing.T) {
 	const code = `direction: right
-classes.socket: {shape: port {marker: square}; style.font-size: 15}
+classes.socket: {shape: port {icon: square}; style.font-size: 15}
 mix: {left: 20; top: 0; width: 192; height: 120}
 tx: {left: 1170; top: 0; width: 192; height: 120}
 aux: {left: 20; top: 556; width: 192; height: 120}

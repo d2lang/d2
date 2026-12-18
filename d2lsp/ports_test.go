@@ -12,12 +12,18 @@ func TestPortCompletions(t *testing.T) {
 		source string
 		want   []string
 	}{
-		{"svc.api.shape: port\nsvc.api.shape.|", []string{"side: ", "marker: "}},
+		{"svc.api.shape: port\nsvc.api.shape.|", []string{"side: ", "icon: "}},
 		{"svc: {api: {shape: port {side: |}}}", []string{"auto", "left", "right", "top", "bottom"}},
-		{"svc: {api.shape: port}\nsvc.api.shape.marker: |", []string{"square", "tab", "none"}},
-		{"svc: {shape: rectangle {marker: |}}", nil},
+		{"svc: {api.shape: port}\nsvc.api.shape.icon: |", []string{"square", "tab", "none"}},
+		{"svc.api.shape: port {side: left; icon: |}", []string{"square", "tab", "none"}},
+		{"svc.api.shape: port\nsvc.api.shape.icon.|", nil},
+		{"svc.api.shape: port {icon.|}", nil},
+		{"svc.api.shape: port {icon: tab}\nsvc.icon.|", []string{"near: "}},
+		{"classes.shape.icon.|", []string{"near: "}},
+		{"svc.api.shape: port {marker: |}", nil},
+		{"svc: {shape: rectangle {icon: |}}", nil},
 		{"svc.api.shape: port\nsvc.| -> worker", []string{"api"}},
-		{"😀 -> SVC.|\nsvc: {api: HTTP {shape: port {marker: tab}}; queue; out.shape: port}", []string{"api", "out"}},
+		{"😀 -> SVC.|\nsvc: {api: HTTP {shape: port {icon: tab}}; queue; out.shape: port}", []string{"api", "out"}},
 		{"svc: {db.read.shape: port; worker: {x -> _.db.|}}", []string{"read"}},
 		{"svc.\"api.v2\".shape: port\nsvc.'shape'.shape: port\na -> b -> svc.|", []string{`"api.v2"`, "'shape'"}},
 		{"svc.api.shape: port\nsvc.api.shape: rectangle\nsvc.|", nil},

@@ -111,7 +111,7 @@ square, diamond or hierarchy. Use its full path outside the parent.
 direction: right
 orders: {
   submit.shape: port {side: left}
-  created.shape: port {marker: tab}
+  created.shape: port {icon: tab}
   submit -> worker -> created
 }
 web -> orders.submit
@@ -120,7 +120,7 @@ orders.created -> queue
 ```
 
 `shape.side` accepts `auto` (default, follows the flow), `left`, `right`, `top` or
-`bottom`. `shape.marker` accepts `square` (default), `tab` or `none`. An empty
+`bottom`. `shape.icon` accepts `square` (default), `tab` or `none`. An empty
 label defaults to `none` for an invisible anchor.
 
 ## Styles

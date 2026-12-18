@@ -1151,7 +1151,7 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 			switch option.Name {
 			case "side":
 				active = obj.Port.Side != option.Values.Default
-			case "marker":
+			case "icon":
 				def := option.Values.Default
 				if obj.Label.Value == "" {
 					def = "none"

@@ -21,7 +21,7 @@ mobile -> payments.charge
 payments: Payments {
   charge: POST /charge {shape: port {side: left}}
   refund.shape: port
-  settled.shape: port {side: right; marker: tab}
+  settled.shape: port {side: right; icon: tab}
   charge -> worker -> settled
 }
 payments.settled -> ledger
@@ -60,16 +60,16 @@ payments.settled -> audit
 func TestPortOptions(t *testing.T) {
 	t.Parallel()
 	const source = `
-classes.input.shape: port {side: left; marker: tab}
+classes.input.shape: port {side: left; icon: tab}
 gate: Allowed? {
   shape: diamond
   yes: "" {shape: port {side: right}}
-  no: "" {shape: port {side: bottom; marker: square}}
+  no: "" {shape: port {side: bottom; icon: square}}
 }
 svc: {
   charge.class: input
-  refund: {class: input; shape.side: top; shape.marker: none}
-  cancel: {class: input; shape.side: null; shape.marker: null}
+  refund: {class: input; shape.side: top; shape.icon: none}
+  cancel: {class: input; shape.side: null; shape.icon: null}
   patched: {class: input; shape: rectangle}
   "detail.v1": {shape: port}
   *: {&shape: port; style.stroke: navy}
@@ -78,7 +78,7 @@ svc."detail.v1" -> gate
 gate.yes -> svc.charge
 scenarios.relocate: {
   svc.charge.shape.side: right
-  svc.charge.shape.marker: square
+  svc.charge.shape.icon: square
 }
 side -> marker -> port
 `
@@ -107,7 +107,7 @@ classes.pin.shape: port
 plain: Plain
 port_only: {
   in.shape: port
-  out: Out {shape: port {marker: tab}}
+  out: Out {shape: port {icon: tab}}
 }
 port_class: {
   in.class: pin
@@ -158,21 +158,41 @@ glob_overridden: {
 	}
 }
 
+func TestPortIconSpreadImport(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{"lib/ports.d2": {Data: []byte(`
+vars.socket: {icon: TAB; side: left}
+classes.input.shape: port {icon: tab}
+svc.in.class: input
+svc.out.shape: port {icon: none}
+`)}}
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(`...@lib/ports
+svc.extra.shape: port {...${socket}}`), &d2compiler.CompileOptions{FS: files})
+	require.NoError(t, err)
+	require.Equal(t, "tab", findObject(t, g, "svc.in").Port.Marker)
+	require.Equal(t, "none", findObject(t, g, "svc.out").Port.Marker)
+	require.Equal(t, "tab", findObject(t, g, "svc.extra").Port.Marker)
+}
+
 func TestPortImport(t *testing.T) {
 	t.Parallel()
-	files := fstest.MapFS{"worker.d2": {Data: []byte(`
-jobs.shape: port {side: left}
+	files := fstest.MapFS{"lib/worker.d2": {Data: []byte(`
+icon: ./worker.svg
+jobs.shape: port {side: left; icon: square}
 done.shape: port {side: right}
+done.shape.icon: tab
 jobs -> run -> done
 `)}}
 	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(`
-east: @worker
-west: @worker
+east: @lib/worker
+west: @lib/worker
 east.done -> west.jobs
-west.jobs.shape.marker: tab
+west.jobs.shape.icon: tab
 `), &d2compiler.CompileOptions{FS: files})
 	require.NoError(t, err)
 	require.Len(t, g.Edges, 5)
+	require.Equal(t, "lib/worker.svg", findObject(t, g, "east").Icon.Path)
+	require.Equal(t, "tab", findObject(t, g, "east.done").Port.Marker)
 	require.Equal(t, "square", findObject(t, g, "east.jobs").Port.Marker)
 	require.Equal(t, "tab", findObject(t, g, "west.jobs").Port.Marker)
 	done := findObject(t, g, "east.done")
@@ -192,9 +212,9 @@ gateway: {
   visible.shape: port
   hidden: "" {shape: port}
   bare: {shape: port; label: ""}
-  explicit: "" {shape: port {marker: tab; side: left}}
-  *: {&shape.marker: none; style.stroke: red}
-  *: {&shape.marker: square; style.stroke: blue}
+  explicit: "" {shape: port {icon: tab; side: left}}
+  *: {&shape.icon: none; style.stroke: red}
+  *: {&shape.icon: square; style.stroke: blue}
   *: {&shape.side: auto; style.fill: green}
 }
 `), nil)
@@ -218,13 +238,13 @@ func TestPortOptionFilterValues(t *testing.T) {
 vars: {kind: Port; hidden: ""; face: TAB}
 svc: {
   input: ${hidden} {shape: ${kind}}
-  output.shape: PORT {side: RIGHT; marker: ${face}}
+  output.shape: PORT {side: RIGHT; icon: ${face}}
   *: {&shape.side: AUTO; style.fill: green}
-  *: {&shape.marker: none; style.stroke: navy}
+  *: {&shape.icon: none; style.stroke: navy}
   *: {&shape.side: right; style.fill: blue}
-  *: {&shape.marker: tab; style.stroke: red}
+  *: {&shape.icon: tab; style.stroke: red}
   output -> input
-  (* -> *)[*]: {&src.shape.side: right; &dst.shape.marker: NONE; label: loop}
+  (* -> *)[*]: {&src.shape.side: right; &dst.shape.icon: NONE; label: loop}
 }
 `), nil)
 	require.NoError(t, err)
@@ -244,7 +264,7 @@ func TestPortIgnoresSharedDimensions(t *testing.T) {
 	g, _, err := d2compiler.Compile("shared.d2", strings.NewReader(`
 svc: {
   *: {width: 150; height: 90; icon: ./pin.svg; label.near: outside-top-center; grid-rows: 1}
-  p.shape: port
+  p.shape: port {icon: tab}
   worker
 }
 `), nil)
@@ -254,11 +274,13 @@ svc: {
 	require.Nil(t, port.HeightAttr)
 	require.False(t, port.IsGridDiagram())
 	require.Nil(t, port.Icon)
+	require.Equal(t, "tab", port.Port.Marker)
 	require.Nil(t, port.Attributes.LabelPosition)
 	worker := findObject(t, g, "svc.worker")
 	require.Equal(t, "150", worker.WidthAttr.Value)
 	require.Equal(t, "90", worker.HeightAttr.Value)
 	require.NotNil(t, worker.Icon)
+	require.Equal(t, "./pin.svg", worker.Icon.String())
 	require.True(t, worker.IsGridDiagram())
 	require.NotNil(t, worker.Attributes.LabelPosition)
 }
@@ -283,7 +305,11 @@ func TestInvalidPorts(t *testing.T) {
 		{"svc.p.shape: port; note.near: svc.p", "near cannot target a port"},
 		{"svc: {shape: sequence-diagram; api.p.shape: port}", "ports are not supported inside sequence diagrams"},
 		{"svc.p.shape: port {side: middle}", "port shape.side must be"},
-		{"svc.p.shape: port {marker: dot}", "port shape.marker must be"},
+		{"svc.p.shape: port {icon: dot}", "port shape.icon must be square, tab or none"},
+		{"svc.p.shape: port {icon: ./pin.svg}", "port shape.icon must be"},
+		{"svc.p.shape: port {icon: tab {near: top-left}}", "port shape.icon must be"},
+		{"svc.p.shape: port {marker: tab}", `unknown port shape option "marker" (available: side, icon)`},
+		{"svc.p: {shape: port; icon: tab}", "Use shape.icon"},
 		{"svc.p.shape: port {side: [left; right]}", "port shape.side must be"},
 		{"svc.p.shape: port {face: up}", "unknown port shape option"},
 		{"svc.p.shape: port {a -> b}", "port shape options cannot contain connections"},

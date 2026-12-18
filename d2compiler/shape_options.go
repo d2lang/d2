@@ -80,7 +80,7 @@ func (c *compiler) compileShapeOptions(obj *d2graph.Object, entry shapeOptionEnt
 			switch spec.Name {
 			case "side":
 				obj.Port.Side = value
-			case "marker":
+			case "icon":
 				obj.Port.Marker = value
 			}
 			continue

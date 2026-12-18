@@ -74,7 +74,7 @@ func TestPortInterfaces(t *testing.T) {
 payments: {
   charge.shape: port
   refund.shape: port
-  settled.shape: port {marker: tab}
+  settled.shape: port {icon: tab}
   charge -> verify -> write -> settled
 }
 support -> payments.refund
@@ -322,8 +322,8 @@ func TestPortProtrudingTabs(t *testing.T) {
 	for _, kind := range []string{"rectangle", "square"} {
 		t.Run(kind, func(t *testing.T) {
 			testPortLayouts(t, `direction: right
-source: {shape: `+kind+`; out: "internal.project.v1/export/users" {shape: port {marker: tab}}}
-sink: {shape: `+kind+`; in: "customer.shard.v2/apply/transactions" {shape: port {marker: tab}}}
+source: {shape: `+kind+`; out: "internal.project.v1/export/users" {shape: port {icon: tab}}}
+sink: {shape: `+kind+`; in: "customer.shard.v2/apply/transactions" {shape: port {icon: tab}}}
 source.out -> sink.in
 source -> sink
 `, func(t *testing.T, d *d2target.Diagram) {
@@ -364,7 +364,7 @@ user -> api.request
 func TestPortSampledTransition(t *testing.T) {
 	const src = `vars: {w: 200; d2-config: {animate-interval: 200ms; animate-duration: 64ms}}
 direction: right
-svc: {width: ${w}; out.shape: port {marker: tab}}
+svc: {width: ${w}; out.shape: port {icon: tab}}
 svc.out -> queue
 steps.grow.vars.w: 400
 `

@@ -18,7 +18,7 @@ func TestPortCompletions(t *testing.T) {
 		want   []string
 	}{
 		{"📦.events.shape: port {side: |}", []string{"auto", "left", "right", "top", "bottom"}},
-		{"📦.events.shape: port {marker: |}", []string{"square", "tab", "none"}},
+		{"📦.events.shape: port {icon: |}", []string{"square", "tab", "none"}},
 		{"📦 -> api.|\napi.\"billing.v2\".shape: port\napi.worker", []string{`"billing.v2"`}},
 	} {
 		before, after, _ := strings.Cut(tc.source, "|")
