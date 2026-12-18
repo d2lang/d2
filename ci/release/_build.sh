@@ -194,7 +194,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # builds from 50,232,304 bytes on 10a8525 to 50,248,688 here.
 # Routing a blocked grid call between facing sides takes paired macOS/amd64
 # builds from 50,252,784 bytes on 80a77c8 to 50,265,184 here.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50268000}
+# Clearing parallel branch crossings takes paired macOS/amd64 builds
+# from 50,265,200 bytes on b7a38e4 to 50,269,296 here.
+# Both compressed archives fit the existing limit.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50272000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's

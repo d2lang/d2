@@ -497,6 +497,11 @@ even for larger fans.
 
 Within the same board limits, a detour can trigger a second placement.
 With up to 24 branches, TALA can also route the most bent branch first.
+If a branch crosses a parallel connection between its host's endpoints,
+try exchanging their routes, refitting both captions and rerouting the
+branches. Try at most four exchanges per placement and keep one only
+when it reduces crossings. Connection indexes keep their authored order.
+
 Compare finished routes and captions, rejecting increases in collisions,
 crossings or crowded junctions. The ordinary placement wins ties.
 

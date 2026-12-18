@@ -183,7 +183,7 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 		}
 		board.lines = append(board.lines, e.Route)
 	}
-	return (&plan{wires: p.branches}).placeWireLabels(ctx, g)
+	return PlaceWireLabels(ctx, g, p.branches)
 }
 
 // Include the actual fill areas, static icons and endpoint pills, all of
