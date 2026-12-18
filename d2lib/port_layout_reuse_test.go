@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
@@ -14,9 +13,8 @@ import (
 func compilePortReplay(t *testing.T, input, engine string, reuse bool) (*d2target.Diagram, int) {
 	t.Helper()
 	layout := map[string]d2graph.LayoutGraph{
-		"dagre": d2dagrelayout.DefaultLayout,
-		"elk":   d2elklayout.DefaultLayout,
-		"tala":  d2talalayout.DefaultLayout,
+		"elk":  d2elklayout.DefaultLayout,
+		"tala": d2talalayout.DefaultLayout,
 	}[engine]
 	calls := 0
 	d, _, err := Compile(t.Context(), input, &CompileOptions{
@@ -59,7 +57,7 @@ steps: {
   third: {svc.out.style.fill: green}
 }
 `
-	for _, engine := range []string{"tala", "dagre", "elk"} {
+	for _, engine := range []string{"tala", "elk"} {
 		t.Run(engine, func(t *testing.T) {
 			d, calls := compilePortReplay(t, input, engine, true)
 			want, all := compilePortReplay(t, input, engine, false)

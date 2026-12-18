@@ -8,7 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
@@ -20,7 +20,7 @@ func sequencePrint(t *testing.T, src string, width int64) (*d2scene.Document, []
 	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
 	enabled := true
 	diagram, _, err := d2lib.Compile(ctx, "layout: sequence"+src, &d2lib.CompileOptions{
-		LayoutFunc: d2dagrelayout.DefaultLayout, SequenceWidth: &width,
+		LayoutFunc: d2talalayout.DefaultLayout, SequenceWidth: &width,
 		SequenceAppendix: d2lib.SequenceAppendix{Enabled: &enabled, Native: true},
 	})
 	if err != nil {

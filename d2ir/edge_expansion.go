@@ -10,7 +10,7 @@ import (
 // endpoint combinations that edge globs may consider during one compilation.
 // Explicit edges do not consume this budget because their work is proportional
 // to the input size. The limit is calibrated so a sparse star at the boundary
-// remains bounded in the built-in Dagre and ELK layouts, while larger wildcard
+// remains bounded in the built-in TALA and ELK layouts, while larger wildcard
 // fanout stops before layout.
 const DefaultMaxEdgeExpansion int64 = 1_024
 

@@ -2,6 +2,7 @@ D2 now lets you attach wires to named ports or directly to other connections. Se
 
 #### Breaking Changes
 
+- **Default layout engine.** TALA is now the default layout engine across the CLI, Go and D2.js. Dagre and its spacing controls have been removed. Diagrams using the old default may change shape, and explicit Dagre selections need to be updated (`d2 fmt` automatically replaces `vars.d2-config.layout-engine: dagre` with `tala`). ELK remains available.
 - **Move placement to layout.** Before D2 1.0, replace `shape: hierarchy` with `layout: hierarchical` and `shape: sequence-diagram` with `layout: sequence`. Move the options on those declarations to `layout` as well. Message frames still use `shape: edge-group`.
 - **Reserved name.** Quote objects named `"layout"` in declarations and references, including paths like `"layout".input`.
 - **Wildcard paths.** A wildcard path now selects existing objects all the way to the last name. With `prod.api` and `qa.db`, `*.api.style.fill: salmon` colors only `prod.api`. To create an API under both parents, write `*: {api.style.fill: salmon}`. The same rule applies to wildcard connection endpoints. [#1724](https://github.com/d2lang/d2/issues/1724)

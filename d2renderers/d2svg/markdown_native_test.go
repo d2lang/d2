@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -63,7 +63,7 @@ a -> b: |md
 	ruler, err := textmeasure.NewRuler()
 	assert.Success(t, err)
 	layoutResolver := func(string) (d2graph.LayoutGraph, error) {
-		return d2dagrelayout.DefaultLayout, nil
+		return d2talalayout.DefaultLayout, nil
 	}
 	fontFamily := d2fonts.HandDrawn
 	monoFontFamily := d2fonts.SourceCodePro

@@ -39,7 +39,7 @@
         "ForceQuery": false,
         "OmitHost": false
       },
-      "iconPosition": "INSIDE_MIDDLE_CENTER",
+      "iconPosition": "",
       "blend": false,
       "fields": null,
       "methods": null,

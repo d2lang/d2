@@ -46,7 +46,24 @@ func ParseConnectionIconAnimation(value string) (*d2target.ConnectionIconAnimati
 
 // HasIcon includes native artwork and the default dot of an animated stream.
 func (e *Edge) HasIcon() bool {
-	return e.Icon != nil || e.IconShape != nil || e.iconAnimation() != nil
+	if e.Icon != nil || e.IconShape != nil {
+		return true
+	}
+	a := e.iconAnimation()
+	if a == nil {
+		return false
+	}
+	// An unlabeled, standalone edge needs no space for a dot that never
+	// launches. Captions still use the renderer's icon-aware anchors, and
+	// related boards can carry dots that launched on a preceding board.
+	if a.Rate != nil && *a.Rate == 0 && e.Label.Value == "" && e.SrcArrowhead == nil && e.DstArrowhead == nil &&
+		e.Src != nil && e.Src.Graph != nil {
+		g := e.Src.Graph
+		if g.Parent == nil && g.IsWholeLayout() && len(g.Steps) == 0 && len(g.Scenarios) == 0 && len(g.Layers) == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *Edge) iconAnimation() *d2target.ConnectionIconAnimation {

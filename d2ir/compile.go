@@ -21,6 +21,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2key"
+	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/gridmap"
 	"github.com/d2lang/d2/internal/htmlentity"
 )
@@ -646,6 +647,14 @@ func (c *compiler) validateConfigs(configs *Field) {
 				c.errorf(f.LastRef().AST(), `"%s" needs a map`, f.Name.ScalarString())
 				continue
 			}
+			if name == "data" {
+				for _, option := range f.Map().Fields {
+					switch strings.ToLower(option.Name.ScalarString()) {
+					case "dagre-nodesep", "dagre-edgesep":
+						c.errorf(option.LastRef().AST(), "remove the %q option: %s", option.Name.ScalarString(), d2layoutfeatures.RemovedDagreMessage)
+					}
+				}
+			}
 		case "theme", "dark-theme":
 			if _, err := d2themescatalog.Resolve(val); err != nil {
 				c.errorf(f.LastRef().AST(), "%s: %v", f.Name.ScalarString(), err)
@@ -663,6 +672,9 @@ func (c *compiler) validateConfigs(configs *Field) {
 				continue
 			}
 		case "layout-engine":
+			if strings.EqualFold(val, "dagre") {
+				c.errorf(f.LastRef().AST(), "%s", d2layoutfeatures.RemovedDagreMessage)
+			}
 		case "title", "description":
 			if f.Composite != nil {
 				c.errorf(f.LastRef().AST(), `"%s" needs a string`, name)

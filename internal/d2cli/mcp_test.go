@@ -189,20 +189,14 @@ func TestMCPCheckWarningOptions(t *testing.T) {
 	session := newTestMCP(t, mcpConfig{})
 	const source = "a.style.fill: red\na.style.fill: gold\nnever*.style.stroke: red\nvars.d2-config.layout-engine: elk\na.elk-layer-constraint: first"
 	res := callMCP(t, session, "check", map[string]any{
-		"source": source, "warn": []string{"unmatched-glob", "overwritten-style"}, "layout": "dagre",
+		"source": source, "warn": []string{"unmatched-glob", "overwritten-style"}, "layout": "tala",
 	})
-	if dagreEnabled {
-		require.False(t, res.IsError)
-		var codes []any
-		for _, d := range mcpFields(t, res)["diagnostics"].([]any) {
-			codes = append(codes, d.(map[string]any)["code"])
-		}
-		require.Equal(t, []any{"overwritten-style", "unmatched-glob", "elk-constraint-with-dagre"}, codes)
-	} else {
-		require.True(t, res.IsError)
-		require.Contains(t, res.Content[0].(*mcp.TextContent).Text, `D2_LAYOUT "dagre" is not a supported built-in layout engine`)
-		require.Empty(t, mcpFields(t, res)["diagnostics"])
+	require.False(t, res.IsError)
+	var codes []any
+	for _, d := range mcpFields(t, res)["diagnostics"].([]any) {
+		codes = append(codes, d.(map[string]any)["code"])
 	}
+	require.Equal(t, []any{"overwritten-style", "unmatched-glob", "elk-constraint-with-tala"}, codes)
 	for _, opts := range []map[string]any{
 		{"source": source, "warn": []string{"overwritten-style", "typo"}},
 		{"source": source, "layout": "typo"},

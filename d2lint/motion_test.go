@@ -1,7 +1,6 @@
 package d2lint
 
 import (
-	"context"
 	"fmt"
 	"io/fs"
 	"slices"
@@ -10,7 +9,6 @@ import (
 	"testing/fstest"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2target"
@@ -38,9 +36,7 @@ func compileWithLayout(t *testing.T, source string, files fs.FS, engine string, 
 
 func compile(t *testing.T, source string, files fs.FS) (*d2target.Diagram, *d2graph.Graph) {
 	t.Helper()
-	return compileWithLayout(t, source, files, "dagre", func(ctx context.Context, g *d2graph.Graph) error {
-		return d2dagrelayout.Layout(ctx, g, nil)
-	})
+	return compileWithLayout(t, source, files, "tala", d2talalayout.DefaultLayout)
 }
 
 func TestReviewAuthoredMotion(t *testing.T) {

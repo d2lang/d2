@@ -15,7 +15,7 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
@@ -51,7 +51,7 @@ panel: %q {
 			if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := LayoutNested(t.Context(), g, NestedGraphInfo(g.Root), d2dagrelayout.DefaultLayout, DefaultRouter); err != nil {
+			if err := LayoutNested(t.Context(), g, NestedGraphInfo(g.Root), d2elklayout.DefaultLayout, DefaultRouter); err != nil {
 				t.Fatal(err)
 			}
 			panel := g.Root.Children["panel"]
@@ -374,7 +374,7 @@ func BenchmarkLayoutNestedPartitions(b *testing.B) {
 					b.Fatal(err)
 				}
 				b.StartTimer()
-				if err := LayoutNested(ctx, g, GraphInfo{}, d2dagrelayout.DefaultLayout, DefaultRouter); err != nil {
+				if err := LayoutNested(ctx, g, GraphInfo{}, d2elklayout.DefaultLayout, DefaultRouter); err != nil {
 					b.Fatal(err)
 				}
 				layoutBenchmarkGraphSink = g
@@ -477,7 +477,7 @@ func TestLayoutNestedLogsShapesLazily(t *testing.T) {
 	}
 	recorder := &shapesRecorder{}
 	ctx := log.With(context.Background(), slog.New(recorder))
-	if err := LayoutNested(ctx, g, GraphInfo{}, d2dagrelayout.DefaultLayout, DefaultRouter); err != nil {
+	if err := LayoutNested(ctx, g, GraphInfo{}, d2elklayout.DefaultLayout, DefaultRouter); err != nil {
 		t.Fatal(err)
 	}
 	// Every graph is handed to the handler unformatted, so listing its objects
@@ -532,7 +532,7 @@ func TestNestedLayoutMarksOnlyPartialInputs(t *testing.T) {
 		} else {
 			sawNested = true
 		}
-		return d2dagrelayout.DefaultLayout(ctx, part)
+		return d2elklayout.DefaultLayout(ctx, part)
 	}
 	router := func(ctx context.Context, board *d2graph.Graph, edges []*d2graph.Edge) error {
 		if board.IsPartialLayout {
@@ -568,7 +568,7 @@ func TestOnlyIsolatedNearsLeaveCompleteLayoutBody(t *testing.T) {
 			t.Fatalf("isolated title hints on wrong layout: body=%v", body)
 		}
 		sawBody = sawBody || body
-		return d2dagrelayout.DefaultLayout(ctx, part)
+		return d2elklayout.DefaultLayout(ctx, part)
 	}
 	if err := LayoutNested(log.WithDefault(t.Context()), g, GraphInfo{}, core, DefaultRouter); err != nil {
 		t.Fatal(err)

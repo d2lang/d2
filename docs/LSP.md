@@ -6,13 +6,13 @@ The server provides diagnostics as you type, formatting, completion, hover, docu
 
 Editors receive the same default source warnings as `d2 validate`. For example, `a -> b: {width: 6}` produces warning `inapplicable-edge-attribute`. Changing `width` to `style.stroke-width` clears it. Each warning includes its rule code and the range to highlight. An error elsewhere in the file can appear alongside an independently confirmed warning.
 
-Pass an optional `initializationOptions` object when starting the language server. Its `warn` array adds either or both checks to the defaults. `unmatched-glob` reports style selectors that match nothing. `overwritten-style` reports a literal style assignment that the following assignment replaces. Its optional `layout` setting (`dagre`, `elk`, or `tala`) overrides the diagram’s layout engine for warning checks.
+Pass an optional `initializationOptions` object when starting the language server. Its `warn` array adds either or both checks to the defaults. `unmatched-glob` reports style selectors that match nothing. `overwritten-style` reports a literal style assignment that the following assignment replaces. Its optional `layout` setting (`tala` or `elk`) overrides the diagram’s layout engine for warning checks.
 
 ```json
 {
   "initializationOptions": {
     "warn": ["unmatched-glob", "overwritten-style"],
-    "layout": "dagre"
+    "layout": "tala"
   }
 }
 ```

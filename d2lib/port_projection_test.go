@@ -53,6 +53,8 @@ a.send -> b.recv
 			if !slices.Equal(counts, tc.want) || full[len(full)-1] == 0 {
 				t.Fatalf("projected edges = %v, want %v (full %v)", counts, tc.want, full)
 			}
+			// Config records the engine name each run asked for.
+			ref.Config.LayoutEngine = got.Config.LayoutEngine
 			assertExactDiagramAndSVG(t, got, ref)
 		})
 	}

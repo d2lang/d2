@@ -33,7 +33,7 @@ for (const engine of [chromium, webkit]) {
               jsonrpc: "2.0",
               method: "ui/notifications/tool-result",
               params: {
-                structuredContent: { board: "root", layout: "dagre" },
+                structuredContent: { board: "root", layout: "tala" },
                 _meta: {
                   "com.d2lang/svg":
                     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 8000"><rect width="80" height="8000"/></svg>',
@@ -49,7 +49,7 @@ for (const engine of [chromium, webkit]) {
     }, viewer);
 
     const frame = page.frameLocator("iframe");
-    await frame.getByText("root · dagre").waitFor();
+    await frame.getByText("root · tala").waitFor();
     const image = frame.getByRole("img");
     const bounds = await image.boundingBox();
     const stage = await frame.locator("#stage").boundingBox();

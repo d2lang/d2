@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2target"
 )
 
@@ -55,7 +55,7 @@ func TestCompileMinimalDefaults(t *testing.T) {
 	t.Parallel()
 
 	diagram, graph, err := Compile(context.Background(), "a -> b", &CompileOptions{
-		LayoutFunc: d2dagrelayout.DefaultLayout,
+		LayoutFunc: d2elklayout.DefaultLayout,
 	})
 	if err != nil {
 		t.Fatalf("Compile() with minimal defaults failed: %v", err)

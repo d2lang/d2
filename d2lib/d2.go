@@ -12,12 +12,14 @@ import (
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/boardpath"
+	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2layouts"
 	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
@@ -89,8 +91,8 @@ type CompileOptions struct {
 	// LayoutReuse allows scenarios and steps whose layout inputs are unchanged
 	// (or differ only in endpoint labels, via union-reserved endpoint bounds)
 	// to reuse the geometry of their base board. Callers should enable this only
-	// when LayoutResolver and RouterResolver return a stable built-in Dagre,
-	// ELK, or TALA configuration for the duration of Compile. It is disabled by
+	// when LayoutResolver and RouterResolver return a stable built-in ELK
+	// or TALA configuration for the duration of Compile. It is disabled by
 	// default so custom resolvers retain their existing per-board behavior.
 	LayoutReuse bool
 
@@ -106,6 +108,8 @@ type CompileOptions struct {
 	// boards have completed the ordinary layout and continuation pipeline.
 	LayoutTweens map[string]d2graph.LayoutTween
 
+	// Layout overrides vars.d2-config.layout-engine. Without a custom resolver,
+	// Compile supports TALA (the default) and ELK.
 	Layout *string
 
 	// ThemeID, DarkThemeID, Sketch, ThemeOverrides, DarkThemeOverrides, Pad,
@@ -161,6 +165,10 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 	if compileOpts == nil {
 		compileOpts = &CompileOptions{}
 	}
+	// Resolving the layout or ruler for this diagram must not change defaults
+	// for the next diagram compiled with the same options.
+	local := *compileOpts
+	compileOpts = &local
 	if compileOpts.SequenceWidth != nil && *compileOpts.SequenceWidth <= 0 {
 		return nil, nil, errors.New("sequenceWidth must be positive")
 	}
@@ -210,6 +218,32 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		}
 	}
 	applyCompileConfig(config, compileOpts)
+	if compileOpts.LayoutFunc == nil && compileOpts.LayoutResolver == nil {
+		// Resolve once, including for empty diagrams which never call a layout.
+		layout, err := builtinLayout(*compileOpts.Layout)
+		if err != nil {
+			return nil, nil, err
+		}
+		// The library owns feature validation only when it selects the engine.
+		// A custom resolver may implement additional placement constraints.
+		if strings.EqualFold(*compileOpts.Layout, "elk") {
+			if err := checkELKBoards(g); err != nil {
+				return nil, nil, err
+			}
+		}
+		compileOpts.LayoutFunc = layout
+		if strings.EqualFold(*compileOpts.Layout, "tala") {
+			if compileOpts.RouterResolver == nil {
+				compileOpts.RouterResolver = func(string) (d2graph.RouteEdges, error) { return d2talalayout.RouteEdges, nil }
+			}
+			if compileOpts.LayoutContinuations == nil {
+				compileOpts.LayoutContinuations = map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard}
+			}
+			if compileOpts.LayoutTweens == nil {
+				compileOpts.LayoutTweens = map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize}
+			}
+		}
+	}
 	// Resolve this once, before layout, so every renderer and language binding
 	// inherits the same margin. A board set keeps a common canvas policy.
 	sequence := standaloneSequence(g, compileOpts.SequenceTarget)
@@ -704,20 +738,45 @@ func (boards *boardCompiler) compileBoard(ctx context.Context, g *d2graph.Graph,
 	return d, geometry, nil
 }
 
-func getLayout(opts *CompileOptions) (d2graph.LayoutGraph, error) {
-	if opts.LayoutResolver != nil {
-		if opts.Layout == nil {
-			return nil, errors.New("no available layout")
+func checkELKBoards(g *d2graph.Graph) error {
+	if err := d2layoutfeatures.Check("elk", g); err != nil {
+		return err
+	}
+	for _, children := range [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps} {
+		for _, child := range children {
+			if err := checkELKBoards(child); err != nil {
+				return fmt.Errorf("board %q: %w", child.Name, err)
+			}
 		}
-		return opts.LayoutResolver(*opts.Layout)
+	}
+	return nil
+}
+
+func builtinLayout(name string) (d2graph.LayoutGraph, error) {
+	switch strings.ToLower(name) {
+	case "tala":
+		return d2talalayout.DefaultLayout, nil
+	case "elk":
+		return builtinELKLayout()
+	case "dagre":
+		return nil, errors.New(d2layoutfeatures.RemovedDagreMessage)
+	default:
+		return nil, fmt.Errorf("unknown layout engine %q; use tala or elk, or supply CompileOptions.LayoutResolver", name)
+	}
+}
+
+func getLayout(opts *CompileOptions) (d2graph.LayoutGraph, error) {
+	name := d2target.DefaultLayoutEngine
+	if opts.Layout != nil {
+		name = *opts.Layout
+	}
+	if opts.LayoutResolver != nil {
+		return opts.LayoutResolver(name)
 	}
 	if opts.LayoutFunc != nil {
 		return opts.LayoutFunc, nil
 	}
-	if opts.Layout == nil {
-		return nil, errors.New("no available layout")
-	}
-	return nil, fmt.Errorf("no layout resolver configured for layout engine %q", *opts.Layout)
+	return builtinLayout(name)
 }
 
 func getEdgeRouter(opts *CompileOptions) (d2graph.RouteEdges, error) {
@@ -740,8 +799,9 @@ func applyCompileConfig(config *d2target.Config, compileOpts *CompileOptions) {
 		compileOpts.Layout = config.LayoutEngine
 	}
 	if compileOpts.Layout == nil {
-		compileOpts.Layout = go2.Pointer("dagre")
+		compileOpts.Layout = go2.Pointer(d2target.DefaultLayoutEngine)
 	}
+	config.LayoutEngine = compileOpts.Layout
 
 	if compileOpts.ThemeID != nil {
 		config.ThemeID = compileOpts.ThemeID

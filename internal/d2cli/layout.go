@@ -12,20 +12,14 @@ import (
 )
 
 func builtinLayoutNames() []string {
-	names := make([]string, 0, 3)
-	if dagreEnabled {
-		names = append(names, "dagre")
-	}
 	if elkEnabled {
-		names = append(names, "elk")
+		return []string{"tala", "elk"}
 	}
-	return append(names, "tala")
+	return []string{"tala"}
 }
 
 func isBuiltinLayout(name string) bool {
 	switch strings.ToLower(name) {
-	case "dagre":
-		return dagreEnabled
 	case "elk":
 		return elkEnabled
 	case "tala":
@@ -37,8 +31,6 @@ func isBuiltinLayout(name string) bool {
 
 func getBuiltinLayout(name string, ms *xmain.State) (d2graph.LayoutGraph, error) {
 	switch strings.ToLower(name) {
-	case "dagre":
-		return dagreLayout(ms)
 	case "elk":
 		return elkLayout(ms)
 	case "tala":
@@ -55,7 +47,7 @@ func LayoutResolver(_ context.Context, ms *xmain.State) func(string) (d2graph.La
 		layout d2graph.LayoutGraph
 		err    error
 	}
-	layouts := make(map[string]result, 3)
+	layouts := make(map[string]result, 2)
 	for _, name := range builtinLayoutNames() {
 		layout, err := getBuiltinLayout(name, ms)
 		layouts[name] = result{layout, err}
@@ -85,7 +77,6 @@ func RouterResolver(_ context.Context, _ *xmain.State) func(string) (d2graph.Rou
 
 func populateLayoutOpts(ms *xmain.State) {
 	opts := xmain.NewOpts(nil, nil)
-	registerDagreFlags(opts)
 	registerELKFlags(opts)
 	registerTALAFlags(opts)
 	opts.Flags.VisitAll(func(flag *pflag.Flag) {

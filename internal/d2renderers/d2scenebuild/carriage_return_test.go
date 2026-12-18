@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
@@ -30,7 +30,7 @@ func TestBuildCarriageReturnLabelsCodeAndStructuredShapes(t *testing.T) {
 
 	diagram, _, err := d2lib.Compile(context.Background(), source, &d2lib.CompileOptions{
 		Ruler:      ruler,
-		LayoutFunc: d2dagrelayout.DefaultLayout,
+		LayoutFunc: d2talalayout.DefaultLayout,
 	})
 	require.NoError(t, err)
 

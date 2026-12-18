@@ -56,7 +56,7 @@ layers: {separate: {grid-columns: 1; a; b; steps: {expand: {c}}}}
 		return d
 	}
 	calls := 0
-	opts := dagreCompileOptions(&calls)
+	opts := elkCompileOptions(&calls)
 	d := compile(opts)
 	first, second := d.Steps[0], d.Steps[1]
 	if len(first.TweenFrames) < d2target.TweenFrameCount(300) || len(second.TweenFrames) < d2target.TweenFrameCount(160) || first.TweenDurationMS != 300 || !first.GridMotion || !second.GridMotion {
@@ -77,13 +77,13 @@ layers: {separate: {grid-columns: 1; a; b; steps: {expand: {c}}}}
 	}
 
 	disabled := false
-	opts = dagreCompileOptions(&calls)
+	opts = elkCompileOptions(&calls)
 	opts.AnimateTweens = &disabled
 	static := compile(opts)
 	if len(static.Steps[0].TweenFrames) != 0 || static.Steps[0].GridMotion {
 		t.Fatal("static compile animated the grid")
 	}
-	opts = dagreCompileOptions(&calls)
+	opts = elkCompileOptions(&calls)
 	zero := int64(0)
 	opts.AnimateDuration = &zero
 	if len(compile(opts).Steps[0].TweenFrames) != 0 {
@@ -148,7 +148,7 @@ steps: {
   drain: { worker: null }
 }`
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), input, dagreCompileOptions(&calls))
+	d, _, err := Compile(d2log.WithDefault(context.Background()), input, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
