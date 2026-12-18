@@ -245,5 +245,8 @@
 # Keep a blocked grid call and its caption clear between facing sides.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,971,386 / 4,734,849 on 80a77c8 and 13,975,884 / 4,738,375 here.
-raw 13977000
+# Clear branch crossings by exchanging parallel host routes and refitting captions.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,976,954 / 4,736,504 on b7a38e4 and 13,979,340 / 4,737,815 here.
+raw 13980500
 brotli 4739500
