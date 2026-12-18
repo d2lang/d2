@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,18 +26,24 @@ func fmtCmd(ctx context.Context, ms *xmain.State, check, showDiff bool) (err err
 		return xmain.UsageErrorf("fmt must be passed at least one file to be formatted")
 	}
 
-	unformattedCount := 0
-
+	expandedPaths := make([]string, 0, len(paths))
 	for _, inputPath := range paths {
-		if err := ctx.Err(); err != nil {
+		if inputPath == "-" {
+			expandedPaths = append(expandedPaths, inputPath)
+			continue
+		}
+		matches, err := expandFmtPath(ms.AbsPath(inputPath))
+		if err != nil {
 			return err
 		}
-		if inputPath != "-" {
-			inputPath = ms.AbsPath(inputPath)
-			d, err := os.Stat(inputPath)
-			if err == nil && d.IsDir() {
-				inputPath = filepath.Join(inputPath, "index.d2")
-			}
+		expandedPaths = append(expandedPaths, matches...)
+	}
+
+	unformattedCount := 0
+
+	for _, inputPath := range expandedPaths {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 
 		input, err := ms.ReadPath(inputPath)
