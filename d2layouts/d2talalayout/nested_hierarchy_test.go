@@ -707,6 +707,39 @@ zofil.dumar -> lodin.maba
 	}
 }
 
+// Web and api each have two connections across the border of their frame. Run
+// straight, they would meet a shape less than 11 px from a corner, so they bend.
+func TestNestedHierarchyKeepsPortsOffCorners(t *testing.T) {
+	const source = `layout: hierarchical
+user -> app.web
+app: {
+  web -> api
+}
+app.api -> db
+laptop -> app.web
+app.api -> cache
+`
+	for _, d := range []string{"down", "up", "right", "left"} {
+		t.Run(d, func(t *testing.T) {
+			diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
+			assertNestedDecorationsClear(t, diagram)
+			shapes := hierarchyShapes(diagram)
+			for _, e := range diagram.Connections {
+				for id, p := range map[string]*geo.Point{e.Src: e.Route[0], e.Dst: e.Route[len(e.Route)-1]} {
+					s := shapes[id]
+					at, side := p.Y-float64(s.Pos.Y), float64(s.Height)
+					if d == "down" || d == "up" {
+						at, side = p.X-float64(s.Pos.X), float64(s.Width)
+					}
+					if gap := min(at, side-at); gap < 12 {
+						t.Errorf("%s meets %s %.1f px from a corner: %s", e.ID, id, gap, geo.Points(e.Route).ToString())
+					}
+				}
+			}
+		})
+	}
+}
+
 // Lined up with the shapes they connect to, the blocks of these diagrams cost
 // a crossing (posk) or cover text (kesto), so that candidate is refused. The
 // ranked placement as it is, tried next, wins: every connection advances.
