@@ -225,6 +225,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 
 	titleFlag := ms.Opts.String("D2_TITLE", "title", "", "", "set the SVG accessible name with <title>. Also configurable through vars.d2-config.title.")
 	descriptionFlag := ms.Opts.String("D2_DESCRIPTION", "description", "", "", "describe the SVG with <desc>. Without a title, this text serves as the accessible name. Also configurable through vars.d2-config.description.")
+	backgroundFlag := ms.Opts.String("D2_BACKGROUND", "background", "", "", `canvas background override (currently "transparent" for SVG and PNG). Explicit root fill takes precedence. Also configurable through vars.d2-config.background.`)
 
 	asciiModeFlag := ms.Opts.String("D2_ASCII_MODE", "ascii-mode", "", "extended", "ASCII rendering mode for text outputs. Options: 'standard' (basic ASCII chars) or 'extended' (Unicode chars)")
 	if err != nil {
@@ -511,6 +512,9 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 			darkThemeFlag = nil
 		}
 	}
+	if err := d2target.ValidateBackground(*backgroundFlag); err != nil {
+		return xmain.UsageErrorf("--background: %v", err)
+	}
 	renderOpts := d2svg.RenderOpts{
 		AnimateProgress:      animateProgressFlag,
 		AnimateProgressColor: *animateProgressColor,
@@ -525,6 +529,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		OmitVersion:          omitVersionFlag,
 		Title:                *titleFlag,
 		Description:          *descriptionFlag,
+		Background:           *backgroundFlag,
 	}
 
 	if isServe {
@@ -1363,6 +1368,7 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 		OmitVersion:          opts.OmitVersion,
 		Title:                opts.Title,
 		Description:          opts.Description,
+		Background:           opts.Background,
 	}
 	if toPNG {
 		returnSVG := wantPreview || opts.MasterID != ""

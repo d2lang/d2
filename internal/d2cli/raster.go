@@ -224,12 +224,27 @@ func newAssetHTTPTransport() *http.Transport {
 	}
 }
 
+func hasTransparentBackground(diagram *d2target.Diagram, opts d2svg.RenderOpts) bool {
+	if diagram == nil {
+		return false
+	}
+	rootFill := diagram.Root.Fill
+	if strings.EqualFold(rootFill, "transparent") || strings.EqualFold(rootFill, "none") {
+		return true
+	}
+	return strings.EqualFold(diagram.Config.ResolveBackground(opts.Background), "transparent") && (rootFill == "" || rootFill == d2target.BG_COLOR)
+}
+
 func renderPNGWithEncoder(ctx context.Context, inputPath string, cacheImages bool, diagram *d2target.Diagram, opts d2svg.RenderOpts, encoder *rasterPNGEncoder) ([]byte, error) {
 	document, err := buildScene(ctx, inputPath, cacheImages, diagram, opts)
 	if err != nil {
 		return nil, err
 	}
-	frame, err := d2raster.Render(ctx, document, rasterFrameOptions(2, 0))
+	frameOpts := rasterFrameOptions(2, 0)
+	if hasTransparentBackground(diagram, opts) {
+		frameOpts.Background = nil
+	}
+	frame, err := d2raster.Render(ctx, document, frameOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -351,6 +366,7 @@ func buildSceneWithResourcesAndLinks(ctx context.Context, diagram *d2target.Diag
 		Center:            opts.Center,
 		ThemeID:           opts.ThemeID,
 		ThemeOverrides:    opts.ThemeOverrides,
+		Background:        opts.Background,
 		MaxNodes:          frameOpts.maxNodes,
 		MaxPathCommands:   frameOpts.maxPathCommands,
 		Sketch:            sketch,
@@ -1468,6 +1484,7 @@ func rasterRenderOptions(opts d2svg.RenderOpts) d2svg.RenderOpts {
 		ThemeOverrides:     opts.ThemeOverrides,
 		DarkThemeOverrides: opts.DarkThemeOverrides,
 		OmitVersion:        opts.OmitVersion,
+		Background:         opts.Background,
 	}
 }
 

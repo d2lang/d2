@@ -643,6 +643,12 @@ func (c *compiler) validateConfigs(configs *Field) {
 			} else if err := d2target.ValidateAnimateProgressColor(val); err != nil {
 				c.errorf(f.LastRef().AST(), `"animate-progress-color": %s`, err)
 			}
+		case "background":
+			if f.Composite != nil {
+				c.errorf(f.LastRef().AST(), `"background" needs a single value`)
+			} else if err := d2target.ValidateBackground(val); err != nil {
+				c.errorf(f.LastRef().AST(), `"background": %s`, err)
+			}
 		case "animate-duration":
 			if duration, ok := ParseAnimateInterval(val); !ok || duration > d2target.MaxTweenDurationMS || f.Composite != nil {
 				c.errorf(f.LastRef().AST(), `expected "animate-duration" between 0ms and 10m in whole milliseconds, got %q`, val)

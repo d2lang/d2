@@ -117,6 +117,7 @@ type Options struct {
 	Center            *bool
 	ThemeID           *int64
 	ThemeOverrides    *d2target.ThemeOverrides
+	Background        string
 	// MaxNodes and MaxPathCommands enable an early, target-level admission
 	// guard when positive. The guard rejects only when the target already
 	// proves that the eventual scene must exceed a downstream renderer limit;
@@ -624,7 +625,12 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	if !ok {
 		return nil, invalidPaddingError(pad)
 	}
-	rootFill, err := b.paint(libcolor.GradientForBox(b.diagram.Root.Fill, float64(backgroundWidth), float64(backgroundHeight)), "root fill")
+	rootFillName := b.diagram.Root.Fill
+	bg := b.diagram.Config.ResolveBackground(b.options.Background)
+	if strings.EqualFold(bg, "transparent") && (rootFillName == "" || rootFillName == d2target.BG_COLOR) {
+		rootFillName = "transparent"
+	}
+	rootFill, err := b.paint(libcolor.GradientForBox(rootFillName, float64(backgroundWidth), float64(backgroundHeight)), "root fill")
 	if err != nil {
 		return nil, err
 	}

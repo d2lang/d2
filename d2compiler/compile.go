@@ -2854,6 +2854,11 @@ func compileConfig(ir *d2ir.Map) (*d2target.Config, error) {
 		config.Description = f.Primary().Value.ScalarString()
 	}
 
+	f = configMap.GetField(d2ast.FlatUnquotedString("background"))
+	if f != nil && f.Primary() != nil {
+		config.Background = f.Primary().Value.ScalarString()
+	}
+
 	f = configMap.GetField(d2ast.FlatUnquotedString("center"))
 	if f != nil {
 		val, _ := strconv.ParseBool(f.Primary().Value.ScalarString())
