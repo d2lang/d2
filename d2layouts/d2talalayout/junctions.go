@@ -182,6 +182,9 @@ func directedJunctionLayout(ctx context.Context, g *d2graph.Graph, room map[stri
 // Bound bridge guidance and reordering by the same branch limit.
 const maxBranchesForRefinement = 24
 
+// A trial reroutes every branch. Limit the work even for a large bundle.
+const maxJunctionLaneTrials = 4
+
 func canGuideBridges(g *d2graph.Graph, branches []*d2graph.Edge) bool {
 	if len(branches) > maxBranchesForRefinement {
 		return false
@@ -224,9 +227,86 @@ func routeJunctions(ctx context.Context, g *d2graph.Graph, branches []*d2graph.E
 	if err := route(branches, nil); err != nil {
 		return err
 	}
+	if len(branches) > maxBranchesForRefinement {
+		return nil
+	}
+	// Only score the drawing once a retry is possible. Keep the score
+	// of each accepted drawing for the next comparison.
+	var best junctionScore
+	var saved []d2graph.Edge
+	retry := func(order []*d2graph.Edge, host, peer *d2graph.Edge) error {
+		if saved == nil {
+			var err error
+			best, err = scoreJunctions(ctx, g)
+			if err != nil {
+				return err
+			}
+			saved = make([]d2graph.Edge, len(branches)+2)
+		}
+		changed := order
+		if host != nil {
+			if best.crossings == 0 {
+				return nil
+			}
+			changed = append(order[:len(order):len(order)], host, peer)
+		}
+		for i, e := range changed {
+			saved[i] = *e
+		}
+
+		var err error
+		if host != nil {
+			// Keep indexes, text and styles on the original edges. Refit
+			// both captions without reserving the obsolete branch routes.
+			host.Route, peer.Route = peer.Route, host.Route
+			for _, e := range order {
+				e.Route = nil
+			}
+			err = d2ports.PlaceWireLabels(ctx, g, changed[len(order):])
+		}
+		if err == nil {
+			err = route(order, nil)
+		}
+		if err == nil {
+			trial, err := scoreJunctions(ctx, g)
+			if err == nil && trial.betterThan(best) && (host == nil || trial.crossings < best.crossings) {
+				best = trial
+				return nil
+			}
+		}
+		for i, e := range changed {
+			*e = saved[i]
+		}
+		return ctx.Err()
+	}
+
+	// A single branch can cross another connection between the same
+	// endpoints as its host. Try the crossed lane before changing branch
+	// priority, including when the branch itself is straight.
+	trials := 0
+lanes:
+	for _, branch := range branches {
+		for _, host := range [2]*d2graph.Edge{branch.SrcEdge, branch.DstEdge} {
+			if host == nil {
+				continue
+			}
+			for _, peer := range g.Edges {
+				if !crossedJunctionLane(branch, host, peer) {
+					continue
+				}
+				if err := retry(branches, host, peer); err != nil {
+					return err
+				}
+				trials++
+				if best.crossings == 0 || trials == maxJunctionLaneTrials {
+					break lanes
+				}
+			}
+		}
+	}
+
 	// Give the most constrained branch first choice in a second pass.
-	// Keep its order only when the complete drawing improves.
-	if len(branches) < 2 || len(branches) > maxBranchesForRefinement {
+	if len(branches) < 2 {
 		return nil
 	}
 	first := 0
@@ -238,29 +318,40 @@ func routeJunctions(ctx context.Context, g *d2graph.Graph, branches []*d2graph.E
 	if first == 0 || len(branches[first].Route) <= 2 {
 		return nil
 	}
-	base, err := scoreJunctions(ctx, g)
-	if err != nil {
-		return err
-	}
-	saved := make([]d2graph.Edge, len(branches))
-	for i, e := range branches {
-		saved[i] = *e
-	}
 	order := make([]*d2graph.Edge, 0, len(branches))
 	order = append(order, branches[first])
 	order = append(order, branches[:first]...)
 	order = append(order, branches[first+1:]...)
-	if err = route(order, nil); err == nil {
-		var trial junctionScore
-		trial, err = scoreJunctions(ctx, g)
-		if err == nil && trial.betterThan(base) {
-			return nil
+	return retry(order, nil, nil)
+}
+
+func crossedJunctionLane(branch, host, peer *d2graph.Edge) bool {
+	if host == peer || host.Src != peer.Src || host.Dst != peer.Dst || peer.IsBranch() {
+		return false
+	}
+	// A route to a particular member, or one sized for a different
+	// arrowhead, isn't interchangeable. Respect explicit label placement.
+	for _, e := range [2]*d2graph.Edge{host, peer} {
+		if len(e.Route) < 2 || e.IsCurve || e.MemberAddress != nil || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil ||
+			e.Attributes.LabelPosition != nil || e.Icon != nil || e.IconShape != nil {
+			return false
 		}
 	}
-	for i, e := range branches {
-		*e = saved[i]
+	src, dst := host.Arrowheads()
+	ps, pd := peer.Arrowheads()
+	if src != ps || dst != pd || host.StrokeWidth() != peer.StrokeWidth() {
+		return false
 	}
-	return ctx.Err()
+	for i := 1; i < len(branch.Route); i++ {
+		a, b := branch.Route[i-1], branch.Route[i]
+		for j := 1; j < len(peer.Route); j++ {
+			p, q := peer.Route[j-1], peer.Route[j]
+			if junctionStraddles(a, b, p, q) && junctionStraddles(p, q, a, b) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Extra placements and the pairwise quality comparison are for small and

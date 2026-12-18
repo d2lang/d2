@@ -10,6 +10,11 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
+// PlaceWireLabels fits captions to rerouted connections around the rest of the board.
+func PlaceWireLabels(ctx context.Context, g *d2graph.Graph, wires []*d2graph.Edge) error {
+	return (&plan{wires: wires}).placeWireLabels(ctx, g)
+}
+
 // Place captions after routing so that even the last wire is visible to the
 // first caption. Keep the layout engine's labels on ordinary edges fixed.
 func (p *plan) placeWireLabels(ctx context.Context, g *d2graph.Graph) error {

@@ -99,6 +99,69 @@ func TestJunctionRoutingRetry(t *testing.T) {
 	}
 }
 
+func TestJunctionLaneRetry(t *testing.T) {
+	for _, name := range []string{"blocked", "canceled", "column", "arrowhead", "explicit_label", "clear"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			g, _, err := d2compiler.Compile("", strings.NewReader("a -> b: one\na -> b: two\n(a -> b)[0] -> c\nblocker"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, p := range []geo.Point{{X: -40, Y: -10}, {X: 200, Y: -10}, {X: 120, Y: 140}, {X: 160, Y: 80}} {
+				g.Objects[i].Box = geo.NewBox(&p, 40, 60)
+			}
+			host, peer, branch := g.Edges[0], g.Edges[1], g.Edges[2]
+			for i, e := range g.Edges[:2] {
+				y := float64(i * 40)
+				e.Route = []*geo.Point{{Y: y}, {X: 200, Y: y}}
+				e.LabelDimensions = d2target.TextDimensions{Width: 22, Height: 14}
+				e.LabelPosition = new("OUTSIDE_TOP_CENTER")
+			}
+			switch name {
+			case "column":
+				peer.DstTableColumnIndex = new(1)
+			case "arrowhead":
+				peer.DstArrow = false
+			case "explicit_label":
+				peer.Attributes.LabelPosition = &d2graph.Scalar{Value: "top-center"}
+			case "clear":
+				host.Route, peer.Route = peer.Route, host.Route
+			}
+
+			// The first run crosses the sibling but clears the blocker.
+			// The trial removes that crossing by going through the blocker.
+			branch.Route = []*geo.Point{{X: 140, Y: host.Route[0].Y}, {X: 140, Y: 140}}
+			branch.SrcEdgePosition = .7
+			before := []d2graph.Edge{*host, *peer, *branch}
+			calls := 0
+			err = routeJunctions(ctx, g, g.Edges[2:], func(_ []*d2graph.Edge, _ d2ports.BranchGuide) error {
+				calls++
+				if calls == 2 {
+					branch.Route = []*geo.Point{{X: 170, Y: 40}, {X: 170, Y: 140}}
+					branch.SrcEdgePosition = .85
+					if name == "canceled" {
+						cancel()
+					}
+				}
+				return nil
+			})
+			want := 1
+			if name == "blocked" || name == "canceled" {
+				want = 2
+			}
+			if calls != want || !errors.Is(err, ctx.Err()) {
+				t.Fatalf("got %d routing passes and %v, want %d and %v", calls, err, want, ctx.Err())
+			}
+			for i, e := range g.Edges {
+				if !reflect.DeepEqual(before[i], *e) {
+					t.Fatalf("changed route, label or tap on %s", e.AbsID())
+				}
+			}
+		})
+	}
+}
+
 func TestJunctionLeafClearance(t *testing.T) {
 	g, _, err := d2compiler.Compile("", strings.NewReader("a -> b\nx -> y\n(a -> b)[0] -> tool"), nil)
 	if err != nil {
