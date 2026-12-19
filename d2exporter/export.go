@@ -767,6 +767,7 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 	connection.SequenceEndpointSide = edge.SequenceEndpointSide
 	connection.FlipEndpointLabels = edge.FlipEndpointLabels
 	connection.SequenceLabelOffsetY = edge.SequenceLabelOffsetY
+	connection.SequenceReplyInset = edge.SequenceReplyInset
 	connection.SrcIsConnection = edge.SrcEdge != nil
 	connection.DstIsConnection = edge.DstEdge != nil
 	connection.Classes = edge.Classes
