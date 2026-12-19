@@ -186,7 +186,7 @@ func LayoutDenseDirectedWithStats(
 			return stats, false, nil
 		}
 
-		compCross, err := layoutDenseComponent(ctx, comp, h, horizontal, reversedFlow, opts, guard)
+		compCross, err := layoutDenseComponent(ctx, comp, h, horizontal, reversedFlow, g.RootHierarchyKeyword, opts, guard)
 		if err != nil {
 			return stats, false, err
 		}
@@ -433,6 +433,7 @@ func layoutDenseComponent(
 	h *layoutgraph.Hierarchy,
 	horizontal bool,
 	reversedFlow bool,
+	explicitHierarchy bool,
 	opts DenseLayeredOptions,
 	guard *limits.WorkGuard,
 ) (int64, error) {
@@ -498,6 +499,13 @@ func layoutDenseComponent(
 	}
 
 	routeDenseEdges(levels, chains, portCross, rankBands, gapBounds, orthoTracks, horizontal, reversedFlow, opts.RouteStyle)
+	// Only explicit curved hierarchies fit markers to the painted
+	// outline at export. Automatic dense layouts keep straight chords.
+	if explicitHierarchy && opts.RouteStyle == DenseRouteSpline {
+		for _, ch := range chains {
+			clearSplineMarkers(ch.edge, comp.Nodes)
+		}
+	}
 	if labeledTotal > 0 {
 		deconflictDenseEdgeLabels(comp.Nodes, chains, nil)
 	}
@@ -1124,7 +1132,7 @@ func assignDensePorts(chains []*denseEdgeChain, staggerOrtho bool) map[*denseEdg
 	type stub struct {
 		chain               *denseEdgeChain
 		peerCross, farCross float64
-		edgeID              layoutgraph.EntityID
+		slot                int
 		isTopEnd            bool
 	}
 	type faceKey struct {
@@ -1132,16 +1140,16 @@ func assignDensePorts(chains []*denseEdgeChain, staggerOrtho bool) map[*denseEdg
 		top  bool
 	}
 	byFace := make(map[faceKey][]stub)
-	for _, ch := range chains {
+	for i, ch := range chains {
 		if ch.flat || ch.edge.HasTableColumn() {
 			continue
 		}
 		top, bot := ch.nodes[0], ch.nodes[len(ch.nodes)-1]
 		byFace[faceKey{top, true}] = append(byFace[faceKey{top, true}], stub{
-			chain: ch, peerCross: ch.nodes[1].crossPos, farCross: bot.crossPos, edgeID: ch.edge.ID, isTopEnd: true,
+			chain: ch, peerCross: ch.nodes[1].crossPos, farCross: bot.crossPos, slot: i, isTopEnd: true,
 		})
 		byFace[faceKey{bot, false}] = append(byFace[faceKey{bot, false}], stub{
-			chain: ch, peerCross: ch.nodes[len(ch.nodes)-2].crossPos, farCross: top.crossPos, edgeID: ch.edge.ID, isTopEnd: false,
+			chain: ch, peerCross: ch.nodes[len(ch.nodes)-2].crossPos, farCross: top.crossPos, slot: i, isTopEnd: false,
 		})
 	}
 	out := make(map[*denseEdgeChain]edgePortPair, len(chains))
@@ -1153,7 +1161,12 @@ func assignDensePorts(chains []*denseEdgeChain, staggerOrtho bool) map[*denseEdg
 			if stubs[i].farCross != stubs[j].farCross {
 				return stubs[i].farCross < stubs[j].farCross
 			}
-			return stubs[i].edgeID < stubs[j].edgeID
+			// Parallel cubics bow out in chain order. Give their
+			// ports that same order, including opposing arrows.
+			if !staggerOrtho {
+				return stubs[i].slot < stubs[j].slot
+			}
+			return stubs[i].chain.edge.ID < stubs[j].chain.edge.ID
 		})
 		span := key.node.crossSize
 		for i, st := range stubs {
@@ -1650,6 +1663,115 @@ func detourAroundObstacles(
 		verts = funnelShortestPath(start, end, filtered)
 	}
 	return verts
+}
+
+// Keep arrowheads off the box without moving ports or adding bends.
+// On a shared fan the unmarked ends have to turn as well, or the
+// straight shafts can cut across neighboring arrows.
+func clearSplineMarkers(e *layoutgraph.Edge, nodes []*layoutgraph.Node) {
+	pts := e.Points
+	src, dst := e.HasSourceArrow(), e.HasTargetArrow()
+	if !e.IsCurve || len(pts) < 4 || !src && !dst {
+		return
+	}
+	steer := func(n *layoutgraph.Node, head layoutgraph.Arrowhead, marked bool, i, step int) {
+		if n == nil || n.Shape == nil || !n.Shape.IsRectangular() || n.TopLeft == nil {
+			return
+		}
+		p, q := pts[i], pts[i+step]
+		x, y := p.X-n.TopLeft.X, p.Y-n.TopLeft.Y
+		vertical := min(math.Abs(x), math.Abs(x-n.Width))
+		horizontal := min(math.Abs(y), math.Abs(y-n.Height))
+		// Allow a pixel for ports rounded to the box face.
+		if min(vertical, horizontal) > 1 {
+			return
+		}
+
+		// In face coordinates the nearer wing lies run*|normal| -
+		// rise*|tangent| outside the box (up to normalization).
+		tangent, normal := q.X-p.X, q.Y-p.Y
+		if vertical < horizontal {
+			tangent, normal = normal, tangent
+		}
+		run, h := e.MarkerSize(head)
+		rise := h / 2
+		if normal == 0 || run == 0 || rise == 0 {
+			return
+		}
+		// Only a large marker near a corner can reach the next
+		// box on its rank. Skip the obstacle scan on normal arrows.
+		margin := max(vertical, horizontal) + layoutgraph.NodeGap - 2
+		limit, over := 0., false
+		if marked && run*run+rise*rise > margin*margin {
+			limit = splineMarkerRoom(nodes, n, p, vertical < horizontal, tangent, normal)
+			over = run*math.Abs(tangent)+rise*math.Abs(normal) > limit*math.Hypot(tangent, normal)
+		}
+		if !over && math.Abs(tangent)*rise <= math.Abs(normal)*run {
+			return
+		}
+
+		// Bound the handle by the marker and allow a pixel for rounding.
+		// An untrimmed shaft can turn through 45 degrees in this space.
+		rise++
+		if !marked {
+			run = rise
+		}
+		slope := run / rise
+		if over {
+			// run*slope + rise bounds the wing's projection along the face.
+			slope = min(slope, max(0, (limit-rise)/run))
+		}
+		normal = math.Copysign(min(math.Abs(normal), rise), normal)
+		tangent = math.Copysign(math.Abs(normal)*slope, tangent)
+		if vertical < horizontal {
+			tangent, normal = normal, tangent
+		}
+		q.X, q.Y = p.X+tangent, p.Y+normal
+
+		// On a multi-span curve, shorten the opposite handle by a third
+		// to keep the preceding bend from swinging across the fan. Retain
+		// its tangent at the join. A single cubic has two independent ports.
+		if len(pts) > 4 {
+			a, b := pts[i+2*step], pts[i+3*step]
+			a.X = b.X + (a.X-b.X)*(2.0/3)
+			a.Y = b.Y + (a.Y-b.Y)*(2.0/3)
+		}
+	}
+	from, to := e.SourceArrowhead, e.TargetArrowhead
+	if !src {
+		from = to
+	}
+	if !dst {
+		to = from
+	}
+	steer(e.From, from, src, 0, 1)
+	steer(e.To, to, dst, len(pts)-1, -1)
+}
+
+// Measure along the face in the direction of the terminal handle.
+// Only siblings extending beyond the face can obstruct the approach.
+func splineMarkerRoom(nodes []*layoutgraph.Node, node *layoutgraph.Node, port *geo.Point, vertical bool, tangent, normal float64) float64 {
+	limit := math.Inf(1)
+	for _, other := range nodes {
+		if other == nil || other == node || other.Container != node.Container || other.TopLeft == nil || other.IsInvisible {
+			continue
+		}
+		along, across := other.TopLeft.X-port.X, other.TopLeft.Y-port.Y
+		w, h := other.Width, other.Height
+		if vertical {
+			along, across, w, h = across, along, h, w
+		}
+		if normal < 0 {
+			across = -across - h
+		}
+		if tangent < 0 {
+			along = -along - w
+		}
+		if along > 0 && across <= 0 && across+h > 0 {
+			limit = min(limit, along-2) // allow for the neighboring stroke and rounding
+		}
+	}
+	return limit
 }
 
 func straightCubicPoints(topPort, botPort *geo.Point, start, end cuPt, makePt func(cross, rank float64) *geo.Point, flowSign float64) []*geo.Point {
@@ -2601,6 +2723,9 @@ func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.
 	mine := make(map[*layoutgraph.Edge]bool, len(curved))
 	chains := make([]*denseEdgeChain, 0, len(g.Edges))
 	for _, e := range curved {
+		// Preserve the flatness test used to choose between a spline
+		// and the rounded route. Only steer the retained splines.
+		clearSplineMarkers(e, g.Nodes)
 		if e.Label != nil {
 			e.Label.Position = label.UnlockedMiddle
 			e.LabelPercentage = 0.5
