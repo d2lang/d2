@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "playwright-core": "1.65.2",
+    "playwright-core": "1.66.1",
     "pngjs": "7.0.0"
   }
 }
