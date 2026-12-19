@@ -28,6 +28,7 @@ class FakeGitHub:
         self.change_before_release_read = None
         self.change_before_asset_read = None
         self.fail_upload_once = False
+        self.hidden_draft_reads = 0
         self.next_asset_id = 1000
         for asset in assets:
             self.add_asset(*asset)
@@ -61,6 +62,9 @@ class FakeGitHub:
 
     def gh(self, *args):
         if args[:3] == ("api", "--paginate", "--slurp"):
+            if self.release and self.hidden_draft_reads:
+                self.hidden_draft_reads -= 1
+                return "[[]]"
             return json.dumps([[self.release] if self.release else []])
         if args[:2] == ("release", "create"):
             self.assert_create(args)
@@ -350,7 +354,7 @@ class DraftUploadTests(unittest.TestCase):
                     self.run_upload(fake)
                 self.assertEqual(len(fake.writes), 1)
 
-    def test_create_requires_notes_and_stays_draft(self):
+    def new_draft(self):
         fake = FakeGitHub()
         fake.release = None
         previous = os.getcwd()
@@ -359,9 +363,26 @@ class DraftUploadTests(unittest.TestCase):
         notes = self.root / "ci/release/changelogs" / f"{VERSION}.md"
         notes.parent.mkdir(parents=True)
         notes.write_text("Release notes")
+        return fake
+
+    def test_create_requires_notes_and_stays_draft(self):
+        fake = self.new_draft()
         self.run_upload(fake)
         self.assertEqual(fake.writes[0][:2], ("release", "create"))
         self.assertTrue(fake.release["draft"])
+
+    def test_delayed_draft_visibility_does_not_repeat_creation(self):
+        fake = self.new_draft()
+        fake.hidden_draft_reads = 2
+        self.run_upload(fake)
+        self.assertEqual([args[:2] for args in fake.writes], [("release", "create")] + [("release", "upload")] * len(self.assets))
+
+    def test_invisible_draft_stops_before_upload(self):
+        fake = self.new_draft()
+        fake.hidden_draft_reads = 100
+        with self.assertRaisesRegex(ValueError, "created draft release was not found"):
+            self.run_upload(fake)
+        self.assertEqual([args[:2] for args in fake.writes], [("release", "create")])
 
 
 if __name__ == "__main__":
