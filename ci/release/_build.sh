@@ -199,7 +199,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Both compressed archives fit the existing limit.
 # Reserving marker clearance for connection branches takes paired macOS/amd64
 # builds from 50,269,296 bytes on 1ade343 to 50,335,360 here.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50339000}
+# Fitting hierarchy arrowheads takes paired macOS/amd64 builds from
+# 50,335,392 bytes on c5fd8b0 to 50,343,584 here. Both archives fit.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50347500}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
