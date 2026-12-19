@@ -1,12 +1,14 @@
-grid-map: |
-  web      app        kiosk    sdk
-  api      api        api      api
-  orders   inventory  billing  tax
-  stream   stream     stream   stream
-  metrics  audit      alerts   reports
-|
-horizontal-gap: 16
-vertical-gap: 36
+layout: grid {
+  horizontal-gap: 16
+  vertical-gap: 36
+  map: |
+    web      app        kiosk    sdk
+    api      api        api      api
+    orders   inventory  billing  tax
+    stream   stream     stream   stream
+    metrics  audit      alerts   reports
+  |
+}
 
 web -> api -> orders -> stream -> metrics
 app -> api -> inventory -> stream -> audit
