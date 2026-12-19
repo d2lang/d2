@@ -961,11 +961,18 @@ func (p Placement) minimumDistanceToNextLevel(levelNodes []*placementNode, isHor
 				continue
 			}
 			adjacent := node.graphNode.Adjacent(edge)
-			if adjacent.Hierarchy == nil || adjacent.HierarchyLevel() != node.level+1 {
+			if adjacent.Hierarchy == nil {
 				continue
 			}
-			// The placement pass adds port clearance at both ends.
-			junctionGap = max(junctionGap, float64(edge.JunctionSpan)-2*layoutgraph.MinPortClearance)
+			// A return connection can skip ranks. Reserve its attachment
+			// span once, crediting the clearance at each intervening gap.
+			levels := adjacent.HierarchyLevel() - node.level
+			if edge.JunctionSpan > 0 && levels > 0 {
+				junctionGap = max(junctionGap, float64(edge.JunctionSpan)-2*float64(levels)*layoutgraph.MinPortClearance)
+			}
+			if levels != 1 {
+				continue
+			}
 			if p.DirectedMode {
 				outCounts[node.graphNode]++
 				inCounts[adjacent]++

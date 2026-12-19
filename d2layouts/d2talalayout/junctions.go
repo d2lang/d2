@@ -37,15 +37,21 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			break
 		}
 	}
-	run := func(spans [][2]string, rows []junctionRow, fold bool) error {
+	run := func(spans [][2]string, rows []junctionRow, mode junctionMode) error {
 		var route d2ports.BranchLayout
-		if fold {
+		if mode == junctionFold || mode == junctionDirect {
 			route = func(branches []*d2graph.Edge, route d2ports.BranchRouter) error {
 				return route(branches, junctionGuide)
 			}
 		} else if search {
 			route = func(branches []*d2graph.Edge, route d2ports.BranchRouter) error {
-				return routeJunctions(ctx, g, branches, route)
+				if err := clearJunctionElbows(ctx, g); err != nil {
+					return err
+				}
+				if err := routeJunctions(ctx, g, branches, route); err != nil {
+					return err
+				}
+				return d2ports.RepairHostLabels(ctx, g, branches)
 			}
 		}
 		return d2ports.LayoutWithBranches(ctx, g, "tala", func(ctx context.Context, part *d2graph.Graph) error {
@@ -54,7 +60,7 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			if part.IsWholeLayout() {
 				ctx = hierarchy.WithJunctionSpans(ctx, spans)
 				if len(rows) > 0 {
-					return placeJunctionLeaves(ctx, part, rows, fold)
+					return placeJunctionLeaves(ctx, part, rows, mode)
 				}
 				if flat && len(spans) > 0 && part.Root.Direction.Value != "" {
 					return directedJunctionLayout(ctx, part, nil)
@@ -71,36 +77,58 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			return ctx.Err()
 		}
 	}
-	if flat && search && (layoutJunctionTracks(ctx, g) || ctx.Err() != nil) {
+	if search && (layoutJunctionTracks(ctx, g, flat) || ctx.Err() != nil) {
 		return ctx.Err()
 	}
 	var leaves []junctionLeaf
-	if flat {
+	if flat || search {
 		leaves = freeJunctionLeaves(g)
 	}
-	if len(leaves) > 0 && isJunctionChain(g, leaves) {
-		// This topology has an exact solution, including through connections.
-		// Avoid laying out one provisional dependency per tool in a large fan.
-		if search && len(leaves) >= 4 {
-			rows := junctionRows(g, leaves, true)
-			if len(rows) > 0 && (tryDirectJunctions(ctx, g, func() error { return run(nil, rows, true) }) || ctx.Err() != nil) {
+	if search {
+		if rows := junctionPathRows(g, leaves); len(rows) > 0 {
+			if tryDirectJunctions(ctx, g, func() error { return run(nil, rows, junctionDirect) }) || ctx.Err() != nil {
 				return ctx.Err()
 			}
 		}
-		if err := run(nil, junctionRows(g, leaves, false), false); err == nil || ctx.Err() != nil {
-			return err
+	}
+	if len(leaves) > 0 {
+		chain := isJunctionChain(g, leaves)
+		paired := !chain && pairedJunctionHosts(g, leaves)
+		eligible := search && (!flat || paired) && canPlaceJunctionRows(g, leaves)
+		if eligible && (chain || paired) {
+			rows := junctionRows(leaves, junctionDirect)
+			if tryDirectJunctions(ctx, g, func() error { return run(nil, rows, junctionDirect) }) || ctx.Err() != nil {
+				return ctx.Err()
+			}
 		}
-		leaves = nil
+		if !flat {
+			if !eligible || chain || paired {
+				leaves = nil
+			}
+		} else if chain {
+			// This topology has an exact solution, including through connections.
+			// Avoid laying out one provisional dependency per tool in a large fan.
+			if search && len(leaves) >= 4 {
+				rows := junctionRows(leaves, junctionFold)
+				if len(rows) > 0 && (tryDirectJunctions(ctx, g, func() error { return run(nil, rows, junctionFold) }) || ctx.Err() != nil) {
+					return ctx.Err()
+				}
+			}
+			if err := run(nil, junctionRows(leaves, junctionLinear), junctionLinear); err == nil || ctx.Err() != nil {
+				return err
+			}
+			leaves = nil
+		}
 	}
 	if !search {
-		return run(nil, nil, false)
+		return run(nil, nil, junctionTrial)
 	}
 	spans := junctionSpans(g)
 	if len(spans) == 0 {
-		return run(nil, nil, false)
+		return run(nil, nil, junctionTrial)
 	}
 	saved := saveJunctionBoard(g)
-	if err := run(nil, nil, false); err != nil {
+	if err := run(nil, nil, junctionTrial); err != nil {
 		saved.swap(g)
 		return err
 	}
@@ -112,9 +140,20 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 		return err
 	}
 	saved.swap(g)
+	// The hosts inside an ordinary frame need not themselves be a path.
+	// Try the open side of the actual routes before modifying any ranks.
+	// Preserve the existing retry if the projection would introduce a clash.
+	if !flat && len(leaves) > 0 {
+		rows := junctionRows(leaves, junctionLinear)
+		ok := tryJunctionPlacement(ctx, g, func() error { return run(nil, rows, junctionTrial) }, func(s junctionScore) bool { return s.clear() && s.betterThan(base) })
+		if ok || ctx.Err() != nil {
+			return ctx.Err()
+		}
+		leaves = nil
+	}
 	// Keep the completed baseline if a placement is infeasible. A canceled
 	// search, on the other hand, must always propagate cancellation.
-	if err := run(spans, junctionRows(g, leaves, false), false); err != nil {
+	if err := run(spans, junctionRows(leaves, junctionTrial), junctionTrial); err != nil {
 		saved.swap(g)
 		return ctx.Err()
 	}
@@ -129,9 +168,13 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 // drawing has no bends, obstructed captions, crossings or crowded taps.
 // Restore all projected geometry before falling back to the usual search.
 func tryDirectJunctions(ctx context.Context, g *d2graph.Graph, run func() error) bool {
+	return tryJunctionPlacement(ctx, g, run, func(s junctionScore) bool { return s.bends == 0 && s.clear() })
+}
+
+func tryJunctionPlacement(ctx context.Context, g *d2graph.Graph, run func() error, accept func(junctionScore) bool) bool {
 	saved := saveJunctionBoard(g)
 	if run() == nil {
-		if s, err := scoreJunctions(ctx, g); err == nil && s.bends == 0 && s.clear() {
+		if s, err := scoreJunctions(ctx, g); err == nil && accept(s) {
 			return true
 		}
 	}
