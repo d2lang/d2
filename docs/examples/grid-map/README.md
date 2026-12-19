@@ -1,15 +1,17 @@
 # Explicit grid placement
 
-Write a row of object IDs on each line. D2 creates one object per name and sizes the rows and columns to fit their contents. The following map needs no width, height or dimension settings.
+Set `layout: grid` and put one row of object IDs on each line of `map`. Repeat an ID to span cells. D2 sizes each row and column to fit its contents.
 
 ```d2
-grid-map: |
-  Web     Mobile   Kiosk   Logs
-  API     API      API     Logs
-  Orders  Billing  Search  Logs
-  SQL     SQL      Cache   Logs
-|
-grid-gap: 10
+layout: grid {
+  gap: 10
+  map: |
+    Web     Mobile   Kiosk   Logs
+    API     API      API     Logs
+    Orders  Billing  Search  Logs
+    SQL     SQL      Cache   Logs
+  |
+}
 ```
 
 [Stack source](stack.d2) includes the colors and text styles.
@@ -31,13 +33,15 @@ Web: Merchant dashboard
 Repeat a service's ID across a row to share it across columns. Connect to that ID as usual. Each simple arrow from a neighboring cell meets the service directly above or below that cell. The same rule works sideways for a service spanning rows.
 
 ```d2
-grid-map: |
-  web      app        kiosk    sdk
-  api      api        api      api
-  orders   inventory  billing  tax
-  stream   stream     stream   stream
-  metrics  audit      alerts   reports
-|
+layout: grid {
+  map: |
+    web      app        kiosk    sdk
+    api      api        api      api
+    orders   inventory  billing  tax
+    stream   stream     stream   stream
+    metrics  audit      alerts   reports
+  |
+}
 
 web -> api -> orders -> stream -> metrics
 app -> api -> inventory -> stream -> audit
@@ -55,4 +59,4 @@ sdk -> api -> tax -> stream -> reports
 - Repeat a name across columns, rows or both to fill a single rectangle. Use `_` for each empty cell. Quote `"_"` to name an object with a literal underscore.
 - Use simple IDs or quote names such as `"us.east"`, `"New York"` and `"shape"`. Put labels, styles, nested diagrams and connections outside the block.
 - Place every direct grid child in the map. A child can itself contain a grid.
-- Use `grid-gap`, `horizontal-gap` and `vertical-gap` to control spacing. For automatic placement use `grid-rows` or `grid-columns` in place of `grid-map`.
+- Set `gap`, `horizontal-gap` or `vertical-gap` inside `layout` to control spacing. For automatic placement, replace `map` with `rows` or `columns`, e.g. `layout: grid {columns: 3}`.
