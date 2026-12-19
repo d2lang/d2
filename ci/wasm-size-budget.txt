@@ -253,9 +253,9 @@
 # measure 13,979,340 / 4,737,815 on 1ade343 and 14,011,967 / 4,748,440 here.
 # Keep immediate replies clear of the entire arriving arrowhead.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
-# measure 14,011,967 / 4,748,440 on bd6a54e and 14,017,209 / 4,748,310 here.
+# measure 14,012,442 / 4,745,947 on fad28b7e and 14,017,689 / 4,750,339 here.
 # Fit hierarchy arrows to flat faces and rounded corners.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
-# measure 14,017,209 / 4,748,310 on 74d3e06 and 14,019,988 / 4,751,793 here.
+# measure 14,017,689 / 4,750,339 on 66b495af and 14,020,468 / 4,750,037 here.
 raw 14021500
 brotli 4753500
