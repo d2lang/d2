@@ -251,19 +251,48 @@ func replyInset(call, reply *d2target.Connection, border, endBorder float64) flo
 	ux, uy := a.X-b.X, a.Y-b.Y
 	vx, vy := d.X-c.X, d.Y-c.Y
 	dot, cross := ux*vx+uy*vy, math.Abs(ux*vy-uy*vx)
-	if dot <= 0 || cross == 0 {
+	if cross == 0 {
 		return 0
 	}
 	w, h := head.InkDimensions(call.StrokeWidth)
 	norm := math.Hypot(dot, cross)
 	cos, sin := dot/norm, cross/norm
-	// A steep turn diverges before it reaches the marker's far wing.
-	if (w+border/2)*sin > h/2*cos+reply.StrokeWidth/2 {
-		return 0
+	// Measure between the stroke centerlines. Outlined heads inset
+	// their vertices by half a stroke and have round caps and joins.
+	pen := 0.
+	if head == d2target.UnfilledTriangleArrowhead || head == d2target.LineArrowhead {
+		pen = call.StrokeWidth / 2
 	}
-	// Leave two pixels after the round cap. Never trim through the
-	// opposite arrow of a short reply.
-	inset := (w+border/2)*cos + h/2*sin + reply.StrokeWidth/2 + 2
+	run, half := w-2*pen, h/2-pen
+	offset, radius := border/2+pen, reply.StrokeWidth/2+pen
+
+	// Project the near flank onto the reply. Usually the shaft
+	// runs under the far wing and must start beyond that wing.
+	along, rise := run*cos+half*sin, run*sin-half*cos
+	inset := offset*cos + max(0, along) + radius
+	if offset*sin+rise > radius {
+		// The wing clears the shaft, but the round cap can still
+		// overlap the sloping side near the tip. At distance s down
+		// the reply, that side is (offset*half+s*rise)/hypot(run,half)
+		// away. Only move the cap if it touches the side.
+		if rise <= 0 || pen == 0 && head != d2target.TriangleArrowhead && head != d2target.ArrowArrowhead {
+			return 0
+		}
+		clear := (radius*math.Hypot(run, half) - offset*half) / rise
+		start := (border + reply.StrokeWidth) / 2
+		if clear <= start {
+			return 0
+		}
+		// If the cap projects past the tip of the flank, the
+		// nearest ink is the tip itself, not the extended line.
+		if start*along <= offset*run && math.Hypot(max(0, start-offset*cos), offset*sin) > radius {
+			return 0
+		}
+		inset = min(inset, clear)
+	}
+	// Leave two pixels beyond the round cap. Never trim through
+	// the opposite arrow of a short reply.
+	inset += 2
 	width, _ := tip.InkDimensions(reply.StrokeWidth)
-	return min(inset, max(0, math.Hypot(vx, vy)-width-endBorder/2))
+	return max(0, min(inset, math.Hypot(vx, vy)-width-endBorder/2))
 }

@@ -43,6 +43,9 @@ func TestShallowReplyMarker(t *testing.T) {
 
 func TestReplyWithoutMarkerConflict(t *testing.T) {
 	for _, src := range []string{
+		// The reply misses the rounded tip of an outlined triangle,
+		// even though it crosses the extension of one side.
+		"App; CDN\nApp <- CDN: Cached copy {height: 379; vertical-gap: 0; style.stroke-width: 3; source-arrowhead.style.filled: false}\nApp -> CDN: ACK {style.stroke-width: 1}",
 		"A -> B: Call {height: 360; vertical-gap: 0}\nB -> A: Reply",
 		"A -> B: Call {height: 20; vertical-gap: 12}\nB -> A: Reply",
 		"A; B; C\nA -> B: Call {height: 20; vertical-gap: 0}\nB -> C: Forward",
@@ -77,6 +80,43 @@ App -> Origin: ACK {style.stroke-dash: 3}`))
 		}
 		if start := c.EndpointInsets(e.EndpointStrokeWidths())[0]; start < 22 || start > 35 {
 			t.Fatalf("reply starts %g px from a 22 px marker", start)
+		}
+	}
+}
+
+// The far wing can clear the reply while the round line cap
+// still cuts the sloping side of the arrowhead. Check the painted
+// shaft against points along that side, including its two ends.
+func TestReplyClearsMarkerSide(t *testing.T) {
+	for _, style := range []string{"", "; target-arrowhead.style.filled: false", "; style.stroke-dash: 3"} {
+		es := messages(compile(t, `App; CDN
+CDN -> App.slot: Cached copy {height: 200; vertical-gap: 0`+style+`}
+App.slot -> CDN: ACK {style.stroke-width: 4}`))
+		call, reply := d2exporter.ToConnection(es[0], nil), d2exporter.ToConnection(es[1], nil)
+		a, b := reply.ArrowheadAdjustmentsForWidths(es[1].EndpointStrokeWidths())
+		start := slices.Collect(reply.PathCommands(a, b))[0].End
+		sender, at := call.Route[0], call.Route[1]
+		dx, dy := sender.X-at.X, sender.Y-at.Y
+		length := math.Hypot(dx, dy)
+		dx, dy = dx/length, dy/length
+		_, border := es[0].EndpointStrokeWidths()
+		w, h := call.DstArrow.InkDimensions(call.StrokeWidth)
+		pen := 0.
+		if style != "" {
+			pen = call.StrokeWidth / 2
+		}
+		if start.X-at.X > w+h/2 {
+			t.Fatalf("reply unnecessarily shortened by %g px", start.X-at.X)
+		}
+		for i := 0; i <= 128; i++ {
+			f := float64(i) / 128
+			along, across := border/2+pen+f*(w-2*pen), f*(h/2-pen)
+			x, y := at.X+along*dx-across*dy, at.Y+along*dy+across*dx
+			gap := math.Hypot(max(0, start.X-x), start.Y-y) - pen - reply.StrokeWidth/2
+			if gap <= 0 {
+				t.Errorf("style %q, %.0f%% along the marker, reply overlaps by %.3f px", style, 100*f, -gap)
+				break
+			}
 		}
 	}
 }
