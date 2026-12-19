@@ -25,10 +25,13 @@ test("sequenceWidth wraps prose during compilation and preserves the source labe
       "Request an export of the last ninety days of purchases on this account";
     const input = "layout: sequence\nClient -> API: " + label;
     const width = (svg) => Number(svg.match(/viewBox="0 0 (\d+) /)[1]);
-    const { diagram, renderOptions } = await d2.compile(input, { sequenceWidth: 360 });
-    expect(diagram.connections.find((c) => c.sequenceRole === "message").label).toBe(
-      label
-    );
+    const { diagram, graph, renderOptions } = await d2.compile(input, {
+      sequenceWidth: 360,
+    });
+    const message = diagram.connections.find((c) => c.sequenceRole === "message");
+    expect(message.label).toBe(label);
+    expect(message.wrappedLabel).toContain("\n");
+    expect(graph.edges[0].wrappedLabel).toBe(message.wrappedLabel);
     expect(width(await d2.render(diagram, renderOptions))).toBeLessThanOrEqual(360);
     expect(width(await d2.renderSVG(input))).toBeGreaterThan(360);
     const shared = `layout: sequence
@@ -40,6 +43,9 @@ Bank.expiry: {shape: page}`;
     expect(notes).toHaveLength(1);
     expect(notes[0].label).toBe(label);
     expect(notes[0].wrappedLabel).toContain("\n");
+    const pages = fitted.graph.objects.filter((obj) => obj.id === "expiry");
+    expect(pages[0].wrappedLabel).toBe(notes[0].wrappedLabel);
+    expect(pages[1].sequenceNoteContinuation).toBe(true);
     expect(
       width(await d2.render(fitted.diagram, fitted.renderOptions))
     ).toBeLessThanOrEqual(320);
