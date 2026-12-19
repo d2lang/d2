@@ -138,12 +138,17 @@ func fanTraversal(e *layoutgraph.Edge, fromBlock, toBlock *layoutgraph.Node) (*l
 	return nil, nil, false
 }
 
+// How near a corner a port may normally slide for its connection to run straight.
+// A standard arrowhead is 12px across, so it clears the corner by half its width.
+const nestedCornerInset = 12
+
 type nestedTrack struct {
 	edge                         *layoutgraph.Edge
 	from, to                     *layoutgraph.Node
 	dir                          geo.Orientation
 	start, end, fromPort, toPort geo.Point // flow-axis x, transverse y
 	fromSlot, toSlot             [2]float64
+	fromReach, toReach           [2]float64 // slots widened toward a corner
 	channel                      float64
 	sharedFace                   bool
 }
@@ -234,28 +239,30 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 			slotMargin := layoutgraph.MinPortClearance / 4
 			if len(group) > 1 && step*span < fanMarkerPitch && span >= float64(len(group))*fanMarkerPitch &&
 				slices.ContainsFunc(group, func(t *nestedTrack) bool { return t.edge.HasArrowTo(n) }) {
-				// Arrowheads need a full pitch between middle ports; the two
-				// end margins each need only half a pitch (and at least 5% of the face).
+				// Arrowheads need a full pitch between ports, which leaves at
+				// least half a pitch at either end.
 				step = max(step, fanMarkerPitch/span)
 				slotMargin = fanMarkerPitch / 2
 			}
-			cornerMargin := faceCornerMargin(span, slotMargin)
+			cornerMargin := faceCornerMargin(span, nestedCornerInset)
+			nearMargin := faceCornerMargin(span, min(fanMarkerPitch/2, span/3))
 			for i, t := range group {
 				t.sharedFace = t.sharedFace || len(group) > 1
 				center := .5 + (float64(i)-float64(len(group)-1)/2)*step
 				p := t.face(n, out, center)
 				// Slot edges are halfway to the adjacent default ports; inset
-				// each by half the marker clearance so separated arrivals stay visible,
-				// while keeping the outer face ends clear of the closed 5% corners.
+				// each by slotMargin so separated arrivals stay visible, and the
+				// outer ends by cornerMargin.
 				l, h := t.face(n, out, center-step/2).Y, t.face(n, out, center+step/2).Y
 				loMargin, hiMargin := slotMargin, slotMargin
+				loNear, hiNear := slotMargin, slotMargin
 				if i == 0 {
 					l = faceLo
-					loMargin = cornerMargin
+					loMargin, loNear = cornerMargin, nearMargin
 				}
 				if i == len(group)-1 {
 					h = faceHi
-					hiMargin = cornerMargin
+					hiMargin, hiNear = cornerMargin, nearMargin
 				}
 				slotLo := l + min((h-l)/2, loMargin)
 				slotHi := h - min((h-l)/2, hiMargin)
@@ -264,11 +271,12 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 					slotLo, slotHi = mid, mid
 				}
 				slot := [2]float64{slotLo, slotHi}
+				reach := [2]float64{l + min((h-l)/2, loNear), h - min((h-l)/2, hiNear)}
 				p.Y = min(slot[1], max(slot[0], p.Y))
 				if out {
-					t.fromPort, t.fromSlot = p, slot
+					t.fromPort, t.fromSlot, t.fromReach = p, slot, reach
 				} else {
-					t.toPort, t.toSlot = p, slot
+					t.toPort, t.toSlot, t.toReach = p, slot, reach
 				}
 			}
 		}
@@ -277,6 +285,10 @@ func allocateNestedTracks(g *layoutgraph.Graph, tracks []*nestedTrack, labels *n
 	// slots intersect, even if their node centers lie on different coordinates.
 	for _, t := range tracks {
 		lo, hi := max(t.fromSlot[0], t.toSlot[0]), min(t.fromSlot[1], t.toSlot[1])
+		if lo > hi && math.Abs(t.fromPort.Y-t.toPort.Y) < fanMarkerPitch {
+			// So small a bend looks like a mistake. Come nearer a corner instead.
+			lo, hi = max(t.fromReach[0], t.toReach[0]), min(t.fromReach[1], t.toReach[1])
+		}
 		if lo <= hi {
 			y := min(hi, max(lo, (t.fromPort.Y+t.toPort.Y)/2))
 			t.fromPort.Y, t.toPort.Y = y, y

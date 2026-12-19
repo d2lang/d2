@@ -253,6 +253,6 @@
 # measure 13,979,340 / 4,737,815 on 1ade343 and 14,011,967 / 4,748,440 here.
 # Keep immediate replies clear of the entire arriving arrowhead.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
-# measure 14,011,967 / 4,748,440 on bd6a54e and 14,017,209 / 4,748,310 here.
+# measure 14,012,442 / 4,745,947 on fad28b7e and 14,017,689 / 4,750,339 here.
 raw 14019000
-brotli 4750000
+brotli 4752000
