@@ -1537,6 +1537,8 @@ type Connection struct {
 	SequenceRole         string `json:"sequenceRole,omitempty"`
 	SequenceLost         bool   `json:"sequenceLost,omitempty"`
 	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceReplyInset trims the bare tail of a reply at a shared receipt.
+	SequenceReplyInset float64 `json:"sequenceReplyInset,omitempty"`
 	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
 	SequenceLabelOffsetY float64      `json:"sequenceLabelOffsetY,omitempty"`
 	WrappedLabel         string       `json:"wrappedLabel,omitempty"`

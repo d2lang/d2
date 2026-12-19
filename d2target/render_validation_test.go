@@ -99,6 +99,18 @@ func TestAnimatedStrokeBounds(t *testing.T) {
 	}
 }
 
+func TestValidateSequenceReplyInset(t *testing.T) {
+	c := *BaseConnection()
+	c.SequenceRole = "message"
+	for _, v := range []float64{0, 13.5, -1, math.NaN(), math.Inf(1)} {
+		c.SequenceReplyInset = v
+		err := validateRenderConnectionNumbers(c, "edge")
+		if (err == nil) != (v == 0 || v == 13.5) {
+			t.Errorf("inset %v: %v", v, err)
+		}
+	}
+}
+
 func TestValidateTraceEndpoint(t *testing.T) {
 	c := *BaseConnection()
 	for _, test := range []struct {

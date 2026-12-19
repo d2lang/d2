@@ -33,6 +33,10 @@ func (d *diagram) clearFlights(ctx context.Context, pass int) (bool, error) {
 		var upper, lower d2target.Connection
 		d.exportMessage(&upper, prev.edge)
 		d.exportMessage(&lower, e)
+		if turn {
+			at, dst := e.SequenceEndpoints()
+			e.SequenceReplyInset = replyInset(&upper, &lower, at.StrokeWidth(), dst.StrokeWidth())
+		}
 		if separated(&upper, &lower, turn) {
 			continue
 		}
@@ -224,4 +228,42 @@ func obstaclesClear(top, bottom []captionObstacle, turn bool) bool {
 		}
 	}
 	return true
+}
+
+// On an immediate turn the reply may start inside the arriving marker.
+// Keep the shared route point for time, labels and activation bounds.
+// Project the marker onto the reply to trim just its painted shaft.
+func replyInset(call, reply *d2target.Connection, border, endBorder float64) float64 {
+	if len(call.Route) != 2 || len(reply.Route) != 2 {
+		return 0
+	}
+	a, b, head := call.Route[0], call.Route[1], call.DstArrow
+	if call.SrcArrow != d2target.NoArrowhead {
+		a, b, head = b, a, call.SrcArrow
+	}
+	c, d, tail, tip := reply.Route[0], reply.Route[1], reply.SrcArrow, reply.DstArrow
+	if tail != d2target.NoArrowhead {
+		c, d, tail, tip = d, c, tip, tail
+	}
+	if *b != *c || head == d2target.NoArrowhead || tail != d2target.NoArrowhead || tip == d2target.NoArrowhead {
+		return 0
+	}
+	ux, uy := a.X-b.X, a.Y-b.Y
+	vx, vy := d.X-c.X, d.Y-c.Y
+	dot, cross := ux*vx+uy*vy, math.Abs(ux*vy-uy*vx)
+	if dot <= 0 || cross == 0 {
+		return 0
+	}
+	w, h := head.InkDimensions(call.StrokeWidth)
+	norm := math.Hypot(dot, cross)
+	cos, sin := dot/norm, cross/norm
+	// A steep turn diverges before it reaches the marker's far wing.
+	if (w+border/2)*sin > h/2*cos+reply.StrokeWidth/2 {
+		return 0
+	}
+	// Leave two pixels after the round cap. Never trim through the
+	// opposite arrow of a short reply.
+	inset := (w+border/2)*cos + h/2*sin + reply.StrokeWidth/2 + 2
+	width, _ := tip.InkDimensions(reply.StrokeWidth)
+	return min(inset, max(0, math.Hypot(vx, vy)-width-endBorder/2))
 }

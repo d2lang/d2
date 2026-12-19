@@ -35,6 +35,13 @@ func (c *Connection) EndpointInsets(srcWidth, dstWidth float64) [2]float64 {
 	if c.DstArrow != NoArrowhead {
 		dst += width
 	}
+	if c.SequenceReplyInset > 0 && c.SequenceRole == "message" {
+		if c.SrcArrow == NoArrowhead && c.DstArrow != NoArrowhead {
+			src = max(src, c.SequenceReplyInset)
+		} else if c.DstArrow == NoArrowhead && c.SrcArrow != NoArrowhead {
+			dst = max(dst, c.SequenceReplyInset)
+		}
+	}
 	if c.SrcIsConnection && c.CenteredJunction(false) {
 		src = 0
 	}
