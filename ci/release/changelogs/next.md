@@ -1,4 +1,4 @@
-D2 v0.12 improves TALA, grids and sequence diagrams. You can now connect to a named port or even to another connection.
+D2 v0.12 improves TALA, grids and sequence diagrams. You can now connect to a named port or even to another connection. There's a fair amount of breaking changes as we get ready to cut v1.0.
 
 #### Better layouts with TALA
 
@@ -36,7 +36,7 @@ Endpoints of connections may now be declared as other connections.
 
 #### Sequence diagrams
 
-[Sequence diagrams](https://d2lang.com/tour/sequence-diagrams/) now use `layout: sequence` and number messages by default. You can show actor lifetimes, messages crossing in flight, lost replies, timeouts, and numbered branches.
+[Sequence diagrams](https://d2lang.com/tour/sequence-diagrams/) now use `layout: sequence` and number messages by default. Ton of new features like actor lifetimes, messages crossing in flight, lost replies, timeouts, and numbered branches. Also a new look.
 
 [<img src="https://d2lang.com/img/releases/0.12.0/sequence.svg" width="673" alt="A developer cancels a build as CI announces its start. The runner’s reply gets lost. After five seconds, CI checks whether the job stopped in time or finished, then shuts down the runner." />](https://d2lang.com/img/releases/0.12.0/sequence.svg)
 
