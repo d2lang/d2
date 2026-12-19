@@ -28,7 +28,7 @@ Declare a [port](https://d2lang.com/tour/ports/) with `Orders.place.shape: port`
 
 #### Connections on connections
 
-Want to charge the buyer on pickup and pay the seller on delivery? [Connect the arrows](https://d2lang.com/tour/connecting-to-connections/) themselves.
+Endpoints of connections may now be declared as other connections.
 
 [<img src="https://d2lang.com/img/releases/0.12.0/connections.svg" width="710" alt="The arrow from Packed to Shipped triggers the payment from Authorized to Captured. The arrow from Shipped to Delivered triggers the seller payout." />](https://d2lang.com/img/releases/0.12.0/connections.svg)
 
@@ -36,11 +36,11 @@ Want to charge the buyer on pickup and pay the seller on delivery? [Connect the 
 
 #### Sequence diagrams
 
-Give a message [travel time](https://d2lang.com/tour/sequence-diagrams/#message-timing) with `height`. A negative `vertical-gap` lets the next message leave before the first arrives.
+[Sequence diagrams](https://d2lang.com/tour/sequence-diagrams/) now use `layout: sequence` and number messages by default. You can show actor lifetimes, messages crossing in flight, lost replies, timeouts, and numbered branches.
 
-[<img src="https://d2lang.com/img/releases/0.12.0/sequence.svg" width="506" alt="The store sends Order shipped before the buyer sends Cancel order. The messages cross in transit. The store replies Too late to cancel." />](https://d2lang.com/img/releases/0.12.0/sequence.svg)
+[<img src="https://d2lang.com/img/releases/0.12.0/sequence.svg" width="673" alt="A developer cancels a build as CI announces its start. The runner’s reply gets lost. After five seconds, CI checks whether the job stopped in time or finished, then shuts down the runner." />](https://d2lang.com/img/releases/0.12.0/sequence.svg)
 
-[D2 source](https://d2lang.com/bespoke-d2/release-0.12.0-sequence.d2.txt) · [Open in Playground](https://play.d2lang.com/?script=fZJRT4MwFIXf-RU324suYQHGWGWJCWzwqom-GR8qdNDYUCxlZiP7797CplEW3-jp6f3OadlT1cxzz85kteNFCJ2gB9lqm1UFr1gImgq6hprmIbjkZFnDdggN-2hZlTHoSqn4UVZotAtah-AFxhe3B6bAvocnLRXOeRQUzVLlTFm9ZPZ6UwgPRoWm5HXNcugsgJLxokSK6xFc7ZnSPLvMt4nRGn0QOLZrtJLv-DGZOs5qGwSTNewwDPYRUg1y4C8dlAen_clzXWLKk3UahdxQbCSGlFdyjJlx7G2W0YgZeS7xyXXm3_LPUoKgmoGWkA38rgfNz4dz2uDZBd7pFCK8IaqMy7qZmSGz25fZ6_wSrE_R8CMzj3WF3iN_3FwIkzaJUidNv9MaaeXdLRN31MtdLFJi6r5JgT-EVi07Wwao5577jRjbOA2S5BfD96MV2YzfK1gSP_mf8QU%3D&layout=tala)
+[D2 source](https://d2lang.com/bespoke-d2/release-0.12.0-sequence.d2.txt) · [Open in Playground](https://play.d2lang.com/?script=rVRNb5tAEL3zK0bJJbEEAoyxjaVK-AMpt6rNLephDROgwSzdXZyklv97ZzGObew0kdqDP3bYeW_emxnWTEgrcc2Yl495GsCmYK-8ViaWaV5iAIoVbAIVSwJwRlvD2D0OQOKvGssYYZNxkf_mJV00U1bRNXc0gTUKlcf7ECXGBZMSpSWwKl4tqV4LpG_Bn9BMmMwC6BvGHNdY8AqFMbszvtVlSf8OQTC_wOwugK-1zCDmq1Wu6J6O7q5asUCmqOTvigkFP_nSMK4hhBJTpvI1ApUCUj-ToDKk-IsCAi8VLPGRC6RoLmGFUrIUgQlBSdJqOd7KCGBa50WyQ8IENgZAIy6ARhsdM8zTjDwa-3Q4dcL0PWN7rmnGyMqiwfowuVWrUCrivKefvExhIzNWkfgMX1jKS-rUsTfaFF41nuwCe2LyStXykojnPFHUFsfz6EBaU1QmecKfM2SJ1bLFgktJNWkuswEckLn5CmlGOgXMMoyftGvEZxhxI3gvvKAG8bKpogXGJEUzFbyuYLMUdClDmkAlapxAWa-WKPbnLSXdlQ1p0CAAdCXyqtKNOhbYnVB722S-0-tdtV0MnaI_95xD0UzeJfooL3OZ_Rt_wdNL1J0mWwnV2CxAVitI-HPZLACJZ9pBNG56PX2717t96P3Y7SDV_Ei7a8r8N-oNn0C7lG373aNhPWTkBbXu6noRRnYUXe1zdGjojgcLh0INaswLLnTY6fejUUjhJS_e-nhE7Dp6hs4I5tPIXyxOCDwvHI5mZwS2Pxh5i78TtC51SaIocufjE5KFE9qef0YyHHuObX-KpNnO_0F10p2tcdOZkNsH-9DJA6ptD-f-Oapt-97AviKYzhvo9sG5BDOdurNBeAYTus7IG2mY41F_p5SPMHa7ZbUrbF2e0c8ra-H2O_khXt8d-OH0DM_VA6vx_gA%3D&layout=tala)
 
 #### Breaking Changes
 
