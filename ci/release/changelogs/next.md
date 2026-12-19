@@ -1,4 +1,46 @@
-D2 v0.12 adds named ports and connections that branch off other connections. Mix layouts inside one diagram, size grid columns in proportion, or arrange replicas in a ring. Sequence diagrams can show messages crossing, arriving out of order, or getting lost.
+D2 v0.12 improves TALA, grids and sequence diagrams. You can now connect to a named port or even to another connection.
+
+#### Better layouts with TALA
+
+With the same D2 source, [TALA](https://d2lang.com/tour/tala/) now lines up all three builds and removes both crossings.
+
+| Before · v0.11.0 | After · v0.12.0 |
+| :---: | :---: |
+| [<img src="https://d2lang.com/img/releases/0.12.0/tala-before.svg" width="586" alt="In v0.11.0, two wires cross the path from the Web test to Deploy. The API build runs upward while the other builds run from right to left." />](https://d2lang.com/img/releases/0.12.0/tala-before.svg) | [<img src="https://d2lang.com/img/releases/0.12.0/tala-after.svg" width="535" alt="In v0.12.0, Web, API and Mobile run in parallel from Commit to Deploy. The API build connects to both neighboring tests without a crossing." />](https://d2lang.com/img/releases/0.12.0/tala-after.svg) |
+
+[D2 source](https://d2lang.com/bespoke-d2/release-0.12.0-tala.d2.txt) · [Open in Playground](https://play.d2lang.com/?script=pVJNS8MwGL7nV4TuMgsr_UrTdiC0swEPggfBg3jItmwGs6a0mTLH_rvputHG6snc3ifPR973zQetG2ftz1ay3PBtCo-CHuRezVi55SVLoaKCzmFF1yn04hMAC7nbcQVnt_CZLZ18z8X6Wjyx5nxxxyohDwNm9njfM9viT-aDXHLBevKl_sE3_K7JJjoQAjCBWVUxWtNyxYDtNOogdGfHDRcihdakICQkxJrDRtXynbVQEmVFgTW0kaXSsxGybmE_CKMkvMIN_9Jk353DpRR6Pqres5P2HyeQ8zESkI-DhTtK8PIgiHIzwUvMhLbRUQ8uwcQzEiKUx1kwSnCTKEDY6mz6p_Y6HycRXox1GGVhrnXdtkYv8NFlNgMnNBzXxenzjSvdRLfK_7pMbbvdtm3fvNivnZkzUMZhkRQWmBpfwz7_il8Frht7EbLANw%3D%3D&layout=tala)
+
+#### Grids
+
+Sketch a grid with [`layout.map`](https://d2lang.com/tour/grid-diagrams/#connections). Write `API API API` to span three columns. Repeat a name vertically to span rows.
+
+[<img src="https://d2lang.com/img/releases/0.12.0/grids.svg" width="630" alt="Web, Mobile and Kiosk share an API spanning three columns. Orders, Payments and Shipping publish to Events. Logs spans three rows on the right." />](https://d2lang.com/img/releases/0.12.0/grids.svg)
+
+[D2 source](https://d2lang.com/bespoke-d2/release-0.12.0-grids.d2.txt) · [Open in Playground](https://play.d2lang.com/?script=bZFfb4IwFMXf-ylu8GUzwQCCIiZLYEKybMtM9rCHZVmqVGxESkp1cep3X8sfxbCnnp57e_rr7R7zYhBb-pJlK5p4cEzxge2ETrKEZsQDgVM8hRzHHpjuGaGq7EHCaQxHBLDFuQcnKQA-yEIt8MoWNCVKPVNWbErvu-zw50_QXtvqhSVF2fTGY8ILgDk-bEkmpHpf0zynWdJqCvdVqVnbqm46IcmrmPQHdQ2qsepdhVZvFIWU9c1SVWGNfyHpVC5knUoJ0S6XRg3ZbFEP_DwnmONsSVB_UIhDKod-XNE09UDrhX5kRJE2hUJwtiHKcl3fDB1prVgm5LeljCvbdIehGzR2QX9ls2VMYcFS-XWC74jS6n06xzHdFR5Mmlj9h8ZiLfvPCr4DYTn2aGLfQFysNsTPmgpyrp_YSZkF0SgMb1Js2x-7j52nGCPHtUPtjNSIOjlRFBmz0U3ObOwbdtTJGVv20JjJnLu-Gnj__rP_dYm7nh46jun62j_DqM4piuvRwfVgMBwbZqChPw%3D%3D&layout=tala)
+
+#### Ports
+
+Declare a [port](https://d2lang.com/tour/ports/) with `Orders.place.shape: port`. Then connect to it with `Store -> Orders.place`.
+
+[<img src="https://d2lang.com/img/releases/0.12.0/ports.svg" width="771" alt="Store connects to Place order and Support to Cancel order on the Orders service. The order.placed and order.canceled ports lead to Shipping and Refunds." />](https://d2lang.com/img/releases/0.12.0/ports.svg)
+
+[D2 source](https://d2lang.com/bespoke-d2/release-0.12.0-ports.d2.txt) · [Open in Playground](https://play.d2lang.com/?script=jVPLjpswFN37K6zMZgaJCAgQh0iVCIFtq2Y5moUHnGAVYWRMR9OIf68N4c1UXQHnnnvuuQ9-Y15uE0uPWX6lNw_eM_zJKqGT_EZz4kGBM3yEBU48aKIagIRyEgvKcg9yeksF-M4TwkuZCCAsMhzLnB_qAZkKwHuZ4kJiBeOilpQY5zHJPBg0zy9IjY6s2ES37deEBO80VhYEfq8H1SGl-_5HkuzlIhgnUP8G2x7aQuBSFQ17wFs1MGYlKnxJaVHQ_AYmvDb2k1yrPCkBeIJ-URDMVQxo21J8ZtLP_UozOYXNU-hHRhRtjrAUnP0iCkLIN0NHQleWC7mYjHEFm2gXolMHl_SPJFvGEb6zTPYteEXUu3Kic5zQSu7k0MnqHzQRqeTXnde5j2gXuTMftunuTys-3N0JOTMf1thHX2TU7sA10dTzTN3ZRQd74sNybLeBOq89MGvXqac76qsPWoaxP7vuSGsARjY-UiqW07Tr-aJXCvi2FTjGqMAA_E-B7qQW-zmfIjcMp_ux_T0KFvsxXAfZ4aYGz5qmLlHTXl61txWr_RgXN_L85am_vBoPqe1iqH3ayn-wmvcYDXhwljcZhefInPR8dlFwWPZ8CCzDNmXPfwE%3D&layout=tala)
+
+#### Connections on connections
+
+Want to charge the buyer on pickup and pay the seller on delivery? [Connect the arrows](https://d2lang.com/tour/connecting-to-connections/) themselves.
+
+[<img src="https://d2lang.com/img/releases/0.12.0/connections.svg" width="710" alt="The arrow from Packed to Shipped triggers the payment from Authorized to Captured. The arrow from Shipped to Delivered triggers the seller payout." />](https://d2lang.com/img/releases/0.12.0/connections.svg)
+
+[D2 source](https://d2lang.com/bespoke-d2/release-0.12.0-connections.d2.txt) · [Open in Playground](https://play.d2lang.com/?script=nVLBbuIwEL37K0b0QpEShUDT1EiVAoQzUo8VBzcZiIUbR7bDKlvx77WBQGnoatXb-M34zZs3s2NK-3noZbJc8w2FD8EaWRsPyw0vkYJhgk2gYjmFYbwnJOcKM8NlSUHxTWHIkmVbzMF7hpeCVxXawiXPtnVFTm-XmqPgO1QueQobktSmkIr_PVbMWGVqdYyXjOdgRRDS77DfvwYr9-zf_u7SFGYFUxuEt7pBRfq3dJxpbvU9kixZAxqFsBTkDhJLwRQrMyQDX5tGWG8-1lwICr27NFkEi0VvAtoouUUHRWmcziMLrWVprLtCKgcP41EaT1tYW_kUwmACb1JYb4yq0cUqR-UplvNaU3hqab0_PDeFrd9bCad4OIpIJpjWqP13WWLT0TafLqI0vdI2HieP8ayjLYge4nHa23_ZjH_gpnCgJq1X12jr2jXaHzhHB_evg9VZ0kVBaBs9XUSdJ_sfu9wZ_mP7x27-pVcQPM6jqEd-XPWPP1pjcYeluTHFdBrOHpKOj0k4jMdxZ7jRtym-Lt1O9KtTP8g_-X5QaXl-de5dok8%3D&layout=tala)
+
+#### Sequence diagrams
+
+Give a message [travel time](https://d2lang.com/tour/sequence-diagrams/#message-timing) with `height`. A negative `vertical-gap` lets the next message leave before the first arrives.
+
+[<img src="https://d2lang.com/img/releases/0.12.0/sequence.svg" width="506" alt="The store sends Order shipped before the buyer sends Cancel order. The messages cross in transit. The store replies Too late to cancel." />](https://d2lang.com/img/releases/0.12.0/sequence.svg)
+
+[D2 source](https://d2lang.com/bespoke-d2/release-0.12.0-sequence.d2.txt) · [Open in Playground](https://play.d2lang.com/?script=fZJRT4MwFIXf-RU324suYQHGWGWJCWzwqom-GR8qdNDYUCxlZiP7797CplEW3-jp6f3OadlT1cxzz85kteNFCJ2gB9lqm1UFr1gImgq6hprmIbjkZFnDdggN-2hZlTHoSqn4UVZotAtah-AFxhe3B6bAvocnLRXOeRQUzVLlTFm9ZPZ6UwgPRoWm5HXNcugsgJLxokSK6xFc7ZnSPLvMt4nRGn0QOLZrtJLv-DGZOs5qGwSTNewwDPYRUg1y4C8dlAen_clzXWLKk3UahdxQbCSGlFdyjJlx7G2W0YgZeS7xyXXm3_LPUoKgmoGWkA38rgfNz4dz2uDZBd7pFCK8IaqMy7qZmSGz25fZ6_wSrE_R8CMzj3WF3iN_3FwIkzaJUidNv9MaaeXdLRN31MtdLFJi6r5JgT-EVi07Wwao5577jRjbOA2S5BfD96MV2YzfK1gSP_mf8QU%3D&layout=tala)
 
 #### Breaking Changes
 
