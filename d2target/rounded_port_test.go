@@ -55,3 +55,44 @@ func TestPillBuriedPort(t *testing.T) {
 		}
 	}
 }
+
+// A shallow arrow can meet the outline with one wing. Keep the shaft
+// on its original line and check the actual contact, including where a
+// flank straddles the transition from the flat side to the corner.
+func TestShallowMarkerContact(t *testing.T) {
+	b := geo.NewBox(geo.NewPoint(0, 0), 100, 60)
+	const border = 2.
+	const stroke = 2.
+	u, v := 3/math.Sqrt(10), -1/math.Sqrt(10)
+	for _, tc := range []struct {
+		name string
+		x, r float64
+	}{
+		{"flat", 30, 9}, {"flat into arc", 82, 9}, {"square corner", 87, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			port, outer := geo.NewPoint(tc.x, 0), geo.NewPoint(tc.x+150, -50)
+			if !TriangleArrowhead.FitToRoundedBox(port, outer, b, tc.r, border, stroke) {
+				t.Fatal("failed to fit marker")
+			}
+			if math.Abs((port.X-tc.x)*v-port.Y*u) > 1e-6 {
+				t.Fatal("the shaft moved off its line")
+			}
+			// The low wing points right and down. Project the center of the
+			// adjoining corner onto this finite flank when the wing passes it.
+			x, y := port.X+u, port.Y+v
+			w, h := TriangleArrowhead.Dimensions(stroke)
+			dx, dy := u*w-v*h/2, v*w+u*h/2
+			distance := -y - dy
+			if x+dx > b.Width-tc.r {
+				x -= b.Width - tc.r
+				y -= tc.r
+				t := min(1., max(0., -(x*dx+y*dy)/(dx*dx+dy*dy)))
+				distance = math.Hypot(x+t*dx, y+t*dy) - tc.r
+			}
+			if !(math.Abs(distance-border/2) < 1e-6) {
+				t.Errorf("flank is %.4f px from painted outline", distance-border/2)
+			}
+		})
+	}
+}
