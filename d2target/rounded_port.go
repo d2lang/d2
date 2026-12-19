@@ -54,17 +54,42 @@ func fitPort(port, outer *geo.Point, b *geo.Box, radius, inset, run, rise float6
 		return math.Inf(1)
 	}
 	x0, y0 := b.TopLeft.X, b.TopLeft.Y
-	t := min(exit(x0, b.Width, port.X, dx), exit(y0, b.Height, port.Y, dy))
+	tx, ty := exit(x0, b.Width, port.X, dx), exit(y0, b.Height, port.Y, dy)
+	t := min(tx, ty)
 	px, py := port.X+t*dx, port.Y+t*dy
 	left, right := x0+r, x0+b.Width-r
 	top, bottom := y0+r, y0+b.Height-r
-	if px >= left && px <= right || py >= top && py <= bottom {
+	set := func(t float64) bool {
 		if t >= length {
 			return false
 		}
 		port.X += (t - inset) * dx
 		port.Y += (t - inset) * dy
 		return true
+	}
+	// A flank can reach a flat side before the tip. Resolve the
+	// triangle along the face and its outward normal. At contact
+	// the far wing is rise/normal from the ray's intersection.
+	pos, lo, hi, alongFace, normal := py, top, bottom, dy, math.Abs(dx)
+	if ty < tx {
+		pos, lo, hi, alongFace, normal = px, left, right, dx, math.Abs(dy)
+	}
+	if pos >= lo && pos <= hi {
+		overhang := rise*math.Abs(alongFace) - run*normal
+		if overhang <= 0 {
+			return set(t)
+		}
+		wing := pos + math.Copysign(rise/normal, alongFace)
+		if wing >= lo && wing <= hi {
+			return set(t + overhang/normal)
+		}
+		// Contact falls on the adjoining arc, possibly partway down
+		// the flank. Use that corner instead of extending the face.
+		if ty < tx {
+			px = wing
+		} else {
+			py = wing
+		}
 	}
 	// Resolve the ray into components along and across the approach,
 	// measured from the center of the selected quarter circle.
@@ -84,13 +109,7 @@ func fitPort(port, outer *geo.Point, b *geo.Box, radius, inset, run, rise float6
 	}
 	d := (r+inset)*(r+inset) - across*across
 	if d >= 0 {
-		t := math.Sqrt(d) - along - offset
-		if t >= length {
-			return false
-		}
-		port.X += (t - inset) * dx
-		port.Y += (t - inset) * dy
-		return true
+		return set(math.Sqrt(d) - along - offset)
 	}
 	// A grazing line can miss the arc. Turn the last leg toward the
 	// middle of the visible corner while leaving its bend in place.

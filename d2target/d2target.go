@@ -605,7 +605,7 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 				if head == NoArrowhead || head == "" || connection.CenteredJunction(dst) {
 					continue
 				}
-				w, h := head.inkDimensions(connection.StrokeWidth)
+				w, h := head.InkDimensions(connection.StrokeWidth)
 				// Most markers fit even at the largest border width.
 				// Test a square, then the actual direction. Only build
 				// the width index if a marker can expand the canvas.
@@ -1537,6 +1537,8 @@ type Connection struct {
 	SequenceRole         string `json:"sequenceRole,omitempty"`
 	SequenceLost         bool   `json:"sequenceLost,omitempty"`
 	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceReplyInset trims the bare tail of a reply at a shared receipt.
+	SequenceReplyInset float64 `json:"sequenceReplyInset,omitempty"`
 	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
 	SequenceLabelOffsetY float64      `json:"sequenceLabelOffsetY,omitempty"`
 	WrappedLabel         string       `json:"wrappedLabel,omitempty"`
@@ -1854,9 +1856,10 @@ func ToArrowhead(arrowheadType string, filled *bool) Arrowhead {
 	}
 }
 
+// InkDimensions measures the marker from the edge of the endpoint stroke.
 // The 1.5 stroke marker offset cancels the wire's inset, leaving
 // half the shape stroke. Open diamonds use a 0.6 stroke offset.
-func (head Arrowhead) inkDimensions(stroke float64) (float64, float64) {
+func (head Arrowhead) InkDimensions(stroke float64) (float64, float64) {
 	w, h := head.Dimensions(stroke)
 	if head == DiamondArrowhead {
 		w += .9 * stroke
@@ -1867,7 +1870,7 @@ func (head Arrowhead) inkDimensions(stroke float64) (float64, float64) {
 // MarkerBounds projects a painted marker onto the final segment a → b.
 // The border argument is the full stroke width of the endpoint shape.
 func (head Arrowhead) MarkerBounds(a, b *geo.Point, stroke, border float64) (lo, hi geo.Point, ok bool) {
-	w, h := head.inkDimensions(stroke)
+	w, h := head.InkDimensions(stroke)
 	return projectedBounds(a, b, w, h, border/2)
 }
 

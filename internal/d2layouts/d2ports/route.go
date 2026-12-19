@@ -46,11 +46,16 @@ func clearTrack(a, b, at float64, vertical bool, boxes, sockets []*geo.Box, exis
 // route keeps the two attachment points fixed. The sides face out from the
 // endpoints, so the last segment travels opposite to endSide.
 func route(start, end *geo.Point, startSide, endSide string, obstacles, sockets []*geo.Box, existing [][]*geo.Point) []*geo.Point {
+	return routeWithMarkers(start, end, startSide, endSide, obstacles, sockets, existing, [2]float64{})
+}
+
+func routeWithMarkers(start, end *geo.Point, startSide, endSide string, obstacles, sockets []*geo.Box, existing [][]*geo.Point, runs [2]float64) []*geo.Point {
 	from, to := routeDirection(startSide), routeDirection(endSide)^1
 	if direct := straightRoute(start, end, from, to, 0, obstacles, sockets, existing); direct != nil {
 		return direct
 	}
 
+	head, tail := runs[0], runs[1]
 	// A rectilinear visibility grid. Include the center line for balanced
 	// doglegs, tracks clear of each obstacle and a lane beside each wire.
 	xs, ys := make([]float64, 0, len(obstacles)*2), make([]float64, 0, len(obstacles)*2)
@@ -69,8 +74,8 @@ func route(start, end *geo.Point, startSide, endSide string, obstacles, sockets 
 			}
 		}
 	}
-	source := routeLead(start, from, obstacles)
-	target := routeLead(end, to^1, obstacles)
+	source := routeLead(start, from, obstacles, head)
+	target := routeLead(end, to^1, obstacles, tail)
 	xs = routeTracks(xs, start.X, end.X, source.X, target.X)
 	ys = routeTracks(ys, start.Y, end.Y, source.Y, target.Y)
 	w, h := len(xs), len(ys)
@@ -126,6 +131,12 @@ func route(start, end *geo.Point, startSide, endSide string, obstacles, sockets 
 			cost := item.cost + math.Abs(b.X-a.X) + math.Abs(b.Y-a.Y) + prices[k]
 			if d != dir {
 				cost += 36
+				if head > 0 && dir == from && (dir < 2 && a.Y == start.Y || dir >= 2 && a.X == start.X) {
+					cost += 1e5 * max(0, head-math.Abs(a.X-start.X)-math.Abs(a.Y-start.Y))
+				}
+				if tail > 0 && d == to && (d < 2 && a.Y == end.Y || d >= 2 && a.X == end.X) {
+					cost += 1e5 * max(0, tail-math.Abs(a.X-end.X)-math.Abs(a.Y-end.Y))
+				}
 				// Leave room at the two ports for markers and arrowheads.
 				for _, p := range [2]*geo.Point{start, end} {
 					cost += max(0, 16-math.Abs(a.X-p.X)-math.Abs(a.Y-p.Y)) * 6
@@ -166,8 +177,8 @@ func routeDirection(side string) int {
 
 // Include a track midway through a tight exit where the usual obstacle
 // padding would leave no usable turn before the next shape.
-func routeLead(p *geo.Point, dir int, boxes []*geo.Box) geo.Point {
-	lead := 20.0
+func routeLead(p *geo.Point, dir int, boxes []*geo.Box, run float64) geo.Point {
+	lead := max(20, run)
 	for _, box := range boxes {
 		x, y := box.TopLeft.X, box.TopLeft.Y
 		q := math.Inf(1)

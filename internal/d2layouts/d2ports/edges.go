@@ -385,7 +385,11 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 			}
 		}
 		if e.Route == nil {
-			e.Route = route(start, end, from, to, obstacles, sockets, existing)
+			var markers [2]float64
+			if p.junctions {
+				markers = MarkerRuns(e)
+			}
+			e.Route = routeWithMarkers(start, end, from, to, obstacles, sockets, existing, markers)
 		}
 		// The visibility grid works on bounding boxes. Extend the final
 		// run to the actual outline of e.g. a hexagon or parallelogram.

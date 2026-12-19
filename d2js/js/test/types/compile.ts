@@ -105,6 +105,7 @@ configured.then((response) => {
     | SequenceNumberStyle
     | undefined;
   response.graph.edges[0]?.sequenceNumberStyle satisfies SequenceNumberStyle | undefined;
+  response.graph.edges[0]?.sequenceReplyInset satisfies number | undefined;
   const captionFill: string | undefined = response.graph.objects[0]?.labelFill?.value;
 
   const renderOptions: RenderOptions = response.renderOptions;
@@ -218,6 +219,7 @@ configured.then((response) => {
       | "tinted"
       | undefined;
     edge.sequenceNumberWidth satisfies number | undefined;
+    edge.sequenceReplyInset satisfies number | undefined;
     edge.motionTip satisfies "source" | "destination" | undefined;
     edge.codeFontColor satisfies boolean | undefined;
     edge.iconShape satisfies "circle" | "square" | "triangle" | "diamond" | undefined;

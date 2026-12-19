@@ -442,6 +442,8 @@ export interface Connection extends Text {
   sequenceNumberWidth?: number;
   /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
   sequenceEndpointSide?: "top" | "bottom" | "split";
+  /** Distance in pixels from the shared receipt to the start of the painted reply. */
+  sequenceReplyInset?: number;
   sequenceLabelOffsetY?: number;
   sequenceRole?: "message" | "lifeline" | "divider";
   /** The message ends in transit. The intended recipient is still addressable. */
@@ -647,6 +649,8 @@ export interface Edge {
   sequenceNumberWidth?: number;
   /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
   sequenceEndpointSide?: "top" | "bottom" | "split";
+  /** Distance in pixels from the shared receipt to the start of the painted reply. */
+  sequenceReplyInset?: number;
   sequenceLabelOffsetY?: number;
   iconShape?: Scalar;
   index: number /* int */;

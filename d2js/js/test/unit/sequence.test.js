@@ -291,7 +291,7 @@ result: Card valid? {
 test("overlapping deliveries keep send order and share an exact ACK turnaround", async () => {
   const d2 = new D2();
   try {
-    const { diagram } = await d2.compile(`layout: sequence
+    const { diagram, graph } = await d2.compile(`layout: sequence
 DB; App; CDN
 DB -> App: Fresh {height: 160; vertical-gap: -100}
 CDN -> App: Cached {height: 40; vertical-gap: 0}
@@ -304,6 +304,9 @@ App -> DB: Done`);
     expect(cached[0].y).toBe(fresh[1].y - 100);
     expect(cached[1].y).toBe(fresh[1].y - 60);
     expect(ack[0]).toEqual(cached[1]);
+    expect(messages[1].sequenceReplyInset).toBeUndefined();
+    expect(messages[2].sequenceReplyInset).toBeGreaterThan(0);
+    expect(messages[2].sequenceReplyInset).toBe(graph.edges[2].sequenceReplyInset);
     expect(done[0].y).toBeGreaterThan(fresh[1].y);
     expect(await d2.render(restored)).toContain(">Cached</text>");
   } finally {

@@ -1820,6 +1820,8 @@ type Edge struct {
 
 	// SequenceEndpointSide keeps arrowhead captions outside an immediate turn.
 	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceReplyInset trims the bare tail of a reply at a shared receipt.
+	SequenceReplyInset float64 `json:"sequenceReplyInset,omitempty"`
 	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
 	SequenceLabelOffsetY float64 `json:"sequenceLabelOffsetY,omitempty"`
 

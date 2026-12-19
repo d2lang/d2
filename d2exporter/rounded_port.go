@@ -35,10 +35,10 @@ func roundConnectionPorts(c *d2target.Connection, edge *d2graph.Edge, theme *d2t
 	}
 	a, b := *r[0], *r[last]
 	if edge.SrcEdge == nil {
-		roundPort(edge.Src, theme, r[0], r[1], c.SrcArrow, c.StrokeWidth)
+		roundPort(edge.Src, theme, r[0], r[1], c.SrcArrow, c.StrokeWidth, edge.IsCurve)
 	}
 	if edge.DstEdge == nil {
-		roundPort(edge.Dst, theme, r[last], r[last-1], c.DstArrow, c.StrokeWidth)
+		roundPort(edge.Dst, theme, r[last], r[last-1], c.DstArrow, c.StrokeWidth, edge.IsCurve)
 	}
 	if a == *r[0] && b == *r[last] || c.Label == "" || edge.Attributes.LabelPosition != nil {
 		return LabelAdjustment{}
@@ -67,7 +67,7 @@ func roundConnectionPorts(c *d2target.Connection, edge *d2graph.Edge, theme *d2t
 	return adjust
 }
 
-func roundPort(obj *d2graph.Object, theme *d2themes.Theme, point, outer *geo.Point, arrow d2target.Arrowhead, stroke float64) {
+func roundPort(obj *d2graph.Object, theme *d2themes.Theme, point, outer *geo.Point, arrow d2target.Arrowhead, stroke float64, curve bool) {
 	switch obj.Shape.Value {
 	case "", d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeHierarchy:
 	default:
@@ -87,22 +87,32 @@ func roundPort(obj *d2graph.Object, theme *d2themes.Theme, point, outer *geo.Poi
 	if math.Abs(min(x, obj.Width-x, y, obj.Height-y)) > 1 {
 		return
 	}
-	// Most links land well within a flat span. Avoid walking the shape's
-	// parents or inspecting its children in this common case.
+	// Hierarchy splines can approach even a flat face at a shallow
+	// angle. The renderer trims the stroke along the tangent rather
+	// than the normal, so fit these markers to the painted outline.
+	fit := false
+	if curve && arrow != d2target.NoArrowhead {
+		for p := obj.Parent; p != nil; p = p.Parent {
+			if p.IsNonOrthogonalHierarchy() {
+				fit = true
+				break
+			}
+		}
+	}
 	near := max(min(x, obj.Width-x), min(y, obj.Height-y))
-	if obj.Style.BorderRadius == nil && near > defaultContainerRadius+1 {
+	if !fit && obj.Style.BorderRadius == nil && near > defaultContainerRadius+1 {
 		return
 	}
 	radius := defaultLeafRadius
 	if obj.Style.BorderRadius != nil {
 		radius, _ = strconv.Atoi(obj.Style.BorderRadius.Value)
 	} else if theme != nil && theme.SpecialRules.NoCornerRadius {
-		return
+		radius = 0
 	} else if obj.IsContainer() {
 		radius = defaultContainerRadius
 	}
 	// Cycle routes already meet the painted outline along their arc.
-	if radius <= 0 || (obj.Style.BorderRadius == nil && near >= float64(radius)+1) || obj.InCycle() {
+	if (!fit && (radius <= 0 || obj.Style.BorderRadius == nil && near >= float64(radius)+1)) || obj.InCycle() {
 		return
 	}
 	// Shapes export integer boxes, then apply fractional animation offsets.
@@ -113,6 +123,24 @@ func roundPort(obj *d2graph.Object, theme *d2themes.Theme, point, outer *geo.Poi
 	}
 	box := geo.Box{TopLeft: &pos, Width: float64(int(obj.Width)), Height: float64(int(obj.Height))}
 	if !box.Contains(outer) {
-		arrow.FitToRoundedBox(point, outer, &box, float64(radius), obj.StrokeWidth(), stroke)
+		border := obj.StrokeWidth()
+		if fit {
+			// The stroke inset must not move the endpoint past its handle.
+			// Otherwise the renderer flips the arrowhead by half a turn.
+			// Allow the full border at a slant and two pixels for rounding.
+			dx, dy := outer.X-point.X, outer.Y-point.Y
+			length := math.Hypot(dx, dy)
+			if d := 1.5*stroke + border + 2; length > 0 && length < d {
+				// Extend the normal, leaving the handle's position
+				// along the face unchanged. A thick head then stays
+				// inside its lane instead of reaching into the next box.
+				if min(x, obj.Width-x) < min(y, obj.Height-y) {
+					outer.X = point.X + math.Copysign(math.Sqrt(d*d-dy*dy), dx)
+				} else {
+					outer.Y = point.Y + math.Copysign(math.Sqrt(d*d-dx*dx), dy)
+				}
+			}
+		}
+		arrow.FitToRoundedBox(point, outer, &box, float64(radius), border, stroke)
 	}
 }
