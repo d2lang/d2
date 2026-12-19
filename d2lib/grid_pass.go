@@ -250,7 +250,7 @@ func gridPassLanes(items, members []*gridMotionItem, stroke float64, vertical bo
 // the entire leg clear.
 const gridPassGather = 1.0 / 3
 
-func (p gridPass) sample(s *gridMotionItem, shape d2target.Shape, t float64) d2target.Shape {
+func (p gridPass) sample(s *gridMotionItem, shape *d2target.Shape, t float64) {
 	a, b := gridEdgeCenter(s.from), gridEdgeCenter(s.to)
 	travel := gridEase(gridPhase(t, gridPassGather, 1-gridPassGather))
 	slide := geo.Point{X: a.X + (b.X-a.X)*travel, Y: p.lane}
@@ -263,16 +263,15 @@ func (p gridPass) sample(s *gridMotionItem, shape d2target.Shape, t float64) d2t
 		a = b
 	}
 	center := geo.Point{X: a.X + (slide.X-a.X)*hold, Y: a.Y + (slide.Y-a.Y)*hold}
-	return scalePassCell(shape, center, scale, 1, t)
+	scalePassCell(shape, center, scale, 1, t)
 }
 
 // Neighboring slots may touch. Round the body inward about its center
 // so the integer dimensions never exceed the clearance we planned.
-func scalePassCell(shape d2target.Shape, center geo.Point, scale, opacity, t float64) d2target.Shape {
+func scalePassCell(shape *d2target.Shape, center geo.Point, scale, opacity, t float64) {
 	w, h := max(1, int(float64(shape.Width)*scale)), max(1, int(float64(shape.Height)*scale))
 	x, y := center.X-float64(w)/2, center.Y-float64(h)/2
-	shape = scaleMotionShape(shape, x, y, scale, opacity)
+	scaleMotionInPlace(shape, scale, opacity)
 	shape.Width, shape.Height = w, h
-	setMotionPosition(&shape, x, y, t > 0 && t < 1)
-	return shape
+	setMotionPosition(shape, x, y, t > 0 && t < 1)
 }

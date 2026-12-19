@@ -377,7 +377,8 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationM
 			if scale <= 0 {
 				return shape, false
 			}
-			return scalePassCell(shape, gridEdgeCenter(&shape), scale, gridEase(scale), fraction), true
+			scalePassCell(&shape, gridEdgeCenter(&shape), scale, gridEase(scale), fraction)
+			return shape, true
 		}
 		if detail, ok := m.details[id]; ok {
 			shape, alpha = detail.sample(shape, fraction, travel)
@@ -412,7 +413,7 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationM
 			}
 		case item.to != nil:
 			if pass, ok := m.passes[shape.ID]; ok {
-				shape = pass.sample(item, shape, fraction)
+				pass.sample(item, &shape, fraction)
 				break
 			}
 			position := travel
@@ -488,7 +489,7 @@ func (item *gridMotionItem) bubble(s d2target.Shape, scale, opacity, travel floa
 		x += pos.X - offset.X
 		y += pos.Y - offset.Y
 	}
-	s = scaleMotionShape(s, x, y, scale, opacity)
+	scaleMotionInPlace(&s, scale, opacity)
 	setMotionPosition(&s, x, y, x != origin.X || y != origin.Y)
 	return s
 }
@@ -506,6 +507,12 @@ func setMotionPosition(s *d2target.Shape, x, y float64, moving bool) {
 // Scale the body, text and decorations together at a sampled top-left point.
 func scaleMotionShape(s d2target.Shape, x, y, scale, opacity float64) d2target.Shape {
 	s.Pos = d2target.Point{X: int(math.Round(x)), Y: int(math.Round(y))}
+	scaleMotionInPlace(&s, scale, opacity)
+	return s
+}
+
+// Scale a sampled copy in place. The caller controls its position.
+func scaleMotionInPlace(s *d2target.Shape, scale, opacity float64) {
 	scaled := func(v int) int {
 		if v == 0 {
 			return 0
@@ -529,7 +536,6 @@ func scaleMotionShape(s d2target.Shape, x, y, scale, opacity float64) d2target.S
 		}
 	}
 	s.Opacity *= opacity
-	return s
 }
 
 // Grow around the slot center on entry and retrace the gesture on exit.
