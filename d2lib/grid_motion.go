@@ -20,6 +20,7 @@ type gridMotion struct {
 	hasEnter, hasExit, moves bool
 	edges                    *gridMotionEdges
 	bands                    map[string]gridBand
+	passes                   map[string]gridPass
 	folds                    map[string]*gridFold
 	foldStart, foldEnd       float64
 	details                  map[string]gridFoldDetail
@@ -163,6 +164,7 @@ func newGridMotion(from, to *d2target.Diagram, fromGraph, toGraph *d2graph.Graph
 	}
 	m.edges = newGridMotionEdges(from, to, fromGraph, toGraph, moving)
 	m.edges.handoffs = m.handoffs
+	m.planPasses(old, next, from, to)
 	return m
 }
 
@@ -366,6 +368,17 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationM
 	}
 	member := func(shape d2target.Shape, item *gridMotionItem, scale, alpha float64) (d2target.Shape, bool) {
 		id := shape.ID
+		if _, passing := m.passes[id]; passing {
+			v := fraction
+			if item.to != nil {
+				v = 1 - v
+			}
+			scale = 1 - gridEase(min(1, v/gridPassGather))
+			if scale <= 0 {
+				return shape, false
+			}
+			return scalePassCell(shape, gridEdgeCenter(&shape), scale, gridEase(scale), fraction), true
+		}
 		if detail, ok := m.details[id]; ok {
 			shape, alpha = detail.sample(shape, fraction, travel)
 		} else {
@@ -398,6 +411,10 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationM
 				continue
 			}
 		case item.to != nil:
+			if pass, ok := m.passes[shape.ID]; ok {
+				shape = pass.sample(item, shape, fraction)
+				break
+			}
 			position := travel
 			if fold := m.folds[shape.ID]; fold != nil {
 				fold.caption(&shape, travel)
