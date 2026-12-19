@@ -257,5 +257,8 @@
 # Fit hierarchy arrows to flat faces and rounded corners.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 14,017,209 / 4,748,310 on 74d3e06 and 14,019,988 / 4,751,793 here.
-raw 14021500
-brotli 4753500
+# Give obstructed grid cells temporary lanes during reorders.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 14,019,988 / 4,751,793 on c0d6e52 and 14,028,963 / 4,752,245 here.
+raw 14030500
+brotli 4754000
