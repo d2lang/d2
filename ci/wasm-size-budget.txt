@@ -248,5 +248,8 @@
 # Clear branch crossings by exchanging parallel host routes and refitting captions.
 # Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
 # measure 13,976,954 / 4,736,504 on b7a38e4 and 13,979,340 / 4,737,815 here.
-raw 13980500
-brotli 4739500
+# Leave room for painted markers and labels on scoped and parallel branches.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,979,340 / 4,737,815 on 1ade343 and 14,011,967 / 4,748,440 here.
+raw 14013500
+brotli 4750000

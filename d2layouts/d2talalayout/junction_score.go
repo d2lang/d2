@@ -3,15 +3,18 @@ package d2talalayout
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/shape"
 )
 
 type junctionScore struct {
@@ -32,6 +35,11 @@ func (s junctionScore) betterThan(base junctionScore) bool {
 	// A tie (including subpixel variations) keeps the original placement.
 	cost := func(m junctionScore) float64 {
 		return m.wire + m.branches + math.Sqrt(m.area) + 36*float64(m.bends+2*m.collisions+4*m.crossings+4*m.crowded)
+	}
+	// A modestly longer clear route can be preferable to a tightly
+	// packed drawing with both detours and collisions.
+	if s.clear() && !base.clear() && s.bends < base.bends && s.area <= base.area {
+		return cost(s) < 1.15*cost(base)
 	}
 	return cost(s)+1 < cost(base)
 }
@@ -114,6 +122,17 @@ func scoreJunctions(ctx context.Context, g *d2graph.Graph) (junctionScore, error
 			s.branches += path.Length()
 		}
 		s.bends += len(e.Route) - 2
+		// A marker painted over the first turn can point away from its
+		// intended endpoint even if the centerline is unobstructed.
+		if !e.IsCurve && len(c.Route) > 2 {
+			for i, run := range d2ports.MarkerRuns(e) {
+				k := i * (len(c.Route) - 1)
+				tip, prev := c.Route[k], c.Route[k+1-2*i]
+				if math.Hypot(prev.X-tip.X, prev.Y-tip.Y) < run-1 {
+					s.crowded++
+				}
+			}
+		}
 		if c.HasLabel() {
 			if p := c.GetLabelTopLeft(); p != nil {
 				x, y, w, h := math.Round(p.X), math.Round(p.Y), float64(c.LabelWidth), float64(c.LabelHeight)
@@ -213,4 +232,101 @@ func scoreJunctions(ctx context.Context, g *d2graph.Graph) (junctionScore, error
 		s.area = (bounds[2] - bounds[0]) * (bounds[3] - bounds[1])
 	}
 	return s, ctx.Err()
+}
+
+// Give a marker room by sliding the segment adjacent to the first
+// turn. An L-shaped route also needs a new contact on the opposite
+// face. Never move a named socket or change the direction of approach.
+func openJunctionTurn(e *d2graph.Edge, i int, run float64) []*geo.Point {
+	route := e.Route
+	k, step := i*(len(route)-1), 1-2*i
+	tip, bend, other := route[k], *route[k+step], *route[k+2*step]
+	dx, dy := bend.X-tip.X, bend.Y-tip.Y
+	if run <= 1+math.Abs(dx)+math.Abs(dy) {
+		return nil
+	}
+	if dx != 0 && dy == 0 && bend.X == other.X {
+		bend.X = tip.X + math.Copysign(math.Ceil(run), dx)
+		other.X = bend.X
+	} else if dy != 0 && dx == 0 && bend.Y == other.Y {
+		bend.Y = tip.Y + math.Copysign(math.Ceil(run), dy)
+		other.Y = bend.Y
+	} else {
+		return nil
+	}
+	pt := &other
+	if len(route) == 3 {
+		o := [2]*d2graph.Object{e.Dst, e.Src}[i]
+		if len(o.ChildrenArray) > 0 || o.Style.BorderRadius != nil || o.Is3D() || o.IsMultiple() {
+			return nil
+		}
+		const corner = 6
+		if dx != 0 && (bend.X < o.TopLeft.X+corner || bend.X > o.TopLeft.X+o.Width-corner) ||
+			dy != 0 && (bend.Y < o.TopLeft.Y+corner || bend.Y > o.TopLeft.Y+o.Height-corner) {
+			return nil
+		}
+		var ok bool
+		pt, ok = shape.TraceBorderHit(o.ToShape(), &other, &bend)
+		if !ok || pt.X != bend.X && pt.Y != bend.Y || (pt.X-bend.X)*(other.X-bend.X)+(pt.Y-bend.Y)*(other.Y-bend.Y) <= 0 {
+			return nil
+		}
+	} else {
+		next, prev := route[k+3*step], route[k+2*step]
+		if len(route) == 4 && (prev.X-next.X)*(other.X-next.X)+(prev.Y-next.Y)*(other.Y-next.Y) <= 0 {
+			return nil // do not reverse the other terminal
+		}
+		for _, o := range [2]*d2graph.Object{e.Src, e.Dst} {
+			if o.Contains(&other) || o.Contains(&bend) || o.Intersects(geo.Segment{Start: &bend, End: &other}, 0) {
+				return nil
+			}
+		}
+		if dx != 0 && (next.Y != other.Y || next.X == other.X) || dy != 0 && (next.X != other.X || next.Y == other.Y) {
+			return nil
+		}
+	}
+	out := slices.Clone(route)
+	out[k+step], out[k+2*step] = &bend, pt
+	return out
+}
+
+// Ordinary hosts are routed before branches. Check the full board once
+// for all proposed adjustments, while the taps are still free to move.
+func clearJunctionElbows(ctx context.Context, g *d2graph.Graph) error {
+	var saved map[*d2graph.Edge][]*geo.Point
+	var before junctionScore
+	for _, e := range g.Edges {
+		if e.IsCurve || e.IsBranch() || len(e.Route) < 3 || e.Src == e.Dst ||
+			e.Src.Port != nil || e.Dst.Port != nil || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil ||
+			e.MemberAddress != nil || e.Attributes.LabelPosition != nil || junctionEndLabels(e) || e.HasIcon() {
+			continue
+		}
+		for i, run := range d2ports.MarkerRuns(e) {
+			trial := openJunctionTurn(e, i, run)
+			if trial == nil {
+				continue
+			}
+			if saved == nil {
+				var err error
+				before, err = scoreJunctions(ctx, g)
+				if err != nil {
+					return err
+				}
+				saved = make(map[*d2graph.Edge][]*geo.Point)
+			}
+			if saved[e] == nil {
+				saved[e] = e.Route
+			}
+			e.Route = trial
+		}
+	}
+	if saved == nil {
+		return nil
+	}
+	after, err := scoreJunctions(ctx, g)
+	if err != nil || !after.betterThan(before) {
+		for e, r := range saved {
+			e.Route = r
+		}
+	}
+	return err
 }
