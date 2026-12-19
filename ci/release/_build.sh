@@ -197,7 +197,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Clearing parallel branch crossings takes paired macOS/amd64 builds
 # from 50,265,200 bytes on b7a38e4 to 50,269,296 here.
 # Both compressed archives fit the existing limit.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50272000}
+# Reserving marker clearance for connection branches takes paired macOS/amd64
+# builds from 50,269,296 bytes on 1ade343 to 50,335,360 here.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50339000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -310,7 +312,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50272000}
 # 20,851,817 bytes with libdeflate-gzip 1.26.
 # The matching archives grow from 20,853,536 to 20,860,539 bytes
 # with libdeflate-gzip 1.26.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20865000}
+# The matching archives grow from 20,861,720 to 20,894,879 bytes
+# with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20899000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
