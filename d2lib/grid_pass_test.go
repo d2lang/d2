@@ -52,7 +52,9 @@ func TestGridPass(t *testing.T) {
 					p := s.RenderedPosition()
 					r := shapeByID(t, back, s.ID)
 					q := r.RenderedPosition()
-					if math.Hypot(p.X-q.X, p.Y-q.Y) > 1e-6 || s.Width != r.Width || s.Height != r.Height || math.Abs(s.Opacity-r.Opacity) > 1e-6 {
+					if math.Hypot(p.X-q.X, p.Y-q.Y) > 1e-6 || s.Width != r.Width || s.Height != r.Height ||
+						s.FontSize != r.FontSize || s.LabelWidth != r.LabelWidth || s.LabelHeight != r.LabelHeight || s.BorderRadius != r.BorderRadius ||
+						math.Abs(s.Opacity-r.Opacity) > 1e-6 {
 						t.Fatalf("at %d ms, %s does not retrace its path", ms, s.ID)
 					}
 				}
@@ -73,6 +75,20 @@ func TestGridPass(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A 100 px card in a three-row grid reached 65 px at 210 ms in one
+// direction and just under 65 px at the mirrored time. It must keep the
+// same body and painted origin when the clock runs backwards.
+func TestGridPassWholePixel(t *testing.T) {
+	for _, scale := range []float64{.65, math.Nextafter(.65, 0)} {
+		s := d2target.Shape{Width: 100, Height: 55}
+		center := gridEdgeCenter(&s)
+		scalePassCell(&s, center, scale, 1, .5)
+		if s.Width != 65 || s.RenderedPosition().X != 17.5 {
+			t.Fatalf("at scale %.17g got width %d at x = %g", scale, s.Width, s.RenderedPosition().X)
+		}
 	}
 }
 

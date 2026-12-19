@@ -269,6 +269,9 @@ func (p gridPass) sample(s *gridMotionItem, shape *d2target.Shape, t float64) {
 // Neighboring slots may touch. Round the body inward about its center
 // so the integer dimensions never exceed the clearance we planned.
 func scalePassCell(shape *d2target.Shape, center geo.Point, scale, opacity, t float64) {
+	// Discard floating-point noise from reversing the clock
+	// before rounding the body and label to whole pixels.
+	scale = math.Round(scale*1e10) / 1e10
 	w, h := max(1, int(float64(shape.Width)*scale)), max(1, int(float64(shape.Height)*scale))
 	x, y := center.X-float64(w)/2, center.Y-float64(h)/2
 	scaleMotionInPlace(shape, scale, opacity)
