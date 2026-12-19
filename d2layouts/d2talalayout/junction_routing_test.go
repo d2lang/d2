@@ -174,9 +174,9 @@ func TestJunctionLeafClearance(t *testing.T) {
 	h.Route = []*geo.Point{{X: 100, Y: 30}, {X: 500, Y: 30}}
 	g.Edges[1].Route = []*geo.Point{{X: 100, Y: 154}, {X: 500, Y: 154}}
 	tool := g.Edges[2].Dst
-	row := []junctionLeaf{{node: tool, host: h, pitch: 150, stem: 124}}
+	row := junctionRow{host: h, leaves: []junctionLeaf{{node: tool, host: h, pitch: 150, stem: 124}}}
 	g.Objects = g.Objects[:4]
-	if placeAlongHost(g, h, row, true, 1) || !placeAlongHost(g, h, row, true, -1) || tool.Center().Y >= 30 {
+	if placeAlongHost(g, row, true, 1) || !placeAlongHost(g, row, true, -1) || tool.Center().Y >= 30 {
 		t.Fatal("the tool should use the opposite side to clear the adjacent wire")
 	}
 }
@@ -268,5 +268,62 @@ func TestJunctionBridgeFallback(t *testing.T) {
 	})
 	if err != nil || calls != 2 || edge.Route[0].X != 120 {
 		t.Fatalf("failed to fall back to ordinary routing, attempts %d, error %v", calls, err)
+	}
+}
+
+func TestJunctionScopeEligibility(t *testing.T) {
+	const src = "checkout: {A -> B: Pay}\ncheckout.(A -> B)[0] -> Audit\n"
+	for _, tc := range []struct {
+		name, extra string
+		want        bool
+	}{
+		{"ordinary", "", true},
+		{"pinned", "Audit: {top: 0; left: 200}", false},
+		{"sized", "checkout.width: 800", false},
+		{"positioned", "Audit.near: checkout", false},
+		{"port", "checkout.A.socket.shape: port", false},
+		{"title", "checkout.label.near: top-left", false},
+		{"arrow_caption", "checkout.(A -> B)[0].target-arrowhead.label: one", false},
+		{"neighbor", "Other", false},
+		{"layout", "checkout.layout: hierarchical", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("", strings.NewReader(src+tc.extra), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range g.Objects {
+				o.Box = geo.NewBox(&geo.Point{}, 110, 60)
+			}
+			leaves := freeJunctionLeaves(g)
+			if got := len(leaves) > 0 && canPlaceJunctionRows(g, leaves); got != tc.want {
+				t.Fatalf("scope placement eligibility = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestJunctionScopeCanceled(t *testing.T) {
+	const src = "direction: right\nouter: {checkout: {A -> B: Pay}}\nouter.checkout.(A -> B)[0] -> Audit"
+	g, _, err := d2compiler.Compile("", strings.NewReader(src), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range g.Objects {
+		o.Box = geo.NewBox(&geo.Point{}, 110, 60)
+	}
+	rows := junctionRows(freeJunctionLeaves(g), junctionDirect)
+	g.Edges = g.Edges[:1] // as in the port placement projection
+	root, objects, edges := g.Root, slices.Clone(g.Objects), slices.Clone(g.Edges)
+	scope := edges[0].Src.Parent
+	before := *scope
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := placeJunctionLeaves(ctx, g, rows, junctionDirect); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want cancellation", err)
+	}
+	if g.Root != root || !slices.Equal(objects, g.Objects) || !slices.Equal(edges, g.Edges) ||
+		!reflect.DeepEqual(before, *scope) || edges[0].Src.AbsID() != "outer.checkout.A" {
+		t.Fatal("cancellation left a local scope in the placement graph")
 	}
 }

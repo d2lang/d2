@@ -57,17 +57,18 @@ func (s *scope) gridLayout() *d2grid.PortLayout {
 }
 
 type plan struct {
-	scopes   []*scope
-	at       map[*d2graph.Object]*scope
-	proxy    map[*d2graph.Object]*d2graph.Object
-	owners   map[*d2graph.Object]*host
-	pins     map[*d2graph.Object]*pin
-	wires    []*d2graph.Edge
-	curves   map[*d2graph.Edge][]*geo.Point
-	branches []*d2graph.Edge
-	guide    BranchGuide
-	refine   bool // TALA can adjust the port placement and try direct routes.
-	solePeer map[*d2graph.Object]*d2graph.Object
+	scopes    []*scope
+	at        map[*d2graph.Object]*scope
+	proxy     map[*d2graph.Object]*d2graph.Object
+	owners    map[*d2graph.Object]*host
+	pins      map[*d2graph.Object]*pin
+	wires     []*d2graph.Edge
+	curves    map[*d2graph.Edge][]*geo.Point
+	branches  []*d2graph.Edge
+	guide     BranchGuide
+	junctions bool // TALA can reserve marker space on tapped boards.
+	refine    bool // TALA can adjust the port placement and try direct routes.
+	solePeer  map[*d2graph.Object]*d2graph.Object
 }
 
 func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph) error {
@@ -136,6 +137,7 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 	p.sanitizeNearKeys(g)
 	tala := strings.EqualFold(engine, "tala")
 	p.connect(g, tala && p.fixedPortBoard(g))
+	p.junctions = tala && len(p.branches) != 0
 	p.refine = taps != nil || cycles == nil && tala && p.canRefine(g)
 	for i := len(p.scopes) - 1; i >= 0; i-- {
 		s := p.scopes[i]

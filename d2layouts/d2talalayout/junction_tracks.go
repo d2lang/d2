@@ -2,6 +2,7 @@ package d2talalayout
 
 import (
 	"context"
+	"math"
 	"slices"
 
 	"github.com/d2lang/d2/d2graph"
@@ -43,28 +44,69 @@ type junctionTracks struct {
 	length               float64
 }
 
-func layoutJunctionTracks(ctx context.Context, g *d2graph.Graph) bool {
+func layoutJunctionTracks(ctx context.Context, g *d2graph.Graph, flat bool) bool {
 	// A branch ending on a node belongs to a different placement.
 	for _, e := range g.Edges {
 		if (e.SrcEdge == nil) != (e.DstEdge == nil) {
 			return false
 		}
 	}
-	p := planJunctionTracks(g, nil)
+	// An unbroken stack of ordinary containers leaves the same parallel
+	// paths and bridges as a flat board. Fit their walls after placement.
+	view := g
+	if !flat {
+		scope := junctionTrackScope(g)
+		if scope == g.Root || g.Root.Layout != nil || g.Root.Shape.Value != "" {
+			return false
+		}
+		for _, o := range g.Objects {
+			if !plainJunctionObject(o, scope) || !o.IsContainer() && o.Parent != scope {
+				return false
+			}
+		}
+		for _, e := range g.Edges {
+			if !e.IsBranch() && (e.Src.Parent != scope || e.Dst.Parent != scope) {
+				return false
+			}
+		}
+		view = &d2graph.Graph{Root: scope, Objects: scope.ChildrenArray, Edges: g.Edges}
+	}
+	p := planJunctionTracks(view, nil)
 	if p == nil {
 		return false
 	}
 	return tryDirectJunctions(ctx, g, func() error {
-		return d2ports.LayoutWithBranches(ctx, g, "tala", p.place, p.route)
+		place := p.place
+		if !flat {
+			place = func(ctx context.Context, part *d2graph.Graph) error {
+				scope := junctionTrackScope(part)
+				parent := scope.Parent
+				defer projectJunctionScope(part, scope, func(*d2graph.Object) bool { return true })()
+				if err := p.place(ctx, part); err != nil {
+					return err
+				}
+				fitJunctionScopes(scope, parent, junctionContentBounds(part), nil, p.horizontal)
+				return nil
+			}
+		}
+		return d2ports.LayoutWithBranches(ctx, g, "tala", place, p.route)
 	})
+}
+
+func junctionTrackScope(g *d2graph.Graph) *d2graph.Object {
+	scope := g.Root
+	for len(scope.ChildrenArray) == 1 && scope.ChildrenArray[0].IsContainer() {
+		scope = scope.ChildrenArray[0]
+	}
+	return scope
 }
 
 // A folded fan reserves room on a single path. For parallel paths the
 // bridge endpoints and captions determine the distance between nodes.
 func planJunctionTracks(g *d2graph.Graph, room map[string]int64) *junctionTracks {
-	dir := g.Root.Direction.Value
+	dir := junctionDirection(g.Root)
 	p := &junctionTracks{horizontal: dir == "left" || dir == "right", reversed: dir == "up" || dir == "left"}
-	if !p.collect(g) {
+	if !p.collect(g, room != nil) {
 		return nil
 	}
 	single := room != nil
@@ -76,13 +118,15 @@ func planJunctionTracks(g *d2graph.Graph, room map[string]int64) *junctionTracks
 
 // Find disjoint directed paths. Their adjacency must itself be a single
 // path, so no bridge has to cross an intervening row of nodes.
-func (p *junctionTracks) collect(g *d2graph.Graph) bool {
+func (p *junctionTracks) collect(g *d2graph.Graph, single bool) bool {
 	next := make(map[*d2graph.Object]*d2graph.Edge)
 	prev := make(map[*d2graph.Object]bool)
 	var bridges []*d2graph.Edge
 	for _, e := range g.Edges {
-		if e.HasIcon() || e.SrcArrowhead != nil || e.DstArrowhead != nil || e.Attributes.LabelPosition != nil ||
-			e.Language != "" || e.StrokeWidth() > 5 || continuityHidden(e.Style) ||
+		if !single && (e.SrcArrowhead != nil || e.DstArrowhead != nil || e.StrokeWidth() > 5) {
+			return false
+		}
+		if e.HasIcon() || junctionEndLabels(e) || e.Attributes.LabelPosition != nil || e.Language != "" || continuityHidden(e.Style) ||
 			e.Style.Stroke != nil && e.Style.Stroke.Value == "transparent" {
 			return false
 		}
@@ -97,7 +141,7 @@ func (p *junctionTracks) collect(g *d2graph.Graph) bool {
 		if e.SrcArrow && !e.DstArrow {
 			a, b = b, a
 		}
-		if next[a] != nil || prev[b] || a == b || e.SrcArrow == e.DstArrow {
+		if next[a] != nil || prev[b] || a == b || !single && e.SrcArrow == e.DstArrow {
 			return false
 		}
 		next[a], prev[b] = e, true
@@ -276,7 +320,16 @@ func (p *junctionTracks) measure(room map[string]int64) bool {
 				tip, _ := d2target.DefaultArrowhead.Dimensions(stroke)
 				p.columns[col].inset = max(p.columns[col].inset, 12+tip+stroke+(stroke+o.StrokeWidth())/2)
 				if room != nil {
-					p.columns[col].room = float64(room[e.AbsID()])
+					span := room[e.AbsID()]
+					if span == 0 {
+						// Untapped links on a measured path still need enough
+						// space for custom tips on both sides of their label.
+						span = int64(math.Ceil(junctionCaptionSpan(e, p.horizontal) + 2*junctionEndMargin(e) + 10))
+					}
+					if span > maxResultCoordinate {
+						return false
+					}
+					p.columns[col].room = float64(span)
 				}
 				t.caption = max(t.caption, h)
 			}
