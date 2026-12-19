@@ -2,7 +2,7 @@ D2 v0.12 improves TALA, grids and sequence diagrams. You can now connect to a na
 
 #### Better layouts with TALA
 
-With the same D2 source, [TALA](https://d2lang.com/tour/tala/) now lines up all three builds and removes both crossings.
+TALA is much improved, in both performance and results.
 
 | Before · v0.11.0 | After · v0.12.0 |
 | :---: | :---: |
@@ -12,7 +12,7 @@ With the same D2 source, [TALA](https://d2lang.com/tour/tala/) now lines up all 
 
 #### Grids
 
-Sketch a grid with [`layout.map`](https://d2lang.com/tour/grid-diagrams/#connections). Write `API API API` to span three columns. Repeat a name vertically to span rows.
+Grids get a huge upgrade of enhancements and ergonomics. They are now declared with `layout: grid`.
 
 [<img src="https://d2lang.com/img/releases/0.12.0/grids.svg" width="630" alt="Web, Mobile and Kiosk share an API spanning three columns. Orders, Payments and Shipping publish to Events. Logs spans three rows on the right." />](https://d2lang.com/img/releases/0.12.0/grids.svg)
 
