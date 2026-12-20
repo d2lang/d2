@@ -386,7 +386,7 @@ var namedRgbMap = map[string][]uint8{
 	"mediumturquoise":      {72, 209, 204},  // #48D1CC
 	"mediumvioletred":      {199, 21, 133},  // #C71585
 	"midnightblue":         {25, 25, 112},   // #191970
-	"muintcream":           {245, 255, 250}, // #F5FFFA
+	"mintcream":            {245, 255, 250}, // #F5FFFA
 	"mistyrose":            {255, 228, 225}, // #FFE4E1
 	"moccasin":             {255, 228, 181}, // #FFE4B5
 	"navajowhite":          {255, 222, 173}, // #FFDEAD
