@@ -120,6 +120,54 @@ func TestTargetArrowheadPixels(t *testing.T) {
 	assertTargetPixelGolden(t, "target-arrowheads", actual)
 }
 
+func TestCrowsFeetStopAtEndpoints(t *testing.T) {
+	heads := []d2target.Arrowhead{d2target.CfOne, d2target.CfOneRequired, d2target.CfMany, d2target.CfManyRequired}
+	for _, width := range []float64{1, 2, 5} {
+		for _, vertical := range []bool{false, true} {
+			d := targetArrowheadDiagram(heads)
+			if vertical {
+				box := &d.Shapes[0]
+				box.Pos.X, box.Pos.Y = box.Pos.Y, box.Pos.X
+				box.Width, box.Height = box.Height, box.Width
+			}
+			for i := range d.Connections {
+				c := &d.Connections[i]
+				c.StrokeWidth = width
+				c.Animated = vertical // Cover both the static and animated paths.
+				c.Text = d2target.Text{}
+				if vertical {
+					// Reverse direction too, so the source is at the bottom.
+					c.Route[0].X, c.Route[0].Y = c.Route[0].Y, 650
+					c.Route[1].X, c.Route[1].Y = c.Route[1].Y, 170
+				}
+			}
+			doc, _, frame := renderTargetPixels(t, d, nil)
+			// Zero-width endpoint borders put the marker viewport exactly
+			// between 170 and 650. Check that the center stroke reaches
+			// both boundaries and no part of the glyph crosses either one.
+			for i, head := range heads {
+				y := 36 + i*46
+				first, last := 700, 120
+				for along := 140; along < 680; along++ {
+					for across := y - 18; across < y+18; across++ {
+						x, y := along, across
+						if vertical {
+							x, y = y, x
+						}
+						if frame.NRGBAAt(x-int(doc.ViewBox.X), y-int(doc.ViewBox.Y)).R < 255 {
+							first, last = min(first, along), max(last, along)
+							break
+						}
+					}
+				}
+				if first != 170 || last != 649 {
+					t.Errorf("%s width %v vertical %t spans [%d,%d), want [170,650)", head, width, vertical, first, last+1)
+				}
+			}
+		}
+	}
+}
+
 func assertTargetArrowheadCoverage(t *testing.T, values []d2target.Arrowhead) {
 	t.Helper()
 	want := make(map[d2target.Arrowhead]bool, len(d2target.Arrowheads)+5)
