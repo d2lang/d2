@@ -748,6 +748,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 	arrowID := fmt.Sprintf("%s:%s-arrowhead", connection.ID, endpointName)
 	var primitive d2scene.Primitive
 	var children []*d2scene.Node
+	var clip *d2scene.Clip
 	// path joins points with lines; a closed path is filled with the stroke paint.
 	path := func(closed bool, points ...d2scene.Point) d2scene.Path {
 		commands := []d2scene.PathCommand{d2scene.MoveTo(points[0].X, points[0].Y)}
@@ -826,6 +827,10 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 		stem.Stroke = outlineStroke()
 		children = append(children, child("cross", cross, crossTransform), child("stem", stem, d2scene.Identity()))
 	case d2target.CfOne, d2target.CfMany, d2target.CfOneRequired, d2target.CfManyRequired:
+		// The marks extend past the tip to set the angle of the claws.
+		// Match the SVG marker viewport in local coordinates, before the
+		// arrowhead is rotated and placed at either end of the connection.
+		clip = boxClip(d2scene.Box{Width: width, Height: height})
 		offset := 3 + strokeWidth*1.8
 		internalTransform := d2scene.Identity()
 		if !target {
@@ -871,6 +876,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 	node := d2scene.NewNode(primitive)
 	node.ID = arrowID
 	node.Children = children
+	node.Clip = clip
 	node.Transform = d2scene.Translate(endpoint.X, endpoint.Y).Mul(d2scene.Rotate(angle)).Mul(d2scene.Translate(-refX, -height/2))
 	return node, nil
 }
