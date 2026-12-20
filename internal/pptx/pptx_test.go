@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"io"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -201,7 +202,12 @@ func TestPresentationEscapesXML(t *testing.T) {
 		Height:     1,
 	})
 
-	path := filepath.Join(t.TempDir(), "A & B < C > D.pptx")
+	fileName := "A & B < C > D.pptx"
+	if runtime.GOOS == "windows" {
+		// Windows does not allow < or > in file names.
+		fileName = "A & B.pptx"
+	}
+	path := filepath.Join(t.TempDir(), fileName)
 	if err := p.SaveTo(path); err != nil {
 		t.Fatal(err)
 	}
