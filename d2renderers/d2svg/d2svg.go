@@ -847,15 +847,11 @@ func drawJunction(w *objectWriter, c *d2target.Connection, pt *geo.Point, arrow 
 	el.Cx, el.Cy = pt.X, pt.Y
 	el.ClassName = "connection-junction"
 	el.Fill = c.Stroke
-	el.R = max(3.5, c.StrokeWidth*1.65)
-	if arrow != d2target.NoArrowhead {
-		width, _ := arrow.Dimensions(c.StrokeWidth)
-		el.R = (width - c.StrokeWidth) / 2
-		if arrow == d2target.CircleArrowhead {
-			el.Fill, el.Stroke = d2target.BG_COLOR, c.Stroke
-			el.R -= c.StrokeWidth / 2
-			el.AddAttributes(svg.FloatAttr("stroke-width", c.StrokeWidth))
-		}
+	el.R = arrow.JunctionRadius(c.StrokeWidth)
+	if arrow == d2target.CircleArrowhead {
+		el.Fill, el.Stroke = d2target.BG_COLOR, c.Stroke
+		el.R -= c.StrokeWidth / 2
+		el.AddAttributes(svg.FloatAttr("stroke-width", c.StrokeWidth))
 	}
 	w.element(el)
 }

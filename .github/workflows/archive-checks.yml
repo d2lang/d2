@@ -301,6 +301,23 @@ jobs:
         with:
           name: release-debs
           path: ${{ runner.temp }}/release-debs
+      - name: Pull pinned Linux package test images
+        if: matrix.os == 'linux'
+        run: |
+          set -euo pipefail
+          # Hosted runners can be rate limited by Docker Hub. Retry only
+          # the pull and keep the same digest on the public mirror.
+          pull_image() {
+            local name="$1" image="$2"
+            if ! docker pull "$image"; then
+              image="mirror.gcr.io/library/$image"
+              docker pull "$image"
+            fi
+            printf '%s=%s\n' "$name" "$image" >> "$GITHUB_ENV"
+          }
+          pull_image SMOKE_DEBIAN debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          pull_image SMOKE_ALMALINUX almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
+
       - name: Install, render, and remove on native Debian
         if: matrix.os == 'linux'
         env:
@@ -308,7 +325,7 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           docker run --rm -i --network none -v "$RUNNER_TEMP/release-debs:/packages:ro" \
-            debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 \
+            "$SMOKE_DEBIAN" \
             sh -s -- "$VERSION" "$ARCH" < ci/release/debian/smoke.sh
 
       - if: matrix.os == 'linux'
@@ -327,7 +344,7 @@ jobs:
           digest=$(tar -xOzf "$archive" "d2-$VERSION/bin/d2" | sha256sum | cut -d ' ' -f 1)
           for image in \
             registry.fedoraproject.org/fedora:45@sha256:806e6bc4b2f302baca3b0f53382416888f6ad46476063a2b47e72fc29968ae25 \
-            almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047; do
+            "$SMOKE_ALMALINUX"; do
             docker run --rm -i --network none -v "$RUNNER_TEMP/release-rpms:/packages:ro" \
               "$image" sh -s -- "$VERSION" "$digest" < ci/release/rpm/smoke.sh
           done

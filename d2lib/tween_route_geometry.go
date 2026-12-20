@@ -105,7 +105,7 @@ func transportTweenRouteCore(edge *d2target.Connection, f []*geo.Point, a, now t
 				if s == nil {
 					return nil
 				}
-				return []*geo.Point{tweenOutlinePort(now.src, s), tweenOutlinePort(now.dst, d)}
+				return []*geo.Point{s, d}
 			}
 		}
 	}
@@ -151,7 +151,7 @@ func tweenFlatFaceAlong(start, old, next *geo.Point, target *d2target.Shape) *ge
 	x, y := pos.X, pos.Y
 	w, h := float64(target.Width), float64(target.Height)
 	if old.X == next.X {
-		margin := min(float64(target.BorderRadius), w/2)
+		margin := min(float64(target.BorderRadius), w/2, h/2)
 		if start.X < x+margin || start.X > x+w-margin {
 			return nil
 		}
@@ -162,7 +162,7 @@ func tweenFlatFaceAlong(start, old, next *geo.Point, target *d2target.Shape) *ge
 			return geo.NewPoint(start.X, y)
 		}
 	} else {
-		margin := min(float64(target.BorderRadius), h/2)
+		margin := min(float64(target.BorderRadius), w/2, h/2)
 		if start.Y < y+margin || start.Y > y+h-margin {
 			return nil
 		}
@@ -198,7 +198,7 @@ func alignTweenPorts(from, now tweenRouteShapePair, a, b *geo.Point, vertical bo
 		if !vertical {
 			base, size, face, depth, n = pos.Y, float64(s.Height), pos.X, float64(s.Width), port.X
 		}
-		r := min(float64(s.BorderRadius), size/2)
+		r := min(float64(s.BorderRadius), size/2, depth/2)
 		onFace := math.Abs(n-face) < 1e-7 || math.Abs(n-(face+depth)) < 1e-7
 		return base + r, base + size - r, onFace
 	}
@@ -253,24 +253,7 @@ func tweenRoutableShape(s *d2target.Shape) bool {
 func tweenOutlinePort(s *d2target.Shape, toward *geo.Point) *geo.Point {
 	c := gridEdgeCenter(s)
 	dx, dy := toward.X-c.X, toward.Y-c.Y
-	p := gridEdgeBorder(s, dx, dy)
-	if s.BorderRadius <= 0 || (s.Type != "" && s.Type != d2target.ShapeRectangle && s.Type != d2target.ShapeSquare) {
-		return p
-	}
-	// A rectangle's router uses its bounding box. At a painted rounded
-	// corner, intersect the same center ray with the corner ellipse.
-	hw, hh := float64(s.Width)/2, float64(s.Height)/2
-	rx, ry := min(float64(s.BorderRadius), hw), min(float64(s.BorderRadius), hh)
-	cx, cy := hw-rx, hh-ry
-	x, y := math.Abs(p.X-c.X), math.Abs(p.Y-c.Y)
-	if x <= cx || y <= cy {
-		return p
-	}
-	x, y, cx, cy = x/rx, y/ry, cx/rx, cy/ry
-	aa := x*x + y*y
-	bb := x*cx + y*cy
-	scale := (bb + math.Sqrt(max(0, bb*bb-aa*(cx*cx+cy*cy-1)))) / aa
-	return geo.NewPoint(c.X+(p.X-c.X)*scale, c.Y+(p.Y-c.Y)*scale)
+	return gridEdgeBorder(s, dx, dy)
 }
 
 // Normalized arc length at every vertex. Repeated or nonfinite vertices have
@@ -353,14 +336,6 @@ func tweenRouteCornerRadius(edge *d2target.Connection, route []*geo.Point, now t
 	return max(0, available/2)
 }
 
-// tweenRouteNeedsMotionCorners reports whether either terminal leg is shorter
-// than its corner radius plus endpoint stroke/arrowhead inset.
 func tweenRouteNeedsMotionCorners(edge *d2target.Connection, route []*geo.Point, now tweenRouteShapePair) bool {
-	if edge.IsCurve || len(route) < 3 {
-		return false
-	}
-	insets := edge.EndpointInsets(now.src.StrokeWidth, now.dst.StrokeWidth)
-	last := len(route) - 1
-	return route[0].VectorTo(route[1]).Length() < edge.BorderRadius+insets[0] ||
-		route[last].VectorTo(route[last-1]).Length() < edge.BorderRadius+insets[1]
+	return edge.NeedsMotionCorners(route, now.src.StrokeWidth, now.dst.StrokeWidth)
 }

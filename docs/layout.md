@@ -20,6 +20,7 @@ services: {
 | `hierarchical` | Arrange nodes in ranks along the direction of the graph. |
 | `orthogonal` | Use regular TALA placement even when TALA would choose ranks automatically. |
 | `grid` | Fill a matrix in declaration order or use `map` to position cells. |
+| `cycle` | Arrange peers clockwise, optionally around a hub. |
 | `sequence` | Treat children as actors and connections as messages in source order. |
 
 A child container gets its own choice. For example, this diagram places
@@ -51,7 +52,8 @@ let D2 calculate the other.
 - `flow: column` fills from top to bottom, then right. With no dimensions,
   five objects fill three rows and two columns.
 - When both dimensions are set and the grid overflows, row flow adds rows
-  and column flow adds columns. The order of the keys has no effect.
+  and column flow adds columns. A list of `heights` fixes the row count,
+  and a list of `widths` fixes the column count. The order of the keys has no effect.
 - `gap` sets both gaps in pixels. `horizontal-gap` and `vertical-gap` override
   the corresponding axis. Gaps can be zero.
 
@@ -78,15 +80,149 @@ layout: grid {
 Web: Merchant dashboard
 ```
 
-The map determines both dimensions and fill order. Leave out `rows`,
-`columns` and `flow`. Put `map` directly on the container because it declares
-objects. A class can still supply the layout mode and gaps.
+Put `map` directly on the container because it declares objects. The map
+sets both dimensions and the fill order, so leave out `rows`, `columns` and
+`flow` on that container. A local map replaces those three settings inherited
+from a class or wildcard. Inherited gaps and sizing still apply.
+
+### Size columns and rows
+
+Start with the content. When a parent gives a named grid extra room, its
+columns and rows expand to fill the frame. You can stack single-row grids
+with different numbers of cells and their outer edges will line up.
+
+Use `widths` for columns and `heights` for rows. Both take the same values.
+
+```d2
+Services: {
+  layout: grid {
+    widths: fit 2 1
+    heights: equal
+    padding: 24
+    gap: 8
+    map: |
+      Env   Service   Status
+      Prod  Checkout  Healthy
+      Test  Search    Pending
+    |
+  }
+  Status: Release status
+  Checkout: Checkout\nAPI
+  Healthy: {width: fit; height: fit}
+  Pending: {width: fit; height: fit}
+}
+```
+
+| Setting | Effect |
+| --- | --- |
+| `widths: auto` (default) | Measure each column, then split extra space evenly among columns with flexible cells. |
+| `widths: equal` | Give every column the same final width, large enough for the widest content. |
+| `widths: fit` | Keep each column at its natural width. Center the group if space remains. |
+| `widths: 1 1 2 4` | Give the last column half of the usable width. `2 2 4 8` gives the same proportions. |
+| `widths: fit 2 1` | Fit the first column to its contents. Give the second twice the width of the third. |
+
+A list supplies its own count. Write one positive integer or `fit` per
+column or row, separated by spaces. Match any explicit count or map.
+A list fixes the length of that axis, so overflow can only add tracks
+on an axis without a list. For a single count, use `columns` or `rows`.
+
+With six cells and four row heights, use `flow: column` to put **job1** in
+the tall fourth row. Row flow would fill three rows of two cells and
+leave the fourth row empty.
+
+```d2
+layout: grid {
+  flow: column
+  heights: 1 1 1 4
+}
+api1; api2; api3
+job1; job2; job3
+```
+
+Proportions apply to the final sizes, excluding gaps and fitted tracks.
+The grid grows as needed to fit the measured content. A spanning cell
+includes its internal gaps. D2 rounds at track boundaries, so widths or
+heights can differ by a pixel. A row or column with an explicit hole
+and only spanning cells keeps at least 40 px under automatic sizing.
+
+- Set `width: fit` or `height: fit` on a cell to keep it at its measured
+  size and center it on that axis. Use classes or globs such as
+  `tag*.width: fit` to do this for several cells.
+- A numeric `width` or `height` sets the starting size of a cell or the
+  minimum size of a named grid. In `auto`, a column whose cells all have
+  a specified width does not take extra space. The same rule applies to rows.
+- Inside a named grid, the left and right insets follow `horizontal-gap`.
+  The top and bottom insets follow `vertical-gap`. Both gaps default to
+  40 px. Set `padding` to override all four insets, even when the value is
+  zero. D2 can widen a gap to fit an arrow or caption. Titles and shape
+  outlines can also increase the minimum padding.
+  For space outside the whole diagram, use `--pad`.
+
+[Explore grid examples](examples/grid-sizing/) including a shared logging
+service, a retrieval pipeline, a packet header and a rollout table.
 
 ## Hierarchical options
 
 `direction` sets the direction of the ranks. Hierarchical placement uses
 right-angle connections by default. Use `layout: hierarchical {orthogonal: false}`
 to allow direct or curved connections while keeping the ranks.
+
+## Cycles and hubs
+
+With TALA, `layout: cycle` places direct children clockwise on a circle.
+Use it on the board or on a single container. The children stay upright
+and keep their own shapes. Only connections you write are drawn.
+
+```d2
+cluster: {
+  shape: package
+  layout: cycle
+  A -> B -> C -> D -> A
+}
+Client -> cluster.B
+```
+
+A center is optional. Name a direct child by ID to put it at the center.
+The ID can be declared later in the same scope. A port, a grandchild or
+a display label cannot stand in for the child ID.
+
+```d2
+layout: cycle {center: bus; start: top}
+bus: Event bus
+Billing
+Search
+Warehouse
+Archive
+bus -> *
+```
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `layout.center` | One direct child ID | No center |
+| `layout.start` | `auto`, `top`, `right`, `bottom`, `left` | `auto` |
+
+Explicit declarations set the order. Children introduced only by
+connections follow in order of first local use. An earlier outside
+reference cannot move a locally declared child to the front. The hub
+and named ports take no slots on the rim.
+
+With `auto`, TALA starts at the top when there are no outside callers.
+Otherwise it can rotate the whole ring so callers face their entry points
+or reach the hub through a gap. Set `layout.start: left` to keep the first
+rim member on the left. Routing preserves clockwise order in both cases.
+
+Neighboring connections follow the rim, including the link between the last
+and first children. Two peers can use opposite semicircles for reciprocal
+connections. A spoke goes directly to the hub when possible. Other links
+can cross the circle. A named port keeps its specified side. TALA reserves
+space for arrows on a busy hub. If a fixed size leaves too little perimeter,
+the incoming tips can stop short of the border to stay separated.
+
+Use `shape: circle` on a child to draw it as a circle. Use a separate scope
+for grid placement. A cycle cannot also set `grid-map`, `grid-rows` or
+`grid-columns`, and its direct children cannot set `top`, `left` or `near`.
+
+[See the rendered token ring, peer network, event bus and edge distribution examples](examples/cycle/README.md).
 
 ## Sequence options
 
@@ -116,7 +252,7 @@ activations, lifetimes and branches. The options on an individual
 
 ## Compatibility
 
-- Quote an object named `"layout"` wherever you declare or reference it,
+- Quote an object named `"layout"` or `"grid-map"` wherever you declare or reference it,
   including in paths and connections such as `"layout".input -> render`.
 - Replace `shape: hierarchy` with `layout: hierarchical` and
   `shape: sequence-diagram` with `layout: sequence` ahead of D2 1.0.
@@ -126,9 +262,9 @@ activations, lifetimes and branches. The options on an individual
   migrating a two-axis grid, use `flow: column` if `grid-columns` came first.
   A legacy single-axis grid can balance tracks unevenly. The new grid
   always uses a regular matrix.
-- On builds with multiple engines, `hierarchical` and `orthogonal` select
+- On builds with multiple engines, `hierarchical`, `orthogonal` and `cycle` select
   TALA for the document. Remove explicit Dagre or ELK settings before
-  using either mode. Omission and `layout: auto` use the usual engine
+  using these modes. Omission and `layout: auto` use the usual engine
   default.
 
 [Compare a dependency graph with a timeline](examples/layout/) or [explore automatic, hierarchical, orthogonal and grid layouts](examples/layout.d2).

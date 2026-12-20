@@ -32,7 +32,8 @@ func TestBranchPaintedPath(t *testing.T) {
 		a, b := branchNode(g, "a", 0, 200), branchNode(g, "b", 400, 200)
 		h := branchHost(g, a, b, geo.NewPoint(0, 185), geo.NewPoint(0, 0), geo.NewPoint(400, 0), geo.NewPoint(400, 185))
 		h.IsCurve = curve
-		monitor := branchNode(g, "monitor", 200, 156)
+		// The closest sample on the arch is slightly off the monitor's axis.
+		monitor := branchNode(g, "monitor", 200.5, 156)
 		branch := &d2graph.Edge{SrcEdge: h, Dst: monitor, DstArrow: true}
 		g.Edges = append(g.Edges, branch)
 		p := plan{branches: []*d2graph.Edge{branch}}
@@ -42,7 +43,10 @@ func TestBranchPaintedPath(t *testing.T) {
 		c := d2exporter.ToConnection(h, nil)
 		path := c.EndpointMotionPath(h.EndpointStrokeWidths())
 		anchor := path.PointAt(branch.SrcEdgePosition * path.Length())
-		if math.Hypot(anchor.X-200, anchor.Y-branch.Route[0].Y) > 1 || math.Abs(anchor.X-branch.Route[0].X) > .01 || anchor.Y > 60 {
+		if len(branch.Route) != 2 || branch.Route[0].X != branch.Route[1].X || branch.Route[1].X != monitor.Center().X {
+			t.Fatalf("curve=%v: expected a vertical branch, got %s", curve, geo.Points(branch.Route).ToString())
+		}
+		if math.Hypot(anchor.X-branch.Route[0].X, anchor.Y-branch.Route[0].Y) > .001 || anchor.Y > 60 {
 			t.Fatalf("curve=%v: expected tap on the arch, got %v, route %s", curve, anchor, geo.Points(branch.Route).ToString())
 		}
 		if len(h.Route) != 4 || h.IsCurve != curve {

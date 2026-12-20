@@ -13,7 +13,12 @@ type spreadNull struct {
 	source   d2ast.Node
 }
 
-func isCaptionFill(f *Field) bool {
+// These properties can be inherited from a class at graph compilation.
+// Keep their explicit null so the class value does not reappear.
+func retainsAttributeNull(f *Field) bool {
+	if key := d2ast.Keyword(f.Name); key == "width" || key == "height" {
+		return isObjectAttribute(f)
+	}
 	for _, name := range [...]string{"fill", "style", "label"} {
 		if f == nil || f.Name == nil || !f.Name.IsUnquoted() || f.Name.ScalarString() != name {
 			return false
@@ -115,7 +120,7 @@ func (c *compiler) finishSpreadNulls() {
 		f.templateNull = nil
 		// Resolve reserved properties at the use site. A variable named
 		// label can supply an ordinary style map as well as a frame caption.
-		if isCaptionFill(f) {
+		if retainsAttributeNull(f) {
 			continue
 		}
 		// Imports may still contain an earlier spread supplied by the caller.

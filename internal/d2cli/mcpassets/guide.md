@@ -111,7 +111,7 @@ square, diamond or hierarchy. Use its full path outside the parent.
 direction: right
 orders: {
   submit.shape: port {side: left}
-  created.shape: port {marker: tab}
+  created.shape: port {icon: tab}
   submit -> worker -> created
 }
 web -> orders.submit
@@ -120,7 +120,7 @@ orders.created -> queue
 ```
 
 `shape.side` accepts `auto` (default, follows the flow), `left`, `right`, `top` or
-`bottom`. `shape.marker` accepts `square` (default), `tab` or `none`. An empty
+`bottom`. `shape.icon` accepts `square` (default), `tab` or `none`. An empty
 label defaults to `none` for an invisible anchor.
 
 ## Styles
@@ -215,9 +215,9 @@ to another branch, a sequence message or a legend entry.
 Use `layout` at the top level or inside a container. Omit it for `auto`.
 Use `hierarchical` to force ranks, `orthogonal` for regular TALA placement,
 or `grid` to fill cells in order. A container can also have a shape such as
-`package`. Quote the name `"layout"` when it identifies a node.
+`package`. Quote `"layout"` and `"grid-map"` when they identify nodes.
 
-Hierarchical and orthogonal modes select TALA. You can also choose an engine in the `render` call or in the source.
+Hierarchical, orthogonal and cycle modes select TALA. You can also choose an engine in the `render` call or in the source.
 
 ```d2
 vars: {
@@ -252,6 +252,19 @@ regions: "Regions" {
 }
 ```
 
+Use `layout: cycle` on a board or container for a clockwise ring. D2 selects TALA.
+Add `center` with a direct child ID for a hub. Declare connections explicitly.
+Omit `start` to let TALA rotate the ring toward outside callers.
+
+```d2
+layout: cycle {center: bus; start: top}
+Orders
+Shipping
+Search
+Billing
+bus -> *
+```
+
 Use `layout.map` to place objects explicitly. Each line is a row. Repeat a name to span a rectangle and use `_` for an empty cell. The map declares its children and determines both dimensions. Omit `rows`, `columns` and `flow`. D2 sizes the cells from their contents.
 
 ```d2
@@ -263,6 +276,11 @@ layout.map: |
 |
 Web: Merchant dashboard
 ```
+
+Within `layout: grid`, `widths: fit 2 1` fits the first column to its contents
+and makes the second twice as wide as the third. Use `heights: equal` for
+equal rows. Set `width: fit` on one cell to keep it compact. Set `padding`
+for space inside the frame and `gap` for space between cells.
 
 ## Sequence diagrams
 

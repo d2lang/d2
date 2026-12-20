@@ -342,6 +342,11 @@ Runs between adjacent frames can share a bend coordinate when their transverse
 intervals are disjoint. Only overlapping intervals constrain the relative order
 of their channels. Centering each bend between its earliest and latest feasible
 channel makes opposite branches of a balanced fan reflect about its center.
+To go straight, a run may slide its ports along their faces, but it keeps them
+at least 12px from a corner, the width of a standard arrowhead. Any nearer, it
+would barely meet the shape. Where the run would otherwise bend by less than
+16px, which looks like a mistake, it may come as near as 8px. A short or
+crowded face leaves less room, so its ports can be nearer.
 
 For two facing panels whose leaves exchange directed handoffs, a direct drawing
 can express the entire graph in two columns. Each nested group must occupy
@@ -497,6 +502,11 @@ even for larger fans.
 
 Within the same board limits, a detour can trigger a second placement.
 With up to 24 branches, TALA can also route the most bent branch first.
+If a branch crosses a parallel connection between its host's endpoints,
+try exchanging their routes, refitting both captions and rerouting the
+branches. Try at most four exchanges per placement and keep one only
+when it reduces crossings. Connection indexes keep their authored order.
+
 Compare finished routes and captions, rejecting increases in collisions,
 crossings or crowded junctions. The ordinary placement wins ties.
 

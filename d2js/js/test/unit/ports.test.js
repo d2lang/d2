@@ -5,7 +5,7 @@ const payments = `
 direction: right
 payments: {
   charge.shape: port
-  paid: Settled {shape: port {side: right; marker: tab}}
+  paid: Settled {shape: port {side: right; icon: tab}}
   idle: "" {shape: port {side: bottom}}
   charge -> worker -> paid
 }
@@ -64,12 +64,40 @@ test("validation reports invalid port declarations before layout", async () => {
     for (const [source, message] of [
       ["pin.shape: port", "a port must be declared inside a shape"],
       ["svc.pin.shape: port {side: middle}", "port shape.side must be"],
-      ["svc.pin.shape: port {marker: dot}", "port shape.marker must be"],
+      ["svc.pin.shape: port {icon: dot}", "port shape.icon must be"],
     ]) {
       const report = await d2.validate(source);
       expect(report.valid).toBe(false);
       expect(report.diagnostics[0].message).toContain(message);
     }
+  } finally {
+    await d2.dispose();
+  }
+}, 20000);
+
+test("a branch links two connections and preserves the addressed table column", async () => {
+  const d2 = new D2();
+  try {
+    const { graph, diagram } = await d2.compile(
+      `orders: {shape: sql-table; customer: int}
+orders.customer -> customers
+publish -> queue
+(orders.customer -> customers)[0] -> (publish -> queue)[0]`,
+      { layout: "tala" }
+    );
+    expect(graph.edges[0].memberAddress).toEqual({ Src: ".customer", Dst: "", Index: 0 });
+    const { srcEdgePosition, dstEdgePosition } = graph.edges[2];
+    for (const position of [srcEdgePosition, dstEdgePosition]) {
+      expect(position).toBeGreaterThan(0);
+      expect(position).toBeLessThan(1);
+    }
+    const [source, destination, branch] = diagram.connections;
+    expect(branch).toMatchObject({
+      srcIsConnection: true,
+      src: source.id,
+      dstIsConnection: true,
+      dst: destination.id,
+    });
   } finally {
     await d2.dispose();
   }

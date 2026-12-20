@@ -1,10 +1,6 @@
 package label
 
-import (
-	"math"
-
-	"github.com/d2lang/d2/lib/geo"
-)
+import "github.com/d2lang/d2/lib/geo"
 
 // These are % locations where labels will be placed along the connection
 const LEFT_LABEL_POSITION = 1.0 / 4.0
@@ -670,26 +666,56 @@ func (labelPosition Position) GetPointOnBox(box *geo.Box, padding, width, height
 	return p
 }
 
-// return the top left point of a width x height label at the given label position on the route
-// also return the index of the route segment that point is on
-func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labelPercentage, width, height float64) (point *geo.Point, index int) {
-	totalLength := route.Length()
-	leftPosition := LEFT_LABEL_POSITION * totalLength
-	centerPosition := CENTER_LABEL_POSITION * totalLength
-	rightPosition := RIGHT_LABEL_POSITION * totalLength
-	unlockedPosition := labelPercentage * totalLength
+// RouteFraction resolves a named position on a wire to its side and
+// fractional distance from the source. Unlocked positions already carry
+// a fraction selected by the layout.
+func (pos Position) RouteFraction(fraction float64) (Position, float64) {
+	switch pos {
+	case InsideMiddleLeft, OutsideTopLeft, OutsideBottomLeft:
+		fraction = LEFT_LABEL_POSITION
+	case InsideMiddleCenter, OutsideTopCenter, OutsideBottomCenter:
+		fraction = CENTER_LABEL_POSITION
+	case InsideMiddleRight, OutsideTopRight, OutsideBottomRight:
+		fraction = RIGHT_LABEL_POSITION
+	}
+	switch pos {
+	case InsideMiddleLeft, InsideMiddleCenter, InsideMiddleRight:
+		pos = UnlockedMiddle
+	case OutsideTopLeft, OutsideTopCenter, OutsideTopRight:
+		pos = UnlockedTop
+	case OutsideBottomLeft, OutsideBottomCenter, OutsideBottomRight:
+		pos = UnlockedBottom
+	}
+	return pos, fraction
+}
 
-	// outside labels have to be offset in the direction of the edge's normal Vector
-	// Note: we flip the normal for Top labels but keep it as is for Bottom labels since positive Y is below in SVG
-	getOffsetLabelPosition := func(basePoint, normStart, normEnd *geo.Point, flip bool) *geo.Point {
-		// get the normal as a unit Vector so we can multiply to project in its direction
+// GetPointOnRoute returns the top left corner of a label and the index of its segment.
+func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labelPercentage, width, height float64) (*geo.Point, int) {
+	return labelPosition.routePoint(&geo.Point{}, route, strokeWidth, labelPercentage, width, height)
+}
+
+// The small wrapper can be inlined. A layout search can then keep
+// the trial position on the stack until it accepts a candidate.
+func (labelPosition Position) routePoint(dst *geo.Point, route geo.Route, strokeWidth, labelPercentage, width, height float64) (*geo.Point, int) {
+	side, fraction := labelPosition.RouteFraction(labelPercentage)
+	if side != UnlockedMiddle && side != UnlockedTop && side != UnlockedBottom {
+		return nil, -1
+	}
+
+	// The interpolated point belongs to this call. Apply any offset
+	// in place, keeping the original route untouched.
+	labelCenter, index := route.GetPointAtDistance(fraction * route.Length())
+
+	// Positive Y points down in SVG. Flip the normal for top labels.
+	if side != UnlockedMiddle {
+		normStart, normEnd := route[index], route[index+1]
 		normalX, normalY := geo.GetUnitNormalVector(
 			normStart.X,
 			normStart.Y,
 			normEnd.X,
 			normEnd.Y,
 		)
-		if flip {
+		if side == UnlockedTop {
 			normalX *= -1
 			normalY *= -1
 		}
@@ -715,62 +741,15 @@ func (labelPosition Position) GetPointOnRoute(route geo.Route, strokeWidth, labe
 		offsetX := strokeWidth/2 + float64(PADDING) + width/2
 		offsetY := strokeWidth/2 + float64(PADDING) + height/2
 
-		return geo.NewPoint(basePoint.X+normalX*offsetX, basePoint.Y+normalY*offsetY)
-	}
-
-	var labelCenter, basePoint *geo.Point
-	switch labelPosition {
-	case InsideMiddleLeft:
-		labelCenter, index = route.GetPointAtDistance(leftPosition)
-	case InsideMiddleCenter:
-		labelCenter, index = route.GetPointAtDistance(centerPosition)
-	case InsideMiddleRight:
-		labelCenter, index = route.GetPointAtDistance(rightPosition)
-
-	case OutsideTopLeft:
-		basePoint, index = route.GetPointAtDistance(leftPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], true)
-	case OutsideTopCenter:
-		basePoint, index = route.GetPointAtDistance(centerPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], true)
-	case OutsideTopRight:
-		basePoint, index = route.GetPointAtDistance(rightPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], true)
-
-	case OutsideBottomLeft:
-		basePoint, index = route.GetPointAtDistance(leftPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], false)
-	case OutsideBottomCenter:
-		basePoint, index = route.GetPointAtDistance(centerPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], false)
-	case OutsideBottomRight:
-		basePoint, index = route.GetPointAtDistance(rightPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], false)
-
-	case UnlockedTop:
-		basePoint, index = route.GetPointAtDistance(unlockedPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], true)
-	case UnlockedMiddle:
-		labelCenter, index = route.GetPointAtDistance(unlockedPosition)
-	case UnlockedBottom:
-		basePoint, index = route.GetPointAtDistance(unlockedPosition)
-		labelCenter = getOffsetLabelPosition(basePoint, route[index], route[index+1], false)
-	default:
-		return nil, -1
+		// Keep the multiplication separate on platforms that can
+		// fuse it with the addition. An offset at a rounding boundary
+		// must select the same pixel on arm64 and WebAssembly.
+		labelCenter.X += float64(normalX * offsetX)
+		labelCenter.Y += float64(normalY * offsetY)
 	}
 	// convert from center to top left
-	labelCenter.X = chopPrecision(labelCenter.X - width/2)
-	labelCenter.Y = chopPrecision(labelCenter.Y - height/2)
-	return labelCenter, index
-}
-
-// TODO probably use math.Big
-func chopPrecision(f float64) float64 {
-	// bring down to float32 precision before rounding for consistency across architectures
-	result := math.Round(float64(float32(f*10000)) / 10000)
-	// Ensure negative zero becomes positive zero
-	if result == 0 {
-		return 0
-	}
-	return result
+	labelCenter.X = geo.RoundToPixel(labelCenter.X - width/2)
+	labelCenter.Y = geo.RoundToPixel(labelCenter.Y - height/2)
+	*dst = *labelCenter
+	return dst, index
 }

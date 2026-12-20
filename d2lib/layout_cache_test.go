@@ -336,7 +336,7 @@ func TestLayoutCacheVisibleRecolor(t *testing.T) {
 func TestLayoutCachePortEdits(t *testing.T) {
 	const board = `direction: right
 svc: {
-  in.shape: port {marker: tab}
+  in.shape: port {icon: tab}
   out.shape: port
   worker.style.fill: red
   in -> worker -> out

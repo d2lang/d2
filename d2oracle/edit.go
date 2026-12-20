@@ -140,17 +140,7 @@ func Set(g *d2graph.Graph, boardPath []string, key string, tag, value *string) (
 		}
 	}
 
-	origSource := d2format.Format(g.AST)
-	var origBaseSource string
-	if len(boardPath) > 0 {
-		origBaseSource = d2format.Format(baseAST)
-	}
-	defer func() {
-		if err == nil {
-			return
-		}
-		restoreGraphOnError(g, boardPath, baseAST, origSource, origBaseSource)
-	}()
+	defer rollbackEditOnError(g, boardPath, baseAST, &err)()
 
 	err = _set(boardG, boardPath, baseAST, key, tag, value)
 	if err != nil {
@@ -858,12 +848,12 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 					return nil
 				}
 			case "grid-rows":
-				if attrs.GridMap == nil && inlined(attrs.GridRows) {
+				if attrs.GridMap == nil && inlined(attrs.GridRows) && !gridTrackList(attrs.GridRows) {
 					attrs.GridRows.MapKey.SetScalar(mk.Value.ScalarBox())
 					return nil
 				}
 			case "grid-columns":
-				if attrs.GridMap == nil && inlined(attrs.GridColumns) {
+				if attrs.GridMap == nil && inlined(attrs.GridColumns) && !gridTrackList(attrs.GridColumns) {
 					attrs.GridColumns.MapKey.SetScalar(mk.Value.ScalarBox())
 					return nil
 				}
@@ -1103,13 +1093,13 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 		mk.Value.Unbox() != nil && !strings.EqualFold(mk.Value.ScalarBox().ScalarString(), obj.Layout.Value) {
 		return replaceAttributeWithOptions(board, boardPath, baseAST, mk)
 	}
-	if property+1 >= len(path) {
-		return false, nil
-	}
 	var active bool
 	var reset d2ast.Scalar
 	key := strings.ToLower(strings.Join(parts[property:], "."))
 	switch {
+	case !remove && gridCellFit(obj, key):
+		// fit is a grid policy with no numeric attribute to edit in place.
+		// Look up the authored declaration through the IR below.
 	case len(parts) == property+2 && d2ast.Keyword(path[property]) == "layout":
 		if obj.Layout == nil {
 			return false, nil
@@ -1120,12 +1110,22 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 		}
 		reset = &d2ast.Null{}
 		switch key {
+		case "layout.center":
+			active = obj.Cycle != nil && obj.Cycle.Center != ""
+		case "layout.start":
+			active = obj.Cycle != nil && obj.Cycle.Start != "" && obj.Cycle.Start != option.Values.Default
 		case "layout.map":
 			active = obj.GridMap != nil
 		case "layout.rows":
-			active = obj.GridMap == nil && obj.GridRows != nil
+			active = obj.GridMap == nil && obj.GridRows != nil && !gridTrackList(obj.GridRows)
 		case "layout.columns":
-			active = obj.GridMap == nil && obj.GridColumns != nil
+			active = obj.GridMap == nil && obj.GridColumns != nil && !gridTrackList(obj.GridColumns)
+		case "layout.widths":
+			active = obj.GridSizing != nil && len(obj.GridSizing.Widths) != 0
+		case "layout.heights":
+			active = obj.GridSizing != nil && len(obj.GridSizing.Heights) != 0
+		case "layout.padding":
+			active = obj.GridSizing != nil && obj.GridSizing.Padding != nil
 		case "layout.gap":
 			active = obj.GridGap != nil
 		case "layout.horizontal-gap":
@@ -1151,7 +1151,7 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 			switch option.Name {
 			case "side":
 				active = obj.Port.Side != option.Values.Default
-			case "marker":
+			case "icon":
 				def := option.Values.Default
 				if obj.Label.Value == "" {
 					def = "none"
@@ -1288,6 +1288,30 @@ func appendMapKey(m *d2ast.Map, mk *d2ast.Key) {
 		// See TestCreate/make_scope_multiline_spacing_2
 		m.Range.End.Line++
 	}
+}
+
+// A center is a local ID reference. Follow a rename in the same scope
+// or clear it when the hub disappears. A local null also masks a center
+// supplied by a shared class, without editing other instances.
+func editCycleCenter(board *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, obj *d2graph.Object, replacement d2ast.String) error {
+	owner := obj.Parent
+	if owner == nil || owner.Cycle == nil || owner.Cycle.Center == "" || !strings.EqualFold(owner.Cycle.Center, obj.IDVal) {
+		return nil
+	}
+	name := "layout.center"
+	if owner.Parent != nil {
+		name = owner.AbsID() + "." + name
+	}
+	key, err := d2parser.ParseMapKey(name)
+	if err != nil {
+		return err
+	}
+	key.Value = d2ast.MakeValueBox(&d2ast.Null{})
+	if replacement != nil {
+		key.Value = d2ast.MakeValueBox(d2ast.RawString(replacement.ScalarString(), false))
+	}
+	_, err = editShapeProperty(board, boardPath, baseAST, key, false)
+	return err
 }
 
 func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph, err error) {
@@ -1449,13 +1473,24 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		return g, nil
 	}
 
+	if mappedGridCell(obj) {
+		defer rollbackEditOnError(g, boardPath, baseAST, &err)()
+		if err := editGridCell(baseAST, obj, nil); err != nil {
+			return nil, err
+		}
+	}
 	if err := editHostShape(boardG, baseAST, obj, nil); err != nil {
 		return nil, err
 	}
 
+	if err := editCycleCenter(boardG, boardPath, baseAST, obj, nil); err != nil {
+		return nil, err
+	}
+
 	// A branch owns its timeline, a participant owns its activations,
-	// and a leaf shape owns its ports. None can become siblings.
-	if cascadeSequenceDelete(obj) || ownsOnlyPorts(obj) || sharedPort(obj) {
+	// a leaf shape owns its ports, and children of mapped cells have
+	// no position in the parent grid. None can become siblings.
+	if cascadeSequenceDelete(obj) || ownsOnlyPorts(obj) || sharedPort(obj) || (mappedGridCell(obj) && len(obj.ChildrenArray) != 0) {
 		previous := baseAST.Nodes
 		mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
 		appendMapKey(baseAST, mk)
@@ -1494,11 +1529,8 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		if !ok {
 			return g, nil
 		}
-		if len(boardPath) > 0 {
-			writeableRefs := GetWriteableRefs(obj, baseAST)
-			if len(writeableRefs) != len(obj.References) {
-				mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
-			}
+		if len(boardPath) > 0 && !canEditReferences(obj, baseAST) {
+			mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
 		}
 
 		if _, ok := mk.Value.Unbox().(*d2ast.Null); !ok {
@@ -2220,6 +2252,19 @@ func restoreASTSource(m *d2ast.Map, origSource string) {
 	}
 }
 
+func rollbackEditOnError(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, err *error) func() {
+	origSource := d2format.Format(g.AST)
+	var origBaseSource string
+	if len(boardPath) > 0 {
+		origBaseSource = d2format.Format(baseAST)
+	}
+	return func() {
+		if *err != nil {
+			restoreGraphOnError(g, boardPath, baseAST, origSource, origBaseSource)
+		}
+	}
+}
+
 func restoreGraphOnError(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, origSource, origBaseSource string) {
 	if g == nil || g.AST == nil {
 		return
@@ -2344,17 +2389,7 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 		return g, nil
 	}
 
-	origSource := d2format.Format(g.AST)
-	var origBaseSource string
-	if len(boardPath) > 0 {
-		origBaseSource = d2format.Format(baseAST)
-	}
-	defer func() {
-		if err == nil {
-			return
-		}
-		restoreGraphOnError(g, boardPath, baseAST, origSource, origBaseSource)
-	}()
+	defer rollbackEditOnError(g, boardPath, baseAST, &err)()
 
 	var e *d2graph.Edge
 	var ok bool
@@ -2466,7 +2501,7 @@ func deleteReserved(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, mk
 					return nil, err
 				}
 				inherited := imported || (obj.Parent != nil && len(boardPath) > 0 && hasExternalRef(baseAST, obj))
-				if !deleted && inherited {
+				if !deleted && (inherited || gridCellFit(obj, keyword)) {
 					mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
 					appendMapKey(baseAST, mk)
 				}
@@ -2658,9 +2693,9 @@ func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj 
 		ref := obj.References[i]
 
 		if len(ref.MapKey.Edges) == 0 {
-			if obj.Port != nil {
-				// A port has no children. Its dotted options must not be
-				// promoted to the owner (svc.p.shape must not become svc.shape).
+			if obj.Port != nil || mappedGridCell(obj) {
+				// A leaf's dotted options must not be promoted to the owner
+				// (svc.p.shape or grid.cell.width must disappear with the leaf).
 				deleteFromMap(ref.Scope, ref.MapKey)
 				continue
 			}
@@ -2890,7 +2925,7 @@ func Move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 	return move(g, boardPath, key, newKey, includeDescendants)
 }
 
-func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDescendants bool) (*d2graph.Graph, error) {
+func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDescendants bool) (_ *d2graph.Graph, err error) {
 	if key == newKey {
 		return g, nil
 	}
@@ -2911,7 +2946,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		}
 	}
 
-	newKey, _, err := generateUniqueKey(boardG, newKey, sequenceMoveSource(boardG, key, newKey), nil)
+	newKey, _, err = generateUniqueKey(boardG, newKey, sequenceMoveSource(boardG, key, newKey), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2979,6 +3014,9 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 	if found && sharedPort(source) {
 		return nil, OutsideScopeError{}
 	}
+	if found && mappedGridCell(source) {
+		defer rollbackEditOnError(g, boardPath, baseAST, &err)()
+	}
 	if found && isCrossScope {
 		if err := editHostShape(boardG, baseAST, source, nil); err != nil {
 			return nil, err
@@ -3020,11 +3058,8 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		return nil, fmt.Errorf("key referenced by from does not exist")
 	}
 
-	if len(boardPath) > 0 {
-		writeableRefs := GetWriteableRefs(obj, baseAST)
-		if len(writeableRefs) != len(obj.References) {
-			return nil, OutsideScopeError{}
-		}
+	if len(boardPath) > 0 && !canEditReferences(obj, baseAST) {
+		return nil, OutsideScopeError{}
 	}
 
 	toParent := boardG.Root
@@ -3062,6 +3097,19 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 				}
 			}
 		}
+	}
+
+	var replacement d2ast.String
+	if !isCrossScope && len(mk2.Key.Path) > 0 {
+		replacement = mk2.Key.Path[len(mk2.Key.Path)-1].Unbox()
+	}
+	if mappedGridCell(obj) {
+		if err := editGridCell(baseAST, obj, replacement); err != nil {
+			return nil, err
+		}
+	}
+	if err := editCycleCenter(boardG, boardPath, baseAST, obj, replacement); err != nil {
+		return nil, err
 	}
 
 	// Cross-scope move:

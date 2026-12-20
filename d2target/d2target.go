@@ -210,6 +210,9 @@ type Diagram struct {
 	TweenFrameEndsMS []int `json:"tweenFrameEndsMS,omitempty"`
 	// GridMotion keeps a common coordinate system for raster playback as cells reflow.
 	GridMotion bool `json:"gridMotion,omitempty"`
+	// HasCycleLayout includes local rings nested in other layouts. Their
+	// outermost ink can be a custom path, a marker shoulder or a caption.
+	HasCycleLayout bool `json:"hasCycleLayout,omitempty"`
 	// LayoutContinuity means the board shares layout coordinates with its
 	// layout predecessor. Animated scenarios can share coordinates with
 	// the preceding sibling. Independent layers start their own coordinate system.
@@ -569,12 +572,15 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 	x2 := int(math.MinInt32)
 	y2 := int(math.MinInt32)
 
+	var maxBorder float64
 	for i := range diagram.Shapes {
+		maxBorder = max(maxBorder, diagram.Shapes[i].StrokeWidth/2)
 		left, top, right, bottom := diagram.shapeInkBounds(&diagram.Shapes[i])
 		x1, y1 = min(x1, left), min(y1, top)
 		x2, y2 = max(x2, right), max(y2, bottom)
 	}
 
+	var widths map[string]float64
 	for _, connection := range diagram.Connections {
 		stroke := StrokeWidthExtent(connection.StrokeWidth)
 		halfStroke := stroke/2 + stroke%2
@@ -589,8 +595,47 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 			y2 = go2.Max(y2, int(math.Ceil(point.Y))+halfStroke)
 		}
 
+		if len(connection.Route) >= 2 && (connection.SrcArrow != NoArrowhead || connection.DstArrow != NoArrowhead) {
+			for _, dst := range [2]bool{false, true} {
+				r := connection.Route
+				head, id, a, b := connection.SrcArrow, connection.Src, r[1], r[0]
+				if dst {
+					head, id, a, b = connection.DstArrow, connection.Dst, r[len(r)-2], r[len(r)-1]
+				}
+				if head == NoArrowhead || head == "" || connection.CenteredJunction(dst) {
+					continue
+				}
+				w, h := head.InkDimensions(connection.StrokeWidth)
+				// Most markers fit even at the largest border width.
+				// Test a square, then the actual direction. Only build
+				// the width index if a marker can expand the canvas.
+				pad := w + h/2 + maxBorder
+				if b.X-pad >= float64(x1) && b.X+pad <= float64(x2) && b.Y-pad >= float64(y1) && b.Y+pad <= float64(y2) {
+					continue
+				}
+				if widths == nil {
+					lo, hi, ok := projectedBounds(a, b, w+maxBorder, h, 0)
+					if !ok || lo.X >= float64(x1) && hi.X <= float64(x2) && lo.Y >= float64(y1) && hi.Y <= float64(y2) {
+						continue
+					}
+					widths = diagram.shapeStrokeWidths()
+				}
+				if lo, hi, ok := projectedBounds(a, b, w, h, widths[id]/2); ok {
+					x1, y1 = min(x1, int(math.Floor(lo.X))), min(y1, int(math.Floor(lo.Y)))
+					x2, y2 = max(x2, int(math.Ceil(hi.X))), max(y2, int(math.Ceil(hi.Y)))
+				}
+			}
+		}
+
 		if connection.HasLabel() {
 			labelTL := connection.GetLabelTopLeft()
+			// The background of a caption on an outer wire or loop can be
+			// the outermost ink, even when the label itself fits.
+			if connection.Fill != "" && connection.Opacity != 0 {
+				l, t, w, h := connection.LabelFillBounds(math.Round(labelTL.X), math.Round(labelTL.Y))
+				x1, y1 = min(x1, int(l)), min(y1, int(t))
+				x2, y2 = max(x2, int(l+w)), max(y2, int(t+h))
+			}
 			x1 = go2.Min(x1, int(labelTL.X))
 			y1 = go2.Min(y1, int(labelTL.Y))
 			x2 = go2.Max(x2, int(labelTL.X)+connection.LabelWidth)
@@ -640,6 +685,27 @@ func (diagram *Diagram) shapeInkBounds(targetShape *Shape) (x1, y1, x2, y2 int) 
 	halfStroke := stroke/2 + stroke%2
 	x1, y1 = targetShape.Pos.X-halfStroke, targetShape.Pos.Y-halfStroke
 	x2, y2 = targetShape.Pos.X+targetShape.Width+halfStroke, targetShape.Pos.Y+targetShape.Height+halfStroke
+	if diagram.HasCycleLayout {
+		// Custom silhouettes use pixel-snapped relative commands. A
+		// callout tail, diamond corner or wide C4 head can extend past
+		// the nominal box. Cubics stay in their control polygon.
+		include := func(p geo.Point) {
+			h := targetShape.StrokeWidth / 2
+			x1, y1 = min(x1, int(math.Floor(p.X-h))), min(y1, int(math.Floor(p.Y-h)))
+			x2, y2 = max(x2, int(math.Ceil(p.X+h))), max(y2, int(math.Ceil(p.Y+h)))
+		}
+		for _, path := range shape.GetPathCommands(targetShape.Geometry()) {
+			for _, cmd := range path {
+				if cmd.Kind == geo.PathCommandCubic {
+					include(cmd.Control1)
+					include(cmd.Control2)
+				}
+				if cmd.Kind != geo.PathCommandClose {
+					include(cmd.End)
+				}
+			}
+		}
+	}
 	if targetShape.Type == ShapeC4Person {
 		headRadius := int(float64(targetShape.Width) * 0.22)
 		headCenterY := int(float64(targetShape.Height) * 0.18)
@@ -706,7 +772,7 @@ func (diagram *Diagram) shapeInkBounds(targetShape *Shape) (x1, y1, x2, y2 int) 
 		labelTL := targetShape.LabelTopLeft(position, box)
 		left, top := int(labelTL.X), int(labelTL.Y)
 		right, bottom := left+targetShape.LabelWidth, top+targetShape.LabelHeight
-		if position.IsBorder() {
+		if position.IsBorder() || diagram.HasCycleLayout && position.IsOutside() {
 			left, top = int(math.Floor(labelTL.X)), int(math.Floor(labelTL.Y))
 			right = int(math.Ceil(labelTL.X + float64(targetShape.LabelWidth)))
 			bottom = int(math.Ceil(labelTL.Y + float64(targetShape.LabelHeight)))
@@ -1471,12 +1537,14 @@ type Connection struct {
 	SequenceRole         string `json:"sequenceRole,omitempty"`
 	SequenceLost         bool   `json:"sequenceLost,omitempty"`
 	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceReplyInset trims the bare tail of a reply at a shared receipt.
+	SequenceReplyInset float64 `json:"sequenceReplyInset,omitempty"`
 	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
 	SequenceLabelOffsetY float64      `json:"sequenceLabelOffsetY,omitempty"`
 	WrappedLabel         string       `json:"wrappedLabel,omitempty"`
 	MotionClip           *MotionClip  `json:"motionClip,omitempty"`
 	MotionLabel          *MotionLabel `json:"motionLabel,omitempty"`
-	// MotionCorners keeps terminal corners inside short approach segments on a moving wire.
+	// MotionCorners keeps terminal corners inside short approach segments.
 	MotionCorners bool `json:"motionCorners,omitempty"`
 	// MotionTip marks the free end of a partially drawn connection.
 	MotionTip TraceEndpoint `json:"motionTip,omitempty"`
@@ -1496,6 +1564,9 @@ type Connection struct {
 	Dst      string    `json:"dst"`
 	DstArrow Arrowhead `json:"dstArrow"`
 	DstLabel *Text     `json:"dstLabel,omitempty"`
+	// FlipEndpointLabels uses the opposite side of the route when the
+	// ordinary endpoint label lane is occupied.
+	FlipEndpointLabels bool `json:"flipEndpointLabels,omitempty"`
 
 	Opacity      float64 `json:"opacity"`
 	StrokeDash   float64 `json:"strokeDash"`
@@ -1785,10 +1856,32 @@ func ToArrowhead(arrowheadType string, filled *bool) Arrowhead {
 	}
 }
 
+// InkDimensions measures the marker from the edge of the endpoint stroke.
+// The 1.5 stroke marker offset cancels the wire's inset, leaving
+// half the shape stroke. Open diamonds use a 0.6 stroke offset.
+func (head Arrowhead) InkDimensions(stroke float64) (float64, float64) {
+	w, h := head.Dimensions(stroke)
+	if head == DiamondArrowhead {
+		w += .9 * stroke
+	}
+	return w, h
+}
+
+// MarkerBounds projects a painted marker onto the final segment a → b.
+// The border argument is the full stroke width of the endpoint shape.
+func (head Arrowhead) MarkerBounds(a, b *geo.Point, stroke, border float64) (lo, hi geo.Point, ok bool) {
+	w, h := head.InkDimensions(stroke)
+	return projectedBounds(a, b, w, h, border/2)
+}
+
 // ProjectedBounds projects the arrowhead onto both axes using the direction
 // of its final leg. Layout and native link regions use the same tip geometry.
 func (head Arrowhead) ProjectedBounds(a, b *geo.Point, stroke float64) (lo, hi geo.Point, ok bool) {
 	w, h := head.Dimensions(stroke)
+	return projectedBounds(a, b, w, h, 0)
+}
+
+func projectedBounds(a, b *geo.Point, w, h, inset float64) (lo, hi geo.Point, ok bool) {
 	if w == 0 && h == 0 {
 		return lo, hi, false
 	}
@@ -1797,10 +1890,11 @@ func (head Arrowhead) ProjectedBounds(a, b *geo.Point, stroke float64) (lo, hi g
 		return lo, hi, false
 	}
 	dx, dy := (b.X-a.X)/length, (b.Y-a.Y)/length
-	x, y := b.X-dx*w, b.Y-dy*w
+	tx, ty := b.X-dx*inset, b.Y-dy*inset
+	x, y := tx-dx*w, ty-dy*w
 	rx, ry := math.Abs(dy)*h/2, math.Abs(dx)*h/2
-	lo = geo.Point{X: min(b.X, x) - rx, Y: min(b.Y, y) - ry}
-	hi = geo.Point{X: max(b.X, x) + rx, Y: max(b.Y, y) + ry}
+	lo = geo.Point{X: min(tx, x) - rx, Y: min(ty, y) - ry}
+	hi = geo.Point{X: max(tx, x) + rx, Y: max(ty, y) + ry}
 	return lo, hi, true
 }
 
@@ -1859,7 +1953,10 @@ func (arrowhead Arrowhead) Dimensions(strokeWidth float64) (width, height float6
 	}
 
 	clippedStrokeWidth := go2.Max(MIN_ARROWHEAD_STROKE_WIDTH, strokeWidth)
-	return baseWidth + clippedStrokeWidth*widthMultiplier, baseHeight + clippedStrokeWidth*heightMultiplier
+	// Round the products explicitly before adding the base dimensions.
+	// A fused multiply-add can move a fractional lane across a pixel
+	// boundary on native targets but not in WebAssembly.
+	return baseWidth + float64(clippedStrokeWidth*widthMultiplier), baseHeight + float64(clippedStrokeWidth*heightMultiplier)
 }
 
 type Point struct {

@@ -229,3 +229,29 @@ scenarios: {
 		}
 	}
 }
+
+// At 2/3 of this tween two lanes with diamond markers need 119px.
+// Fusing the last multiply and add puts the result one ULP below the
+// boundary on arm64, which drops a pixel from the exported grid.
+func TestTweenStrokeAtPixelBoundary(t *testing.T) {
+	root, err := compileTween(t, `
+vars: {d2-config: {animate-interval: 1s; animate-duration: 50ms}}
+a.style.stroke-width: 1
+steps: {grow: {a.style.stroke-width: 15}}
+`, d2ir.CompileOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames := tweenField(root, "steps", "grow").Map().TweenFrames
+	if len(frames) != 3 {
+		t.Fatalf("got %d frames, want 3", len(frames))
+	}
+	stroke := tweenField(frames[2], "a", "style", "stroke-width").Primary()
+	n, err := strconv.ParseFloat(stroke.Value.ScalarString(), 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := n + stroke.TweenOffset; got != 31.0/3 {
+		t.Fatalf("stroke at 2/3 = %.17g, want %.17g", got, 31.0/3)
+	}
+}

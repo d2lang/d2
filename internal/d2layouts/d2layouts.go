@@ -98,10 +98,27 @@ func SaveOrder(g *d2graph.Graph) (restoreOrder func()) {
 }
 
 func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges) error {
+	return layoutNested(ctx, g, graphInfo, coreLayout, edgeRouter, nil)
+}
+
+type gridChildren struct {
+	shared d2grid.SharedTracks
+	links  d2grid.CrossLinks
+}
+
+// A nested grid's final size is known only when its parent's tracks have
+// been measured. Retain its placement for that parent, local to this layout.
+func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges, parentGrid *gridChildren) error {
 	g.Root.Box = &geo.Box{}
 	// TALA places and compares complete networks, including their real
 	// connection endpoints. Give it the authored graph before projecting
 	// any ports or extracting child scopes.
+	if g.HasCycles() {
+		if graphInfo.LayoutEngine != "" && !strings.EqualFold(graphInfo.LayoutEngine, "tala") {
+			return fmt.Errorf(`layout: cycle requires TALA (use --layout=tala)`)
+		}
+		return coreLayout(ctx, g)
+	}
 	if g.HasEdgeEndpoints() && strings.EqualFold(graphInfo.LayoutEngine, "tala") {
 		return coreLayout(ctx, g)
 	}
@@ -111,8 +128,10 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		})
 	}
 
+	var childGrids gridChildren
 	if graphInfo.DiagramType == GridDiagram {
-		d2grid.ShareTracks(g)
+		childGrids.shared = d2grid.ShareTracks(g)
+		childGrids.links = d2grid.CollectCrossLinks(ctx, g)
 	}
 
 	// Before we can layout these nodes, we need to handle all nested diagrams first.
@@ -125,150 +144,32 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 	restoreOrder := SaveOrder(g)
 	defer restoreOrder()
 
-	// Iterate top-down from Root so all nested diagrams can process their own contents
-	queue := make([]*d2graph.Object, 0, len(g.Root.ChildrenArray))
-	queue = append(queue, g.Root.ChildrenArray...)
-	var batchedExtractions map[*d2graph.Object]*subgraphExtraction
-	var extractionBatch *subgraphExtractionBatch
-	if graphInfo.DiagramType != GridDiagram {
-		specs := collectNestedExtractions(g)
-		if len(specs) > 1 {
-			extractionBatch = extractSubgraphs(g, specs)
-			batchedExtractions = extractionBatch.extractions
-			queue = queue[:0]
-			for _, spec := range specs {
-				queue = append(queue, spec.container)
-			}
+	// Lay out ordinary grid cells with their outer box first. The grid can then
+	// partition their contents along with the other nested diagrams in one pass.
+	var specs []subgraphExtractionSpec
+	if graphInfo.DiagramType == GridDiagram {
+		var err error
+		specs, err = prepareGridCells(ctx, g, coreLayout, edgeRouter, restoreOrder)
+		if err != nil {
+			return err
 		}
+	} else {
+		specs = collectNestedExtractions(g)
 	}
 
-	for len(queue) > 0 {
-		curr := queue[0]
-		queue = queue[1:]
+	batch := planExtractions(g, specs)
+	for i, spec := range specs {
+		curr, gi := spec.container, spec.graphInfo
+		nestedGraph, externalEdges, externalEdgeIDs := batch.extract(spec)
+		extractedEdges = append(extractedEdges, externalEdges...)
+		extractedEdgeIDs = append(extractedEdgeIDs, externalEdgeIDs...)
 
-		isGridCellContainer := graphInfo.DiagramType == GridDiagram &&
-			curr.IsContainer() && curr.Parent == g.Root
-		gi := NestedGraphInfo(curr)
-		if extraction, ok := batchedExtractions[curr]; ok {
-			gi = extraction.graphInfo
-		}
-
-		if isGridCellContainer && gi.isDefault() {
-			// if we are in a grid diagram, and our children have descendants
-			// we need to run layout on them first, even if they are not special diagram types
-
-			// First we extract the grid cell container as a nested graph with includeSelf=true
-			// resulting in externalEdges=[A, C] and nestedGraph.Edges=[B]
-			// ┌grid(g.Root)───────────────────┐    ┌grid(g.Root)───────────────────┐
-			// │ ┌────┐      ┌curr───────────┐ │    │ ┌────┐                        │
-			// │ │    │      │  ┌──┐    ┌──┐ │ │    │ │    │                        │
-			// │ │    ├──A──►│  │  ├─B─►│  │ │ │ => │ │    │                        │
-			// │ │    ├──────┼C─┼──┼───►│  │ │ │    │ │    │                        │
-			// │ │    │      │  └──┘    └──┘ │ │    │ │    │                        │
-			// │ └────┘      └───────────────┘ │    │ └────┘                        │
-			// └───────────────────────────────┘    └───────────────────────────────┘
-			nestedGraph, externalEdges, externalEdgeIDs := extractSubgraph(curr, true)
-
-			// Then we layout curr as a nested graph and re-inject it
-			id := curr.AbsID()
-			err := LayoutNested(ctx, nestedGraph, GraphInfo{}, coreLayout, edgeRouter)
-			if err != nil {
-				return err
-			}
-			InjectNested(g.Root, nestedGraph, false)
-			g.Edges = append(g.Edges, externalEdges...)
-			restoreOrder()
-
-			// layout can replace Objects so we need to update the references we are holding onto (curr + externalEdges)
-			idToObj := make(map[string]*d2graph.Object)
-			for _, o := range g.Objects {
-				idToObj[o.AbsID()] = o
-			}
-			lookup := func(idStr string) (*d2graph.Object, error) {
-				o, exists := idToObj[idStr]
-				if !exists {
-					return nil, fmt.Errorf("could not find object %#v after layout", idStr)
-				}
-				return o, nil
-			}
-			curr, err = lookup(id)
-			if err != nil {
-				return err
-			}
-			for i, e := range externalEdges {
-				src, err := lookup(externalEdgeIDs[i].srcID)
-				if err != nil {
-					return err
-				}
-				e.Src = src
-				dst, err := lookup(externalEdgeIDs[i].dstID)
-				if err != nil {
-					return err
-				}
-				e.Dst = dst
-			}
-
-			// position nested graph (excluding curr) relative to curr
-			dx := 0 - curr.TopLeft.X
-			dy := 0 - curr.TopLeft.Y
-			for _, o := range nestedGraph.Objects {
-				if o == curr {
-					continue
-				}
-				o.TopLeft.X += dx
-				o.TopLeft.Y += dy
-			}
-			for _, e := range nestedGraph.Edges {
-				e.Move(dx, dy)
-			}
-
-			// Then after re-injecting everything, we extract curr with includeSelf=false,
-			// and externalEdges=[C], nestedGraph.Edges=[B], and graph.Edges=[A].
-			// This will leave A in the graph to be routed by grid layout, and C will have cross-graph edge routing
-			// Note: currently grid layout's cell-cell edge routing, and cross-graph edge routing behave the same,
-			// but these are simple placeholder routings and they may be different in the future
-			// ┌grid(g.Root)───────────────────┐    ┌grid(g.Root)───────────────────┐
-			// │ ┌────┐      ┌curr───────────┐ │    │ ┌────┐      ┌curr───────────┐ │
-			// │ │    │      │  ┌──┐    ┌──┐ │ │    │ │    │      │               │ │
-			// │ │    ├──A──►│  │  ├─B─►│  │ │ │ => │ │    ├──A──►│               │ │
-			// │ │    ├──────┼C─┼──┼───►│  │ │ │    │ │    │      │               │ │
-			// │ │    │      │  └──┘    └──┘ │ │    │ │    │      │               │ │
-			// │ └────┘      └───────────────┘ │    │ └────┘      └───────────────┘ │
-			// └───────────────────────────────┘    └───────────────────────────────┘
-			nestedGraph, externalEdges, externalEdgeIDs = extractSubgraph(curr, false)
-			// Preserve the cell's pre-grid bounds. PositionNested uses its original
+		if gi.isDefault() {
+			// Preserve the pre-grid bounds so PositionNested can use the original
 			// inner box if the parent's tracks stretch a shaped container.
 			nestedGraph.Root.Box = geo.NewBox(geo.NewPoint(0, 0), curr.Width, curr.Height)
 			nestedGraph.Root.ContentAspectRatio = curr.ContentAspectRatio
-			extractedEdges = append(extractedEdges, externalEdges...)
-			extractedEdgeIDs = append(extractedEdgeIDs, externalEdgeIDs...)
-
-			extracted[id] = nestedGraph
-			extractedOrder = append(extractedOrder, id)
-			continue
-		}
-
-		if !gi.isDefault() {
-			// empty grid or sequence can have 0 objects..
-			_, wasBatched := batchedExtractions[curr]
-			if !wasBatched && !gi.IsConstantNear && len(curr.Children) == 0 {
-				continue
-			}
-
-			// There is a nested diagram here, so extract its contents and process in the same way
-			var nestedGraph *d2graph.Graph
-			var externalEdges []*d2graph.Edge
-			var externalEdgeIDs []edgeIDs
-			if extraction, ok := batchedExtractions[curr]; ok {
-				nestedGraph = extraction.nestedGraph
-				externalEdges = extraction.externalEdges
-				externalEdgeIDs = extraction.externalEdgeIDs
-			} else {
-				nestedGraph, externalEdges, externalEdgeIDs = extractSubgraph(curr, gi.IsConstantNear)
-			}
-			extractedEdges = append(extractedEdges, externalEdges...)
-			extractedEdgeIDs = append(extractedEdgeIDs, externalEdgeIDs...)
-
+		} else {
 			log.Debug(ctx, "layout nested", slog.Any("level", curr.Level()), slog.Any("child", curr.AbsID()), slog.Any("gi", gi))
 			nestedInfo := gi
 			nearKey := curr.NearKey
@@ -278,50 +179,43 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 				curr.NearKey = nil
 			}
 
-			err := LayoutNested(ctx, nestedGraph, nestedInfo, coreLayout, edgeRouter)
+			var parent *gridChildren
+			if graphInfo.DiagramType == GridDiagram && nestedInfo.DiagramType == GridDiagram {
+				parent = &childGrids
+			}
+			err := layoutNested(ctx, nestedGraph, nestedInfo, coreLayout, edgeRouter, parent)
 			if err != nil {
-				if extraction, ok := batchedExtractions[curr]; ok {
-					extractionBatch.rollbackAfter(extraction.index)
-				}
+				batch.rollbackAfter(i)
 				return err
 			}
-			// coreLayout can overwrite graph contents with newly created *Object pointers
-			// so we need to update `curr` with nestedGraph's value
 			if gi.IsConstantNear {
-				curr = nestedGraph.Root.ChildrenArray[0]
-			}
-
-			if gi.IsConstantNear {
-				curr.NearKey = nearKey
-			} else {
-				FitToGraph(curr, nestedGraph, geo.Spacing{})
-				curr.TopLeft = geo.NewPoint(0, 0)
-			}
-
-			if gi.IsConstantNear {
-				// near layout will inject these nestedGraphs
+				// A layout engine can replace the original object.
+				nestedGraph.Root.ChildrenArray[0].NearKey = nearKey
 				constantNears = append(constantNears, nestedGraph)
-			} else {
-				// We will restore the contents after running layout with child as the placeholder
-				// We need to reference using ID because there may be a new object to use after coreLayout
-				id := curr.AbsID()
-				extracted[id] = nestedGraph
-				extractedOrder = append(extractedOrder, id)
+				continue
 			}
-		} else if len(curr.ChildrenArray) > 0 {
-			queue = append(queue, curr.ChildrenArray...)
+			FitToGraph(curr, nestedGraph, geo.Spacing{})
+			curr.TopLeft = geo.NewPoint(0, 0)
 		}
+		// Core layout can replace objects, so reconnect the contents by ID.
+		id := curr.AbsID()
+		extracted[id] = nestedGraph
+		extractedOrder = append(extractedOrder, id)
 	}
 
 	// We can now run layout with accurate sizes of nested layout containers
 	// Layout according to the type of diagram
 	var err error
-	var fitGrid func([]*d2graph.Edge)
+	var grid *d2grid.Placement
 	if len(g.Objects) > 0 {
 		switch graphInfo.DiagramType {
 		case GridDiagram:
 			log.Debug(ctx, "layout grid", slog.Any("rootlevel", g.RootLevel), slog.Any("shapes", graphShapes{g}))
-			if fitGrid, err = d2grid.PlaceCells(ctx, g, edgeRouter); err != nil {
+			var shared d2grid.SharedTracks
+			if parentGrid != nil {
+				shared = parentGrid.shared
+			}
+			if grid, err = d2grid.PlaceCells(ctx, g, shared, childGrids.links, edgeRouter); err != nil {
 				return err
 			}
 
@@ -367,7 +261,7 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		}
 	}
 
-	idToObj := make(map[string]*d2graph.Object)
+	idToObj := make(map[string]*d2graph.Object, len(g.Objects))
 	for _, o := range g.Objects {
 		idToObj[o.AbsID()] = o
 	}
@@ -379,6 +273,13 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		obj, exists := idToObj[id]
 		if !exists {
 			return fmt.Errorf("could not find object %#v after layout", id)
+		}
+		if grid.CanFill() {
+			grid.Attach(obj, childGrids.links.Children[nestedGraph], nestedGraph.Edges)
+		} else if child := childGrids.links.Children[nestedGraph]; child != nil {
+			if err := child.Fill(ctx, nestedGraph, obj); err != nil {
+				return err
+			}
 		}
 		InjectNested(obj, nestedGraph, true)
 		PositionNested(obj, nestedGraph)
@@ -392,43 +293,37 @@ func LayoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 
 		// Restore cross-graph edges and route them
 		g.Edges = append(g.Edges, extractedEdges...)
-		for i, e := range extractedEdges {
-			ids := extractedEdgeIDs[i]
-			// update object references
-			src, exists := idToObj[ids.srcID]
-			if !exists {
-				return fmt.Errorf("could not find object %#v after layout", ids.srcID)
-			}
-			e.Src = src
-			dst, exists := idToObj[ids.dstID]
-			if !exists {
-				return fmt.Errorf("could not find object %#v after layout", ids.dstID)
-			}
-			e.Dst = dst
+		if err := reconnectEdges(extractedEdges, extractedEdgeIDs, idToObj, "layout"); err != nil {
+			return err
 		}
 
 		err = edgeRouter(ctx, g, extractedEdges)
 		if err != nil {
 			return err
 		}
-		// need to update pointers if layout engine performs edge routing
-		for i, e := range extractedEdges {
-			ids := extractedEdgeIDs[i]
-			src, exists := idToObj[ids.srcID]
-			if !exists {
-				return fmt.Errorf("could not find object %#v after routing", ids.srcID)
-			}
-			e.Src = src
-			dst, exists := idToObj[ids.dstID]
-			if !exists {
-				return fmt.Errorf("could not find object %#v after routing", ids.dstID)
-			}
-			e.Dst = dst
+		// The router can also replace endpoints.
+		if err := reconnectEdges(extractedEdges, extractedEdgeIDs, idToObj, "routing"); err != nil {
+			return err
 		}
 	}
 
-	if fitGrid != nil {
-		fitGrid(extractedEdges)
+	if grid != nil {
+		if parentGrid != nil {
+			grid.ReserveTitleGap(parentGrid.links)
+		}
+		if err := grid.Fit(g, extractedEdges); err != nil {
+			return err
+		}
+		if grid.CanFill() {
+			if parentGrid != nil {
+				if parentGrid.links.Children == nil {
+					parentGrid.links.Children = make(map[*d2graph.Graph]*d2grid.Placement)
+				}
+				parentGrid.links.Children[g] = grid
+			} else if err := grid.Fill(ctx, g, g.Root); err != nil {
+				return err
+			}
+		}
 	}
 	if err := validateObjectPositions(g.Objects); err != nil {
 		return err
@@ -454,6 +349,96 @@ func NestedGraphInfo(obj *d2graph.Object) (gi GraphInfo) {
 	return gi
 }
 
+// prepareGridCells measures ordinary containers as complete diagrams. Keep the
+// outer box in each diagram for this pass so the engine can size it. Rejoin
+// the cells once, in source order, before separating shell-to-shell connections
+// (routed by the grid) from connections to descendants (routed after placement).
+func prepareGridCells(ctx context.Context, g *d2graph.Graph, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges, restoreOrder func()) ([]subgraphExtractionSpec, error) {
+	var cells, measure []subgraphExtractionSpec
+	for _, child := range g.Root.ChildrenArray {
+		gi := NestedGraphInfo(child)
+		if !gi.IsConstantNear && len(child.Children) == 0 {
+			continue
+		}
+		spec := subgraphExtractionSpec{container: child, includeSelf: gi.IsConstantNear, graphInfo: gi}
+		if gi.isDefault() {
+			if !child.IsContainer() {
+				continue
+			}
+			measure = append(measure, subgraphExtractionSpec{container: child, includeSelf: true})
+		}
+		cells = append(cells, spec)
+	}
+	if len(measure) == 0 {
+		return cells, nil
+	}
+
+	batch := planExtractions(g, measure)
+	var edges []*d2graph.Edge
+	var ids []edgeIDs
+	index := 0
+	for i, cell := range cells {
+		if !cell.graphInfo.isDefault() {
+			continue
+		}
+		curr := cell.container
+		id := curr.AbsID()
+		part, external, endpoints := batch.extract(measure[index])
+		if err := LayoutNested(ctx, part, GraphInfo{}, coreLayout, edgeRouter); err != nil {
+			batch.rollbackAfter(index)
+			return nil, err
+		}
+		// An external engine may return a fresh set of objects.
+		curr = part.Root.Children[strings.ToLower(curr.ID)]
+		if curr == nil || curr.AbsID() != id {
+			batch.rollbackAfter(index)
+			return nil, fmt.Errorf("could not find object %#v after layout", id)
+		}
+		index++
+		cells[i].container = curr
+
+		dx, dy := -curr.TopLeft.X, -curr.TopLeft.Y
+		for _, o := range part.Objects {
+			if o != curr {
+				o.TopLeft.X += dx
+				o.TopLeft.Y += dy
+			}
+		}
+		for _, e := range part.Edges {
+			e.Move(dx, dy)
+		}
+		InjectNested(g.Root, part, false)
+		g.Edges = append(g.Edges, external...)
+		edges = append(edges, external...)
+		ids = append(ids, endpoints...)
+	}
+	if len(edges) > 0 {
+		objects := make(map[string]*d2graph.Object, len(g.Objects))
+		for _, o := range g.Objects {
+			objects[o.AbsID()] = o
+		}
+		if err := reconnectEdges(edges, ids, objects, "layout"); err != nil {
+			return nil, err
+		}
+	}
+	restoreOrder()
+	return cells, nil
+}
+
+func reconnectEdges(edges []*d2graph.Edge, ids []edgeIDs, objects map[string]*d2graph.Object, phase string) error {
+	for i, e := range edges {
+		src, dst := objects[ids[i].srcID], objects[ids[i].dstID]
+		if src == nil {
+			return fmt.Errorf("could not find object %#v after %s", ids[i].srcID, phase)
+		}
+		if dst == nil {
+			return fmt.Errorf("could not find object %#v after %s", ids[i].dstID, phase)
+		}
+		e.Src, e.Dst = src, dst
+	}
+	return nil
+}
+
 type edgeIDs struct {
 	srcID, dstID string
 }
@@ -468,8 +453,6 @@ type subgraphExtraction struct {
 	nestedGraph     *d2graph.Graph
 	externalEdges   []*d2graph.Edge
 	externalEdgeIDs []edgeIDs
-	graphInfo       GraphInfo
-	index           int
 	restoreInto     *d2graph.Object
 }
 
@@ -478,6 +461,22 @@ type subgraphExtractionBatch struct {
 	specs              []subgraphExtractionSpec
 	extractions        map[*d2graph.Object]*subgraphExtraction
 	restoreParentOrder []func()
+}
+
+// A single nested diagram doesn't need a membership index.
+func planExtractions(g *d2graph.Graph, specs []subgraphExtractionSpec) *subgraphExtractionBatch {
+	if len(specs) < 2 {
+		return nil
+	}
+	return extractSubgraphs(g, specs)
+}
+
+func (b *subgraphExtractionBatch) extract(spec subgraphExtractionSpec) (*d2graph.Graph, []*d2graph.Edge, []edgeIDs) {
+	if b == nil {
+		return extractSubgraph(spec.container, spec.includeSelf)
+	}
+	e := b.extractions[spec.container]
+	return e.nestedGraph, e.externalEdges, e.externalEdgeIDs
 }
 
 // collectNestedExtractions returns the topmost nested diagrams in the same
@@ -547,8 +546,6 @@ func extractSubgraphs(g *d2graph.Graph, specs []subgraphExtractionSpec) *subgrap
 		nestedGraph.Root.IconPosition = spec.container.IconPosition
 		extractions[spec.container] = &subgraphExtraction{
 			nestedGraph: nestedGraph,
-			graphInfo:   spec.graphInfo,
-			index:       i,
 			restoreInto: restoreInto,
 		}
 	}
@@ -621,6 +618,20 @@ func extractSubgraphs(g *d2graph.Graph, specs []subgraphExtractionSpec) *subgrap
 	}
 	g.Edges = remainingEdges
 
+	// Remove all whole containers from a parent in one pass. Repeated
+	// RemoveChild calls would scan or shift the remaining cells every time.
+	for parent := range parentOrderSaved {
+		kept := parent.ChildrenArray[:0]
+		for _, child := range parent.ChildrenArray {
+			if i, ok := ownerIndex[child]; ok && specs[i].includeSelf {
+				delete(parent.Children, strings.ToLower(child.ID))
+			} else {
+				kept = append(kept, child)
+			}
+		}
+		clear(parent.ChildrenArray[len(kept):])
+		parent.ChildrenArray = kept
+	}
 	// Mutate parent/root references only after all memberships have been
 	// classified; doing so earlier would change ancestry for later diagrams.
 	for _, spec := range specs {
@@ -629,9 +640,6 @@ func extractSubgraphs(g *d2graph.Graph, specs []subgraphExtractionSpec) *subgrap
 			obj.Graph = extraction.nestedGraph
 		}
 		if spec.includeSelf {
-			if spec.container.Parent != nil {
-				spec.container.Parent.RemoveChild(spec.container)
-			}
 			extraction.nestedGraph.Root.ChildrenArray = []*d2graph.Object{spec.container}
 			spec.container.Parent = extraction.nestedGraph.Root
 			extraction.nestedGraph.Root.Children[strings.ToLower(spec.container.ID)] = spec.container
@@ -656,6 +664,9 @@ func extractSubgraphs(g *d2graph.Graph, specs []subgraphExtractionSpec) *subgrap
 // all earlier diagrams remain extracted, matching sequential extractSubgraph
 // side effects at the same error point.
 func (b *subgraphExtractionBatch) rollbackAfter(index int) {
+	if b == nil {
+		return
+	}
 	for i := index + 1; i < len(b.specs); i++ {
 		spec := b.specs[i]
 		extraction := b.extractions[spec.container]

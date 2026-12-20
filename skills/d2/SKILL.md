@@ -58,21 +58,21 @@ Inspect the rendered PNG or storyboard for:
 
 ## 3. D2 syntax and limits
 
-Check the version used to render the diagram (`d2 --version` for the CLI). Named ports, connections to connections and `--sequence-width` require D2 v0.12+. When targeting v0.11 or earlier, use ordinary shapes for junctions and check the result with that version.
+Check the version used to render the diagram (`d2 --version` for the CLI). The `layout` keyword, named ports, connections to connections and `--sequence-width` require D2 v0.12+. For v0.11, use `shape: sequence-diagram`, `shape: hierarchy` and `grid-columns` or `grid-rows`. Use ordinary shapes for junctions and validate with the target version.
 
 1. Use plain identifiers (`a-z`, `0-9`, `_`, `-`) for keys and quoted strings for visible labels: `api: "API gateway"`.
 2. Quote any key or label containing punctuation (`.`, `:`, `{`, `#`, `<`, `;`). Dots nest containers (`main.go` creates `main { go }`; write `"main.go"`).
 3. Declare containers before connecting into them, and reference nested shapes by full path from root (`core.orders`). Inside a container, `_` refers to its parent.
-4. Use current v0.10+ spellings: `layout: sequence` (not deprecated `sequence_diagram`), `shape: edge-group` for sequence message groups, `shape: sql-table`, and `vars.d2-config.theme` / `dark-theme` (not `theme-id`).
+4. Use `layout: sequence` in v0.12+, `shape: edge-group` for sequence message groups, `shape: sql-table` for tables and `vars.d2-config.theme` / `dark-theme` for themes. Quote object IDs named `"layout"` or `"grid-map"` everywhere they appear.
 5. Restyle an existing edge by index (`(a -> b)[0].style.stroke: "#bf4520"`, or `(core.gateway -> core.orders)[0].style.stroke: ...` for nested edges) instead of repeating `a -> b`, which creates a second edge.
-6. For a named point on a rectangle, square, diamond or hierarchy, declare `api.http.shape: port` and connect `client -> api.http`. Set `shape: port {side: left; marker: tab}` for a caption on the left border. Use column names directly for SQL tables.
+6. For a named point on a rectangle, square, diamond or hierarchy, declare `api.http.shape: port` and connect `client -> api.http`. Set `shape: port {side: left; icon: tab}` for a caption on the left border. Use column names directly for SQL tables.
 7. To branch off a connection, write `a -> b` and then `(a -> b)[0] -> log`. Either end can reference a connection between shapes or ports on the same board. Use a numeric index. Branches, sequence messages and legend entries cannot serve as attachment points.
 8. Use globs for defaults, classes for reusable styles and direct properties for exceptions. In D2 v0.12, a direct value overrides a class and a class overrides a glob, even if the glob appears last.
 9. In `layout: sequence`, D2 v0.12 numbers arrows in send order by default (`paired`). Use `--` for an unnumbered wait, `style.stroke-dash: 3` on an arrow for a reply and `layout.numbered: false` to hide numbers. For a narrow column, try `d2 --sequence-width 640 diagram.d2 diagram.svg` on a standalone sequence.
+10. For grid spans, repeat a name in `layout.map` to fill a rectangle. Use `_` for an empty cell. For column proportions, try `layout: grid {widths: fit 2 1}`.
 
 **What D2 does not support (do not waste retries working around these):**
 - One shape cannot belong to two overlapping containers simultaneously (no Venn overlap — use an external shared node or `class` + `annotation.shape: lasso`).
-- For grid spans, repeat an ID in `layout.map` to fill a rectangle. Use `_` for an empty cell.
 
 ```d2
 vars: {

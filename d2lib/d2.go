@@ -309,12 +309,22 @@ func standaloneSequence(g *d2graph.Graph, path []string) *d2graph.Graph {
 }
 
 func forcedTALAMode(g *d2graph.Graph) string {
-	if l := g.Root.Layout; l != nil && (l.Value == d2target.LayoutHierarchical || l.Value == d2target.LayoutOrthogonal) {
-		return l.Value
+	requiresTALA := func(l *d2graph.Scalar) bool {
+		if l == nil {
+			return false
+		}
+		switch l.Value {
+		case d2target.LayoutHierarchical, d2target.LayoutOrthogonal, d2target.LayoutCycle:
+			return true
+		}
+		return false
+	}
+	if requiresTALA(g.Root.Layout) {
+		return g.Root.Layout.Value
 	}
 	for _, obj := range g.Objects {
-		if l := obj.Layout; l != nil && (l.Value == d2target.LayoutHierarchical || l.Value == d2target.LayoutOrthogonal) {
-			return l.Value
+		if requiresTALA(obj.Layout) {
+			return obj.Layout.Value
 		}
 	}
 	for _, boards := range [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps, g.TweenFrames} {

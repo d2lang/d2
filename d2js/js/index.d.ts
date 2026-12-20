@@ -119,7 +119,7 @@ export interface CompileOptions extends RenderOptions {
   sequenceWidth?: number;
   /** Transition duration in milliseconds (0–600000, default 0). Animates transitions into and out of linked layers during playback or direct navigation, and changes to numeric properties, solid colors, compatible gradients, variables, and grid layouts across steps and adjacent scenarios. Underlines, Markdown strikethroughs, and sketch fill shading can also animate between boards. Overrides vars.d2-config.animate-duration at compile time. */
   animateDuration?: number;
-  /** Layout engine to use [default: 'dagre'] */
+  /** Engine for the whole document. Set placement such as `layout: cycle` in the source. */
   layout?: "dagre" | "elk" | "tala";
   /** Reuse up to four recent TALA layouts for single-board edits in this instance. Disabled by default. */
   layoutCache?: boolean;
@@ -241,6 +241,8 @@ export interface Diagram {
   /** Exclusive millisecond end offsets for nonuniform samples. Omitted for uniform timing. */
   tweenFrameEndsMS?: number[];
   gridMotion?: boolean;
+  /** The board contains at least one scope placed on a circle. */
+  hasCycleLayout?: boolean;
   layoutContinuity?: boolean;
   tweenDurationMS?: number;
   /** A box the board's bounds always include. Shared by the boards of an annotated animation. */
@@ -450,6 +452,8 @@ export interface Connection extends Text {
   sequenceNumberWidth?: number;
   /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
   sequenceEndpointSide?: "top" | "bottom" | "split";
+  /** Distance in pixels from the shared receipt to the start of the painted reply. */
+  sequenceReplyInset?: number;
   sequenceLabelOffsetY?: number;
   sequenceRole?: "message" | "lifeline" | "divider";
   /** The message ends in transit. The intended recipient is still addressable. */
@@ -471,6 +475,8 @@ export interface Connection extends Text {
   dst: string;
   dstArrow: Arrowhead;
   dstLabel?: Text;
+  /** Place arrowhead labels on the opposite side of the route to avoid a collision. */
+  flipEndpointLabels?: boolean;
   opacity: number /* float64 */;
   strokeDash: number /* float64 */;
   strokeWidth: number /* float64 */;
@@ -612,6 +618,12 @@ export interface GraphObject {
   sequenceBoundary?: boolean;
   /** Dock the activation's tooltip and link icons to the left. */
   sequenceAppendixLeft?: boolean;
+  /** Display-only wrapping for a sequence note. */
+  wrappedLabel?: string;
+  /** This page extends a shared note started on the previous actor. */
+  sequenceNoteContinuation?: boolean;
+  /** Original path of an imported sequence item before its actor was hoisted. */
+  sequencePath?: string[];
   references?: ObjectReference[];
   box?: {
     TopLeft?: { x: number; y: number } | null;
@@ -631,6 +643,13 @@ export interface GraphObject {
 }
 
 export interface Edge {
+  /** Fraction along the connection at the source or destination of a branch. */
+  srcEdgePosition?: number;
+  dstEdgePosition?: number;
+  /** Member suffixes and source index for a table or class connection used by a branch. */
+  memberAddress?: { Src: string; Dst: string; Index: number };
+  /** Display-only wrapping for a sequence message. */
+  wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
   sequenceNumber?: number;
   /** Display ordinal in or after a numbered branch, such as "2b". Defaults to sequenceNumber. */
@@ -640,6 +659,8 @@ export interface Edge {
   sequenceNumberWidth?: number;
   /** Visual side of endpoint captions. A split turn docks each end away from its adjacent wire. */
   sequenceEndpointSide?: "top" | "bottom" | "split";
+  /** Distance in pixels from the shared receipt to the start of the painted reply. */
+  sequenceReplyInset?: number;
   sequenceLabelOffsetY?: number;
   iconShape?: Scalar;
   index: number /* int */;
@@ -656,12 +677,16 @@ export interface Edge {
    */
   dst_arrow: boolean;
   dstArrowhead?: Attributes;
+  /** Place arrowhead labels on the opposite side of the route to avoid a collision. */
+  flipEndpointLabels?: boolean;
   references?: EdgeReference[];
   attributes?: Attributes;
   zIndex: number /* int */;
 }
 
 export interface Attributes {
+  /** Ordered circular placement in TALA. Center names one direct child by ID. */
+  cycle?: { center?: string; start?: "auto" | "top" | "right" | "bottom" | "left" };
   /** Declared port options including defaults. An automatically placed port retains "auto". */
   port?: { side: PortSide; marker: PortMarker };
   sequence?: {
@@ -718,6 +743,16 @@ export interface Attributes {
     string,
     { row: number; column: number; rows: number; columns: number }
   >;
+  /** A nested grid can specify both track sizing and how it fits its parent cell. */
+  gridSizing?: {
+    /** Normalized column weights. Zero means fit. A single value applies to all columns. */
+    widths?: number[];
+    /** Same convention as widths, applied to rows. */
+    heights?: number[];
+    padding?: number;
+    fitWidth?: boolean;
+    fitHeight?: boolean;
+  };
   gridRows?: Scalar;
   gridColumns?: Scalar;
   gridRowsFirst?: boolean;

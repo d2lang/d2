@@ -81,7 +81,8 @@ type compiler struct {
 	parsedImports   map[string]*d2ast.Map
 	importTemplates map[string]*importTemplate
 	// A single glob may supply the same grid map to many containers.
-	gridMaps map[*d2ast.BlockString]*gridmap.Map
+	gridMaps  map[*d2ast.BlockString]*gridmap.Map
+	gridMapID uint32
 	// Composite maps may be revisited through valid variable aliases. Report a
 	// rejected cycle once at its source substitution rather than once per alias.
 	reportedCompositeCycles map[*d2ast.Substitution]struct{}
@@ -1042,8 +1043,8 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 				c.compileLink(f, ref.Context())
 			}
 		default:
-			if block, ok := f.primary.Value.(*d2ast.BlockString); ok {
-				c.resolveGridAreas(f, gridAreaScope(f), block, false)
+			if _, ok := f.primary.Value.(*d2ast.BlockString); ok {
+				c.resolveGridAreas(f, gridAreaScope(f), f.primary, false)
 			}
 		}
 	}
@@ -2304,7 +2305,7 @@ func (c *compiler) compileField(dst *Map, kp *d2ast.KeyPath, refctx *RefContext)
 						// Resolve interpolations on a private copy of the layout.
 						f.primary.Value = cloneASTScalar(block)
 					} else {
-						c.declareGridAreas(scope, block, refctx, nil, false)
+						c.declareGridAreas(scope, f.primary, refctx, nil, false)
 					}
 				}
 			}
@@ -2500,7 +2501,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 			if name == d2target.ShapeSequenceDiagramV2 {
 				match = matchesNumberingFilterValue
 			}
-		case "side", "marker":
+		case "side", "icon":
 			match = matchesFoldedFilterValue
 		}
 	}
@@ -2625,7 +2626,7 @@ func (evaluation *globFilter) matchDefaultOption(owner Node, attribute *Field, k
 		return matchesNumberingFilterValue(d2ast.FlatUnquotedString(def), filter)
 	}
 	// An explicitly empty label makes the default port an invisible anchor.
-	if option.Name == "marker" && name == d2target.ShapePort {
+	if option.Name == "icon" && name == d2target.ShapePort {
 		label := owner.Primary()
 		kp := d2ast.MakeKeyPath([]string{"label"})
 		var fields []*Field
@@ -2817,9 +2818,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 	if (len(refctx.Key.Edges) == 0 || refctx.Key.EdgeKey != nil) && (refctx.Key.Primary.Null != nil || refctx.Key.Value.Null != nil) {
 		// For vars, if we delete the field, it may just resolve to an outer scope var of the same name
 		// Instead we keep it around, so that resolveSubstitutions can find it
-		// A caption fill can be inherited from a class after IR resolution.
-		// Keep an explicit null to clear that inherited color.
-		if !IsVar(ParentMap(f)) && !isCaptionFill(f) {
+		if !IsVar(ParentMap(f)) && !retainsAttributeNull(f) {
 			// A shape-option null is a retained override (it may clear a class
 			// option). Other nulls are structural deletions, including selectors
 			// that deliberately remove existing objects, edges, and properties.
@@ -3110,7 +3109,8 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 		if f.Name == nil {
 			continue
 		}
-		if d2ast.Keyword(f.Name) == "link" {
+		keyword := d2ast.Keyword(f.Name)
+		if keyword == "link" {
 			if nodeBoardKind != "" {
 				c.errorf(f.LastRef().AST(), "a board itself cannot be linked; only objects within a board can be linked")
 				continue
@@ -3144,7 +3144,7 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 			s := formatBoardPath(extendedIDA)
 			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(s)).ScalarBox().Unbox()
 		}
-		if (d2ast.Keyword(f.Name) == "icon" || isImageShapeSource(f)) && f.Primary() != nil {
+		if f.Primary() != nil && isImagePath(m, f, keyword) {
 			val := f.Primary().Value.ScalarString()
 			// It's likely a substitution
 			if val == "" {
@@ -3169,12 +3169,21 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 	}
 }
 
-func isImageShapeSource(f *Field) bool {
-	if !f.Name.IsUnquoted() || !strings.EqualFold(f.Name.ScalarString(), "src") {
-		return false
+func isImagePath(m *Map, f *Field, keyword string) bool {
+	if keyword == "icon" {
+		// A port's shape.icon selects a symbol, not a relative image.
+		if isTypedOptionMap(m) {
+			return false
+		}
+		// An imported variable can be spread into a port's option map
+		// later. Preserve built-in names while still resolving ./tab, etc.
+		if m.inVariableData() {
+			icons := d2target.FindShapeOption(d2target.ShapePort, "icon").Values.Allowed
+			return !slices.Contains(icons, strings.ToLower(f.Primary().Value.ScalarString()))
+		}
+		return true
 	}
-	m, ok := f.Parent().(*Map)
-	if !ok {
+	if !f.Name.IsUnquoted() || !strings.EqualFold(f.Name.ScalarString(), "src") {
 		return false
 	}
 	shape, ok := m.Parent().(*Field)
@@ -3564,23 +3573,33 @@ func (c *compiler) compileArray(dst *Array, a *d2ast.Array, scopeAST *d2ast.Map)
 	}
 }
 
-func (c *compiler) removeSuspendedFields(m *Map) {
+func (c *compiler) removeSuspendedFields(m *Map) (prunedGrid bool) {
 	if m == nil {
-		return
+		return false
 	}
 
 	for _, f := range m.Fields {
-		if f.Map() != nil {
-			c.removeSuspendedFields(f.Map())
+		if f.Map() != nil && c.removeSuspendedFields(f.Map()) {
+			prunedGrid = true
 		}
 	}
 
+	// An invalid default can have no cells, and a cleared map can have
+	// only cell references. Check both during the existing field walk.
+	grid := false
 	for i := len(m.Fields) - 1; i >= 0; i-- {
-		if m.Fields[i].Name == nil {
+		f := m.Fields[i]
+		if f.Name == nil {
 			continue
 		}
-		if d2ast.Keyword(m.Fields[i].Name) != "" {
+		if key := d2ast.Keyword(f.Name); key != "" {
+			if key == "grid-map" || key == "layout" && f.Map().lookupField(d2ast.FlatUnquotedString("map")) != nil {
+				grid = true
+			}
 			continue
+		}
+		if !grid && c.gridMapID != 0 {
+			grid = slices.ContainsFunc(f.References, func(r *FieldReference) bool { return r.context.gridMapID != 0 })
 		}
 		if m.Fields[i].suspended {
 			// Message frames have local copies of shared participants until
@@ -3602,6 +3621,13 @@ func (c *compiler) removeSuspendedFields(m *Map) {
 		}
 	}
 
+	if grid && m.removeOverriddenGridAreas() {
+		prunedGrid = true
+	}
+	if prunedGrid {
+		m.removeDiscardedGridEdges()
+	}
+
 	for _, e := range m.Edges {
 		if e.Map() != nil {
 			c.removeSuspendedFields(e.Map())
@@ -3612,4 +3638,5 @@ func (c *compiler) removeSuspendedFields(m *Map) {
 			m.DeleteEdge(m.Edges[i].ID)
 		}
 	}
+	return prunedGrid
 }

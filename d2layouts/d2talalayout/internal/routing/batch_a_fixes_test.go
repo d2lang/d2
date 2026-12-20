@@ -95,11 +95,10 @@ func TestOVGEdgeRouterRouteLineFallbackAvoidsNilOVGNodeAndSeesRoutedEdges(t *tes
 		t.Fatal(err)
 	}
 	router := &ovgEdgeRouter{
-		ovg:         ovg,
-		graph:       g,
-		routes:      []*Route{r1},
-		routedEdges: []*layoutgraph.Edge{e1},
-		work:        guard,
+		ovg:    ovg,
+		graph:  g,
+		routes: []*Route{r1},
+		work:   guard,
 	}
 
 	nodes, _, blind, err := router.routeLine(t.Context(), e2)
@@ -121,5 +120,46 @@ func TestOVGEdgeRouterRouteLineFallbackAvoidsNilOVGNodeAndSeesRoutedEdges(t *tes
 	// edge e2 must choose a distinct port rather than stacking on X=50.
 	if nodes[1].X == 50 && nodes[2].X == 50 {
 		t.Fatalf("routeLine ignored router.routes and stacked duplicate edge e2 onto occupied center port X=50")
+	}
+}
+
+func TestOVGStraightLinesReuseEarlierRoutes(t *testing.T) {
+	a, b := layoutgraph.NewNode(1, 100, 60), layoutgraph.NewNode(2, 100, 60)
+	route := func(x float64) *Route {
+		return &Route{
+			GEdge: layoutgraph.NewEdge(a, b),
+			OVGNodes: []*OVGNode{
+				NewOVGNode(geo.NewPoint(50, 30)),
+				NewOVGNode(geo.NewPoint(x, 60)),
+				NewOVGNode(geo.NewPoint(x, 160)),
+				NewOVGNode(geo.NewPoint(50, 190)),
+			},
+		}
+	}
+	var flavor RouteGenerationFlavor
+	work, err := newRouteSearchWorkGuard(t.Context(), flavor, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := &ovgEdgeRouter{routes: []*Route{route(50)}, work: work}
+	first, err := router.materializedRoutedEdges()
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first search got %d routes, %v", len(first), err)
+	}
+	router.routes = append(router.routes, route(20))
+	next, err := router.materializedRoutedEdges()
+	if err != nil || len(next) != 2 {
+		t.Fatalf("second search got %d routes, %v", len(next), err)
+	}
+	if next[0] != first[0] {
+		t.Error("rebuilt an earlier route for the next straight line")
+	}
+	for i, x := range []float64{50, 20} {
+		if p := next[i].Points; len(p) != 2 || p[0].X != x || p[1].X != x {
+			t.Errorf("route %d missed port at %g", i, x)
+		}
+		if len(router.routes[i].GEdge.Points) != 0 {
+			t.Errorf("route %d written to the graph before selecting a winner", i)
+		}
 	}
 }

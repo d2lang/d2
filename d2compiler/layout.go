@@ -33,7 +33,7 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		}
 		value := strings.ToLower(f.Primary().Value.ScalarString())
 		if !slices.Contains(d2target.Layouts, value) {
-			c.errorf(f.Primary().Value, `unknown layout %q (expected auto, hierarchical, orthogonal, grid or sequence). Quote "layout" to use it as an object name`, value)
+			c.errorf(f.Primary().Value, `unknown layout %q (expected auto, hierarchical, orthogonal, grid, cycle or sequence). Quote "layout" to use it as an object name`, value)
 			return nil
 		}
 		if mode != "" && mode != value {
@@ -51,7 +51,7 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		implicit = entry.fromClass || f.PrimaryImplicit()
 	}
 	if mode == "" {
-		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal, grid or sequence)")
+		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal, grid, cycle or sequence)")
 		return nil
 	}
 	if obj.OuterSequenceDiagram() != nil || cannotHaveChildren(obj) ||
@@ -81,7 +81,8 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 		return
 	}
 
-	var cellMap, flow *d2ir.Field
+	var cellMap, flow, widths, heights, padding *d2ir.Field
+	var flowSource gridPriority
 	for _, entry := range entries {
 		m := entry.field.Map()
 		if m == nil {
@@ -103,14 +104,34 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				obj.Sequence.Mirrored = false
 			}
 		}
-		if m.HasClearedField("flow") {
-			flow = nil
+		if mode == d2target.LayoutCycle {
+			if m.HasClearedField("center") {
+				obj.Cycle.Center = ""
+			}
+			if m.HasClearedField("start") {
+				obj.Cycle.Start = ""
+			}
+		}
+		if mode == d2target.LayoutGrid {
+			if m.HasClearedField("flow") {
+				flow = nil
+			}
+			if m.HasClearedField("widths") {
+				widths = nil
+			}
+			if m.HasClearedField("heights") {
+				heights = nil
+			}
+			if m.HasClearedField("padding") {
+				padding = nil
+			}
 		}
 		for _, option := range d2target.LayoutOptions(mode) {
 			if obj.GridMap != nil && (option.Name == "rows" || option.Name == "columns") {
 				continue
 			}
-			if dst := gridSetting(&obj.Attributes, option.Name); dst != nil && m.HasClearedField(option.Name) {
+			if dst := gridSetting(&obj.Attributes, option.Name); dst != nil && *dst != nil && m.HasClearedField(option.Name) &&
+				gridSource(entry.fromClass, m.ClearedFieldFromGlob(option.Name)) <= c.gridDefaults[*dst] {
 				*dst = nil
 			}
 		}
@@ -121,7 +142,9 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 			name := f.Name.ScalarString()
 			spec := d2target.FindLayoutOption(mode, name)
 			if spec == nil {
-				if f.Implicit() && (d2target.FindLayoutOption(d2target.LayoutGrid, name) != nil || d2target.FindLayoutOption(d2target.LayoutHierarchical, name) != nil || d2target.FindLayoutOption(d2target.LayoutSequence, name) != nil) {
+				if f.Implicit() && slices.ContainsFunc(d2target.Layouts, func(other string) bool {
+					return d2target.FindLayoutOption(other, name) != nil
+				}) {
 					continue
 				}
 				c.errorf(f.LastRef().AST(), "unknown %s layout option %q", mode, name)
@@ -132,7 +155,19 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				continue
 			}
 			if obj.GridMap != nil && (spec.Name == "rows" || spec.Name == "columns") {
+				if gridSource(entry.fromClass, f.Primary().FromGlob()) > c.gridDefaults[obj.GridRows] {
+					continue
+				}
 				c.errorf(fieldErrorNode(f), mixedGridPlacement)
+				continue
+			}
+			if spec.Name == "center" {
+				if f.Primary() == nil || f.Composite != nil || f.Primary().Value.ScalarString() == "" {
+					c.errorf(fieldErrorNode(f), "cycle layout.center must name a direct child")
+				} else {
+					// Child IDs retain their spelling, including quoted dots.
+					obj.Cycle.Center = f.Primary().Value.ScalarString()
+				}
 				continue
 			}
 			if f.Primary() == nil || f.Composite != nil {
@@ -145,16 +180,25 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 				continue
 			}
 			switch spec.Name {
+			case "start":
+				obj.Cycle.Start = value
 			case "numbered":
 				setSequenceNumbering(obj, value)
 			case "mirrored":
 				obj.Sequence.Mirrored = value == "true"
 			case "flow":
 				flow = f
+				flowSource = gridSource(entry.fromClass, f.Primary().FromGlob())
+			case "widths":
+				widths = f
+			case "heights":
+				heights = f
+			case "padding":
+				padding = f
 			case "orthogonal":
 				obj.Hierarchy = &d2graph.HierarchyOptions{Orthogonal: value == "true"}
 			default:
-				c.compileGridAttribute(&obj.Attributes, f, spec.Name)
+				c.compileGridAttribute(&obj.Attributes, f, spec.Name, entry.fromClass)
 			}
 		}
 	}
@@ -162,17 +206,21 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 		return
 	}
 	if cellMap != nil {
-		if obj.GridMap != nil || obj.GridRows != nil || obj.GridColumns != nil {
+		if obj.GridMap != nil || c.mapConflictsWithCounts(obj, cellMap) {
 			c.errorf(fieldErrorNode(cellMap), "layout.map cannot be combined with rows, columns or grid-map")
 			return
 		}
 		c.compileGridMap(obj, cellMap)
+	}
+	if obj.GridMap != nil && flow != nil && flowSource > c.gridDefaults[obj.GridRows] {
+		flow = nil
 	}
 	if obj.GridMap != nil && flow != nil {
 		c.errorf(fieldErrorNode(flow), "layout.flow cannot be combined with a grid map. The map determines placement.")
 		return
 	}
 	obj.GridRowsFirst = go2.Pointer(flow == nil || strings.EqualFold(flow.Primary().Value.ScalarString(), "row"))
+	c.compileGridSizing(obj, widths, heights, padding)
 }
 
 func gridSetting(attrs *d2graph.Attributes, name string) **d2graph.Scalar {
@@ -191,8 +239,33 @@ func gridSetting(attrs *d2graph.Attributes, name string) **d2graph.Scalar {
 	return nil
 }
 
-// Legacy flat grid fields and layout options share validation and storage.
-func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field, name string) {
+// Flat keys and layout options are compiled in separate passes. Preserve
+// D2's normal precedence across spellings, e.g. grid-columns vs layout.columns.
+// The zero value lets us track only defaults, never ordinary explicit keys.
+type gridPriority uint8
+
+const (
+	gridExplicit gridPriority = iota
+	gridClass
+	gridGlob
+)
+
+func gridSource(fromClass, fromGlob bool) gridPriority {
+	if fromClass {
+		return gridClass
+	}
+	if fromGlob {
+		return gridGlob
+	}
+	return gridExplicit
+}
+
+func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field, name string, fromClass bool) {
+	dst := gridSetting(attrs, name)
+	priority := gridSource(fromClass, f.Primary().FromGlob())
+	if *dst != nil && priority > c.gridDefaults[*dst] {
+		return
+	}
 	scalar := f.Primary().Value
 	value := scalar.ScalarString()
 	v, err := strconv.Atoi(value)
@@ -200,7 +273,6 @@ func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field
 		c.errorf(scalar, "non-integer %s %#v: %s", name, value, err)
 		return
 	}
-	dst := gridSetting(attrs, name)
 	switch dst {
 	case &attrs.GridRows, &attrs.GridColumns:
 		if v <= 0 {
@@ -220,5 +292,11 @@ func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field
 			return
 		}
 	}
-	*dst = &d2graph.Scalar{Value: value, MapKey: f.LastPrimaryKey()}
+	*dst = &d2graph.Scalar{Value: value, MapKey: f.PrimarySourceKey()}
+	if priority != gridExplicit {
+		if c.gridDefaults == nil {
+			c.gridDefaults = make(map[*d2graph.Scalar]gridPriority)
+		}
+		c.gridDefaults[*dst] = priority
+	}
 }

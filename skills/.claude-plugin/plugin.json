@@ -1,7 +1,7 @@
 {
   "name": "d2",
   "displayName": "D2",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Write, check, render, and animate D2 diagrams with the official D2 skill and the D2 MCP server.",
   "author": {
     "name": "D2",
@@ -17,7 +17,7 @@
   "mcpServers": {
     "d2": {
       "command": "uvx",
-      "args": ["d2lang==0.11.0", "mcp"]
+      "args": ["d2lang==0.12.0", "mcp"]
     }
   }
 }
