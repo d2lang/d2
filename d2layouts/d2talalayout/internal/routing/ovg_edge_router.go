@@ -47,6 +47,7 @@ edge is already in some route or if it intersects with other routes.
 type ovgEdgeRouter struct {
 	// A worker routes one edge at a time. Reuse the maps across slingshots,
 	// clearing both before testing the next edge against the updated routes.
+	flight           slingshotScratch
 	segmentSharing   map[directedOVGSegment]bool
 	segmentCrossings map[directedOVGSegment]int
 

@@ -33,7 +33,8 @@ func TestOVGEdgeSetIndexedCrossings(t *testing.T) {
 		}
 		query := NewOVGEdge(NewOVGNode(geo.NewPoint(x, y)), NewOVGNode(other))
 		want := false
-		for edge := range set.edges {
+		for segment := range set.edges {
+			edge := segment.edge()
 			if query.sharePoints(edge) {
 				continue
 			}

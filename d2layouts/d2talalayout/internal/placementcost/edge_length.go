@@ -86,7 +86,6 @@ type edgeScratch struct {
 // for obstacles that cannot move during the sweep.
 type sweepObstacle struct {
 	node                         *layoutgraph.Node
-	x, y, right, bottom          float64
 	bLeft, bTop, bRight, bBottom float64
 	finite                       bool
 	moving                       bool
@@ -125,18 +124,19 @@ func (s *edgeScratch) sweepObstacles(edge, edges int, nodeReplacement, adjacentN
 		return entry.obstacles
 	}
 	obstacles := entry.obstacles[:0]
+	// A pair of distinct roots cannot be ancestors of one another.
+	// Most obstacles in a flat diagram are roots, as are both endpoints.
+	rootEndpoints := nodeReplacement.AncestryParent() == nil && adjacentNodeReplacement.AncestryParent() == nil
 	for _, obstructions := range s.obstructionSets {
 		for _, obstruction := range obstructions {
 			if obstruction == nil {
 				continue
 			}
-			if nodeReplacement.IsDescendantOf(obstruction) || adjacentNodeReplacement.IsDescendantOf(obstruction) {
+			if obstruction.Graph != nodeReplacement.Graph || obstruction == nodeReplacement || obstruction == adjacentNodeReplacement {
 				continue
 			}
-			if obstruction.Graph != nodeReplacement.Graph {
-				continue
-			}
-			if obstruction == nodeReplacement || obstruction == adjacentNodeReplacement {
+			root := obstruction.AncestryParent() == nil
+			if !rootEndpoints && (nodeReplacement.IsDescendantOf(obstruction) || adjacentNodeReplacement.IsDescendantOf(obstruction)) {
 				continue
 			}
 			if obstruction.IsClusterVessel() {
@@ -144,10 +144,10 @@ func (s *edgeScratch) sweepObstacles(edge, edges int, nodeReplacement, adjacentN
 					continue
 				}
 			}
-			if obstruction.IsDescendantOf(nodeReplacement) || obstruction.IsDescendantOf(adjacentNodeReplacement) {
+			if !root && (obstruction.IsDescendantOf(nodeReplacement) || obstruction.IsDescendantOf(adjacentNodeReplacement)) {
 				continue
 			}
-			moving := obstruction.IsDescendantOf(s.sweepMover)
+			moving := obstruction == s.sweepMover || s.sweepMover == nil || !root && obstruction.IsDescendantOf(s.sweepMover)
 			if !moving && obstruction.TopLeft == nil {
 				continue
 			}
@@ -163,7 +163,6 @@ func (s *edgeScratch) sweepObstacles(edge, edges int, nodeReplacement, adjacentN
 				if bTop > bBottom {
 					bTop, bBottom = bBottom, bTop
 				}
-				obstacle.x, obstacle.y, obstacle.right, obstacle.bottom = x, y, right, bottom
 				obstacle.bLeft, obstacle.bTop, obstacle.bRight, obstacle.bBottom = bLeft, bTop, bRight, bBottom
 				obstacle.finite = (x-x)+(y-y)+(right-right)+(bottom-bottom) == 0
 			}
@@ -920,10 +919,8 @@ func evaluateNodeEdgeLength(p *scoringPoll, node *layoutgraph.Node, options Edge
 						}
 					} else {
 						if boundsUsable && obstacle.finite &&
-							((obstacle.x < boundsLeft && obstacle.right < boundsLeft) ||
-								(obstacle.x > boundsRight && obstacle.right > boundsRight) ||
-								(obstacle.y < boundsTop && obstacle.bottom < boundsTop) ||
-								(obstacle.y > boundsBottom && obstacle.bottom > boundsBottom)) {
+							(obstacle.bRight < boundsLeft || obstacle.bLeft > boundsRight ||
+								obstacle.bBottom < boundsTop || obstacle.bTop > boundsBottom) {
 							continue
 						}
 						bLeft, bTop, bRight, bBottom = obstacle.bLeft, obstacle.bTop, obstacle.bRight, obstacle.bBottom

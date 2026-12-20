@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -284,5 +285,53 @@ func TestSlingshotRecognizesOccupiedCenterPort(t *testing.T) {
 	router.addRouteAtPoint(*center.Point, &Route{})
 	if got := router.slingshotNonCenterPortPenalty(off, a, edge); got != 0 {
 		t.Fatalf("center %v is occupied, but port %v still pays %g", center.Point, off.Point, got)
+	}
+}
+
+func TestSlingshotReusesScratchWithoutChangingReturnedPaths(t *testing.T) {
+	t.Parallel()
+	g := layoutgraph.NewGraph()
+	add := func(id layoutgraph.EntityID, x, y, w, h float64) *layoutgraph.Node {
+		n := layoutgraph.NewNode(id, w, h)
+		n.TopLeft = geo.NewPoint(x, y)
+		g.AddNode(n)
+		return n
+	}
+	a := add(1, 0, 0, 160, 60)
+	b := add(2, 220, 140, 160, 60)
+	c := add(3, 480, 360, 160, 60)
+	// Block both one-bend routes from a to b. Leave b to c clear.
+	add(4, 240, 0, 40, 60)
+	add(5, 0, 140, 60, 60)
+	edges := []*layoutgraph.Edge{g.Connect(a, b), g.Connect(b, c)}
+	ctx := withTestLogger(t.Context(), t)
+	ovg, err := buildOVGFromGraph(ctx, g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := newOVGEdgeRouter(ctx, Default, ovg, g, nil, g.Edges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer router.releaseSearchScratch()
+	var saved, original [2][]*OVGNode
+	var costs [2]float64
+	for i := range 6 {
+		idx := i % 2
+		path, cost, err := router.slingshot(ctx, edges[idx])
+		if err != nil || len(path) < 3 || math.IsInf(cost, 1) {
+			t.Fatalf("trial %d: %d points, cost %g, err %v", i, len(path), cost, err)
+		}
+		if i < 2 {
+			saved[idx], original[idx], costs[idx] = path, slices.Clone(path), cost
+		}
+		if !slices.Equal(path, original[idx]) || cost != costs[idx] {
+			t.Fatalf("route %d changed after reuse", idx)
+		}
+		for j := range saved {
+			if !slices.Equal(saved[j], original[j]) {
+				t.Fatalf("trial %d overwrote returned path %d", i, j)
+			}
+		}
 	}
 }

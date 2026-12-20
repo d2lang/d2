@@ -11,6 +11,10 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+func (set *ovgEdgeSet) add(edge *OVGEdge) {
+	_ = set.addGuarded(edge, nil)
+}
+
 func (set *ovgEdgeSet) intersectsWith(edge *OVGEdge) bool {
 	intersects, _ := set.intersectsWithChecked(edge, nil)
 	return intersects
@@ -28,7 +32,7 @@ func TestOvgEdgeSetAdd(t *testing.T) {
 	set.add(vertical)
 	assert.Equal(t, 1, len(set.verticalEdges))
 	assert.Equal(t, 0, len(set.horizontalEdges))
-	if set.verticalEdges[5][0] != *vertical {
+	if set.verticalEdges[5][0].edge() != *vertical {
 		t.Fatal("Expected vertical edge to exist in edge set")
 	}
 
@@ -36,7 +40,7 @@ func TestOvgEdgeSetAdd(t *testing.T) {
 	set.add(horizontal)
 	assert.Equal(t, 1, len(set.horizontalEdges))
 	assert.Equal(t, 1, len(set.verticalEdges))
-	if set.horizontalEdges[5][0] != *horizontal {
+	if set.horizontalEdges[5][0].edge() != *horizontal {
 		t.Fatal("Expected horizontal edge to exist in edge set")
 	}
 
@@ -163,5 +167,32 @@ func TestSortedOverlaps(t *testing.T) {
 				t.Fatalf("truncated budget: got %v after %d units", err, guard.used)
 			}
 		}
+	}
+}
+
+func TestOVGEdgeSetKeepsDirectedSegmentsAndBudget(t *testing.T) {
+	a, b := NewOVGNode(geo.NewPoint(2, 3)), NewOVGNode(geo.NewPoint(2, 8))
+	set := newOvgEdgeSet()
+	// The first segment costs a lookup, a new axis and a line entry.
+	// Duplicating it costs only the lookup. Reversal needs another entry.
+	guard, err := newRouteSearchWorkGuard(t.Context(), Default, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edge := range []*OVGEdge{NewOVGEdge(a, b), NewOVGEdge(a, b)} {
+		if err := set.addGuarded(edge, guard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if guard.used != 4 || len(set.edges) != 1 {
+		t.Fatalf("duplicate: %d units for %d segments", guard.used, len(set.edges))
+	}
+	if err := set.addGuarded(NewOVGEdge(b, a), guard); !errors.Is(err, errRouteSearchWorkLimit) || len(set.edges) != 1 || len(set.verticalEdges[2]) != 1 {
+		t.Fatalf("insufficient budget: %v, %d segments", err, len(set.edges))
+	}
+	set.add(NewOVGEdge(b, a))
+	want := []OVGEdge{*NewOVGEdge(b, a), *NewOVGEdge(a, b)}
+	if got := set.overlappingEdges(NewOVGEdge(a, b)); !slices.Equal(got, want) {
+		t.Fatalf("reversed overlap: got %v, want %v", got, want)
 	}
 }

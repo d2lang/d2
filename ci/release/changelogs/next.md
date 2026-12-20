@@ -6,6 +6,8 @@
 
 - **Hollow arrowheads.** `circle`, `diamond`, `box`, unfilled `triangle`, `cf-one` and `cf-many` arrowheads are now see-through instead of painted with the diagram background, so they no longer leave a patch on a filled container or shape. [#635](https://github.com/d2lang/d2/issues/635)
 
+- TALA uses less memory to route dense diagrams and spends less time checking where shapes fit. [#3309](https://github.com/d2lang/d2/issues/3309)
+
 #### Bugfixes ⛑️
 
 - Imports: `near` keys of a shape imported into another shape (`a: @b`, `a: {...@b}`) now keep pointing at the right shape. Fixes [#1744](https://github.com/d2lang/d2/issues/1744).

@@ -2,6 +2,7 @@ package placementcost
 
 import (
 	"context"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -546,5 +547,32 @@ func TestSourceArrowDistanceMatchesEquivalentTargetArrow(t *testing.T) {
 	}
 	if sourceOnly != equivalentTarget {
 		t.Fatalf("semantic-equivalent source and target arrows cost %g and %g", sourceOnly, equivalentTarget)
+	}
+}
+
+func TestMirroredAxesMatchReference(t *testing.T) {
+	t.Parallel()
+	g := layoutgraph.NewGraph()
+	g.CellSize = 1
+	a, b := layoutgraph.NewNode(1, 4, 4), layoutgraph.NewNode(2, 4, 4)
+	g.AddNode(a)
+	g.AddNode(b)
+	// Exercise both orders, matching centers, touching boxes, tolerance
+	// boundaries, and unordered positions handled by the reference score.
+	coords := []float64{-9, -8, -7, -3, -2, -1, 0, 4, 5, 6, math.NaN(), math.Inf(1)}
+	for _, x := range coords {
+		for _, y := range coords {
+			a.TopLeft = geo.NewPoint(x, y)
+			for _, u := range coords {
+				for _, v := range coords {
+					b.TopLeft = geo.NewPoint(u, v)
+					wantX := refIsMirrored(a, b, true, 0)
+					wantY := !wantX && refIsMirrored(a, b, false, 0)
+					if gotX, gotY := mirroredAxes(a, b, 0, 0); gotX != wantX || gotY != wantY {
+						t.Fatalf("(%g,%g) vs (%g,%g): got (%t,%t), want (%t,%t)", x, y, u, v, gotX, gotY, wantX, wantY)
+					}
+				}
+			}
+		}
 	}
 }
