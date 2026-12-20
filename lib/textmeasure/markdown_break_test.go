@@ -92,3 +92,26 @@ func TestHardBreakSoftLinesRendersQuoteAndReferenceLink(t *testing.T) {
 		}
 	})
 }
+
+func TestHardBreakWidth(t *testing.T) {
+	t.Parallel()
+	ruler, err := NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := func(markdown string) *MarkdownLayout {
+		t.Helper()
+		l, err := LayoutMarkdownCallout(markdown, ruler, nil, nil, 16)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	for _, line := range []string{"bar", "a much longer line", "second<br/>third"} {
+		got := layout(HardBreakSoftLines("foo\n" + line))
+		want := layout("foo<br/>" + line)
+		if got.Width != want.Width || got.Height != want.Height {
+			t.Errorf("line %q measured %dx%d, want %dx%d for the same text with <br/>", line, got.Width, got.Height, want.Width, want.Height)
+		}
+	}
+}

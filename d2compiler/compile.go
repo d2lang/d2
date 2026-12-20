@@ -290,6 +290,7 @@ func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map, base *d2graph.Gr
 		return g
 	}
 	c.compileSequenceDiagrams(g, base)
+	c.compileTooltipBreaks(g)
 	// Width on a cross depends on whether its endpoint is a lifetime event.
 	if c.authored != nil {
 		for _, edge := range g.Edges {
@@ -410,6 +411,7 @@ func (c *compiler) compileLegend(g *d2graph.Graph, m *d2ir.Map) {
 
 	before := c.errorCount
 	c.compileMap(legendGraph.Root, legendField.Map())
+	c.compileTooltipBreaks(legendGraph)
 	if c.stopped() {
 		return
 	}
@@ -631,6 +633,7 @@ type compiler struct {
 	replacements        map[d2ast.Range]d2ast.Range // the later assignment for an overwritten-style warning
 	validBoardLinks     map[*d2ast.Key]bool
 	boardLinkSources    map[*d2graph.Scalar]string
+	tooltipBreaks       map[*d2graph.Scalar]bool
 	activeClassMaps     map[*d2ir.Map]struct{}
 	classMapsByRoot     map[*d2ir.Map]map[string]*d2ir.Map
 	boardRoot           *d2ir.Map
@@ -1238,6 +1241,23 @@ func (c *compiler) hasExplicitLabel(attrs *d2graph.Attributes) bool {
 	return ok
 }
 
+// Only positioned tooltips render Markdown. Wait until classes and shared
+// sequence notes have supplied both the text and its final position. Hover
+// tooltips need the original plain text, including for their aria-label.
+func (c *compiler) compileTooltipBreaks(g *d2graph.Graph) {
+	if len(c.tooltipBreaks) == 0 {
+		return
+	}
+	for _, obj := range g.Objects {
+		if c.stopped() {
+			return
+		}
+		if obj.TooltipPosition != nil && c.tooltipBreaks[obj.Tooltip] {
+			obj.Tooltip.Value = textmeasure.HardBreakSoftLines(obj.Tooltip.Value)
+		}
+	}
+}
+
 func (c *compiler) compilePosition(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object) {
 	if c.stopped() {
 		return
@@ -1497,6 +1517,12 @@ func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj
 		attrs.Tooltip = &d2graph.Scalar{}
 		attrs.Tooltip.Value = scalar.ScalarString()
 		attrs.Tooltip.MapKey = f.PrimarySourceKey()
+		if _, block := scalar.(*d2ast.BlockString); !block && strings.ContainsAny(attrs.Tooltip.Value, "\r\n") {
+			if c.tooltipBreaks == nil {
+				c.tooltipBreaks = make(map[*d2graph.Scalar]bool)
+			}
+			c.tooltipBreaks[attrs.Tooltip] = true
+		}
 
 		rendered, err := textmeasure.RenderMarkdown(scalar.ScalarString())
 		if err != nil {

@@ -856,14 +856,14 @@ func calculateTooltipBounds(targetShape Shape, diagramFontFamily, diagramMonoFon
 			}
 		}
 
-		width, height, err := textmeasure.MeasureMarkdown(targetShape.Tooltip, ruler, fontFamily, monoFontFamily, d2fonts.FONT_SIZE_M)
+		layout, err := textmeasure.LayoutMarkdownCallout(targetShape.Tooltip, ruler, fontFamily, monoFontFamily, d2fonts.FONT_SIZE_M)
 		if err != nil {
 			textLength := len(targetShape.Tooltip)
 			tooltipWidth = go2.Min(textLength*8+20, 200)
 			tooltipHeight = 30
 		} else {
-			tooltipWidth = width + 20
-			tooltipHeight = height + 20
+			tooltipWidth = layout.Width + 20
+			tooltipHeight = layout.Height + 20
 		}
 	}
 

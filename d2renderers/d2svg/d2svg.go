@@ -2699,7 +2699,7 @@ func renderPositionedTooltip(targetShape *d2target.Shape, tooltipPosition string
 		return "", nil
 	}
 
-	layout, err := markdown.layout(targetShape.Tooltip, targetShape.FontFamily, d2fonts.FONT_SIZE_M, nil)
+	layout, err := markdown.layoutCallout(targetShape.Tooltip, targetShape.FontFamily, d2fonts.FONT_SIZE_M)
 	if err != nil {
 		return "", err
 	}

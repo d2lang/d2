@@ -212,6 +212,19 @@ scenarios: {direct: {a: suspend; b.n.`+field+`: https://different.org}}`), nil)
 	}
 }
 
+func TestSequenceSharedNoteTooltipBreaks(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `shape: sequence-diagram
+a; b
+a.n: Deadline {shape: page; tooltip: "foo\nbar"}
+b.n: {shape: page}
+scenarios: {direct: {a: suspend; b.n.tooltip.near: top-left}}`)
+	require.Equal(t, "foo\nbar", sequenceObject(t, g, "a.n").Tooltip.Value)
+	note := sequenceObject(t, g.Scenarios[0], "b.n")
+	require.Equal(t, "top-left", note.TooltipPosition.Value)
+	require.Equal(t, "foo  \nbar", note.Tooltip.Value)
+}
+
 func TestSequenceSharedNoteBoardLink(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `shape: sequence-diagram

@@ -207,6 +207,17 @@ func markdownBody(mdText string) (*html.Node, error) {
 // LayoutMarkdown parses Markdown once, measures it with D2's existing box
 // model, and paints that same box model into native SVG primitives.
 func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int) (*MarkdownLayout, error) {
+	return layoutMarkdown(mdText, ruler, fontFamily, monoFontFamily, fontSize, false)
+}
+
+// LayoutMarkdownCallout measures annotations and positioned tooltips. A
+// Markdown hard break and an inline <br/> start the same line at the margin.
+// Ordinary labels keep their historical dimensions for graph placement.
+func LayoutMarkdownCallout(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int) (*MarkdownLayout, error) {
+	return layoutMarkdown(mdText, ruler, fontFamily, monoFontFamily, fontSize, true)
+}
+
+func layoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, callout bool) (*MarkdownLayout, error) {
 	body, err := markdownBody(mdText)
 	if err != nil {
 		return nil, err
@@ -218,6 +229,15 @@ func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	// the normalized text to identify spaces that cross inline boundaries
 	// and apply it for native painting after measurement.
 	normalized := normalizedMarkdownText(body)
+	if callout {
+		// A hard break emits <br/> followed by a newline. The newline is
+		// never painted, so don't include it as a space in the next line.
+		for n := range normalized {
+			if prev := n.PrevSibling; prev != nil && prev.Type == html.ElementNode && prev.Data == "br" {
+				n.Data = strings.TrimLeft(n.Data, " \t\n\r\f")
+			}
+		}
+	}
 
 	originalLineHeight := ruler.LineHeightFactor
 	originalBoundsWithDot := ruler.boundsWithDot

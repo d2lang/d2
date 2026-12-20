@@ -93,7 +93,7 @@ func drawAnnotations(writer *objectWriter, diagram *d2target.Diagram, inkTL, ink
 }
 
 func drawAnnotationText(writer *objectWriter, markdown *markdownRenderer, text, fontFamily string, fontSize int, box *geo.Box, paint string, opacity float64) error {
-	layout, err := markdown.layout(text, fontFamily, fontSize, nil)
+	layout, err := markdown.layoutCallout(text, fontFamily, fontSize)
 	if err != nil {
 		return err
 	}
