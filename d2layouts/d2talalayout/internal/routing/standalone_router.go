@@ -108,8 +108,33 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 			return err
 		}
 		g.ComputeCellSize()
+		if ok, err := tryAdjacentGridRoutes(g, edges, guard); err != nil {
+			return err
+		} else if ok {
+			return finishStandaloneRoutes(ctx, g, edges, nil, guard)
+		}
+		if ok, err := tryGridPanelRoutes(g, edges, guard); err != nil {
+			return err
+		} else if ok {
+			if err := labeling.PlaceNewEdges(ctx, g, edges); err != nil {
+				return err
+			}
+			return guard.finish()
+		}
 
-		if _, err := routeAdditionalEdgesWithLimits(ctx, g, edges, ovgLimits); err != nil {
+		// A placed grid reserves its own title band. Give the search
+		// a chance to go around the title before trying a side entry.
+		titledGrid := func(n *layoutgraph.Node) bool {
+			return n != nil && n.GridFrame && hasPlacedContainerInsideTitle(n)
+		}
+		for _, e := range edges {
+			if e.From.Container != e.To.Container && (titledGrid(e.From.Container) || titledGrid(e.To.Container)) {
+				ctx = WithAvoidNodeLabels(ctx)
+				break
+			}
+		}
+		ovg, err := routeAdditionalEdgesWithLimits(ctx, g, edges, ovgLimits)
+		if err != nil {
 			return err
 		}
 		if err := guard.step(); err != nil {
@@ -151,6 +176,7 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		if err != nil {
 			return err
 		}
+		var approachLabels *routeLabelBoxes
 		for _, edge := range edges {
 			if edge.IsLoop() || edge.HasTableColumn() {
 				if err := guard.step(); err != nil {
@@ -166,6 +192,26 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 			prevTitleHits, err := pointsContainerTitleHitCount(prevPoints, edge, containerTitles, guard)
 			if err != nil {
 				return err
+			}
+			fallback := ovg.gridFallback[edge]
+			if prevTitleHits > 0 && len(prevPoints) == 2 && (titledGrid(edge.From.Container) || titledGrid(edge.To.Container)) {
+				if approachLabels == nil {
+					approachLabels, err = newRouteLabelBoxes(g.Nodes, unselectedEdges, nil, guard)
+					if err != nil {
+						return err
+					}
+				}
+				if err := tryTitleApproach(g, edge, approachLabels, guard); err != nil {
+					return err
+				}
+				if len(edge.Points) != len(prevPoints) && (fallback == nil ||
+					len(edge.Points) == 3 && gridEndsFit(edge, edge.Points)) {
+					continue
+				}
+			}
+			if fallback != nil {
+				edge.Points = fallback
+				continue
 			}
 			prevHits := prevEdgeLabelHits + prevTitleHits
 			changed, err := tryStraightEdgeFallbackGuarded(g, edge, guard)
@@ -215,22 +261,32 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		if err := balanceRegularEdgesGuarded(g, lockedEdges, regularEdges, balanceObstacles, guard); err != nil {
 			return err
 		}
-		for _, edge := range edges {
-			if err := traceToShapeBorderGuarded(edge, guard); err != nil {
-				return err
-			}
-		}
-		if err := reorderDuplicatesInEdgesGuarded(edges, guard); err != nil {
+		if err := applyGridShortcuts(g, regularEdges, ovg.gridShortcuts, guard); err != nil {
 			return err
 		}
-		if err := guard.step(); err != nil {
+		if err := separateGridLinks(g, edges, unselectedEdges, existingLabelBoxes.edgeLabelBoxes(), guard); err != nil {
 			return err
 		}
-		if err := labeling.PlaceNewEdges(ctx, g, edges); err != nil {
-			return err
-		}
-		return guard.finish()
+		return finishStandaloneRoutes(ctx, g, edges, ovg, guard)
 	})
+}
+
+func finishStandaloneRoutes(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgraph.Edge, ovg *OVG, guard *routeWorkGuard) error {
+	for _, edge := range edges {
+		if err := traceToShapeBorderGuarded(edge, guard); err != nil {
+			return err
+		}
+	}
+	if err := reorderDuplicatesInEdgesGuarded(edges, guard); err != nil {
+		return err
+	}
+	if err := guard.step(); err != nil {
+		return err
+	}
+	if err := labeling.PlaceNewEdgesWithDetour(ctx, g, edges, gridCaptionRoute(g, ovg, guard)); err != nil {
+		return err
+	}
+	return guard.finish()
 }
 
 type containerTitleBox struct {

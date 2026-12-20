@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/geo"
@@ -122,12 +123,12 @@ func findPathLanes(g *layoutgraph.Graph) *pathLanes {
 func considerPathLanes(ctx context.Context, source *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
 	g := best.graph
 	if len(g.Nodes) > 64 || len(g.Edges) > 80 || len(g.Edges) < 4 || g.IsRootHierarchy || g.IsTweenSample || g.HasFixedNode() ||
-		source.Root.GridRows != nil || source.Root.GridColumns != nil || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil ||
+		source.Root.IsGridDiagram() || source.Root.WidthAttr != nil || source.Root.HeightAttr != nil ||
 		source.Root.Direction.Value != "" && source.Root.Direction.Value != "right" || !canFinishSpacing(source) || !supportsRouteRefinements(source) {
 		return best, nil
 	}
 	for _, n := range source.Objects {
-		if n.NearKey != nil || n.Top != nil || n.Left != nil || n.GridRows != nil || n.GridColumns != nil || n.Direction.Value != "" {
+		if n.NearKey != nil || n.Top != nil || n.Left != nil || n.IsGridDiagram() || n.Direction.Value != "" {
 			return best, nil
 		}
 	}
@@ -196,7 +197,11 @@ func considerPathLanes(ctx context.Context, source *d2graph.Graph, input seedInp
 		}
 		// Nesting the replies may cost wire and local bends. Allow that trade
 		// only to eliminate crossings. Otherwise demand a shorter, simpler path.
-		if before.InteriorCrossings == 0 && (after.RouteLength >= before.RouteLength || countRouteBends(trial) >= countRouteBends(g)) {
+		// A matched pair of frames can already have straight branches on
+		// the other axis. At equal bends, keep the shorter compact layout.
+		turns, oldTurns := countRouteBends(trial), countRouteBends(g)
+		if before.InteriorCrossings == 0 && (after.RouteLength >= before.RouteLength || turns > oldTurns ||
+			turns == oldTurns && !hierarchy.HasMatchedBranches(g)) {
 			return best, nil
 		}
 		candidate, err := evaluateSeedResult(ctx, input, trial)

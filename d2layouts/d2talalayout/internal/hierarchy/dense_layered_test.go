@@ -594,3 +594,44 @@ func TestLayoutDenseDirectedCompoundPackageInvisibleAndNestedBounds(t *testing.T
 		}
 	}
 }
+
+// A local and an enclosing edge detour around the same side of an obstacle.
+// The first scope in the traversal gets the closer lane.
+func TestCompoundDetourOrder(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	add := func(parent *layoutgraph.Node, x, y float64) *layoutgraph.Node {
+		n := layoutgraph.NewNode(layoutgraph.EntityID(len(g.Nodes)+1), 20, 20)
+		g.AddNewNodeToContainer(parent, n)
+		n.TopLeft = geo.NewPoint(x, y)
+		return n
+	}
+	outer := add(nil, -100, -50)
+	outer.Width, outer.Height = 300, 330
+	inner := add(outer, -10, -10)
+	inner.Width, inner.Height = 40, 40
+	local := g.Connect(add(inner, 0, 0), add(outer, 0, 240))
+	through := g.Connect(add(outer, 30, 0), add(nil, 30, 300))
+	block := add(outer, -40, 120)
+	block.Width, block.Height = 200, 80
+	scopes := map[*layoutgraph.Node]*compoundScopeResult{
+		outer: {scope: outer, chains: []*denseEdgeChain{{edge: local}}},
+		nil:   {chains: []*denseEdgeChain{{edge: through}}},
+	}
+	isAncestor := func(anc, n *layoutgraph.Node) bool { return n.IsDescendantOf(anc) }
+	left := func(e *layoutgraph.Edge) float64 {
+		x := math.Inf(1)
+		for _, p := range e.Points {
+			x = min(x, p.X)
+		}
+		return x
+	}
+	for _, order := range [][]*layoutgraph.Node{{outer, nil}, {nil, outer}} {
+		if err := routeCompoundDenseEdges(g, order, scopes, isAncestor, false, false, 1, DenseRouteSpline); err != nil {
+			t.Fatal(err)
+		}
+		a, b := left(local), left(through)
+		if a >= block.TopLeft.X || b >= block.TopLeft.X || (a > b) != (order[0] == outer) {
+			t.Fatalf("incorrect lane order for shared obstacle: local=%v, outer=%v", a, b)
+		}
+	}
+}

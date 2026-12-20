@@ -144,7 +144,7 @@ func (c *compiler) emitWarnings(graphErrors []d2ast.Error) {
 	out := make([]d2ast.Error, 0, len(c.findings))
 	for loc, msg := range c.findings {
 		if len(graphErrors) > 0 && loc.code != "contradictory-glob-filters" && loc.code != "overwritten-style" && loc.code != "deprecated-sequence-diagram" &&
-			loc.code != "deprecated-shape-name" && loc.code != "deprecated-constraint-name" && loc.code != "deprecated-config-key" {
+			loc.code != "deprecated-layout-shape" && loc.code != "deprecated-shape-name" && loc.code != "deprecated-constraint-name" && loc.code != "deprecated-config-key" {
 			continue
 		}
 		out = append(out, d2ast.Error{Code: loc.code, Range: loc.r, Message: msg})
@@ -154,12 +154,12 @@ func (c *compiler) emitWarnings(graphErrors []d2ast.Error) {
 			cmp.Compare(a.Range.Start.Byte, b.Range.Start.Byte),
 			cmp.Compare(a.Range.End.Byte, b.Range.End.Byte), cmp.Compare(a.Code, b.Code))
 	}
-	xsort.Func(out, byLocation)
+	xsort.SharedFunc(out, byLocation)
 	// The original error order is part of the compiler API. Walk a sorted
 	// copy alongside the sorted warnings to check for overlapping sources.
 	if len(out) > 0 && len(graphErrors) > 0 {
 		graphErrors = slices.Clone(graphErrors)
-		xsort.Func(graphErrors, byLocation)
+		xsort.SharedFunc(graphErrors, byLocation)
 	}
 	if c.ctx.Err() != nil {
 		return

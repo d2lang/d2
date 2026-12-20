@@ -119,3 +119,20 @@ layers: {Live: {steps: {First: {service.LaYeRs}}}}
 	assert.Success(t, err)
 	assert.String(t, want, d2format.Format(m))
 }
+
+func TestLayoutKeywordContext(t *testing.T) {
+	t.Parallel()
+	const source = `vars: {LAYOUT: grid}
+rack.LAYOUT: ${LAYOUT} {columns: 2}
+"LAYOUT" -> rack
+classes.LAYOUT.LAYOUT: hierarchical
+`
+	const want = `vars: {LAYOUT: grid}
+rack.layout: ${LAYOUT} {columns: 2}
+"LAYOUT" -> rack
+classes.LAYOUT.layout: hierarchical
+`
+	ast, err := d2parser.Parse("layout.d2", strings.NewReader(source), nil)
+	assert.Success(t, err)
+	assert.String(t, want, d2format.Format(ast))
+}

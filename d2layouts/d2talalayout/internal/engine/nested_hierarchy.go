@@ -38,6 +38,13 @@ func HasNestedHierarchy(graph *layoutgraph.Graph) bool {
 // derived, and dropped. Align, and the report that lining up moved a block,
 // are those of hierarchy.PlaceNested.
 func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, order map[layoutgraph.EntityID]int, align bool) (*layoutgraph.Graph, bool, error) {
+	return NestedHierarchyCandidateWithChannels(ctx, graph, order, align, true)
+}
+
+// NestedHierarchyCandidateWithChannels evaluates the containment tree on a
+// private graph, optionally skipping rectangular channel routing when the
+// source uses richer shape/edge styles better handled by standard OVG routing.
+func NestedHierarchyCandidateWithChannels(ctx context.Context, graph *layoutgraph.Graph, order map[layoutgraph.EntityID]int, align, routeChannels bool) (*layoutgraph.Graph, bool, error) {
 	if !HasNestedHierarchy(graph) {
 		return graph, false, nil
 	}
@@ -64,24 +71,69 @@ func NestedHierarchyCandidate(ctx context.Context, graph *layoutgraph.Graph, ord
 	if !changed {
 		return graph, false, nil
 	}
-	if err := reroutePlaced(ctx, candidate); err != nil {
-		return nil, false, err
-	}
-	if err := routing.RouteNestedChannels(ctx, candidate, headers, false); err != nil {
-		return nil, false, err
-	}
-	if err := routing.SeparateHierarchyTracks(ctx, candidate); err != nil {
-		return nil, false, err
-	}
-	if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
-		return nil, false, err
-	}
-	candidate, err = rerouteOccludedContainerTitles(ctx, candidate, headers)
+	candidate, err = routeNestedHierarchy(ctx, candidate, headers, routeChannels)
 	if err != nil {
 		return nil, false, err
 	}
-	placement.Normalize(candidate)
 	return candidate, aligned, nil
+}
+
+// MatchedBranchesCandidate rebuilds both frames together on a private graph.
+// As with NestedHierarchyCandidate, the caller must exclude authored nears.
+func MatchedBranchesCandidate(ctx context.Context, g *layoutgraph.Graph) (*layoutgraph.Graph, error) {
+	// Check eligibility before resetting transient route flags such as IsCurve.
+	if !hierarchy.HasMatchedBranches(g) {
+		return g, ctx.Err()
+	}
+	candidate, err := cloneGraphForPlacement(ctx, g)
+	if err != nil {
+		return nil, err
+	}
+	headers := make(map[*layoutgraph.Node]bool)
+	p := newPipeline(candidate, 0, false)
+	p.resetFullLayoutRouteState()
+	placed, routed, err := hierarchy.PlaceMatchedBranches(ctx, candidate, headers)
+	if err != nil || !placed {
+		return g, err
+	}
+	if !routed {
+		return routeNestedHierarchy(ctx, candidate, headers, true)
+	}
+	if err := p.placeLabels(ctx); err != nil {
+		return nil, err
+	}
+	if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
+		return nil, err
+	}
+	placement.Normalize(candidate)
+	return candidate, nil
+}
+
+func routeNestedHierarchy(ctx context.Context, candidate *layoutgraph.Graph, headers map[*layoutgraph.Node]bool, routeChannels bool) (*layoutgraph.Graph, error) {
+	if err := reroutePlaced(ctx, candidate); err != nil {
+		return nil, err
+	}
+	if routeChannels {
+		if err := routing.RouteNestedChannels(ctx, candidate, headers, false); err != nil {
+			return nil, err
+		}
+	}
+	if err := routing.SeparateHierarchyTracks(ctx, candidate); err != nil {
+		return nil, err
+	}
+	var titleHeaders map[*layoutgraph.Node]bool
+	if routeChannels {
+		if err := routing.PreferNestedHeaders(ctx, candidate, headers); err != nil {
+			return nil, err
+		}
+		titleHeaders = headers
+	}
+	candidate, err := rerouteOccludedContainerTitles(ctx, candidate, titleHeaders)
+	if err != nil {
+		return nil, err
+	}
+	placement.Normalize(candidate)
+	return candidate, nil
 }
 
 // rerouteOccludedContainerTitles retries routing only edges that slice through

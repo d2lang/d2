@@ -20,6 +20,7 @@ type gridMotion struct {
 	hasEnter, hasExit, moves bool
 	edges                    *gridMotionEdges
 	bands                    map[string]gridBand
+	passes                   map[string]gridPass
 	folds                    map[string]*gridFold
 	foldStart, foldEnd       float64
 	details                  map[string]gridFoldDetail
@@ -162,7 +163,54 @@ func newGridMotion(from, to *d2target.Diagram, fromGraph, toGraph *d2graph.Graph
 		moving[id] = true
 	}
 	m.edges = newGridMotionEdges(from, to, fromGraph, toGraph, moving)
+	m.edges.handoffs = m.handoffs
+	m.planPasses(old, next, from, to)
 	return m
+}
+
+// A stroke tween already has layouts measured at the sampled widths.
+// Easing between the two held layouts again can put a growing marker
+// inside a caption. Keep those measurements when the first sample matches
+// the old slots and the step changes no membership, labels or arrowheads.
+func (m *gridMotion) canUseStrokeFrames(board *d2target.Diagram) bool {
+	if m == nil || m.hasEnter || m.hasExit || len(board.TweenFrames) < 2 {
+		return false
+	}
+	if m.edges == nil || len(m.edges.pairs) == 0 || len(m.edges.removed) != 0 {
+		return false
+	}
+	first, middle := board.TweenFrames[0], board.TweenFrames[len(board.TweenFrames)/2]
+	if len(first.Shapes) != len(board.Shapes) || len(middle.Shapes) != len(board.Shapes) ||
+		len(first.Connections) != len(board.Connections) || len(middle.Connections) != len(board.Connections) {
+		return false
+	}
+	// A class change alone can switch the stroke without interpolating it.
+	tween := func(a, x, b float64) bool { return a < x && x < b || b < x && x < a }
+	measured := false
+	for i := range first.Shapes {
+		s, mid := &first.Shapes[i], &middle.Shapes[i]
+		item := m.items[s.ID]
+		if item == nil || item.from == nil || item.to == nil || mid.ID != s.ID {
+			return false
+		}
+		if !sameSlot(item.from, s) || item.from.Label != item.to.Label || item.from.Type != item.to.Type {
+			return false
+		}
+		measured = measured || tween(item.from.StrokeWidth, mid.StrokeWidth, item.to.StrokeWidth)
+	}
+	for i := range middle.Connections {
+		e := &middle.Connections[i]
+		pair := m.edges.pairs[e.ID]
+		if pair == nil {
+			return false
+		}
+		a, b := pair.before.edge, pair.after.edge
+		if a == nil || b == nil || a.ID != b.ID || a.SrcArrow != b.SrcArrow || a.DstArrow != b.DstArrow || a.Label != b.Label {
+			return false
+		}
+		measured = measured || tween(a.StrokeWidth, e.StrokeWidth, b.StrokeWidth)
+	}
+	return measured
 }
 
 // An intermediate counter or label can shrink briefly, even when both
@@ -320,6 +368,18 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationM
 	}
 	member := func(shape d2target.Shape, item *gridMotionItem, scale, alpha float64) (d2target.Shape, bool) {
 		id := shape.ID
+		if _, passing := m.passes[id]; passing {
+			v := fraction
+			if item.to != nil {
+				v = 1 - v
+			}
+			scale = 1 - gridEase(min(1, v/gridPassGather))
+			if scale <= 0 {
+				return shape, false
+			}
+			scalePassCell(&shape, gridEdgeCenter(&shape), scale, gridEase(scale), fraction)
+			return shape, true
+		}
 		if detail, ok := m.details[id]; ok {
 			shape, alpha = detail.sample(shape, fraction, travel)
 		} else {
@@ -352,6 +412,10 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationM
 				continue
 			}
 		case item.to != nil:
+			if pass, ok := m.passes[shape.ID]; ok {
+				pass.sample(item, &shape, fraction)
+				break
+			}
 			position := travel
 			if fold := m.folds[shape.ID]; fold != nil {
 				fold.caption(&shape, travel)
@@ -391,7 +455,7 @@ func (m *gridMotion) sample(base *d2target.Diagram, elapsedMS float64, durationM
 			visibility[pair.to.ID] = t
 		}
 	}
-	result.Connections = m.edges.sample(base.Connections, m.handoffs.edgeShapes(result.Shapes), travel, enterOpacity, exitOpacity, visibility)
+	result.Connections = m.edges.sample(base.Connections, result.Shapes, travel, enterOpacity, exitOpacity, visibility)
 	result.Connections = m.handoffs.bindEdges(result.Connections, elapsedMS, durationMS)
 	return &result
 }
@@ -425,7 +489,7 @@ func (item *gridMotionItem) bubble(s d2target.Shape, scale, opacity, travel floa
 		x += pos.X - offset.X
 		y += pos.Y - offset.Y
 	}
-	s = scaleMotionShape(s, x, y, scale, opacity)
+	scaleMotionInPlace(&s, scale, opacity)
 	setMotionPosition(&s, x, y, x != origin.X || y != origin.Y)
 	return s
 }
@@ -443,6 +507,12 @@ func setMotionPosition(s *d2target.Shape, x, y float64, moving bool) {
 // Scale the body, text and decorations together at a sampled top-left point.
 func scaleMotionShape(s d2target.Shape, x, y, scale, opacity float64) d2target.Shape {
 	s.Pos = d2target.Point{X: int(math.Round(x)), Y: int(math.Round(y))}
+	scaleMotionInPlace(&s, scale, opacity)
+	return s
+}
+
+// Scale a sampled copy in place. The caller controls its position.
+func scaleMotionInPlace(s *d2target.Shape, scale, opacity float64) {
 	scaled := func(v int) int {
 		if v == 0 {
 			return 0
@@ -466,7 +536,6 @@ func scaleMotionShape(s d2target.Shape, x, y, scale, opacity float64) d2target.S
 		}
 	}
 	s.Opacity *= opacity
-	return s
 }
 
 // Grow around the slot center on entry and retrace the gesture on exit.

@@ -1,6 +1,8 @@
 package routing
 
 import (
+	"errors"
+	"slices"
 	"sort"
 	"testing"
 
@@ -131,4 +133,35 @@ func TestOverlappingEdges(t *testing.T) {
 	// no overlapping for diagonals
 	d1 := NewOVGEdge(NewOVGNode(geo.NewPoint(0, 0)), NewOVGNode(geo.NewPoint(50, 50)))
 	assert.Equal(t, 0, len(set.overlappingEdges(d1)))
+}
+
+func TestSortedOverlaps(t *testing.T) {
+	for _, vertical := range []bool{false, true} {
+		at := func(x float64) *OVGNode {
+			if vertical {
+				return NewOVGNode(geo.NewPoint(34, x))
+			}
+			return NewOVGNode(geo.NewPoint(x, 34))
+		}
+		set := newOvgEdgeSet()
+		for _, pair := range [][2]float64{{12, 18}, {5, 0}, {10, 5}, {14, 12}, {24, 26}, {-1, -5}} {
+			set.add(NewOVGEdge(at(pair[0]), at(pair[1])))
+		}
+		for _, pair := range [][2]float64{{5, 12}, {12, 5}, {20, 22}, {100, -100}, {2, 4}, {-10, -5}} {
+			e := NewOVGEdge(at(pair[0]), at(pair[1]))
+			want := set.overlappingEdges(e)
+			guard, err := newRouteSearchWorkGuard(t.Context(), Default, 6)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := set.overlappingEdgesChecked(e, guard)
+			if !slices.Equal(got, want) || err != nil || guard.used != 6 {
+				t.Fatalf("axis %t, %v: got %v (%v, %d units), want %v", vertical, pair, got, err, guard.used, want)
+			}
+			guard.used = 1
+			if _, err = set.overlappingEdgesChecked(e, guard); !errors.Is(err, errRouteSearchWorkLimit) || guard.used != 6 {
+				t.Fatalf("truncated budget: got %v after %d units", err, guard.used)
+			}
+		}
+	}
 }

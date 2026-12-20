@@ -114,3 +114,50 @@ func TestSequenceLifelineLabelGaps(t *testing.T) {
 		}
 	})
 }
+
+func TestSequenceEndpointStrokeGaps(t *testing.T) {
+	owner := *BaseConnection()
+	owner.SequenceRole = "message"
+	owner.Stroke = "black"
+	owner.Route = []*geo.Point{geo.NewPoint(0, 100), geo.NewPoint(200, 100)}
+	owner.DstLabel = &Text{Label: "ID", LabelWidth: 28, LabelHeight: 20}
+	topLeft := owner.GetArrowheadLabelPosition(true)
+	x, y := topLeft.X+14, topLeft.Y+10
+	message := func(points ...*geo.Point) Connection {
+		c := *BaseConnection()
+		c.SequenceRole = "message"
+		c.Stroke = "black"
+		c.Route = points
+		return c
+	}
+	diagram := Diagram{Connections: []Connection{
+		owner,
+		message(geo.NewPoint(x-100, y-10), geo.NewPoint(x+100, y+10)),
+		message(geo.NewPoint(x-80, y-90), geo.NewPoint(x+80, y-40)),
+		message(geo.NewPoint(x-50, y-3), geo.NewPoint(x+30, y-3), geo.NewPoint(x+30, y+3), geo.NewPoint(x-50, y+3)),
+		message(geo.NewPoint(x, y), geo.NewPoint(x+1, y)),
+	}}
+	half := .5
+	owner.DstLabel.LabelOpacity = &half
+	gaps, _ := diagram.SequenceLabelGaps(false, nil)
+	if len(gaps) != 3 {
+		t.Fatalf("expected just the three crossing paths to have masks, got %v", gaps)
+	}
+	for _, i := range []int{1, 3, 4} {
+		if len(gaps[i]) != 1 || gaps[i][0].Opacity != .5 || !gaps[i][0].Contains(geo.NewPoint(x, y)) {
+			t.Fatalf("connection %d should have one fading gap over the endpoint, got %v", i, gaps[i])
+		}
+	}
+	if len(diagram.SequenceLifelineLabelGaps(false, nil)) != 0 {
+		t.Fatal("message masks leaked into lifeline-only query")
+	}
+	diagram.Connections[0].MotionClip = &MotionClip{Point: Point{X: 0, Y: 0}, Width: 5, Height: 5}
+	if got, _ := diagram.SequenceLabelGaps(false, nil); len(got) > 0 {
+		t.Fatal("clipped label hid a stroke")
+	}
+	diagram.Connections[0].MotionClip = nil
+	half = 0
+	if got, _ := diagram.SequenceLabelGaps(false, nil); len(got) > 0 {
+		t.Fatal("invisible label hid a stroke")
+	}
+}

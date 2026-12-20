@@ -13,6 +13,16 @@ const badDirection = `direction must be one of up, down, right, left, got "LR"`
 
 func TestDocumentDiagnostics(t *testing.T) {
 	const uri = "untitled:Test"
+	t.Run("PortOption", func(t *testing.T) {
+		c := newTestClient(t)
+		c.open(uri, "svc.api.shape: port {side: middle}")
+		got := c.waitDiagnostics(uri)
+		assert.Equal(t, 1, len(got))
+		assert.True(t, strings.Contains(got[0].Message, "port shape.side"))
+		assert.Equal(t, lineRange(0, 21, 25), got[0].Range)
+		c.change(uri, 2, "svc.api.shape: port {side: left}\nclient -> svc.api")
+		assert.JSON(t, []diagnostic{}, c.waitDiagnostics(uri))
+	})
 	t.Run("LegacySequenceWarning", func(t *testing.T) {
 		c := newTestClient(t)
 		c.open(uri, "shape: sequence_diagram\na -> b\na.style.opacity: 7")
@@ -22,6 +32,19 @@ func TestDocumentDiagnostics(t *testing.T) {
 		assert.Equal(t, "deprecated-sequence-diagram", got[0].Code)
 		assert.Equal(t, lineRange(0, 7, 23), got[0].Range)
 		assert.Equal(t, 1, got[1].Severity)
+	})
+	t.Run("DeprecatedLayoutShapes", func(t *testing.T) {
+		c := newTestClient(t)
+		c.open(uri, "a.shape: hierarchy\nb.shape: sequence-diagram")
+		got := c.waitDiagnostics(uri)
+		assert.Equal(t, 2, len(got))
+		for i, replacement := range []string{"layout: hierarchical", "layout: sequence"} {
+			assert.Equal(t, 2, got[i].Severity)
+			assert.Equal(t, "deprecated-layout-shape", got[i].Code)
+			assert.True(t, strings.Contains(got[i].Message, replacement))
+		}
+		c.change(uri, 2, "a.layout: hierarchical\nb: {shape: package; layout: sequence {numbered: paired; mirrored: true}; x -> y}")
+		assert.JSON(t, []diagnostic{}, c.waitDiagnostics(uri))
 	})
 	t.Run("DeprecatedShapeAndConstraintWarnings", func(t *testing.T) {
 		c := newTestClient(t)

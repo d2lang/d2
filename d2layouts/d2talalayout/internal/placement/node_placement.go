@@ -10,6 +10,8 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/grouping"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/invariant"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/packing"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/proximity"
@@ -145,7 +147,14 @@ func placeNodes(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.Nod
 		// TODO: this must be a better check, like only select the nodes that must be placed
 		// probably, we want to skip placing nodes that were already placed
 		if subgraph.Nodes[0].Hierarchy == nil {
-			rng := rand.New(rand.NewSource(randomSeed))
+			// The lone member of an isolated component normally draws nothing.
+			// Keep a direct generator in the annealing loop for larger components.
+			var rng *rand.Rand
+			if len(subgraph.Nodes) == 1 {
+				rng = lazyrand.New(randomSeed)
+			} else {
+				rng = rand.New(rand.NewSource(randomSeed))
+			}
 			if err := placeNodesOrthogonally(ctx, root, subgraph, edgeAbductions, rng, localObstacles, randomSeed); err != nil {
 				return err
 			}
@@ -346,6 +355,26 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 	edgeAbductions []*layoutgraph.EdgeAbduction, randGenerator *rand.Rand,
 	obstacles []geo.Box, seed ...int64) error {
 	fixed := subgraph.FixedNodes()
+	memo := placementMemoFromContext(ctx)
+	var memoKey string
+	var memoEligible bool
+	var memoTxGuard *limits.WorkGuard
+	var memoSharedTxGuard bool
+	var memoTxStart int64
+	if memo != nil {
+		if key, ok := buildPlacementMemoKey(root, subgraph, edgeAbductions, fixed, obstacles, seed); ok {
+			memoKey = key
+			memoEligible = true
+			if g, shared, err := layoutgraph.ExistingTransactionWorkGuard(ctx, "PlaceNodes"); err == nil && shared {
+				memoTxGuard = g
+				memoSharedTxGuard = true
+				memoTxStart = g.Used()
+			}
+			if entry, hit := memo.lookup(memoKey); hit {
+				return applyPlacementMemoEntry(ctx, root, subgraph, edgeAbductions, fixed, obstacles, entry, memoTxGuard, memoSharedTxGuard)
+			}
+		}
+	}
 	initialized := false
 	var err error
 	if len(seed) > 0 && seed[0]%2 == 0 {
@@ -414,6 +443,7 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 	}
 
 	if err := compaction(ctx, subgraph, compactionOptions{
+		scratch:        &compactions.scratch,
 		edgeAbductions: edgeAbductions,
 		axis:           horizontalAxis,
 		includeSizes:   true,
@@ -423,6 +453,7 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 		return err
 	}
 	if err := compaction(ctx, subgraph, compactionOptions{
+		scratch:        &compactions.scratch,
 		edgeAbductions: edgeAbductions,
 		axis:           verticalAxis,
 		includeSizes:   true,
@@ -480,13 +511,11 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 		return err
 	}
 	defer sized.release()
-	// Scores are kept across the optimize calls below; the stages between
-	// them are bracketed by begin/endExternalChanges. When boundary-wall
-	// corridor visibility is active, bypass memoization so every candidate move
-	// sees exact live sibling visibility.
-	if !anchored {
-		sized.enableScoreMemo(ctx)
-	}
+	// A wall trial fixes its wall assignments for this level. Its scores
+	// also read sibling positions and edges. The memo already invalidates on
+	// every other mover, and begin/endExternalChanges cover compaction, cluster
+	// changes and herd fences. Wall bounds only select additional candidates.
+	sized.enableScoreMemo(ctx)
 
 	proximity.SyncHerdFences(subgraph)
 	// The sized phase anneals from the temperature the sizeless phase left
@@ -580,9 +609,37 @@ func placeNodesOrthogonally(ctx context.Context, root *layoutgraph.Node, subgrap
 				return err
 			}
 		}
+	}
+	var memoEntry *placementMemoEntry
+	var memoProbe *HerdRowsProbe
+	memoProbeClear := false
+	if memoEligible {
+		var txDelta int64
+		if memoSharedTxGuard && memoTxGuard != nil {
+			txDelta = memoTxGuard.Used() - memoTxStart
+		}
+		memoEntry = capturePlacementMemoEntry(subgraph, anchored, idle, txDelta)
+		if !herdRows(ctx) {
+			memoProbe, _ = ctx.Value(herdRowsProbeKey{}).(*HerdRowsProbe)
+			if memoProbe != nil && !memoProbe.Staggered {
+				memoProbeClear = true
+			}
+		}
+	}
+	if !idle {
 		if err := sized.settleHerds(ctx); err != nil {
 			return err
 		}
+	}
+	if memoEntry != nil {
+		if idle {
+			memoEntry.staggeredKnown = true
+			memoEntry.staggered = false
+		} else if memoProbeClear {
+			memoEntry.staggeredKnown = true
+			memoEntry.staggered = memoProbe.Staggered
+		}
+		memo.store(memoKey, memoEntry)
 	}
 
 	if len(fixed) > 0 {

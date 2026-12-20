@@ -379,6 +379,11 @@ func variableExpansionNodeUnits(n Node) int64 {
 	case *Edge:
 		addVariableExpansionUnits(&units, len(n.References))
 		if n.ID != nil {
+			for _, ref := range []*EdgeID{n.ID.SrcEdge, n.ID.DstEdge} {
+				if ref != nil {
+					addVariableExpansionUnits64(&units, variableExpansionNodeUnits(&Edge{ID: ref}))
+				}
+			}
 			addVariableExpansionUnits(&units, len(n.ID.SrcPath))
 			addVariableExpansionUnits(&units, len(n.ID.DstPath))
 			for _, part := range n.ID.SrcPath {

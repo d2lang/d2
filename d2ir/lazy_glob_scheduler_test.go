@@ -105,8 +105,8 @@ func TestGlobFieldCreationRespectsNearestShape(t *testing.T) {
   explicit: kept
   inner: { shape: rectangle }
 }
-*.generated: value
-*.inner.generated: inner value
+*: {generated: value}
+*.inner: {generated: inner value}
 *.style.fill: red
 `)
 			assertLazyGlobScalar(t, root, "kept", "box", "explicit")

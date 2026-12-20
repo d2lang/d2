@@ -25,7 +25,8 @@ func sharedShapeBorders(diagram *d2target.Diagram, effects map[int]crossingEffec
 		return s.Type != d2target.ShapeSquare && s.Type != d2target.ShapeCircle && shareableSVGStroke(stroke, s.Classes, themes)
 	}
 	covering, borderOwned := borderplan.SharedBorderConnections(diagram.Connections, diagram.Shapes, func(i int) bool {
-		return effects[i].id == "" && shareableSVGStroke(diagram.Connections[i].Stroke, diagram.Connections[i].Classes, themes)
+		c := &diagram.Connections[i]
+		return effects[i].id == "" && !hollowArrowhead(c.SrcArrow) && !hollowArrowhead(c.DstArrow) && shareableSVGStroke(c.Stroke, c.Classes, themes)
 	}, eligibleShape)
 	return borderplan.SharedShapeBorders(diagram.Shapes, eligibleShape, covering), borderOwned
 }
@@ -57,7 +58,7 @@ func (w *objectWriter) borderedShape(body *svgtheme.ThemableElement, plan border
 			w.cutRectBorder(border, rect, scope, plan.RectCuts)
 		} else {
 			border = svgtheme.NewThemableElement("path", theme)
-			border.D = remainingBorderPath(plan.Path)
+			border.D = shapePathData(plan.Path)
 			border.Stroke, border.Style = body.Stroke, body.Style
 		}
 		border.Fill = color.None
@@ -83,7 +84,7 @@ func (w *objectWriter) rectBorderRegion(region *borderplan.RectBorderRegion, str
 		frame.X, frame.Y, frame.Width, frame.Height = x, y, width, height
 	} else {
 		frame = svgtheme.NewThemableElement("path", theme)
-		frame.D = remainingBorderPath(region.Outline)
+		frame.D = shapePathData(region.Outline)
 	}
 	frame.Stroke, frame.Style, frame.Fill, frame.ClassName = stroke, style, color.None, "shape"
 	w.element(frame)
@@ -166,7 +167,7 @@ func (w *objectWriter) cutRectBorder(body *svgtheme.ThemableElement, s *d2target
 	body.SetMaskID(id)
 }
 
-func remainingBorderPath(commands []svg.PathCommand) string {
+func shapePathData(commands []svg.PathCommand) string {
 	var path strings.Builder
 	pair := func(p geo.Point) {
 		path.WriteByte(' ')

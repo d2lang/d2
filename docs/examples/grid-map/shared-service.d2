@@ -1,0 +1,45 @@
+layout: grid {
+  horizontal-gap: 16
+  vertical-gap: 36
+  map: |
+    web      app        kiosk    sdk
+    api      api        api      api
+    orders   inventory  billing  tax
+    stream   stream     stream   stream
+    metrics  audit      alerts   reports
+  |
+}
+
+web -> api -> orders -> stream -> metrics
+app -> api -> inventory -> stream -> audit
+kiosk -> api -> billing -> stream -> alerts
+sdk -> api -> tax -> stream -> reports
+
+# Appearance
+classes: {
+  service.style: {fill: "#DDF6EF"; stroke: "#38A38E"; font-color: "#086658"}
+  output.style: {fill: "#FFF0CF"; stroke: "#DCA34B"; font-color: "#865008"}
+}
+*.style: {
+  bold: true
+  font-size: 18
+  stroke-width: 1
+  fill: "#E9EDFF"
+  stroke: "#6473DB"
+  font-color: "#283BA6"
+}
+
+web: Storefront
+app: Mobile
+kiosk: Kiosk
+sdk: SDK
+api: API gateway {style: {fill: "#435AD8"; stroke: "#435AD8"; font-color: white}}
+orders: Orders {class: service}
+inventory: Inventory {class: service}
+billing: Billing {class: service}
+tax: Tax {class: service}
+stream: Event stream {style: {fill: "#203256"; stroke: "#203256"; font-color: white}}
+metrics: Metrics {class: output}
+audit: Audit log {class: output}
+alerts: Alerts {class: output}
+reports: Reports {class: output}

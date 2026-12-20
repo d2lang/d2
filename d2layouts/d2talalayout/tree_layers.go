@@ -30,8 +30,27 @@ func considerStackedTreeLayers(ctx context.Context, source *d2graph.Graph, input
 	}
 	return considerSeedCandidate(ctx, incumbent, func() (seedResult, error) {
 		scopes, err := trees.StackedTreeScopes(ctx, g)
-		if err != nil || len(scopes) == 0 {
+		if err != nil {
 			return incumbent, err
+		}
+		reversingScopes, err := trees.ReversingTreeScopes(ctx, g)
+		if err != nil {
+			return incumbent, err
+		}
+		if len(reversingScopes) > 0 {
+			seen := make(map[*layoutgraph.Node]bool, len(scopes)+len(reversingScopes))
+			for _, scope := range scopes {
+				seen[scope] = true
+			}
+			for _, scope := range reversingScopes {
+				if !seen[scope] {
+					seen[scope] = true
+					scopes = append(scopes, scope)
+				}
+			}
+		}
+		if len(scopes) == 0 {
+			return incumbent, nil
 		}
 		declOrder, authoredNears, fixedSize := directedScopeInputs(source, input)
 		hasContainers := false

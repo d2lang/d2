@@ -46,6 +46,11 @@ func (c *compiler) compileAnnotation(attrs *d2graph.Attributes, f *d2ir.Field) {
 				c.errorf(f.LastPrimaryKey(), "block string cannot be empty")
 				return
 			}
+		} else {
+			// A "\n" escape arrives as a newline, which Markdown would draw as a
+			// space. Promote that soft break to a hard break. A block string's
+			// newlines are Markdown source, so they stay.
+			text = textmeasure.HardBreakSoftLines(text)
 		}
 		if !c.validateAnnotationMarkdown(f.LastPrimaryKey(), text) {
 			return
@@ -246,7 +251,7 @@ func (c *compiler) validateAnnotationMarkdown(node d2ast.Node, text string) bool
 		c.errorf(node, "%s", err.Error())
 		return false
 	}
-	var parsed interface{}
+	var parsed any
 	if err := xml.Unmarshal([]byte("<div>"+rendered+"</div>"), &parsed); err != nil {
 		if syntax, ok := err.(*xml.SyntaxError); ok {
 			c.errorf(node, "malformed Markdown: %s", syntax.Msg)

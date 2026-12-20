@@ -1,0 +1,5 @@
+layout: sequence {horizontal-gap: 72}
+Client -> Server: Fetch
+Server -> Client: Result {height: 180; vertical-gap: -90}
+Client.limit: Timeout {shape: diamond}
+Client -> Client: Discard

@@ -1,0 +1,228 @@
+# Data flow through a single board on feature/named-ports.
+# Each named port represents a value crossing a boundary. Several stages
+# update the same graph in place. Names on arrows describe its state.
+vars.d2-config: {layout-engine: tala; pad: 42}
+direction: down
+style.fill: "#F7F9FD"
+
+classes: {
+  caption: {shape: text; style: {font: mono; font-size: 18; bold: true; font-color: "#64718B"}}
+  file: {width: 284; height: 76; style: {fill: "#132541"; stroke: "#132541"; font-color: "#FFFFFF"; font-size: 25; font: mono; bold: true; border-radius: 38}}
+  package: {style: {fill: "#E9EEF6"; stroke: "#ABBAD0"; stroke-width: 1.5; border-radius: 16; font-size: 23; bold: true; font: mono; font-color: "#203451"}}
+  proc: {
+    width: 310
+    height: 78
+    style: {fill: "#FFFFFF"; stroke: "#94A6C0"; stroke-width: 1.5; border-radius: 9; font-color: "#223758"; font-size: 20; font: mono; bold: true}
+  }
+  operation: {
+    width: 332
+    height: 176
+    label.near: center-center
+    style: {fill: "#FFFFFF"; stroke: "#94A8DB"; stroke-width: 1.5; border-radius: 11; font-color: "#122E6B"; font-size: 24; bold: true}
+  }
+  pin: {shape: port; style: {font-size: 17; font: mono; bold: true; border-radius: 2; fill: "#FFFFFF"}}
+  tab: {shape: port {icon: tab}; style: {font-size: 17; font: mono; bold: true; border-radius: 7; fill: "#254BD7"; font-color: white; stroke: "#254BD7"}}
+  flow: {style: {stroke: "#284FD6"; stroke-width: 3; font-color: "#2445B6"; font-size: 17; font: mono; italic: false; border-radius: 10}}
+  aux: {style: {stroke: "#087D73"; stroke-width: 2.6; font-color: "#066861"; font-size: 17; font: mono; italic: false; border-radius: 10}}
+  wire: {style: {stroke: "#C65115"; stroke-width: 3; font-color: "#B7430D"; font-size: 17; font: mono; italic: false; border-radius: 10}}
+  io: {style: {stroke: "#244BD2"; font-color: "#264ABE"; fill: "#244BD2"}}
+  saved: {style: {stroke: "#C74C0B"; font-color: "#BC460D"; fill: "#C74C0B"}}
+  extra: {style: {stroke: "#08796A"; font-color: "#077365"; fill: "#08796A"}}
+}
+
+title: "How D2 draws this diagram" {shape: text; left: 0; top: 0; style: {font-color: "#122540"; font-size: 52; bold: true; font: default}}
+command: "d2 --layout tala anatomy.d2 anatomy.svg" {class: caption; left: 2; top: 80; style.font-size: 20}
+graphKey: "■  GRAPH DATA" {class: caption; left: 1675; top: 69; style.font-color: "#254BD7"}
+infoKey: "■  CONFIGURATION" {class: caption; left: 1880; top: 69; style.font-color: "#08796A"}
+wireKey: "■  PINS + CONNECTIONS" {class: caption; left: 2150; top: 69; style.font-color: "#C74C0B"}
+
+# Compile the source, then apply the theme and measure every label.
+input: "anatomy.d2" {class: file; left: 130; top: 175}
+compiler: "" {
+  class: package
+  left: 0
+  top: 331
+  width: 544
+  height: 529
+  source: .d2 {class: tab; shape.side: top}
+  graph: graph {class: tab; shape.side: bottom}
+  config: config {class: tab; shape.side: bottom; style: {fill: "#08796A"; stroke: "#08796A"}}
+
+  name: d2compiler.Compile {class: caption; top: 0; left: 104; style: {font-color: "#203451"; font-size: 23}}
+  parse: d2parser.ParseContext {class: proc; top: 90; left: 73}
+  ir: d2ir.Compile {class: proc; top: 252; left: 73}
+  build: compileIR {class: proc; width: 183; top: 414; left: 0}
+  options: compileConfig {class: proc; width: 183; top: 414; left: 272; style: {stroke: "#5EB9A7"; font-color: "#096B60"}}
+
+  source -> name: {class: flow}
+  name -> parse: {class: flow}
+  parse -> ir: AST {class: flow}
+  ir -> build: {class: flow}
+  ir -> options: {class: aux}
+  build -> graph: {class: flow}
+  options -> config: {class: aux}
+}
+prepare: "Measure labels and shapes" {
+  class: operation
+  width: 544
+  height: 158
+  left: 0
+  top: 1071
+  g: objects {class: [pin; io]; shape.side: top}
+  cfg: theme {class: [pin; extra]; shape.side: top}
+  size: "" {class: [pin; io]; shape.side: right; shape.icon: square}
+}
+input -> compiler.source: {class: flow}
+compiler.graph -> prepare.g: {class: flow}
+compiler.config -> prepare.cfg: {class: aux}
+
+# d2layouts.LayoutNested delegates boards with named ports to d2ports.
+# A scope gets only the boxes and constraints it needs for placement.
+"layout": d2ports.Layout {
+  class: package
+  left: 676
+  top: 175
+  width: 1052
+  height: 1054
+  style: {fill: "#E4EBFF"; stroke: "#8BA4EF"; font-color: "#193EBA"; font-size: 26}
+  in: sized {class: tab; shape.side: left}
+  out: routed {class: tab; shape.side: right}
+  collect: "Collect ports" {
+    class: operation
+    left: 0
+    top: 738
+    graph: "" {class: [pin; io]; shape.side: left; shape.icon: square}
+    hosts: "" {class: [pin; io]; shape.side: top; shape.icon: square}
+    pins: pins {class: [pin; saved]; shape.side: right}
+  }
+  project: "Split into scopes" {
+    class: operation
+    left: 0
+    top: 492
+    owners: owners {class: [pin; io]; shape.side: bottom}
+    scopes: "" {class: [pin; io]; shape.side: top; shape.icon: square}
+  }
+  connect: "Connect owners" {
+    class: operation
+    left: 0
+    top: 246
+    scopes: scopes {class: [pin; io]; shape.side: bottom}
+    graph: "" {class: [pin; io]; shape.side: top; shape.icon: square}
+    wires: wires {class: [pin; saved]; shape.side: right}
+  }
+  tala: "TALA    /    Place inner scopes first" {
+    class: operation
+    width: 700
+    height: 140
+    left: 64
+    top: 0
+    style: {fill: "#224AD0"; stroke: "#224AD0"; font-color: white; font-size: 27}
+    part: constraints {class: [pin; io]; shape.side: bottom; style: {font-color: "#D6E6FF"; fill: white}}
+    boxes: geometry {class: [pin; io]; shape.side: bottom; style: {font-color: "#D6E6FF"; fill: white}}
+  }
+  restore: "Restore coordinates" {
+    class: operation
+    left: 496
+    top: 246
+    part: "" {class: [pin; io]; shape.side: top; shape.icon: square}
+    world: bounds {class: [pin; io]; shape.side: bottom}
+  }
+  place: "Position pins" {
+    class: operation
+    left: 496
+    top: 492
+    boxes: "" {class: [pin; io]; shape.side: top; shape.icon: square}
+    pins: pins {class: [pin; saved]; shape.side: left}
+    fixed: anchors {class: [pin; io]; shape.side: bottom}
+  }
+  route: "Route edges" {
+    class: operation
+    left: 496
+    top: 738
+    fixed: "" {class: [pin; io]; shape.side: top; shape.icon: square}
+    wires: wires {class: [pin; saved]; shape.side: left}
+    g: "" {class: [pin; io]; shape.side: right; shape.icon: square}
+  }
+  # Original symbols for the six operations. Each one is a local D2 image.
+  collectSymbol: "" {shape: image; icon: ${collectIcon}; left: 127; top: 757; width: 78; height: 42}
+  projectSymbol: "" {shape: image; icon: ${projectIcon}; left: 127; top: 511; width: 78; height: 42}
+  connectSymbol: "" {shape: image; icon: ${connectIcon}; left: 127; top: 265; width: 78; height: 42}
+  restoreSymbol: "" {shape: image; icon: ${restoreIcon}; left: 623; top: 265; width: 78; height: 42}
+  placeSymbol: "" {shape: image; icon: ${placeIcon}; left: 623; top: 511; width: 78; height: 42}
+  routeSymbol: "" {shape: image; icon: ${routeIcon}; left: 623; top: 757; width: 78; height: 42}
+  in -> collect.graph: {class: flow}
+  collect.hosts -> project.owners: {class: flow}
+  project.scopes -> connect.scopes: {class: flow}
+  connect.graph -> tala.part: {class: flow}
+  tala.boxes -> restore.part: {class: flow}
+  restore.world -> place.boxes: {class: flow}
+  place.fixed -> route.fixed: {class: flow}
+  route.g -> out: {class: flow}
+  collect.pins -> place.pins: {class: wire}
+  connect.wires -> route.wires: {class: wire}
+}
+prepare.size -> "layout".in: {class: flow}
+
+# The export step preserves the identity of every wire endpoint.
+export: "" {
+  class: package
+  left: 1860
+  top: 923
+  width: 548
+  height: 306
+  g: graph {class: tab; shape.side: left}
+  shapes: shapes {class: tab; shape.side: top}
+  lines: edges {class: tab; shape.side: top; style: {fill: "#C74C0B"; stroke: "#C74C0B"}}
+  objects: toShape {class: proc; width: 170; left: 6; top: 0}
+  name: d2exporter.Export {class: caption; top: 116; left: 76; style: {font-color: "#203451"; font-size: 23}}
+  edges: ToConnection {class: proc; width: 190; left: 203; top: 0; style: {stroke: "#E39365"; font-color: "#BB490D"}}
+  g -> name: {class: flow}
+  name -> objects -> shapes: {class: flow}
+  name -> edges -> lines: {class: wire}
+}
+"layout".out -> export.g: {class: flow}
+target: d2target.Diagram {
+  class: operation
+  width: 548
+  height: 107
+  left: 1860
+  top: 722
+  style: {font: mono; font-size: 22}
+  shapes: "" {class: [pin; io]; shape.side: bottom; shape.icon: square}
+  lines: "" {class: [pin; saved]; shape.side: bottom; shape.icon: square}
+  nodes: "[]Shape" {class: [pin; io]; shape.side: top}
+  links: "[]Connection" {class: [pin; saved]; shape.side: top}
+}
+render: "" {
+  class: package
+  width: 548
+  height: 269
+  left: 1860
+  top: 331
+  style: {font: mono; font-size: 22}
+  nodes: "" {class: [pin; io]; shape.side: bottom; shape.icon: square}
+  links: "" {class: [pin; saved]; shape.side: bottom; shape.icon: square}
+  svg: SVG {class: tab; shape.side: top}
+  name: d2svg.Render {class: caption; top: 0; left: 135; style: {font-color: "#203451"; font-size: 23}}
+  shapeFn: drawShape {class: proc; width: 182; left: 0; top: 85}
+  edgeFn: drawConnection {class: proc; width: 210; left: 226; top: 85; style: {stroke: "#E39365"; font-color: "#BB490D"}}
+  nodes -> shapeFn -> name: {class: flow}
+  links -> edgeFn -> name: {class: wire}
+  name -> svg: {class: flow}
+}
+result: "anatomy.svg" {class: file; left: 1992; top: 175}
+export.shapes -> target.shapes: {class: flow}
+export.lines -> target.lines: {class: wire}
+target.nodes -> render.nodes: {class: flow}
+target.links -> render.links: {class: wire}
+render.svg -> result: {class: flow}
+
+# Local vector symbols for the layout stages.
+vars: {
+  collectIcon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3OCA0MiIgd2lkdGg9Ijc4IiBoZWlnaHQ9IjQyIiBmaWxsPSJub25lIiBzdHJva2U9IiMzMTYwRTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjE3IiB5PSI1IiB3aWR0aD0iNDQiIGhlaWdodD0iMzIiIHJ4PSI0IiBmaWxsPSIjRTNFQkZGIi8+PGcgZmlsbD0iI0ZGODI0NSIgc3Ryb2tlPSJub25lIj48cmVjdCB4PSIxMiIgeT0iMTYiIHdpZHRoPSIxMCIgaGVpZ2h0PSIxMCIgcng9IjEiLz48cmVjdCB4PSI1NiIgeT0iOCIgd2lkdGg9IjEwIiBoZWlnaHQ9IjEwIiByeD0iMSIvPjxyZWN0IHg9IjU2IiB5PSIyNCIgd2lkdGg9IjEwIiBoZWlnaHQ9IjEwIiByeD0iMSIvPjwvZz48L3N2Zz4="
+  projectIcon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3OCA0MiIgd2lkdGg9Ijc4IiBoZWlnaHQ9IjQyIiBmaWxsPSJub25lIiBzdHJva2U9IiMzMTYwRTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjkiIHk9IjQiIHdpZHRoPSI1OSIgaGVpZ2h0PSIzNCIgcng9IjQiIGZpbGw9IiNFM0VCRkYiIHN0cm9rZS1kYXNoYXJyYXk9IjQgNCIvPjxyZWN0IHg9IjE2IiB5PSIxMiIgd2lkdGg9IjE3IiBoZWlnaHQ9IjE4IiByeD0iMiIgZmlsbD0id2hpdGUiLz48cmVjdCB4PSI0NCIgeT0iMTIiIHdpZHRoPSIxNyIgaGVpZ2h0PSIxOCIgcng9IjIiIGZpbGw9IndoaXRlIi8+PC9zdmc+"
+  connectIcon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3OCA0MiIgd2lkdGg9Ijc4IiBoZWlnaHQ9IjQyIiBmaWxsPSJub25lIiBzdHJva2U9IiMzMTYwRTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjMiIHk9IjciIHdpZHRoPSIyMiIgaGVpZ2h0PSIyOCIgcng9IjQiIGZpbGw9IiNFM0VCRkYiLz48cmVjdCB4PSI1MyIgeT0iNyIgd2lkdGg9IjIyIiBoZWlnaHQ9IjI4IiByeD0iNCIgZmlsbD0iI0UzRUJGRiIvPjxwYXRoIGQ9Ik0yNSAyMUg1MyBNNDUgMTRMNTIgMjFMNDUgMjgiLz48L3N2Zz4="
+  restoreIcon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3OCA0MiIgd2lkdGg9Ijc4IiBoZWlnaHQ9IjQyIiBmaWxsPSJub25lIiBzdHJva2U9IiMzMTYwRTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjI0IiB5PSI1IiB3aWR0aD0iMzYiIGhlaWdodD0iMjYiIHJ4PSIzIiBzdHJva2UtZGFzaGFycmF5PSIzIDUiLz48cmVjdCB4PSIzNCIgeT0iMTMiIHdpZHRoPSIzNiIgaGVpZ2h0PSIyNiIgcng9IjMiIGZpbGw9IiNFM0VCRkYiLz48cGF0aCBkPSJNNSA1VjM2TTUgNUgxM001IDVINzJNNSAxOEgxMU01IDMwSDExIi8+PC9zdmc+"
+  placeIcon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3OCA0MiIgd2lkdGg9Ijc4IiBoZWlnaHQ9IjQyIiBmaWxsPSJub25lIiBzdHJva2U9IiMzMTYwRTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjE3IiB5PSI1IiB3aWR0aD0iNDQiIGhlaWdodD0iMzIiIHJ4PSI0IiBmaWxsPSIjRTNFQkZGIi8+PGcgZmlsbD0iI0ZGODI0NSIgc3Ryb2tlPSJub25lIj48cmVjdCB4PSIxMiIgeT0iMTYiIHdpZHRoPSIxMCIgaGVpZ2h0PSIxMCIgcng9IjEiLz48cmVjdCB4PSI1NiIgeT0iOCIgd2lkdGg9IjEwIiBoZWlnaHQ9IjEwIiByeD0iMSIvPjxyZWN0IHg9IjU2IiB5PSIyNCIgd2lkdGg9IjEwIiBoZWlnaHQ9IjEwIiByeD0iMSIvPjwvZz48ZyBzdHJva2U9IiNCNjRGMTEiPjxwYXRoIGQ9Ik0xIDIxSDEyTTY2IDEzSDc3TTY2IDI5SDc3Ii8+PC9nPjwvc3ZnPg=="
+  routeIcon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA3OCA0MiIgd2lkdGg9Ijc4IiBoZWlnaHQ9IjQyIiBmaWxsPSJub25lIiBzdHJva2U9IiMzMTYwRTYiIHN0cm9rZS13aWR0aD0iMi42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik04IDMySDIwUTI1IDMyIDI1IDI2VjE2UTI1IDEwIDMxIDEwSDQ1UTUxIDEwIDUxIDE2VjI2UTUxIDMyIDU3IDMySDcwIi8+PHJlY3QgeD0iMzMiIHk9IjIyIiB3aWR0aD0iMTAiIGhlaWdodD0iMTYiIGZpbGw9IiNFM0VCRkYiLz48ZyBmaWxsPSIjRkY4MjQ1IiBzdHJva2U9Im5vbmUiPjxyZWN0IHg9IjIiIHk9IjI3IiB3aWR0aD0iMTAiIGhlaWdodD0iMTAiIHJ4PSIxIi8+PHJlY3QgeD0iNjYiIHk9IjI3IiB3aWR0aD0iMTAiIGhlaWdodD0iMTAiIHJ4PSIxIi8+PC9nPjwvc3ZnPg=="
+}

@@ -26,25 +26,25 @@ func (a Vector) AddLength(length float64) Vector {
 }
 
 func (a Vector) Add(b Vector) Vector {
-	c := []float64{}
-	for i := 0; i < len(a); i++ {
-		c = append(c, a[i]+b[i])
+	c := make(Vector, len(a))
+	for i := range a {
+		c[i] = a[i] + b[i]
 	}
 	return c
 }
 
 func (a Vector) Minus(b Vector) Vector {
-	c := []float64{}
-	for i := 0; i < len(a); i++ {
-		c = append(c, a[i]-b[i])
+	c := make(Vector, len(a))
+	for i := range a {
+		c[i] = a[i] - b[i]
 	}
 	return c
 }
 
 func (a Vector) Multiply(v float64) Vector {
-	c := []float64{}
-	for i := 0; i < len(a); i++ {
-		c = append(c, a[i]*v)
+	c := make(Vector, len(a))
+	for i := range a {
+		c[i] = a[i] * v
 	}
 	return c
 }

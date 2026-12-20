@@ -147,7 +147,7 @@ func (ctx *interruptNormalizeGapsAfterCommit) Err() error {
 	if ctx.node.TopLeft == nil || *ctx.node.TopLeft == ctx.original {
 		return ctx.Context.Err()
 	}
-	if normalizeGapsStackContains("CloneGeometryContext") && !normalizeGapsStackContains("reduceGapToNeighbors") {
+	if normalizeGapsStackContains("BorrowGeometryContext") && !normalizeGapsStackContains("reduceGapToNeighbors") {
 		ctx.observed = true
 		if ctx.panicWith != nil {
 			panic(ctx.panicWith)

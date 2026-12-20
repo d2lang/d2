@@ -10,7 +10,10 @@ import {
   type GraphObject,
   type ImageFit,
   type ImagePosition,
+  type PortMarker,
+  type PortSide,
   type RenderOptions,
+  type SequenceNumberStyle,
   type ValidationReport,
 } from "../../index.js";
 
@@ -26,6 +29,7 @@ new D2({ workerURL: 123 });
 const request: CompileRequest = { fs: { index: source } };
 const options: CompileOptions = {
   layout: "tala",
+  layoutCache: true,
   sketch: false,
   animateDuration: 200,
   animateProgress: true,
@@ -68,10 +72,40 @@ for (const layout of ["dagre", "elk", "tala"] as const) {
 }
 
 configured.then((response) => {
+  response.diagram.shapes[0]?.portMarker satisfies PortMarker | undefined;
+  const cycle = response.graph.objects[0]?.attributes.cycle;
+  if (cycle) {
+    cycle.center satisfies string | undefined;
+    cycle.start = "top";
+    // @ts-expect-error Rotation is automatic or fixed to one of four sides.
+    cycle.start = "north";
+  }
+  response.graph.objects[0]?.attributes.layout?.value satisfies string | undefined;
+  response.graph.objects[0]?.attributes.hierarchy?.orthogonal satisfies
+    | boolean
+    | undefined;
+  const port = response.graph.objects[0]?.attributes.port;
+  if (port) {
+    port.side satisfies PortSide;
+    port.marker satisfies PortMarker;
+    // @ts-expect-error The port must attach to a side or use automatic placement.
+    port.side = "center";
+  }
+  // @ts-expect-error Unsupported marker.
+  response.diagram.shapes[0].portMarker = "dot";
   response.diagram.shapes.filter((shape) => shape.sequenceRole === "branch");
+  response.diagram.shapes.filter((shape) => shape.sequenceRole === "delete");
   response.diagram.connections.filter((edge) => edge.sequenceRole === "lifeline");
+  response.diagram.shapes[0]?.sequenceRepeatOf satisfies string | undefined;
+  response.diagram.shapes[0]?.sequenceAppendixLeft satisfies boolean | undefined;
+  response.graph.objects[0]?.sequenceAppendixLeft satisfies boolean | undefined;
   const numbered: boolean | undefined =
     response.graph.root?.attributes.sequence?.numbered;
+  response.graph.root?.attributes.sequence?.numberStyle satisfies
+    | SequenceNumberStyle
+    | undefined;
+  response.graph.edges[0]?.sequenceNumberStyle satisfies SequenceNumberStyle | undefined;
+  response.graph.edges[0]?.sequenceReplyInset satisfies number | undefined;
   const captionFill: string | undefined = response.graph.objects[0]?.labelFill?.value;
 
   const renderOptions: RenderOptions = response.renderOptions;
@@ -178,7 +212,14 @@ configured.then((response) => {
   const edge = response.diagram.connections[0];
   if (edge) {
     edge.sequenceNumber satisfies number | undefined;
+    edge.sequenceNumberStyle satisfies
+      | "paired"
+      | "inline"
+      | "filled"
+      | "tinted"
+      | undefined;
     edge.sequenceNumberWidth satisfies number | undefined;
+    edge.sequenceReplyInset satisfies number | undefined;
     edge.motionTip satisfies "source" | "destination" | undefined;
     edge.codeFontColor satisfies boolean | undefined;
     edge.iconShape satisfies "circle" | "square" | "triangle" | "diamond" | undefined;
@@ -244,10 +285,26 @@ configured.then((response) => {
     obj.attributes.imageFit satisfies ImageFit | undefined;
     obj.attributes.imagePosition satisfies ImagePosition | undefined;
     obj.attributes.gridRowsFirst satisfies boolean | undefined;
+    const sizing = obj.attributes.gridSizing;
+    sizing?.widths satisfies number[] | undefined;
+    sizing?.heights satisfies number[] | undefined;
+    sizing?.padding satisfies number | undefined;
+    sizing?.fitWidth satisfies boolean | undefined;
+    sizing?.fitHeight satisfies boolean | undefined;
+    obj.wrappedLabel satisfies string | undefined;
+    obj.sequenceNoteContinuation satisfies boolean | undefined;
+    obj.sequencePath satisfies string[] | undefined;
     obj.attributes.tooltipPosition?.value satisfies string | undefined;
     // @ts-expect-error imageFit is a string union on Attributes, not a Scalar.
     obj.attributes.imageFit?.value;
   }
+  const branch = response.graph.edges[0];
+  branch?.wrappedLabel satisfies string | undefined;
+  branch?.srcEdgePosition satisfies number | undefined;
+  branch?.dstEdgePosition satisfies number | undefined;
+  branch?.memberAddress?.Src satisfies string | undefined;
+  branch?.memberAddress?.Dst satisfies string | undefined;
+  branch?.memberAddress?.Index satisfies number | undefined;
   response.graph.edges[0]?.iconShape?.value satisfies string | undefined;
   response.graph.edges[0]?.attributes?.iconStyle?.animated?.value satisfies
     | string

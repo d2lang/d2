@@ -82,15 +82,13 @@ func TestPublicMapLookupsRemainSafeAfterDirectMutation(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for j := 0; j < 100; j++ {
 				_ = m.GetField(d2ast.FlatUnquotedString("renamed"))
 				_, _ = m.EnsureField(renamedKey, nil, false, nil)
 				_ = m.GetEdges(query, nil, nil)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }
@@ -148,25 +146,48 @@ func TestSequenceOptionGlobFilters(t *testing.T) {
 	root := compileIndexTestSource(t, `
 plain.shape: sequence-diagram
 enabled.shape: sequence-diagram {numbered: true}
+paired.shape: sequence-diagram {numbered: paired}
+disabled.shape: sequence-diagram {numbered: false}
+custom.shape: sequence-diagram {numbered: filled}
+paths.shape: edge-group {branched: true; numbered: true}
+sequential.shape: edge-group {branched: true}
 ordinary.shape: rectangle
 legacy.shape: sequence_diagram
 plain -> ordinary
 enabled -> ordinary
+paired -> ordinary
+disabled -> ordinary
+custom -> ordinary
 legacy -> ordinary
 *: {&shape.numbered: false; tooltip: unnumbered}
 *: {&shape.numbered: true; shape.mirrored: true}
+*: {&shape.numbered: paired; style.fill: red}
+*: {&shape.numbered: filled; style.fill: blue}
 (* -> *)[*]: {&src.shape.numbered: false; label: unnumbered}
 `)
 	for _, tc := range []struct {
 		path string
 		want string
 	}{
-		{"plain.tooltip", "unnumbered"},
+		{"plain.tooltip", ""},
+		{"disabled.tooltip", "unnumbered"},
 		{"enabled.shape.mirrored", "true"},
-		{"plain.shape.mirrored", ""},
+		{"paired.shape.mirrored", "true"},
+		{"plain.shape.mirrored", "true"},
+		{"plain.style.fill", "red"},
+		{"enabled.style.fill", "red"},
+		{"paired.style.fill", "red"},
+		{"custom.style.fill", "blue"},
+		{"paths.style.fill", ""},
+		{"paths.shape.mirrored", "true"},
+		{"sequential.tooltip", "unnumbered"},
+		{"custom.shape.mirrored", ""},
+		{"disabled.shape.mirrored", ""},
 		{"enabled.tooltip", ""},
 		{"ordinary.tooltip", ""},
+		{"ordinary.style.fill", ""},
 		{"legacy.tooltip", ""},
+		{"legacy.style.fill", ""},
 	} {
 		key, err := d2parser.ParseKey(tc.path)
 		if err != nil {
@@ -183,7 +204,7 @@ legacy -> ordinary
 	}
 	for _, edge := range root.Edges {
 		gotLabel := edge.Map() != nil && edge.Map().GetField(d2ast.FlatUnquotedString("label")) != nil
-		if gotLabel != (edge.ID.SrcPath[0].ScalarString() == "plain") {
+		if gotLabel != (edge.ID.SrcPath[0].ScalarString() == "disabled") {
 			t.Errorf("unexpected source match for %s", edge.ID.SrcPath[0].ScalarString())
 		}
 	}
@@ -467,4 +488,34 @@ scenarios: { s: {} }
 	if got := scenario.Map().GetField(d2ast.FlatUnquotedString("x")); got == nil {
 		t.Fatal("ordinary endpoint x was removed from scenario base")
 	}
+}
+
+func TestAppendAfterSparseDeletion(t *testing.T) {
+	m := compileIndexTestSource(t, `A -> B: First
+B <- a: Second
+a -> b: Third
+(A -> B)[1]: null
+B <- A: Fourth
+(B <- A)[3]: null
+B <- a: Replacement
+A <- B: Opposite
+A -- B: Wait
+(A -> b)[3].style.stroke: red
+group: {
+  A -> B: Local
+  b <- A: Also local
+}`)
+	check := func(scope *Map, indexes ...int) {
+		t.Helper()
+		if len(scope.Edges) != len(indexes) {
+			t.Fatalf("got %d edges, want %d", len(scope.Edges), len(indexes))
+		}
+		for i, want := range indexes {
+			if got := scope.Edges[i].ID.Index; got == nil || *got != want {
+				t.Fatalf("edge %d has ID %v, want index %d", i, scope.Edges[i].ID, want)
+			}
+		}
+	}
+	check(m, 0, 2, 3, 0, 0)
+	check(m.GetField(d2ast.FlatUnquotedString("group")).Map(), 0, 1)
 }

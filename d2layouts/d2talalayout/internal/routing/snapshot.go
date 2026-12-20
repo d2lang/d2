@@ -42,7 +42,6 @@ type edgeSnapshot struct {
 	value layoutgraph.Edge
 
 	d2ID                 pointerSnapshot[string]
-	points               exactSliceSnapshot[[]*geo.Point, *geo.Point]
 	pointValues          []pointerSnapshot[geo.Point]
 	label                pointerSnapshot[layoutgraph.Label]
 	sourceArrowheadLabel pointerSnapshot[layoutgraph.Label]
@@ -58,14 +57,16 @@ func (snapshot edgeSnapshot) restore(edge *layoutgraph.Edge) {
 	snapshot.targetArrowheadLabel.restore()
 	snapshot.fromTableColumnIndex.restore()
 	snapshot.toTableColumnIndex.restore()
-	for _, point := range snapshot.pointValues {
-		point.restore()
+	// The saved edge already holds the original slice header. Each point
+	// snapshot holds both its pointer and its value, including spare capacity.
+	points := snapshot.value.Points
+	backing := points[:cap(points)]
+	for i, point := range snapshot.pointValues {
+		backing[i] = point.restore()
 	}
-	originalPoints := snapshot.points.restore()
 
 	*edge = snapshot.value
 	edge.D2ID = snapshot.d2ID.pointer
-	edge.Points = originalPoints
 	edge.Label = snapshot.label.pointer
 	edge.SourceArrowheadLabel = snapshot.sourceArrowheadLabel.pointer
 	edge.TargetArrowheadLabel = snapshot.targetArrowheadLabel.pointer

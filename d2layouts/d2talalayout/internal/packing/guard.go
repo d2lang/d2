@@ -182,6 +182,19 @@ func binPackHierarchyBoxes(packed []layoutgraph.Nodes, guard *limits.WorkGuard) 
 	return boxes, guard.Finish()
 }
 
+func binPackBoxOverlapsHierarchy(boxes []binPackHierarchyBox, tl, br geo.Point, guard *limits.WorkGuard) (bool, error) {
+	for _, box := range boxes {
+		if err := guard.Step(); err != nil {
+			return false, err
+		}
+		if tl.X <= box.bottomRight.X && br.X >= box.topLeft.X &&
+			tl.Y <= box.bottomRight.Y && br.Y >= box.topLeft.Y {
+			return true, nil
+		}
+	}
+	return false, guard.Finish()
+}
+
 func binPackPointInHierarchy(boxes []binPackHierarchyBox, point *geo.Point, guard *limits.WorkGuard) (bool, error) {
 	if point == nil {
 		return false, invariant.New("BinPack hierarchy check received a nil point")
@@ -212,11 +225,12 @@ func binPackWrapChildren(root *layoutgraph.Node, guard *limits.WorkGuard) error 
 		return err
 	}
 	wideAutomatic := root.NeedsAutomaticCaptionRoom(children)
+	origLeft, origRight := topLeft.X, bottomRight.X
 	for _, child := range children {
 		if err := guard.Step(); err != nil {
 			return err
 		}
-		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == topLeft.X || child.TopLeft.X+child.Width == bottomRight.X) {
+		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == origLeft || child.TopLeft.X+child.Width == origRight) {
 			topLeft.X = math.Min(topLeft.X, math.Floor(child.TopLeft.X+(child.Width/2.-child.Label.Width/2.)))
 			bottomRight.X = math.Max(bottomRight.X, math.Ceil(child.TopLeft.X+child.Width-(child.Width/2.-child.Label.Width/2.)))
 		}
@@ -273,6 +287,7 @@ func binPackPositionContainerChildren(node *layoutgraph.Node, guard *limits.Work
 		return err
 	}
 	wideAutomatic := node.NeedsAutomaticCaptionRoom(children)
+	origLeft, origRight := topLeft.X, bottomRight.X
 	for _, child := range children {
 		if err := guard.Step(); err != nil {
 			return err
@@ -280,7 +295,7 @@ func binPackPositionContainerChildren(node *layoutgraph.Node, guard *limits.Work
 		if child == nil || child.TopLeft == nil {
 			return invariant.New("BinPack container contains an unplaced child")
 		}
-		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == topLeft.X || child.TopLeft.X+child.Width == bottomRight.X) {
+		if child.NeedsCenteredLabelWidth(wideAutomatic) && (child.TopLeft.X == origLeft || child.TopLeft.X+child.Width == origRight) {
 			topLeft.X = math.Min(topLeft.X, math.Floor(child.TopLeft.X+(child.Width/2.-child.Label.Width/2.)))
 			bottomRight.X = math.Max(bottomRight.X, math.Ceil(child.TopLeft.X+child.Width-(child.Width/2.-child.Label.Width/2.)))
 		}

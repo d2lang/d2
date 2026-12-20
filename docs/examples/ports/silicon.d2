@@ -1,0 +1,315 @@
+# Example stereo camera architecture. Each interface groups its physical lanes.
+# D2 routes every connection. The board and functional blocks use fixed positions.
+vars.d2-config: {layout-engine: tala; pad: 32}
+direction: right
+style.fill: "#FAFBFE"
+
+classes: {
+  block: {
+    width: 280
+    height: 212
+    label.near: center-center
+    style: {font-color: "#172342"; font-size: 23; bold: true; border-radius: 12; stroke-width: 1.5}
+  }
+  part: {
+    width: 252
+    height: 212
+    label.near: center-center
+    style: {font-color: "#172342"; font-size: 23; bold: true; border-radius: 14; stroke-width: 2; fill: "#FFFFFF"; stroke: "#8594AB"}
+  }
+  video: {style: {fill: "#E0F1FF"; stroke: "#69A3DB"; font-color: "#0B4077"}}
+  stereo: {style: {fill: "#D9F6EE"; stroke: "#49AB9D"; font-color: "#084E46"}}
+  clock: {style: {fill: "#FFF1D9"; stroke: "#E89F48"; font-color: "#7F3904"}}
+  memory: {style: {fill: "#E9E3FF"; stroke: "#A08ADA"; font-color: "#472984"}}
+  pin: {shape: port; style: {font-size: 17; bold: true; font: mono; border-radius: 2}}
+  pad: {shape: port {icon: tab}; style: {font-size: 17; font: mono; bold: true; border-radius: 6}}
+  pixels: {style: {stroke: "#125CC4"; fill: "#125CC4"; font-color: "#124D98"; stroke-width: 2.75}}
+  metric: {style: {stroke: "#008574"; fill: "#008574"; font-color: "#006457"; stroke-width: 2.75}}
+  timing: {style: {stroke: "#C0600B"; fill: "#C0600B"; font-color: "#944004"; stroke-width: 2.5}}
+  store: {style: {stroke: "#7850C8"; fill: "#7850C8"; font-color: "#5E339C"; stroke-width: 2.5}}
+  legend: {shape: text; top: 38; style: {font: mono; font-size: 20; bold: true}}
+  detail: {shape: text; style: {font: default; font-size: 18; font-color: "#465675"}}
+}
+
+title: "Stereo depth camera" {shape: text; left: 0; top: 0; style: {font-size: 45; bold: true; font-color: "#132540"}}
+description: "Dual global shutters   /   1280 × 720 at 60 fps   /   75 mm baseline" {shape: text; left: 2; top: 63; style: {font-size: 22; font-color: "#52627B"}}
+p_key: "●  PIXELS" {class: legend; style.font-color: "#125CC4"; left: 1512}
+s_key: "●  DEPTH" {class: legend; style.font-color: "#008574"; left: 1680}
+t_key: "●  TIMING" {class: legend; style.font-color: "#C0600B"; left: 1856}
+m_key: "●  MEMORY" {class: legend; style.font-color: "#7850C8"; left: 2040}
+
+s2: "PARALLAX S2    /    VISION PROCESSOR" {
+  left: 354
+  top: 147
+  label.near: top-center
+  style: {font: mono; font-size: 19; bold: true; fill: "#EFF2F8"; stroke: "#5A6A88"; font-color: "#273B5A"; border-radius: 24; stroke-width: 2}
+
+  camL: "CSI0" {class: [pad; pixels]; shape.side: left; style.font-color: "#FFFFFF"}
+  syncL: "FS0" {class: [pad; timing]; shape.side: left; style.font-color: "#FFFFFF"}
+  ref: "REF" {class: [pad; timing]; shape.side: left; style.font-color: "#FFFFFF"}
+  syncR: "FS1" {class: [pad; timing]; shape.side: left; style.font-color: "#FFFFFF"}
+  camR: "CSI1" {class: [pad; pixels]; shape.side: left; style.font-color: "#FFFFFF"}
+  display: "DSI" {class: [pad; pixels]; shape.side: right; style.font-color: "#FFFFFF"}
+  usbPad: "USB3" {class: [pad; metric]; shape.side: right; style.font-color: "#FFFFFF"}
+  mem: "DDR" {class: [pad; store]; shape.side: right; style.font-color: "#FFFFFF"}
+
+  ispL: "Left ISP" {
+    class: [block; video]
+    left: 0
+    top: 0
+    raw: "RAW10" {class: [pin; pixels]; shape.side: left}
+    out: "RGB" {class: [pin; pixels]; shape.side: right}
+    gate: "FS" {class: [pin; timing]; shape.side: bottom}
+  }
+
+  sync: "Frame sync" {
+    class: [block; clock]
+    left: 0
+    top: 316
+    first: "FS0" {class: [pin; timing]; shape.side: top}
+    clk: "CLK" {class: [pin; timing]; shape.side: left}
+    second: "FS1" {class: [pin; timing]; shape.side: bottom}
+    start: "SOF" {class: [pin; timing]; shape.side: right}
+  }
+
+  ispR: "Right ISP" {
+    class: [block; video]
+    left: 0
+    top: 632
+    raw: "RAW10" {class: [pin; pixels]; shape.side: left}
+    out: "RGB" {class: [pin; pixels]; shape.side: right}
+    gate: "FS" {class: [pin; timing]; shape.side: top}
+  }
+
+  warpL: "Rectify L" {
+    class: [block; video]
+    left: 353
+    top: 0
+    in: "RGB" {class: [pin; pixels]; shape.side: left}
+    out: "RGB" {class: [pin; pixels]; shape.side: right}
+    luma: "Y₀" {class: [pin; metric]; shape.side: bottom}
+  }
+
+  match: "Stereo SGM" {
+    class: [block; stereo]
+    left: 353
+    top: 316
+    first: "Y₀" {class: [pin; metric]; shape.side: top}
+    start: "SOF" {class: [pin; timing]; shape.side: left}
+    out: "DISP" {class: [pin; metric]; shape.side: right}
+    second: "Y₁" {class: [pin; metric]; shape.side: bottom}
+  }
+
+  warpR: "Rectify R" {
+    class: [block; video]
+    left: 353
+    top: 632
+    in: "RGB" {class: [pin; pixels]; shape.side: left}
+    luma: "Y₁" {class: [pin; metric]; shape.side: top}
+  }
+
+  crop: "Scaler" {
+    class: [block; video]
+    left: 706
+    top: 0
+    in: "RGB" {class: [pin; pixels]; shape.side: left}
+    out: "RGB24" {class: [pin; pixels]; shape.side: right}
+    guide: "Y" {class: [pin; pixels]; shape.side: bottom}
+    out2: "YUV" {class: [pin; pixels]; shape.side: bottom}
+  }
+
+  depth: "Depth map" {
+    class: [block; stereo]
+    left: 706
+    top: 316
+    guide: "Y" {class: [pin; pixels]; shape.side: top}
+    in: "DISP" {class: [pin; metric]; shape.side: left}
+    out: "Z16" {class: [pin; metric]; shape.side: right}
+    port: "AXI" {class: [pin; store]; shape.side: bottom}
+  }
+
+  arb: "Frame DMA" {
+    class: [block; memory]
+    left: 706
+    top: 632
+    surface: "AXI" {class: [pin; store]; shape.side: top}
+    out: "AXI" {class: [pin; store]; shape.side: right}
+  }
+
+  dsi: "DSI host" {
+    class: [block; video]
+    left: 1059
+    top: 0
+    in: "RGB24" {class: [pin; pixels]; shape.side: left}
+    tx: "TX" {class: [pin; pixels]; shape.side: right}
+  }
+
+  usb: "USB device" {
+    class: [block; stereo]
+    left: 1059
+    top: 316
+    rgb: "YUV" {class: [pin; pixels]; shape.side: top}
+    in: "Z16" {class: [pin; metric]; shape.side: left}
+    tx: "TX" {class: [pin; metric]; shape.side: right}
+    port: "AXI" {class: [pin; store]; shape.side: bottom}
+  }
+
+  memblock: "DRAM ctrl" {
+    class: [block; memory]
+    left: 1059
+    top: 632
+    in: "AXI" {class: [pin; store]; shape.side: left}
+    port: "AXI" {class: [pin; store]; shape.side: top}
+    ddr: "DQ" {class: [pin; store]; shape.side: right}
+  }
+
+  bayerIcon0: "" {shape: image; icon: ${bayer}; left: 119; top: 41; width: 42; height: 42}
+  gridIcon0: "" {shape: image; icon: ${grid}; left: 472; top: 41; width: 42; height: 42}
+  scaleIcon0: "" {shape: image; icon: ${scale}; left: 825; top: 41; width: 42; height: 42}
+  pulseIcon0: "" {shape: image; icon: ${pulse}; left: 1178; top: 41; width: 42; height: 42}
+  triggerIcon1: "" {shape: image; icon: ${trigger}; left: 119; top: 357; width: 42; height: 42}
+  sgmIcon1: "" {shape: image; icon: ${sgm}; left: 472; top: 357; width: 42; height: 42}
+  depthMapIcon1: "" {shape: image; icon: ${depthMap}; left: 825; top: 357; width: 42; height: 42}
+  serialBusIcon1: "" {shape: image; icon: ${serialBus}; left: 1178; top: 357; width: 42; height: 42}
+  bayerIcon2: "" {shape: image; icon: ${bayer}; left: 119; top: 673; width: 42; height: 42}
+  gridIcon2: "" {shape: image; icon: ${grid}; left: 472; top: 673; width: 42; height: 42}
+  dmaIcon2: "" {shape: image; icon: ${dma}; left: 825; top: 673; width: 42; height: 42}
+  controllerIcon2: "" {shape: image; icon: ${controller}; left: 1178; top: 673; width: 42; height: 42}
+  # Operating modes
+  ispLNote: "Demosaic + AWB" {class: detail; left: 78; top: 133}
+  warpLNote: "Lens correction" {class: detail; left: 435; top: 133}
+  cropNote: "Preview + luma" {class: detail; left: 790; top: 133}
+  dsiNote: "2 data lanes" {class: detail; left: 1154; top: 133}
+  syncNote: "60 Hz exposure" {class: detail; left: 83; top: 449}
+  matchNote: "96 disparities" {class: detail; left: 443; top: 449}
+  depthNote: "Guided filter" {class: detail; left: 798; top: 449}
+  usbNote: "Color + depth" {class: detail; left: 1149; top: 449}
+  ispRNote: "Demosaic + AWB" {class: detail; left: 78; top: 765}
+  warpRNote: "Lens correction" {class: detail; left: 435; top: 765}
+  arbNote: "Double buffer" {class: detail; left: 794; top: 765}
+  memblockNote: "2 AXI clients" {class: detail; left: 1155; top: 765}
+
+  # MIPI camera inputs and rectified color preview
+  camL -> ispL.raw: {class: pixels}
+  camR -> ispR.raw: {class: pixels}
+  ispL.out -> warpL.in: {class: pixels}
+  ispR.out -> warpR.in: {class: pixels}
+  warpL.out -> crop.in: {class: pixels}
+  crop.out -> dsi.in: {class: pixels}
+  dsi.tx -> display: {class: pixels}
+  crop.out2 -> usb.rgb: {class: pixels}
+  crop.guide -> depth.guide: {class: pixels}
+
+  # Left and right luma are separate inputs to the stereo matcher.
+  warpL.luma -> match.first: {class: metric}
+  warpR.luma -> match.second: {class: metric}
+  match.out -> depth.in: {class: metric}
+  depth.out -> usb.in: {class: metric}
+  usb.tx -> usbPad: {class: metric}
+
+  # Reference clock and synchronized exposure
+  ref -> sync.clk: {class: timing}
+  sync.first -> syncL: {class: timing}
+  sync.first -> ispL.gate: {class: timing}
+  sync.second -> syncR: {class: timing}
+  sync.second -> ispR.gate: {class: timing}
+  sync.start -> match.start: {class: timing}
+
+  # Shared frame storage
+  depth.port <-> arb.surface: {class: store}
+  arb.out <-> memblock.in: {class: store}
+  usb.port <-> memblock.port: {class: store}
+  memblock.ddr <-> mem: {class: store}
+}
+
+leftCam: "Left camera" {
+  class: part
+  left: 0
+  top: 207
+  icon: ${camera}
+  icon.near: top-center
+  raw: "TX" {class: [pin; pixels]; shape.side: right}
+  trigger: "FS" {class: [pin; timing]; shape.side: right}
+}
+
+clockRef: "24 MHz" {
+  class: part
+  left: 0
+  top: 500
+  icon: ${oscillator}
+  icon.near: top-center
+  trigger: "OUT" {class: [pin; timing]; shape.side: right}
+}
+
+rightCam: "Right camera" {
+  class: part
+  left: 0
+  top: 839
+  icon: ${camera}
+  icon.near: top-center
+  trigger: "FS" {class: [pin; timing]; shape.side: right}
+  raw: "TX" {class: [pin; pixels]; shape.side: right}
+}
+
+panel: "Viewfinder" {
+  class: part
+  left: 1997
+  top: 207
+  icon: ${screen}
+  icon.near: top-center
+  rx: "RX" {class: [pin; pixels]; shape.side: left}
+}
+
+host: "Host PC" {
+  class: part
+  left: 1997
+  top: 500
+  icon: ${processor}
+  icon.near: top-center
+  rx: "RX" {class: [pin; metric]; shape.side: left}
+}
+
+ram: "LPDDR4" {
+  class: part
+  left: 1997
+  top: 831
+  icon: ${dram}
+  icon.near: top-center
+  dq: "DQ" {class: [pin; store]; shape.side: left}
+}
+
+leftCamNote: "2-lane CSI-2" {class: detail; left: 81; top: 350}
+clockRefNote: "Reference clock" {class: detail; left: 67; top: 643}
+rightCamNote: "2-lane CSI-2" {class: detail; left: 81; top: 982}
+panelNote: "800 × 480" {class: detail; left: 2088; top: 350}
+hostNote: "Depth viewer" {class: detail; left: 2073; top: 643}
+ramNote: "1 GB · 32-bit" {class: detail; left: 2079; top: 974}
+
+# Board-level interfaces
+leftCam.raw -> s2.camL: {class: pixels}
+s2.syncL -> leftCam.trigger: {class: timing}
+clockRef.trigger -> s2.ref: {class: timing}
+s2.syncR -> rightCam.trigger: {class: timing}
+rightCam.raw -> s2.camR: {class: pixels}
+s2.display -> panel.rx: {class: pixels}
+s2.usbPad -> host.rx: {class: metric}
+s2.mem <-> ram.dq: {class: store}
+
+# Original embedded line art
+vars: {
+  camera: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik0xOSA5djggTTE5IDYzdjggTTkgMTloOCBNNjMgMTloOCIgc3Ryb2tlPSIjQjNCRENFIiBzdHJva2Utd2lkdGg9IjQiLz48cGF0aCBkPSJNMzMgOXY4IE0zMyA2M3Y4IE05IDMzaDggTTYzIDMzaDgiIHN0cm9rZT0iI0IzQkRDRSIgc3Ryb2tlLXdpZHRoPSI0Ii8+PHBhdGggZD0iTTQ3IDl2OCBNNDcgNjN2OCBNOSA0N2g4IE02MyA0N2g4IiBzdHJva2U9IiNCM0JEQ0UiIHN0cm9rZS13aWR0aD0iNCIvPjxwYXRoIGQ9Ik02MSA5djggTTYxIDYzdjggTTkgNjFoOCBNNjMgNjFoOCIgc3Ryb2tlPSIjQjNCRENFIiBzdHJva2Utd2lkdGg9IjQiLz48cmVjdCB4PSIxMyIgeT0iMTMiIHdpZHRoPSI1NCIgaGVpZ2h0PSI1NCIgcng9IjgiIGZpbGw9IiMxMzM5NmEiLz48Y2lyY2xlIGN4PSI0MCIgY3k9IjQwIiByPSIyMiIgZmlsbD0iIzZhYTZlMyIvPjxjaXJjbGUgY3g9IjQwIiBjeT0iNDAiIHI9IjE3IiBmaWxsPSIjMTAzNTYzIi8+PGNpcmNsZSBjeD0iNDAiIGN5PSI0MCIgcj0iMTIiIGZpbGw9IiMxZDY1YzQiLz48Y2lyY2xlIGN4PSIzNSIgY3k9IjM2IiByPSI1IiBmaWxsPSIjZDlmNmVlIi8+PC9nPjwvc3ZnPg=="
+  oscillator: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjYiIHk9IjE4IiB3aWR0aD0iNjgiIGhlaWdodD0iNDQiIHJ4PSI2IiBmaWxsPSIjZmZkODk4IiBzdHJva2U9IiNhMzUzMDgiIHN0cm9rZS13aWR0aD0iMyIvPjxwYXRoIGQ9Ik0xMyA0MGg5bDUtMTMgMTAgMjYgOS0yNiAxMCAyNiA1LTEzaDciIHN0cm9rZT0iI2EzNTMwOCIgc3Ryb2tlLXdpZHRoPSIzLjUiIGZpbGw9Im5vbmUiLz48L2c+PC9zdmc+"
+  screen: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjUiIHk9IjEzIiB3aWR0aD0iNzAiIGhlaWdodD0iNTQiIHJ4PSI2IiBmaWxsPSIjMTczNDYwIi8+PHJlY3QgeD0iMTAiIHk9IjE4IiB3aWR0aD0iNjAiIGhlaWdodD0iNDAiIHJ4PSIyIiBmaWxsPSIjYmZkZGZmIi8+PHBhdGggZD0iTTEwIDUyIEwyOSAzMSA0MyA0OCA1NCAzOSA3MCA1NCBWNTggSDEwWiIgZmlsbD0iIzM0N2FjYyIvPjxjaXJjbGUgY3g9IjQ5IiBjeT0iMjkiIHI9IjYiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNNjAgNjJoNSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9nPjwvc3ZnPg=="
+  processor: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjciIHk9IjgiIHdpZHRoPSI2NiIgaGVpZ2h0PSI1MyIgcng9IjQiIGZpbGw9IiMxMDNiMzkiLz48cGF0aCBkPSJNMTEgMTJoNTh2NDVIMTFaIiBmaWxsPSIjNEQ0M0ExIi8+PHBhdGggZD0iTTExIDM3bDE2LTE3IDE4IDIxIDE0LTE0IDEwIDEwdjIwSDExWiIgZmlsbD0iIzI0OTZEMiIvPjxwYXRoIGQ9Ik0xMSA0NGwxNS05IDEzIDEyIDEyLTcgMTggM3YxNEgxMVoiIGZpbGw9IiMzOUUxQkIiLz48cGF0aCBkPSJNMTEgNTJsMjItOCAxNCA1IDIyLTF2OUgxMVoiIGZpbGw9IiNERUY4OTIiLz48cGF0aCBkPSJNMiA2NGg3NmwtNSA2SDdaIiBmaWxsPSIjMTAzYjM5Ii8+PC9nPjwvc3ZnPg=="
+  dram: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjYiIHk9IjE0IiB3aWR0aD0iNjgiIGhlaWdodD0iNTEiIHJ4PSI2IiBmaWxsPSIjNUUzQzk4Ii8+PHJlY3QgeD0iMTMiIHk9IjIyIiB3aWR0aD0iMTEiIGhlaWdodD0iMzAiIHJ4PSIxIiBmaWxsPSIjQzhCQ0ZGIi8+PHBhdGggZD0iTTE1IDU4aDYiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyIi8+PHJlY3QgeD0iMjciIHk9IjIyIiB3aWR0aD0iMTEiIGhlaWdodD0iMzAiIHJ4PSIxIiBmaWxsPSIjQzhCQ0ZGIi8+PHBhdGggZD0iTTI5IDU4aDYiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyIi8+PHJlY3QgeD0iNDEiIHk9IjIyIiB3aWR0aD0iMTEiIGhlaWdodD0iMzAiIHJ4PSIxIiBmaWxsPSIjQzhCQ0ZGIi8+PHBhdGggZD0iTTQzIDU4aDYiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyIi8+PHJlY3QgeD0iNTUiIHk9IjIyIiB3aWR0aD0iMTEiIGhlaWdodD0iMzAiIHJ4PSIxIiBmaWxsPSIjQzhCQ0ZGIi8+PHBhdGggZD0iTTU3IDU4aDYiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9nPjwvc3ZnPg=="
+  bayer: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjkiIHk9IjkiIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgcng9IjIiIGZpbGw9IiM0YzkxZjAiLz48cmVjdCB4PSI5IiB5PSIyNSIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE0IiByeD0iMiIgZmlsbD0iIzMyYmZhYiIvPjxyZWN0IHg9IjkiIHk9IjQxIiB3aWR0aD0iMTQiIGhlaWdodD0iMTQiIHJ4PSIyIiBmaWxsPSIjNGM5MWYwIi8+PHJlY3QgeD0iOSIgeT0iNTciIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgcng9IjIiIGZpbGw9IiMzMmJmYWIiLz48cmVjdCB4PSIyNSIgeT0iOSIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE0IiByeD0iMiIgZmlsbD0iIzMyYmZhYiIvPjxyZWN0IHg9IjI1IiB5PSIyNSIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE0IiByeD0iMiIgZmlsbD0iI2YzODY3YiIvPjxyZWN0IHg9IjI1IiB5PSI0MSIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE0IiByeD0iMiIgZmlsbD0iIzMyYmZhYiIvPjxyZWN0IHg9IjI1IiB5PSI1NyIgd2lkdGg9IjE0IiBoZWlnaHQ9IjE0IiByeD0iMiIgZmlsbD0iI2YzODY3YiIvPjxyZWN0IHg9IjQxIiB5PSI5IiB3aWR0aD0iMTQiIGhlaWdodD0iMTQiIHJ4PSIyIiBmaWxsPSIjNGM5MWYwIi8+PHJlY3QgeD0iNDEiIHk9IjI1IiB3aWR0aD0iMTQiIGhlaWdodD0iMTQiIHJ4PSIyIiBmaWxsPSIjMzJiZmFiIi8+PHJlY3QgeD0iNDEiIHk9IjQxIiB3aWR0aD0iMTQiIGhlaWdodD0iMTQiIHJ4PSIyIiBmaWxsPSIjNGM5MWYwIi8+PHJlY3QgeD0iNDEiIHk9IjU3IiB3aWR0aD0iMTQiIGhlaWdodD0iMTQiIHJ4PSIyIiBmaWxsPSIjMzJiZmFiIi8+PHJlY3QgeD0iNTciIHk9IjkiIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgcng9IjIiIGZpbGw9IiMzMmJmYWIiLz48cmVjdCB4PSI1NyIgeT0iMjUiIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgcng9IjIiIGZpbGw9IiNmMzg2N2IiLz48cmVjdCB4PSI1NyIgeT0iNDEiIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgcng9IjIiIGZpbGw9IiMzMmJmYWIiLz48cmVjdCB4PSI1NyIgeT0iNTciIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgcng9IjIiIGZpbGw9IiNmMzg2N2IiLz48L2c+PC9zdmc+"
+  grid: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxnIHN0cm9rZT0iIzM0N2FkMCIgc3Ryb2tlLXdpZHRoPSIzIiBmaWxsPSJub25lIj48cGF0aCBkPSJNMTUgMTAgUS01LjAgNDAgMTUgNzAgTTEwIDE1IFE0MCAtNS4wIDcwIDE1Ii8+PHBhdGggZD0iTTI4IDEwIFExOC40IDQwIDI4IDcwIE0xMCAyOCBRNDAgMTguNCA3MCAyOCIvPjxwYXRoIGQ9Ik00MCAxMCBRNDAuMCA0MCA0MCA3MCBNMTAgNDAgUTQwIDQwLjAgNzAgNDAiLz48cGF0aCBkPSJNNTIgMTAgUTYxLjYgNDAgNTIgNzAgTTEwIDUyIFE0MCA2MS42IDcwIDUyIi8+PHBhdGggZD0iTTY1IDEwIFE4NS4wIDQwIDY1IDcwIE0xMCA2NSBRNDAgODUuMCA3MCA2NSIvPjwvZz48L2c+PC9zdmc+"
+  scale: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxyZWN0IHg9IjUiIHk9IjkiIHdpZHRoPSI2OCIgaGVpZ2h0PSI1MCIgcng9IjMiIHN0cm9rZT0iIzQzODBjNSIgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIzIi8+PHJlY3QgeD0iNDEiIHk9IjQ3IiB3aWR0aD0iMzQiIGhlaWdodD0iMjUiIHJ4PSIyIiBmaWxsPSIjNDM4MGM1IiBzdHJva2U9IiNlMGYxZmYiIHN0cm9rZS13aWR0aD0iMyIvPjxwYXRoIGQ9Ik0xOCAyMEwzNyAzOUgyNiBNMzcgMzlWMjgiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlPSIjNDM4MGM1IiBmaWxsPSJub25lIi8+PC9nPjwvc3ZnPg=="
+  pulse: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik0yIDMzaDE0VjE0aDE2djE5aDE2VjE0aDE3djE5aDEyIE0yIDQ4aDE0djE5aDE2VjQ4aDE2djE5aDE3VjQ4aDEyIiBmaWxsPSJub25lIiBzdHJva2U9IiM0MzgwYzUiIHN0cm9rZS13aWR0aD0iNCIvPjwvZz48L3N2Zz4="
+  trigger: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik05IDQxSDI1VjE0SDQ1VjQxSDY5IE05IDY1SDI1VjUxSDQ1VjY1SDY5IiBmaWxsPSJub25lIiBzdHJva2U9IiNjZTZiMGEiIHN0cm9rZS13aWR0aD0iNiIvPjwvZz48L3N2Zz4="
+  sgm: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik01IDEzaDQ1djM5SDVaIE0yOSAyOGg0NXYzOUgyOVoiIHN0cm9rZS13aWR0aD0iNSIgc3Ryb2tlPSIjMDA4NTc0IiBmaWxsPSIjY2JmNmU4IiBmaWxsLW9wYWNpdHk9Ii42Ii8+PHBhdGggZD0iTTMzIDQ0TDQwIDM2IDQ3IDQ0IiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZT0iIzAwODU3NCIgZmlsbD0ibm9uZSIvPjwvZz48L3N2Zz4="
+  depthMap: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik02IDI5YTM0IDE2IDAgMCAwIDY4IDBWNTJhMzQgMTYgMCAwIDEtNjggMFoiIGZpbGw9IiMyNmFiOTUiLz48ZWxsaXBzZSBjeD0iNDAiIGN5PSIyOCIgcng9IjM0IiByeT0iMTYiIGZpbGw9IiMyMjhiN2IiLz48ZWxsaXBzZSBjeD0iNDAiIGN5PSIyOCIgcng9IjIyIiByeT0iMTAiIGZpbGw9IiM3Y2U0YmIiLz48ZWxsaXBzZSBjeD0iNDAiIGN5PSIyOCIgcng9IjEwIiByeT0iNCIgZmlsbD0iI2RkZjY4ZCIvPjxwYXRoIGQ9Ik02IDQxYTM0IDE2IDAgMCAwIDY4IDAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2QxZjRlYyIgc3Ryb2tlLXdpZHRoPSIzIi8+PC9nPjwvc3ZnPg=="
+  serialBus: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik0zOCA2NVYxNCBNMzggNDlMMjEgMzlWMjYgTTM4IDU1TDU2IDQ1VjMzIiBmaWxsPSJub25lIiBzdHJva2U9IiMwMDg1NzQiIHN0cm9rZS13aWR0aD0iNSIvPjxnIGZpbGw9IiMwMDg1NzQiPjxjaXJjbGUgY3g9IjM4IiBjeT0iNjUiIHI9IjkiLz48Y2lyY2xlIGN4PSIyMSIgY3k9IjI2IiByPSI3Ii8+PHBhdGggZD0iTTM4IDNsLTkgMTZoMThaIE00OSAyNmgxNHYxNEg0OVoiLz48L2c+PC9nPjwvc3ZnPg=="
+  dma: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzc4NTBjOCIgc3Ryb2tlLXdpZHRoPSI1Ij48cGF0aCBkPSJNNiAxNmg2MGwtOS05IE02NiAxNmwtOSA5IE03NCA2NEgxNWw5LTkgTTE1IDY0bDkgOSIvPjwvZz48cGF0aCBmaWxsPSIjNzg1MGM4IiBkPSJNNiAzMGgxOXYyMEg2WiBNMzAgMzBoMTl2MjBIMzBaIE01NCAzMGgxOXYyMEg1NFoiLz48L2c+PC9zdmc+"
+  controller: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MCIgaGVpZ2h0PSI4MCIgdmlld0JveD0iMCAwIDgwIDgwIj48ZyBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik0xMyAxNGg1NXY1M0gxM1oiIGZpbGw9IiM3ODUwYzgiLz48cGF0aCBkPSJNMjQgMjRoMzN2MzNIMjRaIiBmaWxsPSIjZTllM2ZmIi8+PHBhdGggZD0iTTIxIDZ2MTAgTTIxIDY1djEwIE01IDIxaDEwIE02NSAyMWgxMCIgc3Ryb2tlPSIjNzg1MGM4IiBzdHJva2Utd2lkdGg9IjUiLz48cGF0aCBkPSJNMzQgNnYxMCBNMzQgNjV2MTAgTTUgMzRoMTAgTTY1IDM0aDEwIiBzdHJva2U9IiM3ODUwYzgiIHN0cm9rZS13aWR0aD0iNSIvPjxwYXRoIGQ9Ik00NyA2djEwIE00NyA2NXYxMCBNNSA0N2gxMCBNNjUgNDdoMTAiIHN0cm9rZT0iIzc4NTBjOCIgc3Ryb2tlLXdpZHRoPSI1Ii8+PHBhdGggZD0iTTYwIDZ2MTAgTTYwIDY1djEwIE01IDYwaDEwIE02NSA2MGgxMCIgc3Ryb2tlPSIjNzg1MGM4IiBzdHJva2Utd2lkdGg9IjUiLz48L2c+PC9zdmc+"
+}

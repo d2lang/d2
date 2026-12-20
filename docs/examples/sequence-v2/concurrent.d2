@@ -1,0 +1,11 @@
+layout: sequence
+Web
+API
+Mobile
+API.read: Read {style: {fill: "#bdd9ff"; stroke: "#054897"}}
+API.save: Save {style: {fill: "#f8c79a"; stroke: "#b4640a"}}
+
+Web -> API.read: Read profile
+Mobile -> API.save: Change avatar
+API.read -> Web: Profile {style.stroke-dash: 3}
+API.save -> Mobile: Saved {style.stroke-dash: 3}

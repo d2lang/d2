@@ -21,7 +21,7 @@ type connectionGradient struct {
 	box     d2scene.Matrix
 }
 
-func newConnectionGradient(writer io.Writer, c d2target.Connection, defined map[string]struct{}) (*connectionGradient, error) {
+func newConnectionGradient(writer io.Writer, c *d2target.Connection, defined map[string]struct{}) (*connectionGradient, error) {
 	base, err := color.ParseGradient(c.Stroke)
 	if err != nil {
 		return nil, err
@@ -77,10 +77,15 @@ func worldToEndpoint(p geo.Point, radians float64) d2scene.Matrix {
 
 // Match orient="auto" on the emitted path, including degenerate leading or
 // trailing cubic handles. The target tangent points into the marker.
-func markerEndpoints(c d2target.Connection, srcAdj, dstAdj *geo.Point) (start, end d2scene.Matrix) {
-	var first, prev geo.Point
+func markerEndpoints(c *d2target.Connection, srcAdj, dstAdj *geo.Point) (start, end d2scene.Matrix) {
+	first, startAngle, last, endAngle := markerPlacements(c, srcAdj, dstAdj)
+	return worldToEndpoint(first, startAngle), worldToEndpoint(last, endAngle)
+}
+
+// markerPlacements gives the point and the direction, in radians, at which the
+// emitted path places its start and end markers.
+func markerPlacements(c *d2target.Connection, srcAdj, dstAdj *geo.Point) (first geo.Point, startAngle float64, prev geo.Point, endAngle float64) {
 	var haveStart bool
-	var startAngle, endAngle float64
 	for cmd := range c.PathCommands(srcAdj, dstAdj) {
 		if cmd.Kind == 'M' {
 			first, prev = cmd.End, cmd.End
@@ -100,5 +105,5 @@ func markerEndpoints(c d2target.Connection, srcAdj, dstAdj *geo.Point) (start, e
 			prev = p
 		}
 	}
-	return worldToEndpoint(first, startAngle), worldToEndpoint(prev, endAngle)
+	return first, startAngle, prev, endAngle
 }

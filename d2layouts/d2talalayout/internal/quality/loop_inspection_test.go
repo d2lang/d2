@@ -24,6 +24,9 @@ func TestLoopRepairKeepsExistingClearances(t *testing.T) {
 	for _, replacement := range []inspectionItem{{2, nodeBody}, {3, nodeText}, {5, edgeRoute}} {
 		candidate := &LoopInspection{pairs: make(map[[2]inspectionItem]int64)}
 		candidate.add(replacement, route, 1, false)
+		if candidate.PreservesExceptCrossings(before) != (replacement.part == edgeRoute) {
+			t.Fatalf("incorrect rerouting clearance for %v", replacement)
+		}
 		if candidate.Improves(before) {
 			t.Fatalf("moving a collision to %v was accepted", replacement)
 		}

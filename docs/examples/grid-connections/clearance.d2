@@ -1,0 +1,14 @@
+layout: grid {rows: 2; columns: 3}
+Build
+Test
+Deploy
+Logs
+Metrics
+Alerts
+Build -> Test: artifact
+Test -> Deploy: approved
+Build -> Deploy: hotfix {style.stroke: "#E85438"; style.font-color: "#E85438"}
+Build -> Logs: output
+Test -> Metrics: results
+Deploy -> Alerts: failures
+Logs -> Alerts: errors {style.stroke: "#E85438"; style.font-color: "#E85438"}

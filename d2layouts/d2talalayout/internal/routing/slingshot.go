@@ -42,11 +42,8 @@ import (
 
 // launch simulates the route blasting off from source, going around the anchor, and landing on target
 // It returns the distance if successful, with 0.0 meaning it crashed into a node along the way
-func (router *ovgEdgeRouter) launch(source, anchor, target *OVGNode, gEdge *layoutgraph.Edge) (float64, error) {
-	nodes := layoutgraph.Nodes(router.ovg.NodesInsideBoundingBox)
-
-	gEdge.Points = []*geo.Point{source.Point, anchor.Point}
-	intersects, err := routeIntersectsNodeGuarded(nodes, gEdge, router.work)
+func (scan *flightScan) launch(source, anchor, target *OVGNode) (float64, error) {
+	intersects, err := scan.intersects(source.Point, anchor.Point)
 	if err != nil {
 		return 0, err
 	}
@@ -54,8 +51,7 @@ func (router *ovgEdgeRouter) launch(source, anchor, target *OVGNode, gEdge *layo
 		return 0.0, nil
 	}
 
-	gEdge.Points = []*geo.Point{target.Point, anchor.Point}
-	intersects, err = routeIntersectsNodeGuarded(nodes, gEdge, router.work)
+	intersects, err = scan.intersects(target.Point, anchor.Point)
 	if err != nil {
 		return 0, err
 	}
@@ -446,65 +442,72 @@ func (router *ovgEdgeRouter) fillPathGuarded(from, to *OVGNode) (filled []*OVGNo
 	return out, true, nil
 }
 
+// A segment can be traversed in either direction. Keep the direction in the
+// cache key because sharing and crossing decisions depend on it.
+type directedOVGSegment struct {
+	from, to *OVGNode
+}
+
+// Avoid clearing one unusually long route's storage on every later edge.
+const maxRetainedSegments = 4096
+
 type RouteChecker struct {
-	mem     map[*OVGNode]map[*OVGNode]bool
+	mem     map[directedOVGSegment]bool
 	compute func(from, to *OVGNode) (bool, error)
 }
 
-func newFallibleRouteChecker(compute func(from, to *OVGNode) (bool, error)) *RouteChecker {
+func (router *ovgEdgeRouter) newFallibleRouteChecker(compute func(from, to *OVGNode) (bool, error)) *RouteChecker {
+	if router.segmentSharing == nil || len(router.segmentSharing) > maxRetainedSegments {
+		router.segmentSharing = make(map[directedOVGSegment]bool)
+	} else {
+		clear(router.segmentSharing)
+	}
 	return &RouteChecker{
-		mem:     make(map[*OVGNode]map[*OVGNode]bool),
+		mem:     router.segmentSharing,
 		compute: compute,
 	}
 }
-func (checker RouteChecker) cacheCheck(from, to *OVGNode) (isShared bool, hit bool) {
-	if _, ok := checker.mem[from]; ok {
-		if is, ok := checker.mem[from][to]; ok {
-			return is, true
-		}
+
+func (checker RouteChecker) check(from, to *OVGNode) (bool, error) {
+	segment := directedOVGSegment{from, to}
+	if shared, ok := checker.mem[segment]; ok {
+		return shared, nil
 	}
-	return false, false
-}
-func (checker RouteChecker) check(from, to *OVGNode) (isShared bool, err error) {
-	if is, ok := checker.cacheCheck(from, to); ok {
-		return is, nil
-	}
-	if _, ok := checker.mem[from]; !ok {
-		checker.mem[from] = make(map[*OVGNode]bool)
-	}
-	checker.mem[from][to], err = checker.compute(from, to)
+	shared, err := checker.compute(from, to)
+	checker.mem[segment] = shared
 	if err != nil {
 		return false, err
 	}
-	return checker.mem[from][to], nil
+	return shared, nil
 }
 
 type routeCrossingCounter struct {
-	mem     map[*OVGNode]map[*OVGNode]int
+	mem     map[directedOVGSegment]int
 	compute func(from, to *OVGNode) (int, error)
 }
 
-func newRouteCrossingCounter(compute func(from, to *OVGNode) (int, error)) *routeCrossingCounter {
+func (router *ovgEdgeRouter) newRouteCrossingCounter(compute func(from, to *OVGNode) (int, error)) *routeCrossingCounter {
+	if router.segmentCrossings == nil || len(router.segmentCrossings) > maxRetainedSegments {
+		router.segmentCrossings = make(map[directedOVGSegment]int)
+	} else {
+		clear(router.segmentCrossings)
+	}
 	return &routeCrossingCounter{
-		mem:     make(map[*OVGNode]map[*OVGNode]int),
+		mem:     router.segmentCrossings,
 		compute: compute,
 	}
 }
 
 func (counter *routeCrossingCounter) count(from, to *OVGNode) (int, error) {
-	if inner, ok := counter.mem[from]; ok {
-		if c, ok := inner[to]; ok {
-			return c, nil
-		}
+	segment := directedOVGSegment{from, to}
+	if c, ok := counter.mem[segment]; ok {
+		return c, nil
 	}
 	c, err := counter.compute(from, to)
 	if err != nil {
 		return 0, err
 	}
-	if _, ok := counter.mem[from]; !ok {
-		counter.mem[from] = make(map[*OVGNode]int)
-	}
-	counter.mem[from][to] = c
+	counter.mem[segment] = c
 	return c, nil
 }
 
@@ -642,9 +645,11 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 		return nil, 0.0, nil
 	}
 
-	occupiedRouteChecker := newFallibleRouteChecker(func(from, to *OVGNode) (bool, error) {
+	// A single slingshot probes many segments serially. Reuse its short overlap buffer.
+	var overlapBuf [4]OVGEdge
+	occupiedRouteChecker := router.newFallibleRouteChecker(func(from, to *OVGNode) (bool, error) {
 		var overlappingEdges []*layoutgraph.Edge
-		overlappingRoutes, err := router.findOverlappingRoutes(from, to)
+		overlappingRoutes, err := router.findOverlappingRoutes(from, to, overlapBuf[:0])
 		if err != nil {
 			return false, err
 		}
@@ -667,7 +672,7 @@ func (router *ovgEdgeRouter) slingshot(ctx context.Context, gEdge *layoutgraph.E
 		return len(overlappingEdges) > 0 && !canOverlap, nil
 	})
 
-	crossedRouteCounter := newRouteCrossingCounter(func(from, to *OVGNode) (int, error) {
+	crossedRouteCounter := router.newRouteCrossingCounter(func(from, to *OVGNode) (int, error) {
 		return router.edgeSet.countIntersectionsUpToGuarded(NewOVGEdge(from, to), router.work, 8)
 	})
 
@@ -787,7 +792,7 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 	shortestFlight := math.Inf(1)
 	bestLaunchScore := math.Inf(1)
 
-	gEdgeCopy := layoutgraph.NewEdge(gSource, gTarget)
+	scan := router.flightScan(gEdge)
 	crossingPenalty := router.slingshotCrossingPenalty(gSource, gTarget)
 
 	for _, isVerticalLaunch := range order {
@@ -873,7 +878,10 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 						continue
 					}
 
-					d, err := router.launch(sPort, next, tPort, gEdgeCopy)
+					if crampedGridArrow(gEdge, sPort, next, next, tPort) {
+						continue
+					}
+					d, err := scan.launch(sPort, next, tPort)
 					if err != nil {
 						return nil, 0, err
 					}
@@ -1034,10 +1042,9 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 	shortestFlight := math.Inf(1)
 	bestLaunchScore := math.Inf(1)
 
-	gEdgeCopy := layoutgraph.NewEdge(gSource, gTarget)
+	scan := router.flightScan(gEdge)
 	crossingPenalty := router.slingshotCrossingPenalty(gSource, gTarget)
 
-	nodes := layoutgraph.Nodes(router.ovg.NodesInsideBoundingBox)
 	for _, isVerticalLaunch := range order {
 		if err := router.work.step(); err != nil {
 			return nil, 0, err
@@ -1188,43 +1195,67 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 
 		// Only aligned anchors can form the middle segment. Keep the target
 		// order on each line so equal-cost routes get the same tie break.
-		targetByAxis := make(map[float64][]*OVGNode)
-		axisOf := func(n *OVGNode) float64 {
-			if isVerticalLaunch {
-				return n.Y
-			}
-			return n.X
+		type axisGroup struct {
+			first, last int32
 		}
-		for _, n := range tAnchorOrder {
+		targetByAxis := make(map[float64]axisGroup, min(len(tAnchorOrder), 16))
+		targetNext := make([]int32, len(tAnchorOrder))
+		for idx, n := range tAnchorOrder {
 			if err := router.work.step(); err != nil {
 				return nil, 0, err
 			}
-			axis := axisOf(n)
-			targetByAxis[axis] = append(targetByAxis[axis], n)
+			targetNext[idx] = -1
+			var axis float64
+			if isVerticalLaunch {
+				axis = n.Y
+			} else {
+				axis = n.X
+			}
+			if grp, ok := targetByAxis[axis]; ok {
+				targetNext[grp.last] = int32(idx)
+				grp.last = int32(idx)
+				targetByAxis[axis] = grp
+			} else {
+				targetByAxis[axis] = axisGroup{first: int32(idx), last: int32(idx)}
+			}
 		}
 		for _, sAnchor := range sAnchorOrder {
 			if err := router.work.step(); err != nil {
 				return nil, 0, err
 			}
 			sPort := sourceAnchors[sAnchor]
-			for _, tAnchor := range targetByAxis[axisOf(sAnchor)] {
+			var sAxis float64
+			if isVerticalLaunch {
+				sAxis = sAnchor.Y
+			} else {
+				sAxis = sAnchor.X
+			}
+			grp, ok := targetByAxis[sAxis]
+			if !ok {
+				continue
+			}
+			for tIdx := grp.first; tIdx >= 0; tIdx = targetNext[tIdx] {
 				if err := router.work.step(); err != nil {
 					return nil, 0, err
 				}
+				tAnchor := tAnchorOrder[tIdx]
 				tPort := targetAnchors[tAnchor]
+				if crampedGridArrow(gEdge, sPort, sAnchor, tAnchor, tPort) {
+					continue
+				}
 				d := 0.0
-				pairs := [][]*OVGNode{
+				pairs := [3][2]*OVGNode{
 					{sPort, sAnchor},
 					{sAnchor, tAnchor},
 					{tAnchor, tPort},
 				}
 				intersects := false
-				for _, pair := range pairs {
+				for i := range pairs {
 					if err := router.work.step(); err != nil {
 						return nil, 0, err
 					}
-					gEdgeCopy.Points = []*geo.Point{pair[0].Point, pair[1].Point}
-					intersectsNode, err := routeIntersectsNodeGuarded(nodes, gEdgeCopy, router.work)
+					p0, p1 := pairs[i][0], pairs[i][1]
+					intersectsNode, err := scan.intersects(p0.Point, p1.Point)
 					if err != nil {
 						return nil, 0, err
 					}
@@ -1232,8 +1263,8 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 						intersects = true
 						break
 					}
-					d += geo.EuclideanDistance(pair[0].X, pair[0].Y, pair[1].X, pair[1].Y)
-					crossCount, err := crossedRouteCounter.count(pair[0], pair[1])
+					d += geo.EuclideanDistance(p0.X, p0.Y, p1.X, p1.Y)
+					crossCount, err := crossedRouteCounter.count(p0, p1)
 					if err != nil {
 						return nil, 0, err
 					}
@@ -1393,4 +1424,11 @@ func (router *ovgEdgeRouter) placedContainerLabelPenalty(gEdge *layoutgraph.Edge
 		}
 	}
 	return penalty, nil
+}
+
+// Let the general search choose the approach if an L or S shortcut
+// leaves no room to round the corner before the marker.
+func crampedGridArrow(e *layoutgraph.Edge, source, first, last, target *OVGNode) bool {
+	return e.From.GridCell && e.HasSourceArrow() && math.Abs(source.X-first.X)+math.Abs(source.Y-first.Y) < fanMarkerPitch ||
+		e.To.GridCell && e.HasTargetArrow() && math.Abs(target.X-last.X)+math.Abs(target.Y-last.Y) < fanMarkerPitch
 }

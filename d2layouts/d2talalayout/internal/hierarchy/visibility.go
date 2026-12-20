@@ -246,7 +246,7 @@ func StraightVisibility(ctx context.Context, g, measured *layoutgraph.Graph, cor
 		var bounds []visibilityBound
 		for l, row := range rows {
 			if pass >= 1 || throughOrder[l] != nil {
-				xsort.StableFunc(row, func(a, b visibilityItem) int { return cmp.Compare(a.center, b.center) })
+				xsort.SharedStableFunc(row, func(a, b visibilityItem) int { return cmp.Compare(a.center, b.center) })
 			}
 			for order, item := range row {
 				if item.variable < len(nodes) {

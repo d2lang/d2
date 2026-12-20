@@ -3,6 +3,7 @@ package d2sketch
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
@@ -199,4 +200,39 @@ func ArrowheadDrawablesWithWidth(arrowhead d2target.Arrowhead, stroke string, st
 	default:
 		return nil, false
 	}
+}
+
+// SketchCrowsFootCover is how far a sketched crow's foot extends back from
+// its anchor. The distance is measured on the rough centerline, then extended
+// by the stroke width so a round dash cap stops outside that stroke instead
+// of crossing the rear bar or circle. Other arrowheads cover nothing.
+func SketchCrowsFootCover(arrowhead d2target.Arrowhead, strokeWidth float64) float64 {
+	switch arrowhead {
+	case d2target.CfOne, d2target.CfMany, d2target.CfOneRequired, d2target.CfManyRequired:
+	default:
+		return 0
+	}
+	if math.IsNaN(strokeWidth) || math.IsInf(strokeWidth, 0) || strokeWidth < 0 {
+		return 0
+	}
+	drawables, ok := ArrowheadDrawablesWithWidth(arrowhead, "", strokeWidth)
+	if !ok {
+		return 0
+	}
+	rear := math.Inf(1)
+	for _, drawable := range drawables {
+		for _, set := range drawable.Sets {
+			for _, op := range set.Ops {
+				for i := 0; i+1 < len(op.Data); i += 2 {
+					if op.Data[i] < rear {
+						rear = op.Data[i]
+					}
+				}
+			}
+		}
+	}
+	if math.IsInf(rear, 0) || rear >= 0 {
+		return 0
+	}
+	return -rear + strokeWidth
 }

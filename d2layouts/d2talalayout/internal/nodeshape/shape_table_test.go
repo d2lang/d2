@@ -76,20 +76,23 @@ func TestCenterPortIndicesWithoutColumns(t *testing.T) {
 	assert.Equal(t, 7, table.CenterPortIndex(geo.Right))
 }
 
-func TestMirroredPortIndices(t *testing.T) {
-	table := newTable(4)
+func TestMirroredPorts(t *testing.T) {
+	assert.Empty(t, newTable(4).MirroredPorts(nil))
 
-	assert.Equal(t, 0, len(table.MirroredPortIndices()))
-}
-
-func TestMirroredPortIndicesWithoutColumns(t *testing.T) {
+	ports := make([]geo.Point, 8)
+	for i := range ports {
+		ports[i].X = float64(i)
+	}
 	table := newTable(0)
+	mirrored := table.MirroredPorts(ports)
+	assert.Equal(t, ports[5], mirrored[ports[1]])
+	assert.Equal(t, ports[1], mirrored[ports[5]])
+	assert.Equal(t, ports[3], mirrored[ports[7]])
+	assert.Equal(t, ports[7], mirrored[ports[3]])
 
-	mirrored := table.MirroredPortIndices()
-	assert.Equal(t, 5, mirrored[1])
-	assert.Equal(t, 1, mirrored[5])
-	assert.Equal(t, 3, mirrored[7])
-	assert.Equal(t, 7, mirrored[3])
+	// Bottom and right can both round to (1, 1) on a one-pixel node.
+	ports[5] = ports[7]
+	assert.Equal(t, ports[3], table.MirroredPorts(ports)[ports[7]])
 }
 
 func TestPortIndices(t *testing.T) {

@@ -1,0 +1,46 @@
+# One wide dependency map, then two comparable timelines.
+layout: grid {
+  gap: 24
+  map: |
+    topology  topology
+    hit       miss
+  |
+}
+
+topology: Read path {
+  shape: package
+  layout: hierarchical
+  direction: right
+  style: {fill: "#F0F5FF"; stroke: "#5677A2"}
+  App -> API: Request
+  API -> Cache: Lookup
+  Cache -> Origin: On miss
+}
+
+classes: {
+  trace: {
+    shape: rectangle
+    style.border-radius: 15
+    layout: sequence {numbered: inline; horizontal-gap: 50}
+  }
+}
+
+hit: Warm cache {
+  class: trace
+  style: {fill: "#EAF9F3"; stroke: "#137358"}
+  API
+  Cache
+  Origin
+  Origin.style.opacity: 0.45
+  API -> Cache: Get item
+  Cache -> API: Cached item {style.stroke-dash: 3}
+}
+
+miss: Cold cache {
+  class: trace
+  style: {fill: "#FFF7E9"; stroke: "#B6741B"}
+  API -> Cache: Get item
+  Cache -> Origin: Fetch item
+  Origin -> Cache: Item {style.stroke-dash: 3}
+  Cache -> API: Fresh item {style.stroke-dash: 3}
+}

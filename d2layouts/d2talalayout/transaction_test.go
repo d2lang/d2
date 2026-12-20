@@ -314,6 +314,7 @@ func TestCloneStyleCoversEveryField(t *testing.T) {
 
 func TestTranslateGraphOwnsD2ShapeConversion(t *testing.T) {
 	g, _ := newD2TransactionGraph(false)
+	g.Root.Shape.Value = d2target.ShapeHierarchy
 	g.Objects[0].Shape.Value = "HIERARCHY"
 	g.Objects[1].Shape.Value = d2target.ShapeHexagon
 
@@ -321,6 +322,9 @@ func TestTranslateGraphOwnsD2ShapeConversion(t *testing.T) {
 	bindings, err := translateGraph(t.Context(), g, talaGraph, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !talaGraph.IsRootHierarchy || !talaGraph.HasHierarchyKeyword(nil) {
+		t.Fatalf("root translation = force:%v keyword:%v", talaGraph.IsRootHierarchy, talaGraph.HasHierarchyKeyword(nil))
 	}
 	findNode := func(object *d2graph.Object) *layoutgraph.Node {
 		t.Helper()
@@ -335,12 +339,12 @@ func TestTranslateGraphOwnsD2ShapeConversion(t *testing.T) {
 	}
 
 	hierarchy := findNode(g.Objects[0])
-	if !hierarchy.ForceHierarchy || hierarchy.ShapeType() != d2target.DSL_SHAPE_TO_SHAPE_TYPE[d2target.ShapeHierarchy] {
-		t.Fatalf("hierarchy translation = force:%v shape:%q", hierarchy.ForceHierarchy, hierarchy.ShapeType())
+	if !hierarchy.ForceHierarchy || !talaGraph.HasHierarchyKeyword(hierarchy) || hierarchy.ShapeType() != d2target.DSL_SHAPE_TO_SHAPE_TYPE[d2target.ShapeHierarchy] {
+		t.Fatalf("hierarchy translation = force:%v keyword:%v shape:%q", hierarchy.ForceHierarchy, talaGraph.HasHierarchyKeyword(hierarchy), hierarchy.ShapeType())
 	}
 	hexagon := findNode(g.Objects[1])
-	if hexagon.ForceHierarchy || hexagon.ShapeType() != d2target.DSL_SHAPE_TO_SHAPE_TYPE[d2target.ShapeHexagon] {
-		t.Fatalf("hexagon translation = force:%v shape:%q", hexagon.ForceHierarchy, hexagon.ShapeType())
+	if hexagon.ForceHierarchy || talaGraph.HasHierarchyKeyword(hexagon) || hexagon.ShapeType() != d2target.DSL_SHAPE_TO_SHAPE_TYPE[d2target.ShapeHexagon] {
+		t.Fatalf("hexagon translation = force:%v keyword:%v shape:%q", hexagon.ForceHierarchy, talaGraph.HasHierarchyKeyword(hexagon), hexagon.ShapeType())
 	}
 }
 

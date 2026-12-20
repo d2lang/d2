@@ -70,7 +70,7 @@ func TestNormalGlobExpansionFitsDefaultWorkBudget(t *testing.T) {
 }
 
 func TestRecursiveGlobFeedbackIsBounded(t *testing.T) {
-	const source = "**.a\n**.b\n**.c\nx\n"
+	const source = "**: {a}\n**: {b}\n**: {c}\nx\n"
 	ast, err := d2parser.Parse("glob-feedback.d2", strings.NewReader(source), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestRecursiveGlobFeedbackIsBounded(t *testing.T) {
 }
 
 func TestTwoRuleRecursiveGlobFeedbackIsBoundedByDefault(t *testing.T) {
-	const source = "**.a\n**.b\nx\n"
+	const source = "**: {a}\n**: {b}\nx\n"
 	ast, err := d2parser.Parse("two-rule-glob-feedback.d2", strings.NewReader(source), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +99,8 @@ func TestTwoRuleRecursiveGlobFeedbackIsBoundedByDefault(t *testing.T) {
 }
 
 func TestGlobGeneratedSubstitutionPlaceholdersConsumeBudget(t *testing.T) {
-	const limit = 16
-	const onePlaceholder = "vars: {x: {p}}\n*.a: { ...${x} }\nz\n"
+	const limit = 17
+	const onePlaceholder = "vars: {x: {p}}\n*: {a: { ...${x} }}\nz\n"
 	ast, err := d2parser.Parse("one-glob-placeholder.d2", strings.NewReader(onePlaceholder), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -109,13 +109,13 @@ func TestGlobGeneratedSubstitutionPlaceholdersConsumeBudget(t *testing.T) {
 		t.Fatalf("one-placeholder boundary failed: %v", err)
 	}
 
-	const twoPlaceholders = "vars: {x: {p}; y: {q}}\n*.a: { ...${x}; ...${y} }\nz\n"
+	const twoPlaceholders = "vars: {x: {p}; y: {q}}\n*: {a: { ...${x}; ...${y} }}\nz\n"
 	ast, err = d2parser.Parse("two-glob-placeholders.d2", strings.NewReader(twoPlaceholders), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = Compile(ast, &CompileOptions{MaxGlobExpansion: limit})
-	if err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit of 16 work units") {
+	if err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit of 17 work units") {
 		t.Fatalf("two-placeholder Compile() error = %v, want glob work limit", err)
 	}
 }
@@ -134,11 +134,11 @@ func TestTripleGlobSkipsUnresolvedSubstitutionPlaceholder(t *testing.T) {
 
 func TestLiteralGlobBodyWorkConsumesBudget(t *testing.T) {
 	var source strings.Builder
-	source.WriteString("*.a: {")
+	source.WriteString("*: {a: {")
 	for range 64 {
 		source.WriteString(" b: v;")
 	}
-	source.WriteString(" }\nz\n")
+	source.WriteString(" }}\nz\n")
 
 	ast, err := d2parser.Parse("literal-glob-body.d2", strings.NewReader(source.String()), nil)
 	if err != nil {
@@ -161,13 +161,13 @@ func TestGlobArrayNodeWorkConsumesBudget(t *testing.T) {
 		t.Fatalf("normal array consumed glob work budget: %v", err)
 	}
 
-	globSource := "vars: {x: value}\n*.items: " + array + "\nz\n"
+	globSource := "vars: {x: value}\n*: {items: " + array + "}\nz\n"
 	for _, tc := range []struct {
 		limit    int64
 		location string
 	}{
-		{limit: 6, location: "glob-array.d2:2:11"},
-		{limit: 7, location: "glob-array.d2:2:12"},
+		{limit: 7, location: "glob-array.d2:2:13"},
+		{limit: 8, location: "glob-array.d2:2:14"},
 	} {
 		ast, err = d2parser.Parse("glob-array.d2", strings.NewReader(globSource), nil)
 		if err != nil {
@@ -184,7 +184,7 @@ func TestGlobArrayNodeWorkConsumesBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Compile(ast, &CompileOptions{MaxGlobExpansion: 12}); err != nil {
+	if _, _, err := Compile(ast, &CompileOptions{MaxGlobExpansion: 13}); err != nil {
 		t.Fatalf("exact glob-array work boundary failed: %v", err)
 	}
 }
@@ -201,7 +201,7 @@ func TestGlobExpansionRejectsNegativeLimit(t *testing.T) {
 }
 
 func TestDefaultRecursiveGlobFeedbackLimitMessage(t *testing.T) {
-	const source = "**.a\n**.b\n**.c\nx\n"
+	const source = "**: {a}\n**: {b}\n**: {c}\nx\n"
 	ast, err := d2parser.Parse("glob-feedback-default.d2", strings.NewReader(source), nil)
 	if err != nil {
 		t.Fatal(err)

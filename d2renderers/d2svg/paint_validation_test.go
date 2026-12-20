@@ -95,7 +95,6 @@ func TestRenderRejectsExternalPaintServersFromRawJSON(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			diagram := paintValidationDiagram()
@@ -143,7 +142,6 @@ func TestRenderRejectsFillPatternAttributeInjectionFromRawJSON(t *testing.T) {
 			d.Legend = &d2target.Legend{Shapes: []d2target.Shape{{ID: "legend-shape", FillPattern: injection}}}
 		}},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			diagram := paintValidationDiagram()
@@ -175,7 +173,6 @@ func TestRenderPreservesSupportedPaintGrammar(t *testing.T) {
 		"linear-gradient(to right, red, #00f)",
 		"radial-gradient(white, #000000)",
 	} {
-		paint := paint
 		t.Run("paint "+paint, func(t *testing.T) {
 			t.Parallel()
 			diagram := paintValidationDiagram()
@@ -189,7 +186,6 @@ func TestRenderPreservesSupportedPaintGrammar(t *testing.T) {
 	}
 
 	for _, pattern := range []string{"", "none", "dots", "LINES", "Grain", "paper"} {
-		pattern := pattern
 		t.Run("fill pattern "+pattern, func(t *testing.T) {
 			t.Parallel()
 			diagram := paintValidationDiagram()
@@ -228,7 +224,6 @@ func TestRenderCanonicalizesSupportedFillPatterns(t *testing.T) {
 		{pattern: "LINES", want: "lines"},
 		{pattern: "Grain", want: "grain"},
 	} {
-		tc := tc
 		t.Run(tc.pattern, func(t *testing.T) {
 			t.Parallel()
 			diagram := paintValidationDiagram()
@@ -280,7 +275,6 @@ func TestThemeCSSRejectsUnsupportedOverrides(t *testing.T) {
 		{name: "gradient", overrides: &d2target.ThemeOverrides{AB4: go2.Pointer("linear-gradient(red, blue)")}, want: "theme override AB4 uses unsupported color"},
 		{name: "theme token", overrides: &d2target.ThemeOverrides{N1: go2.Pointer("N2")}, want: "theme override N1 uses unsupported color"},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			out, err := d2svg.Render(paintValidationDiagram(), &d2svg.RenderOpts{

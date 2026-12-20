@@ -8,6 +8,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -59,7 +60,7 @@ func boardCanAlign(g *d2graph.Graph) bool { return validBoardGeometry(g, false) 
 func validBoardGeometry(g *d2graph.Graph, allowConstantNear bool) bool {
 	r := g.Root
 	if !g.IsWholeLayout() || r == nil || r.Parent != nil || r.Top != nil || r.Left != nil || r.NearKey != nil || r.WidthAttr != nil || r.HeightAttr != nil ||
-		r.GridRows != nil || r.GridColumns != nil || r.IsSequenceDiagram() || g.Legend != nil ||
+		r.IsGridDiagram() || r.IsSequenceDiagram() || g.Legend != nil ||
 		len(g.Objects) == 0 || len(g.Objects) > 256 || len(g.Edges) > 256 {
 		return false
 	}
@@ -170,10 +171,10 @@ func visibleBoardAnchor(n *d2graph.Object, g *d2graph.Graph) bool {
 	}
 	// Plain text has no rendered box, even with the default stroke and fill.
 	plainText := n.Shape.Value == d2target.ShapeText && n.Language == ""
-	if n.Icon != nil || !plainText && !unpaintedBody(n, g) {
+	if n.Icon != nil || !plainText && !talapaint.UnpaintedBody(n, g) {
 		return true
 	}
-	_, alpha := paintAlphaRange(n.Style.FontColor)
+	_, alpha := talapaint.AlphaRange(n.Style.FontColor)
 	return alpha != 0 && strings.TrimSpace(n.Label.Value) != ""
 }
 

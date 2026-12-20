@@ -331,46 +331,80 @@ func NewShape(shapeType string, box *geo.Box) Shape {
 // . │   xxxx             xxxx      │
 // . └──────xxxxxxxxxxxxxx──────────┘
 func TraceToShapeBorder(shape Shape, rectBorderPoint, prevPoint *geo.Point) *geo.Point {
+	pt, _ := traceBorder(shape, rectBorderPoint, prevPoint, false)
+	return pt
+}
+
+// TraceBorderHit reports whether the ray through the bounding box
+// actually meets the outline. From outside the box it returns the
+// first intersection along the ray. A diagonal can pass through an empty
+// corner. In that case the caller can choose a different approach.
+func TraceBorderHit(shape Shape, rectBorderPoint, prevPoint *geo.Point) (*geo.Point, bool) {
+	return traceBorder(shape, rectBorderPoint, prevPoint, true)
+}
+
+func traceBorder(shape Shape, rectBorderPoint, prevPoint *geo.Point, full bool) (*geo.Point, bool) {
 	if shape.Is("") || shape.IsRectangular() {
-		return rectBorderPoint
+		return rectBorderPoint, true
 	}
-
-	// We want to extend the line all the way through to the other end of the shape to get the intersections
-	scaleSize := shape.GetBox().Width
-	if prevPoint.X == rectBorderPoint.X {
-		scaleSize = shape.GetBox().Height
-	}
-	vector := prevPoint.VectorTo(rectBorderPoint)
-	vector = vector.AddLength(scaleSize)
-
-	closestD := math.Inf(1)
-	closestPoint := rectBorderPoint
-
-	// The same search, done while the outline is drawn instead of over a
-	// Perimeter() built for it, on point values: the segment's ends, read
-	// now, and rectBorderPoint do not change while it runs.
-	t := borderTracer{seg0: *prevPoint, seg1: *prevPoint.AddVector(vector), ref: *rectBorderPoint, closestD: closestD}
-	if outline, ok := shape.(borderOutline); ok && outline.traceBorder(&t) {
-		if t.found {
-			// A fresh point, as the intersections are: truncating it
-			// changes none of the caller's points.
-			closestPoint = &t.closest
+	box := shape.GetBox()
+	dx, dy := rectBorderPoint.X-prevPoint.X, rectBorderPoint.Y-prevPoint.Y
+	end := *rectBorderPoint
+	if full {
+		// Extend the dominant component past the whole box, including
+		// the extra pixels from rounding individual outline commands.
+		// Whole multiples preserve half-pixel ports. Normalizing a
+		// diagonal first could round one pixel differently on WebAssembly.
+		if step := max(math.Abs(dx), math.Abs(dy)); step > 0 {
+			count := math.Ceil((max(box.Width, box.Height) + 2) / step)
+			end.X += float64(dx * count)
+			end.Y += float64(dy * count)
 		}
-	} else {
-		extendedSegment := geo.Segment{Start: prevPoint, End: prevPoint.AddVector(vector)}
-		for _, perimeterSegment := range shape.Perimeter() {
-			for _, intersectingPoint := range perimeterSegment.Intersections(extendedSegment) {
-				d := geo.EuclideanDistance(rectBorderPoint.X, rectBorderPoint.Y, intersectingPoint.X, intersectingPoint.Y)
-				if d < closestD {
-					closestD = d
-					closestPoint = intersectingPoint
-				}
+	} else if length := (geo.Vector{dx, dy}).Length(); length > 0 {
+		// Preserve the arithmetic of Vector.AddLength for ordinary traces.
+		span := box.Width
+		if dx == 0 {
+			span = box.Height
+		}
+		inv := 1 / length
+		end.X = prevPoint.X + float64(dx*inv*(length+span))
+		end.Y = prevPoint.Y + float64(dy*inv*(length+span))
+	}
+
+	// For a grid approaching from outside, take the first hit along
+	// the ray. Rounding can put the visible edge a pixel beyond the
+	// bounding box. A bend inside the box still needs the face near
+	// the projected port, as in a regular border trace.
+	t := borderTracer{seg0: *prevPoint, seg1: end, ref: *rectBorderPoint, closestD: math.Inf(1)}
+	t.first = full && !box.Contains(prevPoint)
+	if outline, ok := shape.(borderOutline); !ok || !outline.traceBorder(&t) {
+		extendedSegment := geo.Segment{Start: prevPoint, End: t.seg1.Copy()}
+		for _, piece := range shape.Perimeter() {
+			// Keep an exact vertex, as borderTracer.lineTo does.
+			if line, ok := piece.(*geo.Segment); ok && t.vertex(*line.Start, *line.End) {
+				continue
+			}
+			for _, pt := range piece.Intersections(extendedSegment) {
+				t.consider(pt.X, pt.Y)
 			}
 		}
 	}
-
+	closestPoint := rectBorderPoint
+	if t.found {
+		closestPoint = &t.closest
+	}
+	// Rounding can push a diamond vertex past a bend just
+	// outside its box. A short approach to that vertex then hits
+	// the opposite side. Keep the original near port in its place.
+	if t.first && math.Abs(dx)+math.Abs(dy) <= 2 && shape.Is(DIAMOND_TYPE) {
+		middle := box.Center()
+		if dx == 0 && math.Abs(rectBorderPoint.X-middle.X) <= 1 && math.Abs(closestPoint.Y-rectBorderPoint.Y) > box.Height/2 ||
+			dy == 0 && math.Abs(rectBorderPoint.Y-middle.Y) <= 1 && math.Abs(closestPoint.X-rectBorderPoint.X) > box.Width/2 {
+			return rectBorderPoint, true
+		}
+	}
 	closestPoint.TruncateFloat32()
-	return geo.NewPoint(math.Round(closestPoint.X), math.Round(closestPoint.Y))
+	return geo.NewPoint(math.Round(closestPoint.X), math.Round(closestPoint.Y)), t.found
 }
 
 func LimitAR(width, height, aspectRatio float64) (float64, float64) {

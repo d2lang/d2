@@ -659,7 +659,6 @@ func TestSparseSpanFastPathsMatchScalarReference(t *testing.T) {
 		{name: "Opaque", paint: color.NRGBA{R: 0x19, G: 0xa7, B: 0xe3, A: 0xff}},
 		{name: "Translucent", paint: color.NRGBA{R: 0xed, G: 0x42, B: 0x76, A: 0x9d}},
 	} {
-		test := test
 		t.Run(test.name, func(t *testing.T) {
 			stride := width*4 + 29
 			optimized := &image.RGBA{Pix: make([]byte, stride*height+13), Stride: stride, Rect: bounds}
@@ -852,7 +851,6 @@ func TestSparseSpanFastPathsMatchScalarCancellationCadenceAndPrefix(t *testing.T
 			return compareRGBACancellation(t, color.NRGBA{R: 0xd7, G: 0x34, B: 0x65, A: 0xa3}, cancelAt)
 		}},
 	} {
-		test := test
 		t.Run(test.name, func(t *testing.T) {
 			checks, err := test.run(t, 0)
 			if err != nil {

@@ -23,13 +23,19 @@ const (
 )
 
 type Graph struct {
-	// Unfortunate, but because we represent root as nil, we need to indicate root hierarchy as a field in graph
-	IsRootHierarchy bool
-	HasRootNear     bool
-	IsTweenSample   bool
-	Nodes           []*Node
-	Edges           []*Edge
-	CellSize        float64
+	// RootHierarchyKeyword is Node.HierarchyKeyword for the diagram root.
+	RootHierarchyKeyword bool
+	// RootKeepsDirection is Node.KeepsDirection for the diagram root.
+	RootKeepsDirection bool
+	// The root has no node to carry the two placement flags.
+	IsRootOrthogonal bool
+	IsRootHierarchy  bool
+
+	HasRootNear   bool
+	IsTweenSample bool
+	Nodes         []*Node
+	Edges         []*Edge
+	CellSize      float64
 
 	// ovg
 	crossingCost      float64
@@ -1173,10 +1179,7 @@ func (g *Graph) syncNested() {
 			// also care to give container children padding
 			for _, cn := range c.Nodes {
 				if cn.isContainer {
-					padding := g.containerPadding(cn, true)
-					for _, child := range g.Containers[cn] {
-						child.moveNodeWithChildren(padding.left, padding.top)
-					}
+					cn.positionContainerChildren(true)
 				}
 			}
 		}
@@ -1189,6 +1192,12 @@ func (g *Graph) syncNested() {
 // includeClusterNodes should be included when the purpose is to move all nodes
 // But if the purpose is to find nodes to perform operations on, the cluster nodes should not be included (vessels will be included)
 // Does not include current node
+// leaf rules out all three child sources consulted by the descendant
+// walk. The nil root must still visit top-level containers.
+func (g *Graph) leaf(n *Node) bool {
+	return n != nil && !n.isContainer && !n.isClusterVessel && (len(g.Sequences) == 0 || g.Sequences[n] == nil)
+}
+
 func (g *Graph) allDescendantNodes(node *Node, includeClusterNodes bool) []*Node {
 	guard := unboundedWork
 	descendants, err := g.allDescendantNodesGuarded(node, includeClusterNodes, guard)
@@ -1199,6 +1208,9 @@ func (g *Graph) allDescendantNodes(node *Node, includeClusterNodes bool) []*Node
 }
 
 func (g *Graph) allDescendantNodesGuarded(node *Node, includeClusterNodes bool, guard workStepper) ([]*Node, error) {
+	if g.leaf(node) {
+		return nil, guard.Finish()
+	}
 	scratch := descendantWalkPool.Get()
 	defer releaseDescendantWalkScratch(scratch)
 	descendants, err := g.appendDescendantNodesGuarded(scratch.descendants[:0], scratch, node, includeClusterNodes, guard)
@@ -1241,19 +1253,21 @@ func releaseDescendantWalkScratch(scratch *descendantWalkScratch) {
 	descendantWalkPool.Put(scratch)
 }
 
-// forEachDescendant applies fn to allDescendantNodes(node,
-// includeClusterNodes) in order, without copying the list out of the pooled
-// walk storage.
-func (g *Graph) forEachDescendant(node *Node, includeClusterNodes bool, fn func(*Node)) {
+// translateDescendants collects the complete walk before moving any child.
+// The pooled list stays local and TinyGo can pass the offsets as values.
+func (g *Graph) translateDescendants(node *Node, dx, dy float64) {
+	if g.leaf(node) {
+		return
+	}
 	scratch := descendantWalkPool.Get()
 	defer releaseDescendantWalkScratch(scratch)
-	descendants, err := g.appendDescendantNodesGuarded(scratch.descendants[:0], scratch, node, includeClusterNodes, unboundedWork)
+	descendants, err := g.appendDescendantNodesGuarded(scratch.descendants[:0], scratch, node, true, unboundedWork)
 	scratch.descendants = descendants
 	if err != nil {
 		panic(err)
 	}
 	for _, descendant := range descendants {
-		fn(descendant)
+		descendant.translate(dx, dy)
 	}
 }
 
@@ -1271,42 +1285,7 @@ func (g *Graph) appendDescendantNodesGuarded(dst []*Node, scratch *descendantWal
 	if node != nil {
 		scratch.markVisited(node)
 	}
-	pushChildren := func(parent *Node) error {
-		// Push in reverse traversal order so the iterative walk retains the old
-		// container-before-cluster-before-sequence preorder.
-		if sequence := g.Sequences[parent]; sequence != nil {
-			for _, v := range slices.Backward(sequence.Nodes) {
-				if err := steps.step(); err != nil {
-					return err
-				}
-				scratch.stack = append(scratch.stack, descendantWalkEntry{node: v, emit: includeClusterNodes})
-			}
-		}
-		if parent != nil && parent.isClusterVessel {
-			if cluster := g.Clusters[parent]; cluster != nil {
-				for _, v := range slices.Backward(cluster.Nodes) {
-					if err := steps.step(); err != nil {
-						return err
-					}
-					scratch.stack = append(scratch.stack, descendantWalkEntry{node: v, emit: includeClusterNodes})
-				}
-			}
-		}
-		if parent == nil || parent.isContainer {
-			children := g.Containers[parent]
-			for _, child := range slices.Backward(children) {
-				if err := steps.step(); err != nil {
-					return err
-				}
-				scratch.stack = append(scratch.stack, descendantWalkEntry{node: child, emit: true})
-			}
-		}
-		if len(scratch.stack) > scratch.stackHigh {
-			scratch.stackHigh = len(scratch.stack)
-		}
-		return nil
-	}
-	if err := pushChildren(node); err != nil {
+	if err := g.pushDescendantChildren(scratch, node, includeClusterNodes, &steps); err != nil {
 		return dst, err
 	}
 
@@ -1327,7 +1306,7 @@ func (g *Graph) appendDescendantNodesGuarded(dst []*Node, scratch *descendantWal
 		if current.emit {
 			dst = append(dst, current.node)
 		}
-		if err := pushChildren(current.node); err != nil {
+		if err := g.pushDescendantChildren(scratch, current.node, includeClusterNodes, &steps); err != nil {
 			return dst, err
 		}
 	}
@@ -1338,6 +1317,42 @@ func (g *Graph) appendDescendantNodesGuarded(dst []*Node, scratch *descendantWal
 		return dst, err
 	}
 	return dst, nil
+}
+
+func (g *Graph) pushDescendantChildren(scratch *descendantWalkScratch, parent *Node, includeClusterNodes bool, steps *batchedSteps) error {
+	// Explicit reverse loops avoid allocating iterators in TinyGo while keeping
+	// container-before-cluster-before-sequence preorder.
+	if sequence := g.Sequences[parent]; sequence != nil {
+		for i := len(sequence.Nodes) - 1; i >= 0; i-- {
+			if err := steps.step(); err != nil {
+				return err
+			}
+			scratch.stack = append(scratch.stack, descendantWalkEntry{node: sequence.Nodes[i], emit: includeClusterNodes})
+		}
+	}
+	if parent != nil && parent.isClusterVessel {
+		if cluster := g.Clusters[parent]; cluster != nil {
+			for i := len(cluster.Nodes) - 1; i >= 0; i-- {
+				if err := steps.step(); err != nil {
+					return err
+				}
+				scratch.stack = append(scratch.stack, descendantWalkEntry{node: cluster.Nodes[i], emit: includeClusterNodes})
+			}
+		}
+	}
+	if parent == nil || parent.isContainer {
+		children := g.Containers[parent]
+		for i := len(children) - 1; i >= 0; i-- {
+			if err := steps.step(); err != nil {
+				return err
+			}
+			scratch.stack = append(scratch.stack, descendantWalkEntry{node: children[i], emit: true})
+		}
+	}
+	if len(scratch.stack) > scratch.stackHigh {
+		scratch.stackHigh = len(scratch.stack)
+	}
+	return nil
 }
 
 // appendAncestorsGuarded appends node's ancestors to dst, nearest first,
@@ -1411,6 +1426,9 @@ func (g *Graph) isTreeSentinel(n *Node) bool {
 }
 
 func (g *Graph) isSequence(n *Node) bool {
+	if len(g.Sequences) == 0 {
+		return false
+	}
 	_, is := g.Sequences[n]
 	return is
 }
@@ -1426,6 +1444,9 @@ func (g *Graph) CopyEntitiesFrom(other *Graph) {
 	g.CommonUncleSiblings = other.CommonUncleSiblings
 	// TODO maybe not
 	g.IsRootHierarchy = other.IsRootHierarchy
+	g.IsRootOrthogonal = other.IsRootOrthogonal
+	g.RootHierarchyKeyword = other.RootHierarchyKeyword
+	g.RootKeepsDirection = other.RootKeepsDirection
 }
 
 func (nodes Nodes) fixedNodes() []*Node {

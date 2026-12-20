@@ -20,6 +20,8 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/d2key"
+	"github.com/d2lang/d2/internal/gridmap"
 	"github.com/d2lang/d2/internal/htmlentity"
 )
 
@@ -78,6 +80,9 @@ type compiler struct {
 	// and glob state cannot leak between import sites.
 	parsedImports   map[string]*d2ast.Map
 	importTemplates map[string]*importTemplate
+	// A single glob may supply the same grid map to many containers.
+	gridMaps  map[*d2ast.BlockString]*gridmap.Map
+	gridMapID uint32
 	// Composite maps may be revisited through valid variable aliases. Report a
 	// rejected cycle once at its source substitution rather than once per alias.
 	reportedCompositeCycles map[*d2ast.Substitution]struct{}
@@ -92,9 +97,10 @@ type compiler struct {
 	globRefContextStack []*RefContext
 	// Used to check whether ampersands are allowed in the current map.
 	mapRefContextStack   []*RefContext
-	filterScopes         map[*Map]*Map
+	filterScopes         map[filterScopeKey]*Map
 	filterWrites         map[*Map]map[*Field]*Scalar
 	collectFilterVars    bool
+	collectFilterClasses bool
 	filterImports        []filterImport
 	filterReads          uint64
 	filterOperands       map[filterOperand]filterResult
@@ -102,6 +108,7 @@ type compiler struct {
 	replayingSpreadGlobs bool
 	sequenceGlobs        *sequenceGlobTargets
 	sequenceStyleRules   map[*Map][]*globContext
+	sequenceGlobScopes   []*Map
 	sequenceShapeCache   SequenceShapeCache
 	// Steps that the glob being applied has entered, and steps with no map
 	// that are to be copied from them once it has applied (see awaitsBase).
@@ -169,6 +176,10 @@ type CompileOptions struct {
 	FS fs.FS
 }
 
+// Share the error path across IR diagnostics. Inlining the append and
+// type assertion at each call site adds 24 KiB to the macOS/amd64 CLI.
+//
+//go:noinline
 func (c *compiler) errorf(n d2ast.Node, f string, v ...interface{}) {
 	c.err.Errors = append(c.err.Errors, d2parser.Errorf(n, f, v...).(d2ast.Error))
 }
@@ -273,7 +284,7 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	if err := ReserveVariableExpansionAliases(ctx, m); err != nil {
 		return nil, nil, err
 	}
-	m.removeSuspendedFields()
+	c.removeSuspendedFields(m)
 	if c.err.Empty() && !c.stopped() {
 		c.compileTweens(m, opts)
 	}
@@ -369,7 +380,21 @@ func (c *compiler) compileSubstitutions(m *Map, varsStack []*Map) {
 	outerResolutions, outerVisits := c.scalarResolutions, c.substitutionVisits
 	c.scalarResolutions = make(map[*Scalar]scalarResolution)
 	c.substitutionVisits = make(map[Node]struct{})
+	outerScopes := c.sequenceGlobScopes
+	c.sequenceGlobScopes = nil
 	c.compileSubstitutionsWalk(m, varsStack, nil)
+	// A class that selects a sequence or a frame can refer to variables
+	// and be declared after its users. Read it only once substitutions finish.
+	c.sequenceShapeCache = nil
+	for _, scope := range c.sequenceGlobScopes {
+		if c.stopped() {
+			break
+		}
+		if c.sequenceShapeValue(scope, false) == d2target.ShapeSequenceDiagramV2 {
+			c.applySequenceGlobs(scope)
+		}
+	}
+	c.sequenceGlobScopes = outerScopes
 	c.scalarResolutions, c.substitutionVisits = outerResolutions, outerVisits
 	c.finishSpreadNulls()
 	for _, check := range c.arrayAccess {
@@ -460,6 +485,9 @@ func (c *compiler) compileSubstitutionsWalk(m *Map, varsStack []*Map, source d2a
 			c.compileArraySubstitutions(arr, scopes, f.LastRef().AST())
 		} else if f.Map() != nil {
 			c.compileSubstitutionsWalk(f.Map(), scopes, f.LastRef().AST())
+			if d2ast.Keyword(f.Name) == "layout" {
+				c.resolveLayoutTemplate(f)
+			}
 			if f.Name != nil && d2ast.Keyword(f.Name) == "vars" {
 				c.validateConfigs(f.Map().getFieldIndexed(d2ast.FlatUnquotedString("d2-config")))
 			}
@@ -482,8 +510,8 @@ func (c *compiler) compileSubstitutionsWalk(m *Map, varsStack []*Map, source d2a
 			c.compileSubstitutionsWalk(e.Map(), varsStack, e.LastRef().AST())
 		}
 	}
-	if c.sequenceGlobs == nil && (len(c.sequenceStyleRules[m]) > 0 || len(m.globs) > 0) && c.sequenceShapeValue(m, false) == "sequence-diagram" {
-		c.applySequenceGlobs(m)
+	if c.sequenceGlobs == nil && (len(c.sequenceStyleRules[m]) > 0 || len(m.globs) > 0) {
+		c.sequenceGlobScopes = append(c.sequenceGlobScopes, m)
 	}
 }
 
@@ -1008,9 +1036,16 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 			s.Value = c.resolveMarkdown(node, s.Value, varsStack, markdownOuterStart)
 		}
 	}
-	if f, ok := node.(*Field); ok && !missing && f.Primary() != nil && d2ast.Keyword(f.Name) == "link" {
-		if ref := f.LastPrimaryRef(); ref != nil {
-			c.compileLink(f, ref.Context())
+	if f, ok := node.(*Field); ok && !missing && f.Primary() != nil {
+		switch d2ast.Keyword(f.Name) {
+		case "link":
+			if ref := f.LastPrimaryRef(); ref != nil {
+				c.compileLink(f, ref.Context())
+			}
+		default:
+			if _, ok := f.primary.Value.(*d2ast.BlockString); ok {
+				c.resolveGridAreas(f, gridAreaScope(f), f.primary, false)
+			}
 		}
 	}
 	return removedField
@@ -1253,6 +1288,9 @@ func (c *compiler) readVariable(scopes []*Map, node Node, sub *d2ast.Substitutio
 }
 
 func (c *compiler) findVariable(scopes []*Map, node Node, sub *d2ast.Substitution, read bool) (*Field, int, bool) {
+	if c.collectFilterClasses {
+		c.filterReads++
+	}
 	for _, fallback := range []bool{false, true} {
 		for i, scope := range scopes {
 			for j, p := range sub.Path {
@@ -1719,6 +1757,12 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 		}
 		switch {
 		case n.MapKey != nil:
+			// Callers can construct ASTs directly. Reject ambiguous edits before
+			// registering a glob or creating any scopes or endpoints.
+			if node, message := d2key.MissingEdgeIndex(n.MapKey); node != nil {
+				c.errorf(node, "%s", message)
+				continue
+			}
 			if c.globWarnings != nil && n.MapKey.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && n.MapKey.HasGlob() {
 				c.globWarnings.register(n.MapKey, dst)
 			}
@@ -1823,7 +1867,7 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 			}
 			if impnf, ok := impn.(*Field); ok {
 				if dstf := ParentField(dst); dstf != nil {
-					if isShapeOptionField(dstf) {
+					if isTypedOptionField(dstf) {
 						importOrder := c.assignmentOrder()
 						impnf.nestDeclarationOrder(&importOrder)
 						oldPrimary := dstf.primary
@@ -1839,7 +1883,7 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 										dstf.mapReset = importOrder
 									}
 								}
-							} else if same, known := sameShapeScalar(oldPrimary.Value, impnf.primary.Value); known {
+							} else if same, known := dstf.sameOptionScalar(oldPrimary.Value, impnf.primary.Value); known {
 								if !same || ofReset {
 									dst.clearContents()
 									dstf.shapeStart = ofStart
@@ -1907,6 +1951,11 @@ func (c *compiler) ensureGlobContext(refctx *RefContext) *globContext {
 
 func (c *compiler) compileKey(refctx *RefContext) {
 	if c.stopped() {
+		return
+	}
+	// Read declarations before glob writes. Replaying the rules here
+	// would let a filter change its own eligibility.
+	if c.collectFilterClasses && refctx.Key.HasGlob() {
 		return
 	}
 	postTargetStart := len(c.lazyPostTargets)
@@ -2249,6 +2298,18 @@ func (c *compiler) compileField(dst *Map, kp *d2ast.KeyPath, refctx *RefContext)
 		}
 		before := f.Primary()
 		c._compileField(f, refctx)
+		if f.primary != before && f.primary != nil {
+			if block, ok := f.primary.Value.(*d2ast.BlockString); ok {
+				if scope := gridAreaScope(f); scope != nil {
+					if hasSubstitution(block) {
+						// Resolve interpolations on a private copy of the layout.
+						f.primary.Value = cloneASTScalar(block)
+					} else {
+						c.declareGridAreas(scope, f.primary, refctx, nil, false)
+					}
+				}
+			}
+		}
 		if c.sequenceGlobs != nil && f.Primary() != before && f.Primary() != nil && hasSubstitution(f.Primary().Value) {
 			c.resolveSubstitutions(declarationScopes(f, nil), f)
 		}
@@ -2347,6 +2408,10 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 			return false
 		}
 	}
+	var attribute *Field
+	if keyword := d2ast.Keyword(keyPath.Path[0].Unbox()); keyword != "" && keyword != "class" && !keyPath.HasGlob() && !c.collectFilterVars {
+		fa, attribute = evaluation.classProperties(owner, keyPath, fa)
+	}
 	// A missing or position-only label inherits the owner's primary or ID.
 	if len(keyPath.Path) == 1 && globFilterKey(keyPath.Last().Unbox()) == "label" {
 		if len(fa) == 0 || fa[0].Primary() == nil {
@@ -2354,7 +2419,7 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		}
 	}
 	if len(fa) == 0 {
-		if matchDefaultShapeOption(scope, keyPath, filter) {
+		if evaluation.matchDefaultOption(owner, attribute, keyPath, filter) {
 			return true
 		}
 		if endpoint && len(keyPath.Path) > 1 && !(len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "style") {
@@ -2372,6 +2437,9 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		switch last {
 		case "shape":
 			return matchesShapeFilterValue(d2ast.FlatUnquotedString(d2target.ShapeRectangle), filter)
+		case "layout":
+			_, object := owner.(*Field)
+			return object && matchesFoldedFilterValue(d2ast.FlatUnquotedString(d2target.LayoutAuto), filter)
 		case "border-radius", "stroke-dash":
 			return matchesFilterValue(d2ast.FlatUnquotedString("0"), filter)
 		case "opacity":
@@ -2412,8 +2480,30 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 	switch globFilterKey(keyPath.Last().Unbox()) {
 	case "shape":
 		match = matchesShapeFilterValue
+	case "layout":
+		match = matchesFoldedFilterValue
 	case "constraint":
 		match = matchesConstraintFilterValue
+	}
+	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "layout" {
+		match = layoutOptionMatcher(keyPath.Path[1].ScalarString())
+	}
+	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "shape" {
+		switch strings.ToLower(keyPath.Path[1].ScalarString()) {
+		case "numbered":
+			// Only diagrams alias true to paired. A branch uses a boolean.
+			var name string
+			if attribute != nil && attribute.Primary() != nil {
+				name = d2target.CanonicalShape(attribute.Primary().Value.ScalarString())
+			} else if scope != nil {
+				name = c.sequenceShapeValue(scope, false)
+			}
+			if name == d2target.ShapeSequenceDiagramV2 {
+				match = matchesNumberingFilterValue
+			}
+		case "side", "icon":
+			match = matchesFoldedFilterValue
+		}
 	}
 	for _, f := range fa {
 		matches := evaluation.matches(f, filter, match)
@@ -2439,7 +2529,9 @@ func (c *compiler) warnDeprecatedFilter(keyPath *d2ast.KeyPath, filter d2ast.Sca
 	val := filter.ScalarString()
 	switch globFilterKey(keyPath.Last().Unbox()) {
 	case "shape":
-		if canonical, ok := d2target.DeprecatedShapeName(val); ok {
+		if mode, ok := d2target.DeprecatedLayoutShape(val); ok {
+			c.reportDeprecation("deprecated-layout-shape", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, val, mode))
+		} else if canonical, ok := d2target.DeprecatedShapeName(val); ok {
 			c.reportDeprecation("deprecated-shape-name", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
 		}
 	case "constraint":
@@ -2462,6 +2554,27 @@ func matchesConstraintFilterValue(value, filter d2ast.Scalar) bool {
 	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSQLConstraint)
 }
 
+func matchesNumberingFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, d2target.CanonicalSequenceNumbering)
+}
+
+func layoutOptionMatcher(name string) func(d2ast.Scalar, d2ast.Scalar) bool {
+	if strings.EqualFold(name, "numbered") {
+		return func(value, filter d2ast.Scalar) bool {
+			return matchesCanonicalFilterValue(value, filter, canonicalLayoutNumbering)
+		}
+	}
+	return matchesFoldedFilterValue
+}
+
+func canonicalLayoutNumbering(s string) string {
+	return d2target.CanonicalSequenceNumbering(strings.ToLower(s))
+}
+
+func matchesFoldedFilterValue(value, filter d2ast.Scalar) bool {
+	return matchesCanonicalFilterValue(value, filter, strings.ToLower)
+}
+
 func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(string) string) bool {
 	if value == nil {
 		return false
@@ -2479,17 +2592,63 @@ func matchesCanonicalFilterValue(value, filter d2ast.Scalar, canonicalize func(s
 	return canonicalize(filter.ScalarString()) == canonical
 }
 
-func matchDefaultShapeOption(m *Map, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
+func (evaluation *globFilter) matchDefaultOption(owner Node, attribute *Field, keyPath *d2ast.KeyPath, filter d2ast.Scalar) bool {
 	path := keyPath.Path
-	if m == nil || len(path) != 2 || d2ast.Keyword(path[0].Unbox()) != "shape" || filter.ScalarString() == "*" {
+	if len(path) != 2 || filter.ScalarString() == "*" {
 		return false
 	}
-	shape := m.getFieldIndexed(path[0].Unbox())
-	if shape == nil || shape.Primary() == nil {
+	key := d2ast.Keyword(path[0].Unbox())
+	if key != "shape" && key != "layout" {
 		return false
 	}
-	option := d2target.FindShapeOption(shape.Primary().Value.ScalarString(), path[1].ScalarString())
-	return option != nil && matchesFilterValue(d2ast.FlatUnquotedString(option.Values.Default), filter)
+	if attribute == nil {
+		attribute = owner.Map().lookupField(path[0].Unbox())
+	}
+	if attribute == nil || attribute.Primary() == nil {
+		return false
+	}
+	value := evaluation.scalar(attribute.Primary(), false)
+	if value == nil {
+		return false
+	}
+	if key == "layout" {
+		option := d2target.FindLayoutOption(value.ScalarString(), path[1].ScalarString())
+		return option != nil && option.Values != nil && option.Values.Default != "" &&
+			layoutOptionMatcher(option.Name)(d2ast.FlatUnquotedString(option.Values.Default), filter)
+	}
+	name := d2target.CanonicalShape(value.ScalarString())
+	option := d2target.FindShapeOption(name, path[1].ScalarString())
+	if option == nil {
+		return false
+	}
+	def := option.Values.Default
+	if option.Name == "numbered" && option.Values.Type != "boolean" {
+		return matchesNumberingFilterValue(d2ast.FlatUnquotedString(def), filter)
+	}
+	// An explicitly empty label makes the default port an invisible anchor.
+	if option.Name == "icon" && name == d2target.ShapePort {
+		label := owner.Primary()
+		kp := d2ast.MakeKeyPath([]string{"label"})
+		var fields []*Field
+		if f := owner.Map().lookupField(kp.Path[0].Unbox()); f != nil {
+			fields = []*Field{f}
+		}
+		if !evaluation.collectFilterVars {
+			fields, _ = evaluation.classProperties(owner, kp, fields)
+		}
+		if len(fields) != 0 && fields[0].primary != nil {
+			label = fields[0].primary
+		}
+		if label != nil {
+			if value := evaluation.scalar(label, false); value != nil && value.ScalarString() == "" {
+				def = "none"
+			}
+		}
+	}
+	if name == d2target.ShapePort {
+		return matchesFoldedFilterValue(d2ast.FlatUnquotedString(def), filter)
+	}
+	return matchesFilterValue(d2ast.FlatUnquotedString(def), filter)
 }
 
 // handles filters that are not based on fields
@@ -2659,14 +2818,12 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 	if (len(refctx.Key.Edges) == 0 || refctx.Key.EdgeKey != nil) && (refctx.Key.Primary.Null != nil || refctx.Key.Value.Null != nil) {
 		// For vars, if we delete the field, it may just resolve to an outer scope var of the same name
 		// Instead we keep it around, so that resolveSubstitutions can find it
-		// A caption fill can be inherited from a class after IR resolution.
-		// Keep an explicit null to clear that inherited color.
-		if !IsVar(ParentMap(f)) && !isCaptionFill(f) {
+		if !IsVar(ParentMap(f)) && !retainsAttributeNull(f) {
 			// A shape-option null is a retained override (it may clear a class
 			// option). Other nulls are structural deletions, including selectors
 			// that deliberately remove existing objects, edges, and properties.
 			m := ParentMap(f)
-			if _, option := clearedOptionKey(f.Name); option && isShapeOptionMap(m) && len(c.globRefContextStack) != 0 {
+			if _, option := clearedOptionKey(f.Name); option && isTypedOptionMap(m) && len(c.globRefContextStack) != 0 {
 				if c.ignoreGlobPrimary(f) {
 					return
 				}
@@ -2809,7 +2966,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 			if n.primary != nil {
 				f.primary = n.primary.Copy(f).(*Scalar)
 			}
-			if isShapeOptionField(f) {
+			if isTypedOptionField(f) {
 				f.shapeStart = n.shapeStart
 				f.mapReset = n.mapReset
 				f.shapeChanges = nil
@@ -2823,7 +2980,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				}
 				beforeFields, beforeEdges := structureCounts(f.Map())
 				f.setComposite(n.Composite.Copy(f).(Composite))
-				if !isShapeOptionField(f) && !IsVar(f) && f.Map() != nil {
+				if !isTypedOptionField(f) && !IsVar(f) && f.Map() != nil {
 					f.Map().clearedFields = nil
 				}
 				f.compositeOrder = n.compositeOrder
@@ -2952,7 +3109,8 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 		if f.Name == nil {
 			continue
 		}
-		if d2ast.Keyword(f.Name) == "link" {
+		keyword := d2ast.Keyword(f.Name)
+		if keyword == "link" {
 			if nodeBoardKind != "" {
 				c.errorf(f.LastRef().AST(), "a board itself cannot be linked; only objects within a board can be linked")
 				continue
@@ -2986,7 +3144,7 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 			s := formatBoardPath(extendedIDA)
 			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(s)).ScalarBox().Unbox()
 		}
-		if (d2ast.Keyword(f.Name) == "icon" || isImageShapeSource(f)) && f.Primary() != nil {
+		if f.Primary() != nil && isImagePath(m, f, keyword) {
 			val := f.Primary().Value.ScalarString()
 			// It's likely a substitution
 			if val == "" {
@@ -3011,12 +3169,21 @@ func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
 	}
 }
 
-func isImageShapeSource(f *Field) bool {
-	if !f.Name.IsUnquoted() || !strings.EqualFold(f.Name.ScalarString(), "src") {
-		return false
+func isImagePath(m *Map, f *Field, keyword string) bool {
+	if keyword == "icon" {
+		// A port's shape.icon selects a symbol, not a relative image.
+		if isTypedOptionMap(m) {
+			return false
+		}
+		// An imported variable can be spread into a port's option map
+		// later. Preserve built-in names while still resolving ./tab, etc.
+		if m.inVariableData() {
+			icons := d2target.FindShapeOption(d2target.ShapePort, "icon").Values.Allowed
+			return !slices.Contains(icons, strings.ToLower(f.Primary().Value.ScalarString()))
+		}
+		return true
 	}
-	m, ok := f.Parent().(*Map)
-	if !ok {
+	if !f.Name.IsUnquoted() || !strings.EqualFold(f.Name.ScalarString(), "src") {
 		return false
 	}
 	shape, ok := m.Parent().(*Field)
@@ -3164,6 +3331,12 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 		if c.stopped() {
 			return
 		}
+		if eid.HasEdgeEndpoint() {
+			if err := eid.checkBranch(refctx.Key.Edges[i]); err != nil {
+				c.err.Errors = append(c.err.Errors, err.(d2ast.Error))
+				continue
+			}
+		}
 		if clearing && eid.Glob && refctx.Key.EdgeKey != nil {
 			// A pending spread can add matching parallel edges after this
 			// selector has already processed the ones currently in scope.
@@ -3179,7 +3352,7 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 		refctx.Edge = refctx.Key.Edges[i]
 
 		var ea []*Edge
-		selectExisting := eid.Index != nil || eid.Glob || clearing
+		selectExisting := eid.Index != nil || eid.Glob
 		if selectExisting {
 			ea = refctx.ScopeMap.getEdgesForCompile(eid, refctx, c)
 			if len(ea) == 0 {
@@ -3400,32 +3573,64 @@ func (c *compiler) compileArray(dst *Array, a *d2ast.Array, scopeAST *d2ast.Map)
 	}
 }
 
-func (m *Map) removeSuspendedFields() {
+func (c *compiler) removeSuspendedFields(m *Map) (prunedGrid bool) {
 	if m == nil {
-		return
+		return false
 	}
 
 	for _, f := range m.Fields {
-		if f.Map() != nil {
-			f.Map().removeSuspendedFields()
+		if f.Map() != nil && c.removeSuspendedFields(f.Map()) {
+			prunedGrid = true
 		}
 	}
 
+	// An invalid default can have no cells, and a cleared map can have
+	// only cell references. Check both during the existing field walk.
+	grid := false
 	for i := len(m.Fields) - 1; i >= 0; i-- {
-		if m.Fields[i].Name == nil {
+		f := m.Fields[i]
+		if f.Name == nil {
 			continue
 		}
-		if d2ast.Keyword(m.Fields[i].Name) != "" {
+		if key := d2ast.Keyword(f.Name); key != "" {
+			if key == "grid-map" || key == "layout" && f.Map().lookupField(d2ast.FlatUnquotedString("map")) != nil {
+				grid = true
+			}
 			continue
+		}
+		if !grid && c.gridMapID != 0 {
+			grid = slices.ContainsFunc(f.References, func(r *FieldReference) bool { return r.context.gridMapID != 0 })
 		}
 		if m.Fields[i].suspended {
+			// Message frames have local copies of shared participants until
+			// graph compilation. Reconcile a still-suspended participant as a
+			// final deletion, after each board had the chance to restore it.
+			for scope := m; scope != nil; scope = ParentMap(scope) {
+				shape := c.sequenceShapeValue(scope, false)
+				if shape == d2target.ShapeSequenceDiagramV2 {
+					m.rememberSequenceDeletion(m.Fields[i], c.nextFieldOrder())
+					break
+				}
+				// Participants and activations are shared regardless of
+				// actor shape. A suspension scoped to a frame stays local.
+				if shape == d2target.ShapeSequenceDiagramEdgeGroup || NodeBoardKind(scope) != "" {
+					break
+				}
+			}
 			m.DeleteField(m.Fields[i].Name.ScalarString())
 		}
 	}
 
+	if grid && m.removeOverriddenGridAreas() {
+		prunedGrid = true
+	}
+	if prunedGrid {
+		m.removeDiscardedGridEdges()
+	}
+
 	for _, e := range m.Edges {
 		if e.Map() != nil {
-			e.Map().removeSuspendedFields()
+			c.removeSuspendedFields(e.Map())
 		}
 	}
 	for i := len(m.Edges) - 1; i >= 0; i-- {
@@ -3433,4 +3638,5 @@ func (m *Map) removeSuspendedFields() {
 			m.DeleteEdge(m.Edges[i].ID)
 		}
 	}
+	return prunedGrid
 }

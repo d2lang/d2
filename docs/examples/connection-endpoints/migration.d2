@@ -1,0 +1,67 @@
+# Snapshot and change capture have different paths into the same database.
+# D2 routes the copy over the running log and the audit below it.
+vars.d2-config: {layout-engine: tala; pad: 42}
+direction: right
+style.fill: "#101B2C"
+classes: {
+  text: {shape: text; style: {font-size: 22; font-color: "#F1F5FB"}}
+  key: {shape: text; style: {font-size: 19; font: mono; font-color: "#93ADC9"; bold: true}}
+  db: {width: 256; height: 180; style: {stroke: "#7997B8"; fill: "#1B314A"; font-color: "#EDF6FF"; font-size: 23; border-radius: 14}}
+  worker: {width: 225; height: 100; style: {stroke: "#497BA0"; fill: "#182D44"; font-color: "#D9EDFF"; font-size: 21; border-radius: 12}}
+  monitor: {width: 209; height: 82; style: {stroke: "#41596F"; fill: "#15253A"; font-color: "#D1E0F0"; font-size: 19; border-radius: 10}}
+  pin: {shape: port {icon: square}; style: {font: mono; font-size: 16; bold: true}}
+  copy.style: {stroke: "#56DEC8"; font-color: "#56DEC8"; fill: "#56DEC8"}
+  live.style: {stroke: "#85B8FF"; font-color: "#85B8FF"; fill: "#85B8FF"}
+  audit.style: {stroke: "#FFBB71"; font-color: "#FFBB71"; fill: "#FFBB71"}
+  wire.style: {stroke-width: 3; border-radius: 20; font-size: 19; fill: transparent}
+  side.style: {stroke-width: 2.5; font-size: 17; fill: transparent; border-radius: 10}
+  observe.style: {stroke-dash: 5}
+}
+head: "Moving the orders database" {class: text; left: 0; top: 0; style: {font-size: 42; bold: true}}
+deck: "Writes continue during the copy. The target replays the log after the snapshot is in place." {class: text; left: 2; top: 68; style.font-color: "#AEBDCF"}
+k1: "01    SNAPSHOT" {class: key; left: 1140; top: 0; style.font-color: "#56DEC8"}
+k2: "02    CHANGE STREAM" {class: key; left: 1140; top: 36; style.font-color: "#85B8FF"}
+k3: "03    VERIFICATION" {class: key; left: 1140; top: 72; style.font-color: "#FFBB71"}
+
+primary: "Orders DB\nsource" {
+  class: db
+  left: 0
+  top: 416
+  snap: "COPY" {class: [pin; copy]; shape.side: top}
+  wal: "WAL" {class: [pin; live]; shape.side: right}
+  digest: "HASH" {class: [pin; audit]; shape.side: bottom}
+}
+replica: "Orders DB\ntarget" {
+  class: db
+  left: 1240
+  top: 416
+  load: "LOAD" {class: [pin; copy]; shape.side: top}
+  apply: "APPLY" {class: [pin; live]; shape.side: left}
+  check: "CHECK" {class: [pin; audit]; shape.side: bottom}
+}
+read: "Log decoder\norders.*" {class: worker; left: 398; top: 456}
+log: "Change buffer\nordered by LSN" {class: worker; left: 783; top: 456}
+primary.snap -> replica.load: Snapshot {class: [copy; wire]}
+primary.wal -> read: tail {class: [live; wire]}
+read -> log: changes {class: [live; wire]}
+log -> replica.apply: replay {class: [live; wire]}
+primary.digest -> replica.check: Row hashes at a shared watermark {class: [audit; wire]}
+
+# A marker on a wire indicates which operation emits the metric.
+fence: "Snapshot LSN\nstart position" {class: monitor; left: 257; top: 160}
+progress: "Copy progress\nbytes per table" {class: monitor; left: 593; top: 160}
+finish: "Load manifest\ncompleted tables" {class: monitor; left: 1017; top: 160}
+fence -> (primary.snap -> replica.load)[0]: seeds {class: [copy; side; observe]}
+(primary.snap -> replica.load)[0] -> progress: reports {class: [copy; side]}
+(primary.snap -> replica.load)[0] -> finish: writes {class: [copy; side]}
+
+# The end of the copy unlocks replay. The replay watermark in turn gates validation.
+(primary.snap -> replica.load)[0] -> (log -> replica.apply)[0]: ready {class: [copy; side; observe]}
+(log -> replica.apply)[0] -> (primary.digest -> replica.check)[0]: caught up {class: [live; side; observe]}
+
+gaps: "Range mismatch\nrepair queue" {class: monitor; left: 257; top: 780}
+report: "Parity report\nby tenant" {class: monitor; left: 640; top: 780}
+gate: "Cutover review\noperator sign-off" {class: monitor; left: 1017; top: 780}
+(primary.digest -> replica.check)[0] -> gaps: divergent keys {class: [audit; side]}
+(primary.digest -> replica.check)[0] -> report: counts {class: [audit; side]}
+(primary.digest -> replica.check)[0] -> gate: results {class: [audit; side]}

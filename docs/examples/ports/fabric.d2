@@ -1,0 +1,146 @@
+vars.d2-config: {layout-engine: tala; pad: 28}
+direction: right
+style.fill: "#0D1728"
+
+# Each leaf has two 100 GbE links to each spine.
+# The four outlined sockets are spares. Explicit sides keep unplugged ports in place.
+
+classes: {
+  # Each switch shows its role and BGP autonomous system number.
+  face: {
+    layout: grid {columns: 1; horizontal-gap: 0; vertical-gap: 10}
+    width: 120
+    style: {fill: transparent; stroke-width: 0}
+  }
+  tier: {
+    width: 112
+    height: 32
+    style: {stroke-width: 0; fill: transparent; font-color: "#A0B4D1"; font: mono; font-size: 16}
+  }
+  title: {
+    width: 112
+    height: 32
+    style: {stroke-width: 0; fill: transparent; font-color: "#F0F4FF"; font-size: 26; bold: true}
+  }
+  chip: {
+    style: {fill: "#132131"; stroke: "#364A64"; font-color: "#C8D8EF"; font-size: 16; font: mono; border-radius: 7}
+    width: 112
+    height: 32
+  }
+  spine: {
+    style: {stroke-width: 2; border-radius: 15}
+    height: 448
+  }
+  leaf: {
+    style: {fill: "linear-gradient(180deg, #273A51 0%, #1F2C41 100%)"; stroke: "#45556D"; stroke-width: 2; border-radius: 15}
+    height: 190
+  }
+
+  # Match each patch cord to both of its sockets.
+  a: {
+    style: {stroke: "#43E5CA"; fill: "#43E5CA"; font-color: "#0D2631"; font: mono; font-size: 17; stroke-width: 4; bold: true; border-radius: 8}
+  }
+  b: {
+    style: {stroke: "#A998FE"; fill: "#A998FE"; font-color: "#170E3D"; font: mono; font-size: 17; stroke-width: 4; bold: true; border-radius: 8}
+  }
+  spare: {
+    style: {stroke: "#5B708B"; fill: "#172939"; font-color: "#B1C2DF"; font: mono; font-size: 17; border-radius: 8}
+  }
+}
+
+# Switches and their physical sockets
+spineA: "" {
+  class: spine
+  style: {fill: "linear-gradient(105deg, #0E2430 0%, #14383F 100%)"; stroke: "#336565"}
+  faceplate: "" {
+    class: face
+    id: 100 GbE {class: tier; style.font-color: "#43E5CA"}
+    role: Spine A {class: title}
+    asn: AS 65000 {class: chip}
+  }
+  A01: {shape: port {side: right; icon: tab}; class: spare}
+  A02: {shape: port {side: right; icon: tab}; class: a}
+  A03: {shape: port {side: right; icon: tab}; class: a}
+  A04: {shape: port {side: right; icon: tab}; class: a}
+  A05: {shape: port {side: right; icon: tab}; class: a}
+  A06: {shape: port {side: right; icon: tab}; class: a}
+  A07: {shape: port {side: right; icon: tab}; class: a}
+  A08: {shape: port {side: right; icon: tab}; class: spare}
+}
+
+compute: "" {
+  class: leaf
+  faceplate: "" {
+    class: face
+    id: LEAF 01 {class: tier}
+    role: Compute {class: title}
+    asn: AS 65001 {class: chip}
+  }
+  49: {shape: port {side: left; icon: tab}; class: a}
+  50: {shape: port {side: left; icon: tab}; class: a}
+  51: {shape: port {side: right; icon: tab}; class: b}
+  52: {shape: port {side: right; icon: tab}; class: b}
+}
+
+storage: "" {
+  class: leaf
+  faceplate: "" {
+    class: face
+    id: LEAF 02 {class: tier}
+    role: Storage {class: title}
+    asn: AS 65002 {class: chip}
+  }
+  49: {shape: port {side: left; icon: tab}; class: a}
+  50: {shape: port {side: left; icon: tab}; class: a}
+  51: {shape: port {side: right; icon: tab}; class: b}
+  52: {shape: port {side: right; icon: tab}; class: b}
+}
+
+gateway: "" {
+  class: leaf
+  faceplate: "" {
+    class: face
+    id: LEAF 03 {class: tier}
+    role: Gateway {class: title}
+    asn: AS 65003 {class: chip}
+  }
+  49: {shape: port {side: left; icon: tab}; class: a}
+  50: {shape: port {side: left; icon: tab}; class: a}
+  51: {shape: port {side: right; icon: tab}; class: b}
+  52: {shape: port {side: right; icon: tab}; class: b}
+}
+
+spineB: "" {
+  class: spine
+  style: {fill: "linear-gradient(255deg, #1E1F3A 0%, #2B2850 100%)"; stroke: "#5A5183"}
+  faceplate: "" {
+    class: face
+    id: 100 GbE {class: tier; style.font-color: "#A998FE"}
+    role: Spine B {class: title}
+    asn: AS 65000 {class: chip}
+  }
+  B01: {shape: port {side: left; icon: tab}; class: spare}
+  B02: {shape: port {side: left; icon: tab}; class: b}
+  B03: {shape: port {side: left; icon: tab}; class: b}
+  B04: {shape: port {side: left; icon: tab}; class: b}
+  B05: {shape: port {side: left; icon: tab}; class: b}
+  B06: {shape: port {side: left; icon: tab}; class: b}
+  B07: {shape: port {side: left; icon: tab}; class: b}
+  B08: {shape: port {side: left; icon: tab}; class: spare}
+}
+
+# Fabric A
+spineA.A02 -- compute.49: {class: a}
+spineA.A03 -- compute.50: {class: a}
+spineA.A04 -- storage.49: {class: a}
+spineA.A05 -- storage.50: {class: a}
+spineA.A06 -- gateway.49: {class: a}
+spineA.A07 -- gateway.50: {class: a}
+
+# Fabric B
+compute.51 -- spineB.B02: {class: b}
+compute.52 -- spineB.B03: {class: b}
+storage.51 -- spineB.B04: {class: b}
+storage.52 -- spineB.B05: {class: b}
+gateway.51 -- spineB.B06: {class: b}
+gateway.52 -- spineB.B07: {class: b}

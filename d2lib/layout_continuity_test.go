@@ -173,7 +173,7 @@ func TestTALABoardContinuityRejectsCanceledOrReconfiguredBoard(t *testing.T) {
 	if accepted, err := d2talalayout.ContinueBoard(ctx, graph, step); accepted || err != context.Canceled {
 		t.Fatalf("canceled board accepted=%t err=%v", accepted, err)
 	}
-	step.Data = map[string]interface{}{"tala-seeds": []int64{7}}
+	step.Data = map[string]any{"tala-seeds": []int64{7}}
 	if accepted, err := d2talalayout.ContinueBoard(t.Context(), graph, step); accepted || err != nil {
 		t.Fatalf("explicit new seeds accepted=%t err=%v", accepted, err)
 	}

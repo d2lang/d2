@@ -92,7 +92,7 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			return err
 		}
 		for _, other := range labels[:i] {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			if boxesOverlapWithPadding(placed.box, other.box, 0) {
@@ -101,7 +101,7 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			}
 		}
 		for _, node := range g.Nodes {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			if node.IsInvisible {
@@ -131,10 +131,10 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			if placed.node != nil {
 				ancestor, err = evaluationIsDescendantOf(placed.node, node, guard)
 			} else {
-				ancestor, err = endpointAncestor(placed.edge, node, guard)
 				// Labels may be inside enclosing containers, but must remain
-				// outside the shapes to which their edge connects.
-				ancestor = ancestor && node != placed.edge.From && node != placed.edge.To
+				// outside the shapes to which their edge connects, unless that
+				// shape holds the other end too.
+				ancestor, err = enclosesEndpoint(placed.edge, node, guard)
 			}
 			if err != nil {
 				return err
@@ -148,7 +148,7 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			issues.add(placed.item, nodeItem(node), 1, occludesShape && (placed.onLoop() || len(node.LoopOffsets) != 0))
 		}
 		for _, edge := range visibleEdges {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			if edge == placed.edge || edge.IsCurve {
@@ -156,7 +156,7 @@ func measureLabels(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGuard
 			}
 			overlap := false
 			for j := 1; j < len(edge.Points); j++ {
-				if err := guard.Step(); err != nil {
+				if err := guard.StepInline(); err != nil {
 					return err
 				}
 				if segmentEntersBox(placed.box, edge.Points[j-1], edge.Points[j]) {

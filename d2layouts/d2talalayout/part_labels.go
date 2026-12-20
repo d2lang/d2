@@ -93,6 +93,8 @@ func clearPartLabels(ctx context.Context, input seedInput, incumbent seedResult,
 			separated.graph = evaluated.graph
 			separated.sequenceEdges = evaluated.sequenceEdges
 			separated.score = evaluated.score
+			separated.metrics = evaluated.metrics
+			separated.set(seedHasMetrics, evaluated.has(seedHasMetrics))
 			return separated, nil
 		})
 		if err != nil {

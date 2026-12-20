@@ -2,6 +2,7 @@ package d2scenebuild
 
 import (
 	"fmt"
+	"image/color"
 	"math"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
 	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -96,6 +98,39 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		forwardTrack = &forward
 		reverseTrack = &reverse
 	}
+	var srcShaft, dstShaft *d2scene.Node
+	if connection.Animated && stroke != nil && sharedCommands == nil {
+		srcCover := crowsFootCover(connection.SrcArrow, connection.StrokeWidth, b.options.Sketch)
+		dstCover := crowsFootCover(connection.DstArrow, connection.StrokeWidth, b.options.Sketch)
+		if srcCover > 0 || dstCover > 0 {
+			cmds := make([]d2target.ConnectionPathCommand, 0, len(connection.Route))
+			for cmd := range connection.PathCommands(srcAdjustment, dstAdjustment) {
+				cmds = append(cmds, cmd)
+			}
+			middle, srcCmds, dstCmds := d2target.TrimPathEnds(cmds, srcCover, dstCover)
+			if len(srcCmds) > 0 || len(dstCmds) > 0 {
+				var trimErr error
+				path, segments, trimErr = scenePathFromCommands(middle, stroke)
+				if trimErr != nil {
+					return nil, fmt.Errorf("scene: connection %q animation: %w", connection.ID, trimErr)
+				}
+				if len(srcCmds) > 0 {
+					stub, _, trimErr := scenePathFromCommands(srcCmds, undashedStroke(stroke))
+					if trimErr != nil {
+						return nil, fmt.Errorf("scene: connection %q animation: %w", connection.ID, trimErr)
+					}
+					srcShaft = animatedConnectionPathNode(connection.ID+":src-shaft", stub, nil, crossingMask)
+				}
+				if len(dstCmds) > 0 {
+					stub, _, trimErr := scenePathFromCommands(dstCmds, undashedStroke(stroke))
+					if trimErr != nil {
+						return nil, fmt.Errorf("scene: connection %q animation: %w", connection.ID, trimErr)
+					}
+					dstShaft = animatedConnectionPathNode(connection.ID+":dst-shaft", stub, nil, crossingMask)
+				}
+			}
+		}
+	}
 	if b.options.Sketch && !connection.Animated {
 		path, err = b.sketchConnectionPath(connection, path)
 		if err != nil {
@@ -145,10 +180,16 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		// the explicit source arrow with the split paths so a two-arrow
 		// connection retains path1/marker-start/path2/marker-end z-order.
 		geometryChildren = append(geometryChildren, reverseNode)
+		if srcShaft != nil {
+			geometryChildren = append(geometryChildren, srcShaft)
+		}
 		if srcArrowNode != nil {
 			geometryChildren = append(geometryChildren, srcArrowNode)
 		}
 		geometryChildren = append(geometryChildren, forwardNode)
+		if dstShaft != nil {
+			geometryChildren = append(geometryChildren, dstShaft)
+		}
 		if dstArrowNode != nil {
 			geometryChildren = append(geometryChildren, dstArrowNode)
 		}
@@ -161,6 +202,12 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		if len(path.Commands) != 0 {
 			pathNode := animatedConnectionPathNode(connection.ID+":path", path, forwardTrack, crossingMask)
 			geometryChildren = append(geometryChildren, pathNode)
+		}
+		if srcShaft != nil {
+			geometryChildren = append(geometryChildren, srcShaft)
+		}
+		if dstShaft != nil {
+			geometryChildren = append(geometryChildren, dstShaft)
 		}
 		if srcArrowNode != nil {
 			geometryChildren = append(geometryChildren, srcArrowNode)
@@ -178,6 +225,18 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 				return nil, fmt.Errorf("scene: connection %q gradient: %w", connection.ID, err)
 			}
 		}
+	}
+	hollowMask, err := b.hollowArrowheadsMask(connection, start, end)
+	if err != nil {
+		return nil, err
+	}
+	if hollowMask != nil {
+		// Only this connection's own route is cut out of its hollow arrowheads.
+		masked := d2scene.NewNode(nil)
+		masked.ID = connection.ID + ":hollow-arrowheads"
+		masked.Mask = hollowMask
+		masked.Children = geometryChildren
+		geometryChildren = []*d2scene.Node{masked}
 	}
 	geometry := group
 	if b.connectionMask != nil && sharedCommands == nil {
@@ -230,6 +289,55 @@ func applyConnectionGradient(node *d2scene.Node, transform d2scene.Matrix) error
 		}
 	}
 	return nil
+}
+
+func crowsFootCover(arrow d2target.Arrowhead, strokeWidth float64, sketch bool) float64 {
+	if sketch {
+		return d2sketch.SketchCrowsFootCover(arrow, strokeWidth)
+	}
+	return arrow.CrowsFootCover(strokeWidth)
+}
+
+func undashedStroke(stroke *d2scene.Stroke) *d2scene.Stroke {
+	solid := *stroke
+	solid.Dashes = nil
+	solid.DashOffset = 0
+	return &solid
+}
+
+func scenePathFromCommands(commands []d2target.ConnectionPathCommand, stroke *d2scene.Stroke) (d2scene.Path, []connectionPathSegment, error) {
+	var path d2scene.Path
+	path.Stroke = stroke
+	var current d2scene.Point
+	segments := make([]connectionPathSegment, 0, len(commands))
+	for _, command := range commands {
+		end := d2scene.Point{X: command.End.X, Y: command.End.Y}
+		switch command.Kind {
+		case 'M':
+			current = end
+			path.Commands = append(path.Commands, d2scene.MoveTo(end.X, end.Y))
+		case 'L':
+			op := d2scene.LineTo(end.X, end.Y)
+			segments = append(segments, connectionPathSegment{kind: connectionPathLine, start: current, command: op})
+			path.Commands = append(path.Commands, op)
+			current = end
+		case 'C', 'S':
+			kind := connectionPathCubic
+			if command.Kind == 'S' {
+				kind = connectionPathSmoothCubic
+			}
+			op := d2scene.CubicTo(command.Control1.X, command.Control1.Y, command.Control2.X, command.Control2.Y, end.X, end.Y)
+			segments = append(segments, connectionPathSegment{kind: kind, start: current, command: op})
+			path.Commands = append(path.Commands, op)
+			current = end
+		default:
+			return d2scene.Path{}, nil, fmt.Errorf("unexpected connection path command %q", command.Kind)
+		}
+	}
+	if len(path.Commands) == 0 || path.Commands[0].Kind != d2scene.MoveCommand {
+		return d2scene.Path{}, nil, fmt.Errorf("trimmed connection path is empty")
+	}
+	return path, segments, nil
 }
 
 func animatedConnectionPathNode(id string, path d2scene.Path, track *d2scene.Track, crossingMask *d2scene.Mask) *d2scene.Node {
@@ -507,6 +615,91 @@ var arrowOutlines = [...]struct {
 	},
 }
 
+// hollowArrowhead reports whether the arrowhead outlines an area that the
+// connection's own stroke would otherwise run through. Keep it in step with
+// the SVG renderer.
+func hollowArrowhead(arrowhead d2target.Arrowhead) bool {
+	switch arrowhead {
+	case d2target.UnfilledTriangleArrowhead, d2target.DiamondArrowhead, d2target.CircleArrowhead,
+		d2target.BoxArrowhead, d2target.CfOne, d2target.CfMany:
+		return true
+	}
+	return false
+}
+
+// hollowArrowheadsMask is a mask for one connection's route and arrowheads.
+// It keeps the route out of the connection's own hollow arrowheads and leaves
+// every other object alone. It is nil without such an arrowhead. Each hole is
+// the arrowhead's own outline: black inside, with a white stroke that leaves
+// the outline itself at full width.
+func (b *builder) hollowArrowheadsMask(connection d2target.Connection, start, end d2scene.Point) (*d2scene.Mask, error) {
+	if b.options.Sketch || !hollowArrowhead(connection.SrcArrow) && !hollowArrowhead(connection.DstArrow) {
+		return nil, nil
+	}
+	black := d2scene.SolidPaint{Color: color.NRGBA{A: 0xff}}
+	white := d2scene.SolidPaint{Color: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}}
+	cut := func(node *d2scene.Node) {
+		switch outline := node.Primitive.(type) {
+		case d2scene.Path:
+			outline.Fill = black
+			node.Primitive = outline
+		case d2scene.Ellipse:
+			outline.Fill = black
+			node.Primitive = outline
+		}
+	}
+	last := len(connection.Route) - 1
+	reach := connection.StrokeWidth
+	var holes []*d2scene.Node
+	for _, side := range []struct {
+		arrowhead d2target.Arrowhead
+		target    bool
+		endpoint  d2scene.Point
+		tangent   geo.Vector
+	}{
+		{connection.SrcArrow, false, start, connection.Route[0].VectorTo(connection.Route[1])},
+		{connection.DstArrow, true, end, connection.Route[last-1].VectorTo(connection.Route[last])},
+	} {
+		if !hollowArrowhead(side.arrowhead) {
+			continue
+		}
+		hole, err := b.arrowhead(connection, side.arrowhead, side.target, side.endpoint, side.tangent, white)
+		if err != nil {
+			return nil, err
+		}
+		hole.ID += ":mask-hole"
+		cut(hole)
+		// Only the crow's foot circle is hollow, not its other marks.
+		var outlines []*d2scene.Node
+		for _, child := range hole.Children {
+			if _, ok := child.Primitive.(d2scene.Ellipse); ok {
+				cut(child)
+				outlines = append(outlines, child)
+			}
+		}
+		hole.Children = outlines
+		holes = append(holes, hole)
+		width, height := side.arrowhead.Dimensions(connection.StrokeWidth)
+		reach = max(reach, math.Hypot(width, height))
+	}
+	// Nothing outside a mask's base is painted. Cover the route and its
+	// arrowheads at any angle, with room for the stroke.
+	reach = math.Ceil(reach + connection.StrokeWidth)
+	tl, br := *connection.Route[0], *connection.Route[0]
+	for _, p := range connection.Route {
+		tl.X, tl.Y = min(tl.X, p.X), min(tl.Y, p.Y)
+		br.X, br.Y = max(br.X, p.X), max(br.Y, p.Y)
+	}
+	root := d2scene.NewNode(nil)
+	root.ID = connection.ID + ":hollow-arrowhead-mask"
+	root.Children = append(root.Children, d2scene.NewNode(d2scene.Rect{
+		Box:  d2scene.Box{X: math.Floor(tl.X - reach), Y: math.Floor(tl.Y - reach), Width: math.Ceil(br.X-tl.X+2*reach) + 1, Height: math.Ceil(br.Y-tl.Y+2*reach) + 1},
+		Fill: white,
+	}))
+	root.Children = append(root.Children, holes...)
+	return &d2scene.Mask{Type: d2scene.MaskLuminance, Root: root, Transform: d2scene.Identity()}, nil
+}
+
 func arrowOutline(arrowhead d2target.Arrowhead, target bool) []arrowPoint {
 	for _, o := range arrowOutlines {
 		if o.arrowhead == arrowhead {
@@ -541,6 +734,12 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 	background, err := b.paint(d2target.BG_COLOR, fmt.Sprintf("connection %q arrowhead background", connection.ID))
 	if err != nil {
 		return nil, err
+	}
+	// A hollow arrowhead shows what is behind it. The connection's own mask
+	// keeps its stroke out of the outline.
+	hollowFill := background
+	if hollowArrowhead(arrowhead) {
+		hollowFill = nil
 	}
 	endpointName := "src"
 	if target {
@@ -582,7 +781,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 		primitive = path(true, points...)
 	case d2target.UnfilledTriangleArrowhead, d2target.DiamondArrowhead:
 		p := path(true, points...)
-		p.Fill = background
+		p.Fill = hollowFill
 		p.Stroke = &d2scene.Stroke{Paint: strokePaint, Width: strokeWidth, Join: d2scene.JoinRound}
 		if arrowhead == d2target.DiamondArrowhead {
 			if target {
@@ -598,7 +797,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 		primitive = p
 	case d2target.BoxArrowhead:
 		p := path(true, points...)
-		p.Fill = background
+		p.Fill = hollowFill
 		p.Stroke = outlineStroke()
 		primitive = p
 	case d2target.FilledCircleArrowhead, d2target.CircleArrowhead:
@@ -611,7 +810,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 		if arrowhead == d2target.CircleArrowhead {
 			ellipse.RadiusX = radius - strokeWidth
 			ellipse.RadiusY = radius - strokeWidth
-			ellipse.Fill = background
+			ellipse.Fill = hollowFill
 			ellipse.Stroke = &d2scene.Stroke{Paint: strokePaint, Width: strokeWidth, Join: d2scene.JoinRound}
 		}
 		primitive = ellipse
@@ -643,7 +842,7 @@ func (b *builder) arrowhead(connection d2target.Connection, arrowhead d2target.A
 				Center:  d2scene.Point{X: offset/2 + 2, Y: height / 2},
 				RadiusX: offset / 2,
 				RadiusY: offset / 2,
-				Fill:    background,
+				Fill:    hollowFill,
 				Stroke:  outlineStroke(),
 			}
 			children = append(children, child("modifier", modifier, internalTransform))

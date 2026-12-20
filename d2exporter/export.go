@@ -2,8 +2,10 @@ package d2exporter
 
 import (
 	"context"
+	"math"
 	"net/url"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // defaultAnnotationMark is the mark a person would reach for when the author
@@ -109,7 +112,17 @@ func toAnnotation(a *d2graph.Annotation, defaultShape string) *d2target.Annotati
 }
 
 func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) (*d2target.Diagram, error) {
-	diagram := d2target.NewDiagram()
+	var diagram d2target.Diagram
+	err := ExportInto(ctx, &diagram, g, fontFamily, monoFontFamily)
+	return &diagram, err
+}
+
+// ExportInto replaces diagram with the current render target. Callers
+// measuring successive layouts can reuse the two large output slices.
+// Results must not be retained across calls using the same destination.
+func ExportInto(ctx context.Context, diagram *d2target.Diagram, g *d2graph.Graph, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily) error {
+	shapes, connections := diagram.Shapes, diagram.Connections
+	*diagram = *d2target.NewDiagram()
 	if g.Root.Style.StrokeWidth != nil {
 		diagram.Root.StrokeWidth = g.Root.StrokeWidth()
 	}
@@ -129,6 +142,7 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 	}
 	diagram.Name = g.Name
 	diagram.IsFolderOnly = g.IsFolderOnly
+	diagram.HasCycleLayout = g.Root.IsCycle()
 	diagram.Root.Annotation = toAnnotation(g.Root.Annotation, "")
 	if fontFamily == nil {
 		fontFamily = go2.Pointer(d2fonts.SourceSansPro)
@@ -142,13 +156,36 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 
 	// Keep the authored checkpoint addressable in the graph. Its visible
 	// output consists of the repeated participant headers.
-	objects := g.Objects
-	if slices.ContainsFunc(objects, (*d2graph.Object).IsSequenceDiagramCheckpoint) {
-		objects = slices.DeleteFunc(slices.Clone(objects), (*d2graph.Object).IsSequenceDiagramCheckpoint)
+	// A create endpoint is the actor header itself, not a second painted shape.
+	// A shared note is painted once, using the first page's ID and appearance.
+	skip := func(o *d2graph.Object) bool {
+		return o.SequenceNoteContinuation || o.IsSequenceDiagramCheckpoint() || o.SequenceLifetimeEvent() == "create"
 	}
-	diagram.Shapes = make([]d2target.Shape, len(objects))
+	objects := g.Objects
+	if slices.ContainsFunc(objects, skip) {
+		objects = slices.DeleteFunc(slices.Clone(objects), skip)
+	}
+	diagram.Shapes = outputSlice(shapes, len(objects))
+	var obstacles []captionObstacle
 	for i, obj := range objects {
 		diagram.Shapes[i] = toShape(obj, g)
+		diagram.HasCycleLayout = diagram.HasCycleLayout || obj.IsCycle()
+		s := &diagram.Shapes[i]
+		// Preserve the text backdrop on author-tinted and C4 frames. Their
+		// fill can be much darker than the theme's normal sequence fill.
+		customFill := obj.Style.Fill != nil && !isTransparentPaint(obj.Style.Fill.Value)
+		customFrame := s.SequenceRole == "group" && (customFill || g.Theme != nil && g.Theme.SpecialRules.C4) ||
+			s.SequenceRole == "container" && customFill
+		if (s.SequenceRole == "span" || customFrame) && s.Opacity > 0 {
+			p, r := s.RenderedPosition(), s.StrokeWidth/2
+			obstacles = append(obstacles, captionObstacle{
+				left: p.X - r, right: p.X + float64(s.Width) + r,
+				top: p.Y - r, bottom: p.Y + float64(s.Height) + r,
+			})
+		}
+	}
+	if len(obstacles) > 0 {
+		indexCaptionObstacles(obstacles)
 	}
 
 	lassoed := groupLassos(objects, diagram)
@@ -174,9 +211,16 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 		}
 	}
 
-	diagram.Connections = make([]d2target.Connection, len(g.Edges))
+	diagram.Connections = outputSlice(connections, len(g.Edges))
 	for i := range g.Edges {
 		diagram.Connections[i] = ToConnection(g.Edges[i], g.Theme)
+		c := &diagram.Connections[i]
+		// Off-wire captions sit directly on a plain frame unless an
+		// activation crosses the text.
+		if c.SequenceRole == "message" && g.Root.Style.Fill == nil && g.Edges[i].Style.Fill == nil && c.Fill != "" &&
+			!label.FromString(c.LabelPosition).IsOnEdge() && !overlapsCaption(c, obstacles) {
+			c.Fill, c.FillOpacity = "", 0
+		}
 	}
 
 	if g.Legend != nil {
@@ -201,7 +245,19 @@ func Export(ctx context.Context, g *d2graph.Graph, fontFamily *d2fonts.FontFamil
 		diagram.Legend = legend
 	}
 
-	return diagram, nil
+	return nil
+}
+
+// Every live slot is overwritten by the caller. Release any references
+// beyond the new length and preserve the non-nil empty output of Export.
+func outputSlice[T any](prev []T, n int) []T {
+	if prev == nil || cap(prev) < n {
+		return make([]T, n)
+	}
+	if n < len(prev) {
+		clear(prev[n:])
+	}
+	return prev[:n]
 }
 
 func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Theme) {
@@ -218,13 +274,21 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 
 	// Theme options that change more than color
 	if theme != nil {
+		if theme.SpecialRules.C4 && obj.IsSequenceDiagramActorGroup() {
+			// C4's transparent containers rely on their dashed outlines.
+			// Use its light background for the borderless group instead.
+			if shape.Fill == color.B5 {
+				shape.Fill = color.AA5
+			}
+			return
+		}
 		if theme.SpecialRules.OuterContainerDoubleBorder {
-			if obj.Level() == 1 && len(obj.ChildrenArray) > 0 {
+			if obj.Level() == 1 && obj.IsContainer() {
 				shape.DoubleBorder = true
 			}
 		}
 		if theme.SpecialRules.ContainerDots {
-			if len(obj.ChildrenArray) > 0 {
+			if obj.IsContainer() {
 				shape.FillPattern = "dots"
 			}
 		} else if theme.SpecialRules.AllPaper {
@@ -233,7 +297,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 		if theme.SpecialRules.Mono {
 			shape.FontFamily = "mono"
 		}
-		if theme.SpecialRules.C4 && len(obj.ChildrenArray) > 0 {
+		if theme.SpecialRules.C4 && obj.IsContainer() {
 			if obj.Style.Fill == nil {
 				shape.Fill = "transparent"
 			}
@@ -247,7 +311,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 				shape.Color = color.N1
 			}
 		}
-		if theme.SpecialRules.C4 && obj.Level() == 1 && len(obj.ChildrenArray) == 0 &&
+		if theme.SpecialRules.C4 && obj.Level() == 1 && !obj.IsContainer() &&
 			obj.Shape.Value != d2target.ShapePerson && obj.Shape.Value != d2target.ShapeC4Person {
 			if obj.Style.Fill == nil {
 				shape.Fill = color.B6
@@ -264,7 +328,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 				shape.Stroke = color.B1
 			}
 		}
-		if theme.SpecialRules.C4 && obj.Level() > 1 && len(obj.ChildrenArray) == 0 &&
+		if theme.SpecialRules.C4 && obj.Level() > 1 && !obj.IsContainer() &&
 			obj.Shape.Value != d2target.ShapePerson && obj.Shape.Value != d2target.ShapeC4Person {
 			if obj.Style.Fill == nil {
 				shape.Fill = color.B4
@@ -337,8 +401,60 @@ func usesSyntaxHighlighting(language string) bool {
 	return language != "" && language != "latex" && language != "markdown"
 }
 
+// A port keeps its own ID and connection endpoints. Its box and caption have
+// already been placed on the owner's boundary, so all renderers can use the
+// ordinary rectangle or text primitives, including a zero-size bare anchor.
+func applyPort(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Theme) {
+	shape.PortMarker = "square"
+	if obj.Port != nil && obj.Port.Marker != "" {
+		shape.PortMarker = obj.Port.Marker
+	}
+	shape.SetType(d2target.ShapeRectangle)
+	if shape.PortMarker == "tab" {
+		shape.BorderRadius = 6
+		if theme == nil || !theme.SpecialRules.C4 {
+			shape.Fill = color.B5
+		}
+		return
+	}
+	if shape.PortMarker == "none" {
+		shape.SetType(d2target.ShapeText)
+		shape.Fill, shape.Stroke = "transparent", "transparent"
+	} else {
+		shape.BorderRadius = 2
+		shape.Fill = color.N7
+	}
+	// These captions sit on the owner's fill, unlike text inside a tab.
+	if obj.Parent.Style.FontColor != nil {
+		shape.Color = obj.Parent.Style.FontColor.Value
+	} else if theme != nil && theme.SpecialRules.C4 && obj.Parent.IsContainer() {
+		shape.Color = color.N1
+	}
+}
+
+const (
+	defaultLeafRadius      = 6
+	defaultContainerRadius = 10
+)
+
 func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	sequence := obj.SequenceTimelineOwner()
+	if obj.SequenceLifetimeEvent() == "delete" {
+		mark := d2target.BaseShape()
+		mark.SetType(d2target.ShapeText)
+		mark.ID, mark.SequenceRole = obj.AbsID(), "delete"
+		mark.Pos = d2target.NewPoint(int(obj.TopLeft.X), int(obj.TopLeft.Y))
+		mark.Width, mark.Height = int(obj.Width), int(obj.Height)
+		mark.ZIndex, mark.Level = obj.ZIndex, int(obj.Level())
+		mark.Fill, mark.Stroke, mark.StrokeWidth = "transparent", color.B1, 2
+		if stroke := obj.Parent.Style.Stroke; stroke != nil {
+			mark.Stroke = stroke.Value
+		}
+		if opacity := obj.Parent.Style.Opacity; opacity != nil {
+			mark.Opacity, _ = strconv.ParseFloat(opacity.Value, 64)
+		}
+		return *mark
+	}
 	if sequence != nil && obj.IsSequenceDiagramActorRepeat() {
 		// Resolve the appearance against the original participant so defaults
 		// derived from its theme, nesting, or structured content stay identical.
@@ -349,24 +465,17 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 		repeated.Width, repeated.Height = int(obj.Width), int(obj.Height)
 		repeated.ZIndex, repeated.Level = obj.ZIndex, int(obj.Level())
 		repeated.SequenceRole = "repeat"
+		if repeated.Tooltip != "" || repeated.Link != "" {
+			repeated.SequenceRepeatOf = actor.AbsID()
+		}
 		return repeated
 	}
-	if sequence != nil && obj.IsSequenceDiagramActor() {
-		// Repeated headers are visual copies, not content that turns the actor
-		// into a themed container (for example, a dashed C4 boundary).
+	if sequence != nil && obj.IsSequenceDiagramActor() && len(obj.ChildrenArray) > 0 {
+		// The actor's children belong to the timeline. Theme its header as
+		// a leaf, even when it has notes, activations or repeated headers.
 		appearance := *obj
-		appearance.Children = make(map[string]*d2graph.Object, len(obj.Children))
+		appearance.Children = nil
 		appearance.ChildrenArray = nil
-		for key, child := range obj.Children {
-			if !child.IsSequenceDiagramActorRepeat() {
-				appearance.Children[key] = child
-			}
-		}
-		for _, child := range obj.ChildrenArray {
-			if !child.IsSequenceDiagramActorRepeat() {
-				appearance.ChildrenArray = append(appearance.ChildrenArray, child)
-			}
-		}
 		obj = &appearance
 	}
 	shape := d2target.BaseShape()
@@ -379,18 +488,29 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	if obj.IsSequenceDiagramV2() {
 		shape.SequenceRole = "container"
 	} else if sequence != nil {
+		shape.SequenceAppendixLeft = obj.SequenceAppendixLeft
 		switch {
 		case obj.IsSequenceDiagramBranch():
 			shape.SetType(d2target.ShapeText)
 			shape.SequenceRole = "branch"
 		case obj.IsSequenceDiagramActorGroup(), obj.IsSequenceDiagramGroup():
 			shape.SequenceRole = "group"
+			if obj.IsSequenceDiagramGroup() {
+				shape.BorderRadius = d2target.SequenceFrameRadius
+			} else {
+				shape.BorderRadius = 12
+			}
 		case obj.IsSequenceDiagramActor():
 			shape.SequenceRole = "actor"
+			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
+				shape.BorderRadius = 6
+			}
 		case obj.IsSequenceDiagramSpan():
 			shape.SequenceRole = "span"
+			shape.BorderRadius = 2
 		case obj.IsSequenceDiagramNote():
 			shape.SequenceRole = "note"
+			shape.WrappedLabel = obj.WrappedLabel
 		default:
 			shape.SequenceRole = "event"
 		}
@@ -416,14 +536,14 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	if !obj.IsSequenceDiagram() && obj.OuterSequenceDiagram() == nil {
 		if obj.IsContainer() {
 			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
-				shape.BorderRadius = 10
+				shape.BorderRadius = defaultContainerRadius
 			}
 			if obj.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Stroke == nil && obj.Style.Opacity == nil {
 				shape.StrokeOpacity = 0.30
 			}
 		} else {
 			if shape.Type == "" || shape.Type == d2target.ShapeRectangle {
-				shape.BorderRadius = 6
+				shape.BorderRadius = defaultLeafRadius
 			}
 		}
 	}
@@ -437,23 +557,37 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 
 	applyStyles(shape, obj)
 	applyTheme(shape, obj, g.Theme)
-	if g.Theme != nil && g.Theme.SpecialRules.NoCornerRadius && obj.Style.BorderRadius == nil {
-		shape.BorderRadius = 0
-	}
 	if g.Theme != nil && ((g.Theme.SpecialRules.OuterContainerDoubleBorder && obj.Level() == 1 && obj.IsContainer()) || g.Theme.SpecialRules.C4) {
 		shape.StrokeOpacity = 0
 	}
 	shape.Color = text.GetColor(shape.Italic)
 	if g.Theme != nil && g.Theme.SpecialRules.C4 {
 		if obj.Style.FontColor == nil {
-			if len(obj.ChildrenArray) > 0 {
+			if obj.IsContainer() {
 				shape.Color = color.N1
 			} else {
 				shape.Color = color.N7
 			}
 		}
 	}
+	if obj.Shape.Value == d2target.ShapePort {
+		applyPort(shape, obj, g.Theme)
+	}
+	if g.Theme != nil && g.Theme.SpecialRules.NoCornerRadius && obj.Style.BorderRadius == nil {
+		shape.BorderRadius = 0
+	}
 	applyStyles(shape, obj)
+	if obj.Shape.Value == d2target.ShapePort && shape.PortMarker == "none" {
+		shape.Fill, shape.Stroke = "transparent", "transparent"
+		shape.StrokeWidth = 0
+		shape.StrokeDash = 0
+		shape.BorderRadius = 0
+		shape.Shadow = false
+		shape.DoubleBorder = false
+		shape.ThreeDee = false
+		shape.Multiple = false
+		shape.FillPattern = ""
+	}
 
 	switch strings.ToLower(obj.Shape.Value) {
 	case d2target.ShapeClass:
@@ -470,8 +604,16 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	}
 	if obj.IsSequenceDiagramBranch() {
 		shape.StrokeWidth = 0
+		// The caption paints above activations. Keep its small backdrop on
+		// that same layer, instead of filling the entire branch compartment.
 		if obj.Style.Fill == nil {
 			shape.Fill = "transparent"
+			shape.LabelFill = obj.Parent.GetFill()
+			if obj.Parent.Style.Fill != nil {
+				shape.LabelFill = obj.Parent.Style.Fill.Value
+			}
+		} else {
+			shape.LabelFill = shape.Fill
 		}
 	}
 	shape.Label = text.Text
@@ -480,7 +622,13 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	shape.LabelHeight = text.Dimensions.Height
 	if obj.LabelPosition != nil {
 		shape.LabelPosition = *obj.LabelPosition
-		if obj.IsSequenceDiagramGroup() {
+		if shape.HasSequenceFrameTitle() && obj.Attributes.LabelPosition == nil {
+			// A border title sits partly on the diagram background, including
+			// in C4 where an ordinary node can have white text.
+			if obj.Style.FontColor == nil {
+				shape.Color = color.B1
+			}
+		} else if obj.IsSequenceDiagramGroup() {
 			shape.LabelFill = shape.Fill
 			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Fill == nil {
 				shape.LabelFill = color.B4
@@ -559,9 +707,47 @@ func toPrettyLink(g *d2graph.Graph, link string) string {
 	return link
 }
 
+// Re-sample a moving host at the same fraction of its painted path.
+// Long runs and tight bends need not move by the same amount.
+func attachmentOffset(host *d2graph.Edge, at float64, theme *d2themes.Theme) geo.Point {
+	if host.Src.MotionOffset == nil && host.Dst.MotionOffset == nil {
+		return geo.Point{}
+	}
+	moved := ToConnection(host, theme)
+	path := moved.EndpointMotionPath(host.EndpointStrokeWidths())
+	q := path.PointAt(at * path.Length())
+	static, src, dst := *host, *host.Src, *host.Dst
+	src.MotionOffset, dst.MotionOffset = nil, nil
+	static.Src, static.Dst = &src, &dst
+	base := ToConnection(&static, theme)
+	path = base.EndpointMotionPath(host.EndpointStrokeWidths())
+	p := path.PointAt(at * path.Length())
+	return geo.Point{X: q.X - p.X, Y: q.Y - p.Y}
+}
+
 // ToConnection builds the render-target representation of a routed edge.
 func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection {
-	connection := d2target.BaseConnection()
+	var connection d2target.Connection
+	ExportConnectionForLayout(&connection, edge, theme)
+	connection.ID = edge.AbsID()
+	connection.Src = edge.Src.AbsID()
+	connection.Dst = edge.Dst.AbsID()
+	// Retain the authored ID, but attach creation to the real header.
+	if edge.Src.SequenceLifetimeEvent() == "create" {
+		connection.Src = edge.Src.Parent.AbsID()
+	}
+	if edge.Dst.SequenceLifetimeEvent() == "create" {
+		connection.Dst = edge.Dst.Parent.AbsID()
+	}
+	return connection
+}
+
+// ExportConnectionForLayout writes the same geometry and styles as ToConnection,
+// omitting the three formatted IDs. A clearance check may try several
+// positions for the same edge before the diagram is exported. Use
+// the returned adjustment to try a different layout label fraction.
+func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Edge, theme *d2themes.Theme) LabelAdjustment {
+	*connection = *d2target.BaseConnection()
 	if scope := edge.Src.SequenceTimelineOwner(); scope != nil {
 		switch {
 		case edge.Dst.IsSequenceDiagramBranch() && edge.Dst.Parent == edge.Src:
@@ -570,13 +756,30 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 			connection.SequenceRole = "lifeline"
 		case edge.Dst.SequenceTimelineOwner() == scope:
 			connection.SequenceRole = "message"
+			connection.SequenceLost = edge.IsLostSequenceMessage()
 		}
 	}
 	connection.SequenceNumber = edge.SequenceNumber
+	connection.SequenceNumberText = edge.SequenceNumberText
+	connection.SequenceNumberStyle = edge.SequenceNumberStyle
+	connection.WrappedLabel = edge.WrappedLabel
 	connection.SequenceNumberWidth = edge.SequenceNumberWidth
-	connection.ID = edge.AbsID()
+	connection.SequenceEndpointSide = edge.SequenceEndpointSide
+	connection.FlipEndpointLabels = edge.FlipEndpointLabels
+	connection.SequenceLabelOffsetY = edge.SequenceLabelOffsetY
+	connection.SequenceReplyInset = edge.SequenceReplyInset
+	connection.SrcIsConnection = edge.SrcEdge != nil
+	connection.DstIsConnection = edge.DstEdge != nil
 	connection.Classes = edge.Classes
 	connection.ZIndex = edge.ZIndex
+	// Keep even a forward reference above its host. Otherwise the host
+	// stroke would run through the middle of a hollow circle.
+	if edge.SrcEdge != nil {
+		connection.ZIndex = max(connection.ZIndex, edge.SrcEdge.ZIndex+1)
+	}
+	if edge.DstEdge != nil {
+		connection.ZIndex = max(connection.ZIndex, edge.DstEdge.ZIndex+1)
+	}
 	text := edge.Text()
 
 	connection.SrcArrow, connection.DstArrow = edge.Arrowheads()
@@ -599,26 +802,37 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 	if edge.Style.StrokeDash != nil {
 		connection.StrokeDash, _ = strconv.ParseFloat(edge.Style.StrokeDash.Value, 64)
+	} else if edge.IsSequenceSeparator() {
+		connection.StrokeDash = 2
 	}
 	connection.Stroke = edge.GetStroke(connection.StrokeDash)
 	if connection.SequenceRole == "divider" {
 		connection.Stroke = edge.Src.GetStroke(connection.StrokeDash)
+		if edge.Style.Stroke == nil && edge.Style.Opacity == nil {
+			connection.Opacity = 0.65
+		}
+	}
+	// Generated lines follow the visibility of their actor or frame.
+	// Preserve the theme's relative tint on lifelines and branch dividers.
+	if (connection.SequenceRole == "lifeline" || connection.SequenceRole == "divider") && edge.Src.Style.Opacity != nil {
+		alpha, _ := strconv.ParseFloat(edge.Src.Style.Opacity.Value, 64)
+		connection.Opacity *= alpha
 	}
 	if edge.Style.Stroke != nil {
 		connection.Stroke = edge.Style.Stroke.Value
 	}
 
-	if edge.Style.StrokeWidth != nil {
-		connection.StrokeWidth = d2graph.ParseStrokeWidth(edge.Style.StrokeWidth)
-	} else {
-		connection.StrokeWidth = 1.5
-	}
+	connection.StrokeWidth = edge.StrokeWidth()
 
 	if edge.Style.Fill != nil {
 		if !isTransparentPaint(edge.Style.Fill.Value) {
 			connection.Fill = edge.Style.Fill.Value
+		} else if connection.SequenceRole == "message" && edge.Language != "" && edge.Language != "latex" {
+			// Distinguish an explicit transparent code panel from the default.
+			connection.Fill = color.None
 		}
-	} else if edge.Language == "" && connection.SequenceRole != "divider" && connection.SequenceRole != "lifeline" && !isRootFillTransparent(edge) {
+	} else if (edge.Language == "" && connection.SequenceRole != "divider" && connection.SequenceRole != "lifeline" ||
+		(edge.Language == "markdown" || edge.Language == "latex") && connection.SequenceRole == "message") && !isRootFillTransparent(edge) {
 		connection.Fill = color.N7
 		connection.FillOpacity = d2target.DEFAULT_LABEL_FILL_OPACITY
 	}
@@ -641,12 +855,13 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 
 	connection.Color = color.N2
+	if connection.SequenceRole == "message" && connection.StrokeDash == 0 && !edge.IsSequenceSeparator() && edge.Language == "" {
+		connection.Color = color.N1
+	}
 	if edge.Style.FontColor != nil {
 		connection.Color = edge.Style.FontColor.Value
 	}
-	if edge.Style.Bold != nil {
-		connection.Bold, _ = strconv.ParseBool(edge.Style.Bold.Value)
-	}
+	connection.Bold = text.IsBold
 	if edge.Style.Underline != nil {
 		connection.Underline, _ = strconv.ParseBool(edge.Style.Underline.Value)
 	}
@@ -667,6 +882,12 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 
 	if edge.LabelPosition != nil {
 		connection.LabelPosition = *edge.LabelPosition
+		// The layout can move a standalone icon along a wait or crossing
+		// message to clear a bar. Preserve the default inline icon elsewhere.
+		if edge.IconPosition == nil && edge.Attributes.LabelPosition == nil && !connection.HasLabel() && connection.HasStaticIcon() &&
+			(edge.IsSequenceSeparator() || connection.SequenceRole == "message" && *edge.LabelPosition == label.UnlockedMiddle.String()) {
+			connection.IconPosition = *edge.LabelPosition
+		}
 	}
 	if edge.LabelPercentage != nil {
 		connection.LabelPercentage = float64(float32(*edge.LabelPercentage))
@@ -679,6 +900,12 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	}
 	if edge.Dst.MotionOffset != nil {
 		to = *edge.Dst.MotionOffset
+	}
+	if edge.SrcEdge != nil {
+		from = attachmentOffset(edge.SrcEdge, edge.SrcEdgePosition, theme)
+	}
+	if edge.DstEdge != nil {
+		to = attachmentOffset(edge.DstEdge, edge.DstEdgePosition, theme)
 	}
 	route := edge.Route
 	if connection.SequenceRole == "divider" && len(route) == 2 {
@@ -700,13 +927,23 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 		connection.Route = append(connection.Route, p)
 	}
 
+	adj := roundConnectionPorts(connection, edge, theme)
 	connection.IsCurve = edge.IsCurve
-
-	connection.Src = edge.Src.AbsID()
-	connection.Dst = edge.Dst.AbsID()
+	// The last turn of a wire between scopes may be closer to its
+	// endpoint than the corner radius. Keep both terminal tangents
+	// pointing forward after the renderer applies its stroke insets.
+	if !edge.IsCurve && len(route) > 2 {
+		if edge.Src.InCycle() || edge.Dst.InCycle() {
+			connection.MotionCorners = true
+		} else if edge.Src.ClosestGridDiagram() != nil || edge.Dst.ClosestGridDiagram() != nil {
+			src, dst := edge.EndpointStrokeWidths()
+			connection.MotionCorners = connection.NeedsMotionCorners(connection.Route, src, dst)
+		}
+	}
 
 	if theme != nil && theme.SpecialRules.C4 {
-		if edge.Style.StrokeDash == nil {
+		// Sequence messages use dashes to distinguish replies and waits.
+		if edge.Style.StrokeDash == nil && connection.SequenceRole != "message" {
 			connection.StrokeDash = 5
 		}
 		if edge.Style.Stroke == nil {
@@ -720,7 +957,45 @@ func ToConnection(edge *d2graph.Edge, theme *d2themes.Theme) d2target.Connection
 	if connection.IconAnimation != nil && edge.Label.Value != "" {
 		connection.IconLabelInsets = connection.EndpointInsets(edge.EndpointStrokeWidths())
 	}
-	return *connection
+	return adj
+}
+
+// Index the vertical extents so a long sequence with many disjoint bars
+// only checks the ones that can reach each message's row.
+type captionObstacle struct {
+	left, right            float64
+	top, bottom, maxBottom float64
+}
+
+func indexCaptionObstacles(obstacles []captionObstacle) {
+	sort.Slice(obstacles, func(i, j int) bool { return obstacles[i].top < obstacles[j].top })
+	for i := range obstacles {
+		obstacles[i].maxBottom = obstacles[i].bottom
+		if i > 0 {
+			obstacles[i].maxBottom = max(obstacles[i].maxBottom, obstacles[i-1].maxBottom)
+		}
+	}
+}
+
+func overlapsCaption(c *d2target.Connection, obstacles []captionObstacle) bool {
+	if len(obstacles) == 0 || !c.HasLabel() || len(c.Route) < 2 {
+		return false
+	}
+	p := c.GetLabelTopLeft()
+	if p == nil {
+		return false
+	}
+	x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+	first := sort.Search(len(obstacles), func(i int) bool { return obstacles[i].maxBottom > y })
+	for _, o := range obstacles[first:] {
+		if o.top >= y+h {
+			break
+		}
+		if o.bottom > y && o.left < x+w && o.right > x {
+			return true
+		}
+	}
+	return false
 }
 
 func exportArrowheadLabel(edge *d2graph.Edge, attrs *d2graph.Attributes, theme *d2themes.Theme) *d2target.Text {

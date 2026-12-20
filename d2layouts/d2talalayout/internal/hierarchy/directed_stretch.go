@@ -420,14 +420,32 @@ func (p *directedScopePlacer) alignStretchedLeaves(
 			curSpan := curHi - curLo
 			curMid := (curLo + curHi) / 2
 
+			prevSide, currSide := geo.Right, geo.Left
+			if horizontal {
+				prevSide, currSide = geo.Bottom, geo.Top
+			}
 			freeLo, freeHi := compMin, compMax
 			if idx > 0 {
 				_, prevHi := crossSpan(row[idx-1])
-				freeLo = math.Max(freeLo, prevHi+siblingSpacing)
+				gap := siblingSpacing
+				if len(row[idx-1].LoopOffsets) > 0 {
+					gap += math.Ceil(row[idx-1].LoopOffsets[prevSide])
+				}
+				if len(pn.LoopOffsets) > 0 {
+					gap += math.Ceil(pn.LoopOffsets[currSide])
+				}
+				freeLo = math.Max(freeLo, prevHi+gap)
 			}
 			if idx+1 < len(row) {
 				nextLo, _ := crossSpan(row[idx+1])
-				freeHi = math.Min(freeHi, nextLo-siblingSpacing)
+				gap := siblingSpacing
+				if len(pn.LoopOffsets) > 0 {
+					gap += math.Ceil(pn.LoopOffsets[prevSide])
+				}
+				if len(row[idx+1].LoopOffsets) > 0 {
+					gap += math.Ceil(row[idx+1].LoopOffsets[currSide])
+				}
+				freeHi = math.Min(freeHi, nextLo-gap)
 			}
 			if freeLo > curLo {
 				freeLo = curLo

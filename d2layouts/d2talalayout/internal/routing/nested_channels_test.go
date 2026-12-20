@@ -1,6 +1,8 @@
 package routing
 
 import (
+	"fmt"
+	"math"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -97,6 +99,156 @@ func TestNestedChannelsFollowRankInEitherDeclarationOrder(t *testing.T) {
 				t.Fatalf("want one bend each with original frame entrances, got %s and %s", geo.Points(left).ToString(), geo.Points(right).ToString())
 			}
 		})
+	}
+}
+
+// Each case gives the width of a shape that starts at x=0, the left edge and
+// width of a lower one in a frame, and where the connection between them should
+// leave and arrive.
+func TestNestedChannelsKeepOffCorners(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		width, toX, toWidth float64
+		leave, arrive       float64
+	}{
+		// The sides share 22 px, so straight is at most 11 px from a corner. The
+		// middles are 16 px apart, just enough for a bend.
+		{"bends between the middles", 38, 16, 38, 19, 35},
+		// Halfway between the middles is 8 px from a corner, but 12 px fits.
+		{"runs straight farther in", 100, 47, 26, 59, 59},
+		{"runs straight to the middle of a short side", 80, 20, 14, 27, 27},
+		// The middles are 15 px apart. Halfway is 7.5 px from a corner.
+		{"runs straight 8 px from a corner, not with a tiny bend", 44, 22, 30, 30, 30},
+		// The same on a side under 24 px, where a third of the side is the limit.
+		{"runs straight a third along a short side", 44, 27, 18, 33, 33},
+	} {
+		for _, align := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/align=%t", tc.name, align), func(t *testing.T) {
+				g, add := corridorFixture()
+				from := add(0, 0, tc.width, 60)
+				frame := add(tc.toX-40, 140, tc.toWidth+80, 100)
+				to := add(tc.toX, 160, tc.toWidth, 40)
+				g.AddNodeToContainer(frame, to)
+				frame.Hierarchy.Levels()[frame] = 1
+				e := g.Connect(from, to)
+				e.TargetArrowhead = layoutgraph.TriangleArrowhead
+
+				if err := RouteNestedChannels(t.Context(), g, nil, align); err != nil {
+					t.Fatal(err)
+				}
+				points := 4
+				if tc.leave == tc.arrive {
+					points = 2
+				}
+				p := e.Points
+				if len(p) != points || math.Abs(p[0].X-tc.leave) > 1e-9 || math.Abs(p[len(p)-1].X-tc.arrive) > 1e-9 {
+					t.Fatalf("got %s, want %d points from x=%g to x=%g", geo.Points(p).ToString(), points, tc.leave, tc.arrive)
+				}
+			})
+		}
+	}
+}
+
+// A port may come nearer a corner to avoid a tiny bend, but not nearer the port
+// beside it. Two connections leave a 44 px side at x=14.7 and x=29.3. The second
+// one leads to x=16, so straight it would run right beside the first.
+func TestNestedChannelsKeepPortsApart(t *testing.T) {
+	for _, mirror := range []float64{1, -1} {
+		t.Run(fmt.Sprintf("mirror=%g", mirror), func(t *testing.T) {
+			g, add := corridorFixture()
+			centered := func(x, y, width, height float64) *layoutgraph.Node {
+				return add(mirror*x-width/2, y, width, height)
+			}
+			from := centered(22, 0, 44, 40)
+			frame := centered(0, 140, 160, 100)
+			frame.Hierarchy.Levels()[frame] = 1
+			for _, to := range []*layoutgraph.Node{centered(-40, 160, 40, 40), centered(16, 160, 20, 40)} {
+				g.AddNodeToContainer(frame, to)
+				g.Connect(from, to).TargetArrowhead = layoutgraph.TriangleArrowhead
+			}
+
+			if err := RouteNestedChannels(t.Context(), g, nil, false); err != nil {
+				t.Fatal(err)
+			}
+			p := g.Edges[1].Points
+			if len(p) != 4 || math.Abs(p[0].X-mirror*88/3) > 1e-9 || p[3].X != mirror*16 {
+				t.Fatalf("got %s", geo.Points(p).ToString())
+			}
+		})
+	}
+}
+
+// Three arrowheads fill a 48 px side, 16 px apart. The middle connection could
+// run straight at x=19, but there its arrowhead would overlap the one at x=8.
+func TestNestedChannelsKeepArrowheadsApart(t *testing.T) {
+	g, add := corridorFixture()
+	frame := add(-40, 140, 128, 100)
+	to := add(0, 160, 48, 40)
+	g.AddNodeToContainer(frame, to)
+	frame.Hierarchy.Levels()[frame] = 1
+	for _, from := range []*layoutgraph.Node{add(-100, 0, 80, 40), add(-10, 0, 41, 40), add(40, 0, 80, 40)} {
+		g.Connect(from, to).TargetArrowhead = layoutgraph.TriangleArrowhead
+	}
+
+	if err := RouteNestedChannels(t.Context(), g, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	for i, x := range []float64{8, 24, 40} {
+		if p := g.Edges[i].Points; len(p) != 4 || math.Abs(p[3].X-x) > 1e-9 {
+			t.Errorf("connection %d: got %s, want it to bend and arrive at x=%g", i, geo.Points(p).ToString(), x)
+		}
+	}
+}
+
+// Two shapes each reach 20 px along one end of the 44 px side they connect to.
+// Their connections bend, unless ports may slide again, as in a row of frames.
+// On a side this crowded they may then come as near as 8 px to its corners. Four
+// connections only fit on a 34 px side if they come as near as 5 px. If they
+// could not, no port beside them would slide.
+func TestNestedChannelsOnCrowdedSide(t *testing.T) {
+	for _, tails := range []bool{false, true} {
+		for _, align := range []bool{false, true} {
+			t.Run(fmt.Sprintf("tails=%t/align=%t", tails, align), func(t *testing.T) {
+				g, add := corridorFixture()
+				crowded := []*layoutgraph.Node{add(59, 0, 44, 40)}
+				others := []*layoutgraph.Node{add(-1, 0, 80, 40), add(83, 0, 80, 40)}
+				from, to := others, crowded
+				if tails {
+					from, to = to, from
+				}
+				frame := add(-40, 140, 510, 100)
+				for _, n := range to {
+					n.TopLeft.Y = 160
+					g.AddNodeToContainer(frame, n)
+				}
+				frame.Hierarchy.Levels()[frame] = 1
+				for _, a := range from {
+					for _, b := range to {
+						g.Connect(a, b).TargetArrowhead = layoutgraph.TriangleArrowhead
+					}
+				}
+				small := add(300, 0, 34, 40)
+				for _, x := range []float64{190, 250, 330, 390} {
+					n := add(x, 160, 40, 40)
+					g.AddNodeToContainer(frame, n)
+					g.Connect(small, n).TargetArrowhead = layoutgraph.TriangleArrowhead
+				}
+
+				if err := RouteNestedChannels(t.Context(), g, nil, align); err != nil {
+					t.Fatal(err)
+				}
+				// 8 px from the corners of the crowded side, at 59 and 103.
+				for i, x := range []float64{67, 95} {
+					p := g.Edges[i].Points
+					if align && (len(p) != 2 || math.Abs(p[0].X-x) > 1e-9) || !align && len(p) != 4 {
+						t.Errorf("connection %d: got %s", i, geo.Points(p).ToString())
+					}
+				}
+				if x := g.Edges[2].Points[0].X; align && math.Abs(x-305) > 1e-9 {
+					t.Errorf("first of the four leaves at x=%g", x)
+				}
+			})
+		}
 	}
 }
 

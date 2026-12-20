@@ -126,3 +126,54 @@ func TestReachabilityAncestryCancellationIsObservedInsideParentWalk(t *testing.T
 		parent = node
 	}
 }
+
+func TestFlatReachabilityRetainsDiscoveryOrder(t *testing.T) {
+	g := NewGraph()
+	for i := range 100 {
+		g.AddNodeUnchecked(NewNode(EntityID(i+1), 10, 10))
+	}
+	for i := 1; i < len(g.Nodes); i++ {
+		edge := NewEdge(g.Nodes[i-1], g.Nodes[i])
+		edge.From.Edges = append(edge.From.Edges, edge)
+		edge.To.Edges = append(edge.To.Edges, edge)
+	}
+	// A scan of every other node at every BFS step would exceed this budget.
+	nodes, err := g.Nodes[0].allReachableNodesGuarded(true, false, false, nil, newReachabilityTestWork(t.Context(), 500))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second traversal reuses scratch but must not overwrite the first result.
+	fromLast, err := g.Nodes[99].allReachableNodesGuarded(true, false, false, nil, newReachabilityTestWork(t.Context(), 500))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nodes) != len(g.Nodes) || len(fromLast) != len(g.Nodes) {
+		t.Fatalf("visited %d and %d nodes, want %d", len(nodes), len(fromLast), len(g.Nodes))
+	}
+	for i, node := range nodes {
+		if node != g.Nodes[i] || fromLast[i] != g.Nodes[99-i] {
+			t.Fatalf("unexpected discovery order at index %d", i)
+		}
+	}
+}
+
+func TestFlatReachabilityFindsParentThroughPrunedTree(t *testing.T) {
+	g := NewGraph()
+	sentinel, owner, member := NewNode(1, 10, 10), NewNode(2, 10, 10), NewNode(3, 10, 10)
+	g.AddNodeUnchecked(sentinel)
+	g.AddNodeUnchecked(owner)
+	// A pruned member is absent from Graph.Nodes. It must still lead the
+	// traversal to its owner, while staying out of the returned slice.
+	member.Container = owner
+	tree := NewTree(member)
+	tree.SentinelEdge = NewEdge(sentinel, member)
+	g.Trees = map[*Node][]*Tree{sentinel: {tree}}
+	g.NodeToTree = map[*Node]*Tree{member: tree}
+	reachable, err := sentinel.allReachableNodesGuarded(true, false, true, nil, newReachabilityTestWork(t.Context(), 100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reachable) != 2 || reachable[0] != sentinel || reachable[1] != owner {
+		t.Fatalf("reachable = %v, want sentinel and owner", reachable)
+	}
+}

@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+func TestEscapeTextMatchesXML(t *testing.T) {
+	for i := 0; i < 256; i++ {
+		value := "Reply" + string([]byte{byte(i)}) + "received"
+		var want strings.Builder
+		if err := xml.EscapeText(&want, []byte(value)); err != nil {
+			t.Fatal(err)
+		}
+		if got := EscapeText(value); got != want.String() {
+			t.Fatalf("EscapeText(%q) = %q, want %q", value, got, want.String())
+		}
+	}
+}
+
 func TestEscapeAttribute(t *testing.T) {
 	t.Parallel()
 
@@ -58,7 +71,6 @@ func TestAttrRejectsUnsafeNames(t *testing.T) {
 	t.Parallel()
 
 	for _, name := range []string{"", ":", ":x", "x:", "a:b:c", "bad name", `x\" onclick`, "1st", "onload", "ONCLICK", "svg:onfocus"} {
-		name := name
 		t.Run(name, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {
@@ -152,7 +164,6 @@ func TestXMLValuesNormalizeInvalidEncodingAndCharacters(t *testing.T) {
 	t.Parallel()
 
 	for _, value := range []string{"bad\x00value", "bad\x01value", string([]byte{0xff})} {
-		value := value
 		t.Run(fmt.Sprintf("%q", value), func(t *testing.T) {
 			normalized := normalizeXMLString(value)
 			source := `<svg` + RenderAttributes(Attr("data-value", value)) + `>` + Text(value).String() + `</svg>`

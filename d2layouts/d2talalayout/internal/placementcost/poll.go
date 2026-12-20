@@ -7,7 +7,7 @@ import (
 
 // scoringSampleInterval is how many polling points a context with a Done
 // channel may pass between two samples of that channel.
-const scoringSampleInterval = 64
+const scoringSampleInterval = 512
 
 // scoringPoll carries cancellation polling through one scoring evaluation.
 //
@@ -36,7 +36,8 @@ type scoringPoll struct {
 	// edge-length scorer uses it to replay its preparation's polls exactly.
 	checks int
 	// symmetry holds the frames of a symmetry evaluation, set by its entry.
-	symmetry *symmetryWorkspace
+	symmetry      *symmetryWorkspace
+	symmetryEdges SymmetryEdges
 	// sess is set while an EdgeLengthSession evaluates node terms: it records
 	// what the evaluation reads and answers symmetry sub-results.
 	sess *EdgeLengthSession

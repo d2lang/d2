@@ -1,0 +1,32 @@
+layout: grid {
+  gap: 10
+  map: |
+    Web     Mobile   Kiosk   Logs
+    API     API      API     Logs
+    Orders  Billing  Search  Logs
+    SQL     SQL      Cache   Logs
+  |
+}
+
+# Appearance
+classes: {
+  service.style: {fill: "#DDF5EE"; stroke: "#7AC4B6"; font-color: "#075E51"}
+  storage.style: {fill: "#FFEFCE"; stroke: "#E8B667"; font-color: "#794307"}
+}
+
+*.style: {
+  border-radius: 6
+  stroke-width: 1
+  bold: true
+  fill: "#ECEFFF"
+  stroke: "#9CAAEF"
+  font-color: "#263CA8"
+}
+
+API.style: {fill: "#4054CC"; stroke: "#4054CC"; font-color: "#FFFFFF"}
+Logs.style: {fill: "#1E3056"; stroke: "#1E3056"; font-color: "#FFFFFF"}
+Orders.class: service
+Billing.class: service
+Search.class: service
+SQL.class: storage
+Cache.class: storage

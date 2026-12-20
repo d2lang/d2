@@ -1,0 +1,17 @@
+layout: sequence
+Shop: {
+  shape: actor-group
+  Checkout
+  Orders
+}
+PayCo: {
+  shape: actor-group
+  API
+  Events
+}
+
+Shop.Checkout -> PayCo.API: Charge $40
+PayCo.API -> PayCo.Events: Queue webhook
+PayCo.API -> Shop.Checkout: Payment ID · p42 {style.stroke-dash: 3}
+PayCo.Events -> Shop.Orders: Paid webhook · p42
+Shop.Checkout -> Shop.Orders: Save p42

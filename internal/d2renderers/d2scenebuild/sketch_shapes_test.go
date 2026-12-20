@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -530,10 +531,5 @@ func hasSketchTestClass(node *d2scene.Node, class string) bool {
 	if node == nil {
 		return false
 	}
-	for _, candidate := range node.Classes {
-		if candidate == class {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(node.Classes, class)
 }

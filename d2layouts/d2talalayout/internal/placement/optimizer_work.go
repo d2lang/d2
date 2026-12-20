@@ -55,12 +55,22 @@ func (poll *optimizerPoll) finish(guard *limits.OptimizationWorkGuard) error {
 // its outcome (result, error, and remaining guard state) is returned instead.
 // replayed reports whether that happened.
 func chargeOrReplay(guard *limits.OptimizationWorkGuard, units uint64, replay func() error) (replayed bool, err error) {
+	replayNeeded, err := chargeBatch(guard, units)
+	if replayNeeded {
+		return true, replay()
+	}
+	return false, err
+}
+
+// chargeBatch lets hot loops branch to the stepped path without building
+// a closure that captures the entire replay state on every charge.
+func chargeBatch(guard *limits.OptimizationWorkGuard, units uint64) (replayNeeded bool, err error) {
 	if units == 0 {
 		return false, nil
 	}
 	if err := guard.Add(units); err != nil {
 		if errors.Is(err, limits.ErrOptimizationResourceLimit) {
-			return true, replay()
+			return true, nil
 		}
 		return false, err
 	}

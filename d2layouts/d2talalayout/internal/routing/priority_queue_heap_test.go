@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"context"
 	"math"
 	"math/rand"
 	"testing"
@@ -149,6 +150,170 @@ func TestPriorityQueueMatchesSwapHeap(t *testing.T) {
 					t.Fatalf("trial %d op %d: heap position %d differs from the swap heap", trial, op, i)
 				}
 			}
+		}
+	}
+}
+
+func TestSearchPriorityQueueMatchesSwapHeap(t *testing.T) {
+	random := rand.New(rand.NewSource(47))
+	for _, allowNaN := range []bool{false, true} {
+		priority := func() float64 {
+			switch random.Intn(20) {
+			case 0:
+				if allowNaN {
+					return math.NaN()
+				}
+				return 0
+			case 1:
+				return math.Inf(1)
+			case 2:
+				return math.Inf(-1)
+			default:
+				return float64(random.Intn(30))
+			}
+		}
+		for trial := range 200 {
+			var sq searchPriorityQueue
+			var pq priorityQueue
+			var ref referenceHeap
+			var sEntries []int32
+			var pEntries []*priorityQueueEntry
+			var refs []*referenceEntry
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			sGuard, err := newRouteSearchWorkGuard(ctx, "", 1_000_000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pGuard, err := newRouteSearchWorkGuard(ctx, "", 1_000_000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for op := range 400 {
+				switch r := random.Intn(10); {
+				case r < 5 || sq.empty():
+					p := priority()
+					nodeIdx := int32(op)
+					horiz := (op & 1) != 0
+					se, err := sq.push(p, nodeIdx, horiz, sGuard)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pe, err := pq.push(p, nil, horiz, pGuard)
+					if err != nil {
+						t.Fatal(err)
+					}
+					sEntries = append(sEntries, se)
+					pEntries = append(pEntries, pe)
+					refs = append(refs, ref.push(p, uint64(len(refs))))
+				case r < 7:
+					k := random.Intn(len(pEntries))
+					if pEntries[k].index < 0 {
+						continue
+					}
+					p := pEntries[k].priority - float64(1+random.Intn(5))
+					if math.IsNaN(pEntries[k].priority) || !(p < pEntries[k].priority) {
+						continue
+					}
+					if err := sq.decrease(sEntries[k], p, sGuard); err != nil {
+						t.Fatal(err)
+					}
+					if err := pq.decrease(pEntries[k], p, pGuard); err != nil {
+						t.Fatal(err)
+					}
+					refs[k].priority = p
+					ref.siftUp(refs[k].index)
+				default:
+					sNode, sHoriz, sPrio, err := sq.pop(sGuard)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pe, err := pq.pop(pGuard)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want := ref.pop()
+					if pe.order != want.order || sHoriz != pe.isHorizontal ||
+						math.Float64bits(sPrio) != math.Float64bits(pe.priority) ||
+						sNode < 0 {
+						t.Fatalf("allowNaN=%v trial %d op %d: popped mismatch", allowNaN, trial, op)
+					}
+				}
+				if sGuard.used != pGuard.used {
+					t.Fatalf("allowNaN=%v trial %d op %d: guard.used=%d want %d", allowNaN, trial, op, sGuard.used, pGuard.used)
+				}
+				if len(sq.items)-1 != len(ref.items) && !(len(sq.items) == 0 && len(ref.items) == 0) {
+					t.Fatalf("allowNaN=%v trial %d op %d: len=%d want %d", allowNaN, trial, op, len(sq.items)-1, len(ref.items))
+				}
+				for i := range ref.items {
+					item := sq.items[i+1]
+					if uint64(item.entryID) != ref.items[i].order || int(sq.heapIndex[item.entryID]) != i+1 ||
+						math.Float64bits(item.priority) != math.Float64bits(ref.items[i].priority) {
+						t.Fatalf("allowNaN=%v trial %d op %d: pos %d differs (got entryID=%d prio=%v idx=%d, want order=%d prio=%v)",
+							allowNaN, trial, op, i, item.entryID, item.priority, sq.heapIndex[item.entryID], ref.items[i].order, ref.items[i].priority)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Every operation below would move an item up or down at least one level.
+// The single remaining work unit cannot cover that extra movement.
+func TestSearchPriorityQueueGuardFailureDoesNotMutate(t *testing.T) {
+	var q searchPriorityQueue
+	for i := range 3 {
+		if _, err := q.push(float64(i+1), int32(i), false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guard, err := newRouteSearchWorkGuard(context.Background(), Default, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = q.push(0, 3, false, guard)
+	requireRouteSearchLimit(t, err)
+	requireRouteSearchLimit(t, q.decrease(2, 0, guard))
+	_, _, _, err = q.pop(guard)
+	requireRouteSearchLimit(t, err)
+	for i := range 3 {
+		node, _, priority, err := q.pop(nil)
+		if err != nil || node != int32(i) || priority != float64(i+1) {
+			t.Fatalf("pop %d: node %d priority %v err %v", i, node, priority, err)
+		}
+	}
+	if !q.empty() || guard.used != 0 {
+		t.Fatalf("remaining items: %d, charged: %d", len(q.items)-1, guard.used)
+	}
+}
+
+func TestSearchQueuePriorityBits(t *testing.T) {
+	for _, special := range []float64{0, math.Copysign(0, -1), -1, math.Inf(-1), math.SmallestNonzeroFloat64, math.Inf(1)} {
+		var q searchPriorityQueue
+		var ref referenceHeap
+		for i := range 96 {
+			v := [...]float64{math.Inf(1), 0, math.SmallestNonzeroFloat64, 1, math.Nextafter(1, 2), math.MaxFloat64}[i%6]
+			if i == 40 {
+				v = special
+			}
+			if _, err := q.push(v, int32(i), false, nil); err != nil {
+				t.Fatal(err)
+			}
+			ref.push(v, uint64(i))
+		}
+		if q.useFloatOrder != math.Signbit(special) {
+			t.Fatalf("wrong comparison path for %v", special)
+		}
+		for !q.empty() {
+			want := ref.pop()
+			node, _, p, err := q.pop(nil)
+			if err != nil || uint64(node) != want.order || math.Float64bits(p) != math.Float64bits(want.priority) {
+				t.Fatalf("with %v, got node %d priority %v err %v, want node %d priority %v", special, node, p, err, want.order, want.priority)
+			}
+		}
+		q.reset()
+		if q.useFloatOrder {
+			t.Fatal("leaked comparison mode")
 		}
 	}
 }

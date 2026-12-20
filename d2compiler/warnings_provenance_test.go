@@ -12,7 +12,7 @@ import (
 func TestLegacySequenceWarningLocations(t *testing.T) {
 	const library = "shape: sequence_diagram\na -> b"
 	const main = "old: @legacy\ncopy: @legacy\nother: {shape: SEQUENCE_DIAGRAM}\n" +
-		"scenarios.later: {extra}\nmodern: {shape: sequence-diagram; a -> b}"
+		"scenarios.later: {extra}\nmodern: {layout: sequence; a -> b}"
 	var warnings []d2ast.Error
 	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
 	_, _, err := d2compiler.Compile("main.d2", strings.NewReader(main), &d2compiler.CompileOptions{

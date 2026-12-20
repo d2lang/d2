@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/d2lang/d2/d2renderers/d2ascii/internal/asciicanvas"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -153,22 +154,34 @@ func horizontalCaptionOffset(position string, height int) int {
 }
 
 func drawEndpointLabel(rd RouteDrawer, conn *d2target.Connection, text string, dst bool, x, y int, sx float64) {
-	lines := strings.Split(text, "\n")
+	caption := asciicanvas.Caption{Text: text, DisplayWidth: conn.SequenceRole == "message"}
+	width, height := caption.Size()
+	if sx != 0 && conn.SequenceEndpointSide != "" {
+		// A turnaround reuses the endpoint. Reserve a separate caption
+		// row on its open side so neither adjacent leg can cross it.
+		above := conn.SequenceEndpointSide == "top" || conn.SequenceEndpointSide == "split" && dst == (conn.DstArrow != d2target.NoArrowhead)
+		if !above {
+			y++
+		}
+		if dst == (sx > 0) {
+			x -= width + 1
+		} else {
+			x++
+		}
+		rd.GetCanvas().DrawCaptionAbove(max(x, 0), y, caption)
+		return
+	}
 	if sx != 0 {
 		// Horizontal endpoint labels use the lower row unless the grid
 		// actually draws the connection caption there.
 		captionHeight := 1 + strings.Count(conn.Label, "\n")
 		lastCaptionRow := horizontalCaptionOffset(conn.LabelPosition, captionHeight) + captionHeight - 1
 		if conn.HasLabel() && lastCaptionRow > 0 {
-			y -= len(lines)
+			y -= height
 		} else {
 			y++
 		}
 		if dst == (sx > 0) {
-			width := 0
-			for _, line := range lines {
-				width = max(width, utf8.RuneCountInString(line))
-			}
 			x -= width + 1
 		}
 	} else {
@@ -178,7 +191,21 @@ func drawEndpointLabel(rd RouteDrawer, conn *d2target.Connection, text string, d
 	if dst {
 		x += LabelOffsetX
 	}
-	for i, line := range lines {
+	if caption.DisplayWidth {
+		// After rounding to cells, two endpoint labels can touch even
+		// when their measured SVG bounds are clear. Retain both labels.
+		canvas := rd.GetCanvas()
+		x = max(0, min(x, canvas.Width()-width))
+		for i, line := range strings.Split(text, "\n") {
+			if canvas.TouchesText(x, y+i, caption.LineWidth(line)) {
+				canvas.DrawCaptionAbove(x, y, caption)
+				return
+			}
+		}
+		canvas.DrawCaption(x, y, caption)
+		return
+	}
+	for i, line := range strings.Split(text, "\n") {
 		for j, ch := range []rune(line) {
 			rd.GetCanvas().Set(x+j, y+i, string(ch))
 		}

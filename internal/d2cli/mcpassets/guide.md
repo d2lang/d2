@@ -102,6 +102,27 @@ client -> vpc.app
 
 Inside a container, `_` is the parent.
 
+## Named ports
+
+Declare a child with `shape: port` to connect to a specific point on a rectangle,
+square, diamond or hierarchy. Use its full path outside the parent.
+
+```d2
+direction: right
+orders: {
+  submit.shape: port {side: left}
+  created.shape: port {icon: tab}
+  submit -> worker -> created
+}
+web -> orders.submit
+mobile -> orders.submit
+orders.created -> queue
+```
+
+`shape.side` accepts `auto` (default, follows the flow), `left`, `right`, `top` or
+`bottom`. `shape.icon` accepts `square` (default), `tab` or `none`. An empty
+label defaults to `none` for an invisible anchor.
+
 ## Styles
 
 Style keys go under `style`. Colors can be CSS names or hex codes, and `fill` and `stroke` also accept gradients. Hex codes such as `#ff0000` work with or without quotes. For `dots` and `lines` fill patterns, set `style.fill-pattern.color` (or `style.fill-pattern: dots { color: white }`) to customize the pattern color.
@@ -171,18 +192,32 @@ orders_db: "Orders DB" {class: store}
 orders -> orders_db
 ```
 
-To restyle a connection that already exists, refer to it by index:
+## Connecting to connections
+
+Use a zero-based index to select a connection in declaration order. You can
+style it or use it as either end of another connection. Here the log records
+requests as they travel from the client to the API.
 
 ```d2
-a -> b
-(a -> b)[0].style.stroke: red
+client -> api: Request
+(client -> api)[0].style.stroke: teal
+(client -> api)[0] -> log: Record request
 ```
+
+Use a numeric index for each endpoint, even for a single match. The referenced
+connection must join shapes or ports on the same board. A branch cannot attach
+to another branch, a sequence message or a legend entry.
 
 ## Layout
 
 `direction` at the top sets the flow: `right`, `down`, `left` or `up`.
 
-Choose the layout engine in the `render` call, or in the source:
+Use `layout` at the top level or inside a container. Omit it for `auto`.
+Use `hierarchical` to force ranks, `orthogonal` for regular TALA placement,
+or `grid` to fill cells in order. A container can also have a shape such as
+`package`. Quote `"layout"` and `"grid-map"` when they identify nodes.
+
+Hierarchical, orthogonal and cycle modes select TALA. You can also choose an engine in the `render` call or in the source.
 
 ```d2
 vars: {
@@ -210,16 +245,46 @@ A grid:
 
 ```d2
 regions: "Regions" {
-  grid-columns: 3
+  layout: grid {columns: 3}
   us: "us-east-1"
   eu: "eu-west-1"
   ap: "ap-south-1"
 }
 ```
 
+Use `layout: cycle` on a board or container for a clockwise ring. D2 selects TALA.
+Add `center` with a direct child ID for a hub. Declare connections explicitly.
+Omit `start` to let TALA rotate the ring toward outside callers.
+
+```d2
+layout: cycle {center: bus; start: top}
+Orders
+Shipping
+Search
+Billing
+bus -> *
+```
+
+Use `layout.map` to place objects explicitly. Each line is a row. Repeat a name to span a rectangle and use `_` for an empty cell. The map declares its children and determines both dimensions. Omit `rows`, `columns` and `flow`. D2 sizes the cells from their contents.
+
+```d2
+layout: grid
+layout.map: |
+  Web  Mobile  Logs
+  API  API     Logs
+  DB   _       Logs
+|
+Web: Merchant dashboard
+```
+
+Within `layout: grid`, `widths: fit 2 1` fits the first column to its contents
+and makes the second twice as wide as the third. Use `heights: equal` for
+equal rows. Set `width: fit` on one cell to keep it compact. Set `padding`
+for space inside the frame and `gap` for space between cells.
+
 ## Sequence diagrams
 
-Use `shape: sequence-diagram` for new diagrams. The deprecated
+Use `layout: sequence` for new diagrams. The deprecated
 `shape: sequence_diagram` still uses the original sequence rules until the
 planned D2 1.0 cutover. When migrating an implicit message group to v2, give
 it `shape: edge-group`.
@@ -227,7 +292,7 @@ it `shape: edge-group`.
 The order of the lines is the order of the messages. Declare the actors first to fix their order from left to right.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -238,7 +303,15 @@ db -> api: "ok"
 api -> client: "201 Created"
 ```
 
-Place `checkpoint: {shape: sequence-diagram-checkpoint}` between messages to repeat every participant header on one row.
+Arrows are numbered in send order by default. Use `layout.numbered: false`
+to hide numbers or `layout.numbered: inline` for text prefixes. A wait such as
+`client -- api: 2 seconds` skips the counter. Use `style.stroke-dash: 3` for
+a dashed reply with an open arrowhead.
+
+Send to `worker.create` to start a lifeline or `worker.delete` to end it.
+Quote the last key, as in `worker."create"`, to use that name for an ordinary
+activation. Place `checkpoint: {shape: sequence-diagram-checkpoint}` between
+messages to repeat the headers of the participants still present.
 
 For a folded note that occupies a row on the API lifeline, write
 `api.memo: Cache hit {shape: page}`. For a comment that follows a specific
@@ -249,7 +322,7 @@ is placed automatically. Set `annotation.near` to `center-left` or
 An activation span is a name under the actor. Use `shape: edge-group` to group messages.
 
 ```d2
-shape: sequence-diagram
+layout: sequence
 client: "Web client"
 api: "API"
 db: "Orders DB"
@@ -310,6 +383,7 @@ layers: {
 
 ```d2
 a -> b
+
 scenarios: {
   failover: {
     b.style.opacity: 0.3

@@ -3,9 +3,9 @@ package d2compiler_test
 import (
 	"testing"
 
-	"github.com/d2lang/d2/d2graph"
-
 	"github.com/stretchr/testify/require"
+
+	"github.com/d2lang/d2/d2graph"
 )
 
 func TestSequenceV2FrameGlobs(t *testing.T) {
@@ -147,4 +147,33 @@ g: {
 	require.Nil(t, sequenceObject(t, g, "a").Style.Fill)
 	require.NotNil(t, sequenceObject(t, g, "b").Style.Fill)
 	require.Nil(t, g.Edges[0].Style.Stroke)
+}
+
+func TestSequenceShapeGlobPreservesImplicitEndpoints(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `shape: sequence-diagram
+**.shape: oval
+Shop -> Bank.job: Charge
+Bank.job -> Shop: OK
+Queue -> Worker.create: Start
+Worker -> Queue: Done
+Queue -> Worker.delete: Stop
+Bank.note: Retry {shape: diamond}
+Queue -> Temp.create: Start
+(Queue -> Temp.create)[0]: null
+`)
+	require.Equal(t, "oval", sequenceObject(t, g, "Bank").Shape.Value)
+	require.Equal(t, "diamond", sequenceObject(t, g, "Bank.note").Shape.Value)
+	require.True(t, sequenceObject(t, g, "Bank.job").IsSequenceDiagramSpan())
+	require.Equal(t, "create", sequenceObject(t, g, "Worker.create").SequenceLifetimeEvent())
+	require.Equal(t, "delete", sequenceObject(t, g, "Worker.delete").SequenceLifetimeEvent())
+	require.NotContains(t, g.Root.Children, "temp")
+
+	g = compileSequence(t, `shape: sequence-diagram
+**.shape: page
+Shop -> Bank.job: Charge
+Bank.job -> Shop: OK
+`)
+	require.Equal(t, "page", sequenceObject(t, g, "Bank").Shape.Value)
+	require.True(t, sequenceObject(t, g, "Bank.job").IsSequenceDiagramSpan())
 }

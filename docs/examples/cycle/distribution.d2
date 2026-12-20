@@ -1,0 +1,28 @@
+vars.d2-config.pad: 28
+
+edge: Edge distribution {
+  layout: cycle {center: Origin}
+  SFO
+  ORD
+  IAD
+  FRA
+  SIN
+  SYD
+  Origin.release: "" {shape: port {side: left; icon: square}}
+  Origin -> *
+  SFO -> ORD -> IAD -> FRA -> SIN -> SYD
+}
+Deploy -> edge.Origin.release
+(edge.IAD -> edge.FRA)[0] -> Audit: copy
+
+# Appearance
+edge.style: {fill: "#F3F5FB"; stroke: "#BAC8E2"; font-color: "#243558"; border-radius: 16}
+edge.*.style: {fill: white; stroke: "#5978AD"; font-color: "#204073"; font-size: 18}
+edge.Origin.style: {fill: "#304C88"; stroke: "#304C88"; font-color: white}
+edge.Origin.release.style: {fill: "#FEF0C5"; stroke: "#95630C"}
+edge.(* -> *)[*].style: {stroke: "#42669D"; stroke-width: 2}
+edge.(Origin -> *)[*].style: {stroke: "#9AAECB"; stroke-width: 1.5}
+Deploy.style: {fill: "#FFF1CE"; stroke: "#B07827"; font-color: "#805317"}
+(Deploy -> edge.Origin.release)[0].style: {stroke: "#95630C"; stroke-width: 2.5}
+Audit.style: {fill: "#DDF6EC"; stroke: "#107968"; font-color: "#07574C"}
+((edge.IAD -> edge.FRA)[0] -> Audit)[0].style: {stroke: "#107968"; font-color: "#07574C"; stroke-width: 2.5}

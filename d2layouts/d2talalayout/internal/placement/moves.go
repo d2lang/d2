@@ -42,6 +42,13 @@ func moveNodeToBest(ctx context.Context, graph *layoutgraph.Graph, node *layoutg
 		fixedOrigin.Y = math.Round(fixedOrigin.Y / graph.CellSize)
 	}
 
+	// Only node and its descendants move during this sweep. Compute the
+	// invariant incident-edge topology and stationary obstacle boxes once.
+	scorer := placementcost.NewNodeEdgeLengthSweepScorer(node, placementcost.EdgeLengthOptions{
+		EdgeAbductions: edgeAbductions, IncludeNodeSizes: includeSizes, PenalizeDirection: true,
+	})
+	defer scorer.Close()
+
 	// Candidate lists end with the current position, which is usually also
 	// the last generated candidate. optimizerMoveNodeAbs leaves the graph
 	// untouched when the node is already exactly at the point, so when the
@@ -83,7 +90,7 @@ func moveNodeToBest(ctx context.Context, graph *layoutgraph.Graph, node *layoutg
 			previous = moveNodeScores{valid: true}
 		}
 		if !previous.hasEdgeLength {
-			previous.edgeLength, err = placementcost.NodeEdgeLength(ctx, node, placementcost.EdgeLengthOptions{EdgeAbductions: edgeAbductions, IncludeNodeSizes: includeSizes, EnforceMinimumGap: false, PenalizeDirection: true})
+			previous.edgeLength, err = scorer.ScoreUnlessAbove(ctx, symmetryCost, leastDistance)
 			if err != nil {
 				return false, err
 			}

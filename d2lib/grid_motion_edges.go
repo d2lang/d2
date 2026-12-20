@@ -14,14 +14,16 @@ import (
 // Keep routes in the same coordinate system as the moving cells. Straight
 // links track their shape or table-row ports. Routed links retain their bends.
 type gridMotionEdges struct {
-	pairs   map[string]*gridEdgePair
-	removed []*gridEdgePair
+	pairs    map[string]*gridEdgePair
+	removed  []*gridEdgePair
+	handoffs *gridHandoffs
 }
 
 type gridEdgeLayout struct {
 	edge     *d2target.Connection
 	src, dst *d2target.Shape
 	straight bool
+	boxPorts bool
 	// Relative heights of named row ports. Ordinary shape ports use -1.
 	srcRow, dstRow float64
 }
@@ -86,6 +88,7 @@ func newGridMotionEdges(from, to *d2target.Diagram, fromGraph, toGraph *d2graph.
 				}
 			}
 			layout.straight = layout.hasStraightPorts()
+			layout.boxPorts = layout.hasBoxPorts()
 			if i == 0 {
 				pair.before = layout
 			} else {
@@ -164,6 +167,9 @@ func gridEdgeShapeMap(shapes []d2target.Shape) map[string]*d2target.Shape {
 
 func (m *gridMotionEdges) sample(base []d2target.Connection, shapes []d2target.Shape, travel, enter, exit float64, visibility map[string]float64) []d2target.Connection {
 	if len(m.pairs) == 0 {
+		if m.handoffs != nil {
+			return slices.Clone(base)
+		}
 		return base
 	}
 	alpha := func(e *d2target.Connection, dstAnchor string, fallback float64) float64 {
@@ -180,34 +186,40 @@ func (m *gridMotionEdges) sample(base []d2target.Connection, shapes []d2target.S
 			return fallback
 		}
 	}
-	current := gridEdgeShapeMap(shapes)
-	result := make([]d2target.Connection, 0, len(base)+len(m.removed))
-	for _, e := range base {
-		pair := m.pairs[e.ID]
-		if pair == nil {
-			result = append(result, e)
+	current := m.handoffs.edgeShapes(shapes)
+	// Write directly into the frame. A connection includes the full
+	// label, icon and both arrow styles, even for an unlabelled edge.
+	result := make([]d2target.Connection, len(base)+len(m.removed))
+	n := 0
+	for i := range base {
+		pair := m.pairs[base[i].ID]
+		if pair != nil && pair.after.edge == nil {
+			// Added in the old board's order below.
 			continue
 		}
-		if pair.after.edge == nil { // Added below in the old board's order.
-			continue
+		e := &result[n]
+		*e = base[i]
+		if pair != nil && pair.before.edge == nil {
+			e.Opacity *= alpha(e, pair.dstAnchor, enter)
 		}
-		if pair.before.edge == nil {
-			e.Opacity *= alpha(&e, pair.dstAnchor, enter)
-		}
-		if pair.sample(&e, current, travel) {
-			result = append(result, e)
+		if pair == nil || pair.sample(e, current, travel) {
+			n++
 		}
 	}
 	if exit > 0 || len(visibility) != 0 {
 		for _, pair := range m.removed {
-			e := *pair.before.edge
-			e.Opacity *= alpha(&e, pair.dstAnchor, exit)
-			if pair.sample(&e, current, travel) {
-				result = append(result, e)
+			e := &result[n]
+			*e = *pair.before.edge
+			e.Opacity *= alpha(e, pair.dstAnchor, exit)
+			if pair.sample(e, current, travel) {
+				n++
 			}
 		}
 	}
-	return result
+	if n < len(result) {
+		result[n] = d2target.Connection{}
+	}
+	return result[:n]
 }
 
 // A link between details shares their growing viewport. For an external link,
@@ -369,12 +381,22 @@ func gridEdgeCenter(s *d2target.Shape) geo.Point {
 
 func gridEdgeBorder(s *d2target.Shape, dx, dy float64) *geo.Point {
 	c := gridEdgeCenter(s)
-	if s.Width <= 0 || s.Height <= 0 {
+	if s.Width <= 0 || s.Height <= 0 || dx == 0 && dy == 0 {
 		return &c
 	}
 	ratio := 0.5 / max(math.Abs(dx)/float64(s.Width), math.Abs(dy)/float64(s.Height))
 	border := geo.NewPoint(c.X+dx*ratio, c.Y+dy*ratio)
 	box := geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
+	switch s.Type {
+	case "", d2target.ShapeRectangle, d2target.ShapeSquare:
+		if s.BorderRadius > 0 && !s.ThreeDee && !s.Multiple {
+			pos := s.RenderedPosition()
+			box.TopLeft = &pos
+			outer := geo.Point{X: c.X + dx*2*ratio, Y: c.Y + dy*2*ratio}
+			d2target.NoArrowhead.FitToRoundedBox(border, &outer, box, float64(s.BorderRadius), 0, 0)
+		}
+		return border
+	}
 	outline := shape.NewShape(d2target.DSL_SHAPE_TO_SHAPE_TYPE[s.Type], box)
 	// Start beyond the rectangular border even when the cell boxes overlap.
 	far := geo.NewPoint(c.X+dx*2*ratio, c.Y+dy*2*ratio)
@@ -483,6 +505,17 @@ func (pair *gridEdgePair) route(e *d2target.Connection, src, dst *d2target.Shape
 		}
 		points = append(points, p)
 	}
+	// Resizing a pill changes the curvature under an off-center lane.
+	// Interpolating the ports alone can also put them inside a cell as
+	// two rows trade places. Hide a run buried between the moving faces.
+	if len(points) >= 2 && old.boxPorts && next.boxPorts {
+		last := len(points) - 1
+		a, b := points[0], points[last]
+		dx, dy := b.X-a.X, b.Y-a.Y
+		if !clipGridPort(a, points[1], src, e.SrcArrow, e.StrokeWidth) || !clipGridPort(b, points[last-1], dst, e.DstArrow, e.StrokeWidth) || last == 1 && dx*(b.X-a.X)+dy*(b.Y-a.Y) <= 0 {
+			return false
+		}
+	}
 	e.Route = points
 	return len(points) >= 2
 }
@@ -527,4 +560,30 @@ func (l gridEdgeLayout) pointAt(i int, f float64, compatible bool) geo.Point {
 		X: w*w*w*r[k].X + 3*w*w*v*r[k+1].X + 3*w*v*v*r[k+2].X + v*v*v*r[k+3].X,
 		Y: w*w*w*r[k].Y + 3*w*w*v*r[k+1].Y + 3*w*v*v*r[k+2].Y + v*v*v*r[k+3].Y,
 	}
+}
+
+// Only reclip automatic lanes whose authored endpoints can be
+// reproduced. A wire can deliberately attach to an outside caption,
+// a table row or a custom point.
+func (l gridEdgeLayout) hasBoxPorts() bool {
+	e := l.edge
+	if e.IsCurve || l.src == l.dst || e.SrcIsConnection || e.DstIsConnection || l.srcRow >= 0 || l.dstRow >= 0 {
+		return false
+	}
+	onBox := func(s *d2target.Shape, p, q *geo.Point, head d2target.Arrowhead) bool {
+		if s == nil || s.SequenceRole != "" || s.Multiple || s.ThreeDee || s.PortMarker != "" ||
+			(s.Type != "" && s.Type != d2target.ShapeRectangle && s.Type != d2target.ShapeSquare) {
+			return false
+		}
+		v := *p
+		return clipGridPort(&v, q, s, head, e.StrokeWidth) && math.Hypot(p.X-v.X, p.Y-v.Y) <= 1.5
+	}
+	last := len(e.Route) - 1
+	return onBox(l.src, e.Route[0], e.Route[1], e.SrcArrow) && onBox(l.dst, e.Route[last], e.Route[last-1], e.DstArrow)
+}
+
+func clipGridPort(p, q *geo.Point, s *d2target.Shape, head d2target.Arrowhead, sw float64) bool {
+	pos := s.RenderedPosition()
+	box := geo.Box{TopLeft: &pos, Width: float64(s.Width), Height: float64(s.Height)}
+	return head.FitToRoundedBox(p, q, &box, float64(s.BorderRadius), s.StrokeWidth, sw)
 }

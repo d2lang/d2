@@ -10,8 +10,18 @@ import "strings"
 // Element IDs are prefixed with idPrefix (defaulting to "d2") so multiple
 // inline SVGs on the same document never collide on bare "title" or "desc" IDs.
 func AccessibleMetadata(idPrefix, title, description string) ([]Attribute, string) {
+	return AccessibleFigure(idPrefix, title, description, "")
+}
+
+// AccessibleFigure uses an optional generated description only for a named
+// figure. Keep the longer reading separate from the accessible name.
+func AccessibleFigure(idPrefix, title, description, fallback string) ([]Attribute, string) {
 	title = strings.TrimSpace(title)
 	description = strings.TrimSpace(description)
+	separate := description == "" && title != "" && strings.TrimSpace(fallback) != ""
+	if separate {
+		description = fallback
+	}
 	if title == "" && description == "" {
 		return nil, ""
 	}
@@ -36,6 +46,9 @@ func AccessibleMetadata(idPrefix, title, description string) ([]Attribute, strin
 		elements.WriteString(CloseElement("desc"))
 	}
 
+	if separate {
+		return []Attribute{Attr("role", "img"), Attr("aria-labelledby", ids[0]), Attr("aria-describedby", ids[1])}, elements.String()
+	}
 	attrs := []Attribute{
 		Attr("role", "img"),
 		Attr("aria-labelledby", strings.Join(ids, " ")),

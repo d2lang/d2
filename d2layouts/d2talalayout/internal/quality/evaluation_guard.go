@@ -99,7 +99,7 @@ func evaluationIsDescendantOf(
 	guard *limits.WorkGuard,
 ) (bool, error) {
 	for depth := 0; ; depth++ {
-		if err := guard.Step(); err != nil {
+		if err := guard.StepInline(); err != nil {
 			return false, err
 		}
 		if maybeAncestor == maybeDescendant {

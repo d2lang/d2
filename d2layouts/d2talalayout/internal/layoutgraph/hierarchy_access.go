@@ -87,6 +87,25 @@ func (g *Graph) ForcesHierarchy(container *Node) bool {
 	return container.ForceHierarchy
 }
 
+// ForcesOrthogonal reports whether the scope opts out of automatic ranking.
+// The setting belongs to the immediate parent, independent of outer scopes.
+func (g *Graph) ForcesOrthogonal(container *Node) bool {
+	if container == nil {
+		return g.IsRootOrthogonal
+	}
+	return container.ForceOrthogonal
+}
+
+// HasHierarchyKeyword reports whether the source explicitly requests ranks on
+// container, the diagram root when nil. Unlike ForcesHierarchy, it ignores
+// ranks that a layout trial tries.
+func (g *Graph) HasHierarchyKeyword(container *Node) bool {
+	if container == nil {
+		return g.RootHierarchyKeyword
+	}
+	return container.HierarchyKeyword
+}
+
 func (g *Graph) HasFixedNode() bool {
 	return g.hasFixedNode()
 }

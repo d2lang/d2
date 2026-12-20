@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -289,14 +290,11 @@ func (sd *sequenceDiagram) placeGroup(group *d2graph.Object) {
 	}
 
 	for _, ch := range group.ChildrenArray {
-		for _, g := range sd.groups {
-			if ch == g {
-				minX = math.Min(minX, ch.TopLeft.X-GROUP_CONTAINER_PADDING)
-				minY = math.Min(minY, ch.TopLeft.Y-GROUP_CONTAINER_PADDING)
-				maxX = math.Max(maxX, ch.TopLeft.X+ch.Width+GROUP_CONTAINER_PADDING)
-				maxY = math.Max(maxY, ch.TopLeft.Y+ch.Height+GROUP_CONTAINER_PADDING)
-				break
-			}
+		if slices.Contains(sd.groups, ch) {
+			minX = math.Min(minX, ch.TopLeft.X-GROUP_CONTAINER_PADDING)
+			minY = math.Min(minY, ch.TopLeft.Y-GROUP_CONTAINER_PADDING)
+			maxX = math.Max(maxX, ch.TopLeft.X+ch.Width+GROUP_CONTAINER_PADDING)
+			maxY = math.Max(maxY, ch.TopLeft.Y+ch.Height+GROUP_CONTAINER_PADDING)
 		}
 	}
 

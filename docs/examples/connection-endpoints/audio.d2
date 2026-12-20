@@ -1,0 +1,184 @@
+# A touring act uses a stage rack and a redundant playback rig.
+# Every dot is a digital subscription, so a new listener doesn't
+# interrupt the original feed. Each cable can carry multiple channels.
+vars.d2-config: {layout-engine: tala; pad: 42}
+direction: right
+style.fill: "#101620"
+
+vars: {
+  live: "#6BE6C1"
+  stems: "#FFC16D"
+  room: "#91BAFF"
+  cast: "#EE99D4"
+}
+classes: {
+  panel: {style: {stroke: "#40516B"; stroke-width: 1.6; fill: "#1A2536"; border-radius: 12}}
+  device: {width: 200; height: 80; style: {font-color: "#F0F5FF"; font-size: 22; bold: true}}
+  label_text: {shape: text; style: {font-color: "#F0F5FF"; font-size: 24; bold: true}}
+  small: {shape: text; style: {font-color: "#A6B7CC"; font-size: 18; font: mono}}
+  socket: {shape: port; style: {font: mono; font-size: 17; bold: true; border-radius: 5}}
+  dry: {style: {fill: ${live}; stroke: ${live}; font-color: ${live}}}
+  tape: {style: {fill: ${stems}; stroke: ${stems}; font-color: ${stems}}}
+  house: {style: {fill: ${room}; stroke: ${room}; font-color: ${room}}}
+  web: {style: {fill: ${cast}; stroke: ${cast}; font-color: ${cast}}}
+  live_wire: {style: {stroke: ${live}; stroke-width: 3}}
+  playback_wire: {style: {stroke: ${stems}; stroke-width: 3}}
+  main_wire: {style: {stroke: ${room}; stroke-width: 3}}
+  stream_wire: {style: {stroke: ${cast}; stroke-width: 3}}
+}
+
+title: "Night Shift / Live concert patch" {class: label_text; left: 0; top: 0; style.font-size: 46}
+subtitle: "Dante audio network • 32 inputs • 48 kHz / 24 bit" {class: small; left: 2; top: 71; style.font-size: 21}
+live_key: "●  STAGE" {class: small; left: 1330; top: 42; style: {font-color: ${live}; font-size: 21; bold: true}}
+pb_key: "●  PLAYBACK" {class: small; left: 1530; top: 42; style: {font-color: ${stems}; font-size: 21; bold: true}}
+main_key: "●  HOUSE" {class: small; left: 1790; top: 42; style: {font-color: ${room}; font-size: 21; bold: true}}
+cast_key: "●  BROADCAST" {class: small; left: 2005; top: 42; style: {font-color: ${cast}; font-size: 21; bold: true}}
+
+# Inputs
+drums: Drums {class: [panel; device]; left: 0; top: 212}
+band: Instruments {class: [panel; device]; left: 0; top: 316}
+vox: Vocals + room {class: [panel; device]; left: 0; top: 420}
+
+stage: "" {
+  class: panel
+  left: 275
+  top: 200
+  width: 220
+  height: 312
+  kit: 01–08 {class: [socket; dry]; shape.side: left}
+  band: 09–16 {class: [socket; dry]; shape.side: left}
+  vox: 17–24 {class: [socket; dry]; shape.side: left}
+  out: TX {class: [socket; dry]; shape.side: right}
+}
+stage_title: Stage rack {class: label_text; left: 329; top: 280}
+stage_detail: 24 PREAMPS {class: small; left: 332; top: 406; style.font-color: ${live}}
+
+primary: Playback A {class: [panel; device]; left: 0; top: 608}
+backup: Playback B {class: [panel; device]; left: 0; top: 760}
+switcher: "" {
+  class: panel
+  left: 275
+  top: 572
+  width: 220
+  height: 304
+  a: A {class: [socket; tape]; shape.side: left}
+  b: B {class: [socket; tape]; shape.side: left}
+  out: TX {class: [socket; tape]; shape.side: right}
+}
+sw_title: Auto switch {class: label_text; left: 323; top: 670}
+sw_detail: 8 STEMS {class: small; left: 348; top: 748; style.font-color: ${stems}}
+
+# FOH console
+desk: "" {
+  class: panel
+  left: 940
+  top: 172
+  width: 320
+  height: 736
+  style: {fill: "#202F43"; stroke: "#5A708D"}
+  stage: 01–24 {class: [socket; dry]; shape.side: left}
+  pb: 25–32 {class: [socket; tape]; shape.side: left}
+  main: MAIN L/R {class: [socket; house]; shape.side: right}
+  stream: AUX 7/8 {class: [socket; web]; shape.side: right}
+}
+desk_title: "Front of house" {class: label_text; left: 1006; top: 217; style.font-size: 30}
+desk_id: "MIX DESK / 32 CH" {class: small; left: 993; top: 271}
+desk_detail: "DCA 1–6 / MASTERS" {class: small; left: 998; top: 780}
+desk_info: "SHOW  07  •  LIVE" {class: small; left: 988; top: 844; style.font-color: ${live}}
+
+faders: "" {
+  shape: image
+  left: 972
+  top: 399
+  width: 256
+  height: 282
+  icon: ${fader_bank}
+}
+
+# PA and broadcast
+pa: "" {
+  class: panel
+  left: 1705
+  top: 200
+  width: 220
+  height: 312
+  main: RX {class: [socket; house]; shape.side: left}
+  lr: 1/2 {class: [socket; house]; shape.side: right}
+  sub: 3 {class: [socket; house]; shape.side: right}
+  fill_out: 4/5 {class: [socket; house]; shape.side: right}
+}
+pa_title: PA matrix {class: label_text; left: 1764; top: 280}
+pa_detail: "DSP / 5 OUT" {class: small; left: 1734; top: 406; style.font-color: ${room}}
+mains: Main arrays {class: [panel; device]; left: 2000; top: 212}
+subs: Subwoofers {class: [panel; device]; left: 2000; top: 316}
+fills: Front fills {class: [panel; device]; left: 2000; top: 420}
+
+limit: "" {
+  class: panel
+  left: 1705
+  top: 572
+  width: 220
+  height: 304
+  in: RX {class: [socket; web]; shape.side: left}
+  a: A {class: [socket; web]; shape.side: right}
+  b: B {class: [socket; web]; shape.side: right}
+}
+lim_title: Peak limiter {class: label_text; left: 1751; top: 670}
+lim_detail: "−1 dBTP" {class: small; left: 1778; top: 748; style.font-color: ${cast}}
+enc1: Encoder A {class: [panel; device]; left: 2000; top: 608}
+enc2: Encoder B {class: [panel; device]; left: 2000; top: 760}
+
+# A second console takes both source banks. The engineer monitors the
+# two stereo mixes separately, before either goes through processing.
+monitor: In-ear console {
+  class: [panel; device]
+  left: 665
+  top: 452
+  width: 235
+  height: 176
+  inputs: LIVE {class: [socket; dry]; shape.side: top}
+  backing: STEMS {class: [socket; tape]; shape.side: bottom}
+}
+listen: A/B monitor {
+  class: [panel; device]
+  left: 1300
+  top: 452
+  width: 235
+  height: 176
+  house: MAIN {class: [socket; house]; shape.side: top}
+  air: STREAM {class: [socket; web]; shape.side: bottom}
+}
+isolated: 24-track ISO {class: [panel; device]; left: 522; top: 194}
+cues: Cue mixer {class: [panel; device]; left: 522; top: 803}
+print: 2-track print {class: [panel; device]; left: 1478; top: 194}
+meter: LUFS meter {class: [panel; device]; left: 1478; top: 803}
+
+# The four signal paths. Each branch below references an existing feed.
+drums -> stage.kit: {class: live_wire}
+band -> stage.band: {class: live_wire}
+vox -> stage.vox: {class: live_wire}
+primary -> switcher.a: {class: playback_wire}
+backup -> switcher.b: {class: playback_wire}
+
+stage.out -> desk.stage: {class: live_wire}
+switcher.out -> desk.pb: {class: playback_wire}
+desk.main -> pa.main: {class: main_wire}
+desk.stream -> limit.in: {class: stream_wire}
+
+(stage.out -> desk.stage)[0] -> isolated: {class: live_wire}
+(stage.out -> desk.stage)[0] -> monitor.inputs: {class: live_wire}
+(switcher.out -> desk.pb)[0] -> cues: {class: playback_wire}
+(switcher.out -> desk.pb)[0] -> monitor.backing: {class: playback_wire}
+(desk.main -> pa.main)[0] -> print: {class: main_wire}
+(desk.main -> pa.main)[0] -> listen.house: {class: main_wire}
+(desk.stream -> limit.in)[0] -> meter: {class: stream_wire}
+(desk.stream -> limit.in)[0] -> listen.air: {class: stream_wire}
+
+pa.lr -> mains: {class: main_wire}
+pa.sub -> subs: {class: main_wire}
+pa.fill_out -> fills: {class: main_wire}
+limit.a -> enc1: {class: stream_wire}
+limit.b -> enc2: {class: stream_wire}
+
+# Embedded fader bank artwork.
+vars.fader_bank: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjgyIiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI4MiI+PHJlY3Qgd2lkdGg9IjI1NiIgaGVpZ2h0PSIyODIiIHJ4PSIxMiIgZmlsbD0iIzEwMUEyNiIvPjxnIHN0cm9rZS1kYXNoYXJyYXk9IjQgMyIgc3Ryb2tlLXdpZHRoPSI5Ij48cGF0aCBzdHJva2U9IiM0MzU0NjgiIGQ9Ik0xNiAxOGgyMjRNMTYgMzRoMjI0Ii8+PHBhdGggc3Ryb2tlPSIjNmJlNmMxIiBkPSJNMTYgMThoMTY4TTE2IDM0aDE1NCIvPjxwYXRoIHN0cm9rZT0iI2ZmYzE2ZCIgZD0iTTE4NCAxOGgyMU0xNzAgMzRoMjEiLz48L2c+PHBhdGggc3Ryb2tlPSIjMzM0NDU5IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik0xOSA2OVYyMzVNNTAgNjlWMjM1TTgxIDY5VjIzNU0xMTIgNjlWMjM1TTE0MyA2OVYyMzVNMTc0IDY5VjIzNU0yMDUgNjlWMjM1TTIzNiA2OVYyMzUiLz48cGF0aCBzdHJva2U9IiMwYTEwMTciIHN0cm9rZS13aWR0aD0iNCIgZD0iTTE5IDgxVjIyMU01MCA4MVYyMjFNODEgODFWMjIxTTExMiA4MVYyMjFNMTQzIDgxVjIyMU0xNzQgODFWMjIxTTIwNSA4MVYyMjFNMjM2IDgxVjIyMSIvPjxwYXRoIGZpbGw9IiM2QkU2QzEiIGQ9Ik03IDEwOGgyNHYxM2gtMjRaTTExIDI1NmgxNnYxMGgtMTZaTTM4IDE1OWgyNHYxM2gtMjRaTTQyIDI1NmgxNnYxMGgtMTZaTTY5IDEzMGgyNHYxM2gtMjRaTTczIDI1NmgxNnYxMGgtMTZaIi8+PHBhdGggZmlsbD0iI0ZGQzE2RCIgZD0iTTEwMCAxMjNoMjR2MTNoLTI0Wk0xMDQgMjU2aDE2djEwaC0xNlpNMTMxIDE0M2gyNHYxM2gtMjRaTTEzNSAyNTZoMTZ2MTBoLTE2Wk0xNjIgMTAwaDI0djEzaC0yNFpNMTY2IDI1NmgxNnYxMGgtMTZaIi8+PHBhdGggZmlsbD0iIzkxQkFGRiIgZD0iTTE5MyAxMTBoMjR2MTNoLTI0Wk0xOTcgMjU2aDE2djEwaC0xNloiLz48cGF0aCBmaWxsPSIjRUU5OUQ0IiBkPSJNMjI0IDExN2gyNHYxM2gtMjRaTTIyOCAyNTZoMTZ2MTBoLTE2WiIvPjwvc3ZnPg=="

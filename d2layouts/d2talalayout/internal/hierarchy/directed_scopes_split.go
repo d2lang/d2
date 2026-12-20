@@ -477,7 +477,7 @@ func (p *directedScopePlacer) buildSplitProxyPlan(
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	xsort.Func(candidates, func(a, b candidateSplit) int {
+	xsort.SharedFunc(candidates, func(a, b candidateSplit) int {
 		if d := cmp.Compare(p.orderOf(a.child.ID), p.orderOf(b.child.ID)); d != 0 {
 			return d
 		}
@@ -507,6 +507,7 @@ func (p *directedScopePlacer) buildSplitProxyPlan(
 		cand, isSplit := splitByChildIdx[i]
 		if !isSplit {
 			n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+			n.D2ID = rigidBlocks[i].proxy.D2ID
 			if child.ShapeType() == shape.DIAMOND_TYPE {
 				n.SetShape(shape.DIAMOND_TYPE)
 			}

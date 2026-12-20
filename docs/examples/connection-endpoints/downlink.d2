@@ -1,0 +1,60 @@
+# An illustrative imaging pass. Each pair of boxes has two different streams.
+# Upper and lower branches reference the actual transfer they observe.
+vars.d2-config: {layout-engine: tala; pad: 46}
+direction: right
+style.fill: "#F2F5FA"
+classes: {
+  text: {shape: text; style: {font-color: "#0F2948"; font-size: 22}}
+  label: {shape: text; style: {font: mono; font-color: "#48627A"; font-size: 17; bold: true}}
+  asset: {width: 254; height: 270; style: {fill: "#152D4B"; stroke: "#152D4B"; border-radius: 18}}
+  name: {shape: text; style: {font-size: 24; bold: true; font-color: "#F1F6FE"}}
+  note: {shape: text; style: {font-size: 17; font-color: "#B0C8E5"}}
+  tap: {width: 199; height: 87; style: {stroke-width: 1.5; border-radius: 9; font-size: 20}}
+  main.style: {stroke-width: 3.5; font-size: 22; bold: true; fill: transparent}
+  radio.style: {stroke: "#156D84"; fill: "#DAF3F8"; font-color: "#11566B"}
+  payload.style: {stroke: "#6D4AC8"; fill: "#EAE6FE"; font-color: "#482EA0"}
+  hook.style: {stroke-width: 2.3; font-size: 17; fill: transparent; border-radius: 10}
+  gate.style: {stroke-dash: 5; stroke: "#B85615"; font-color: "#9D4113"; fill: transparent; font-size: 18; stroke-width: 2.4}
+}
+
+title: "One pass, two downlinks" {class: text; left: 0; top: 0; style: {font-size: 45; bold: true}}
+sub: "The same station receives spacecraft health data and a separate stream of Earth imagery." {class: text; left: 1; top: 68; style.font-color: "#3F5874"}
+legend0: "[0]   TELEMETRY" {class: label; left: 1420; top: 20; style.font-color: "#156D84"}
+legend1: "[1]   IMAGERY" {class: label; left: 1420; top: 56; style.font-color: "#6D4AC8"}
+
+sat: "" {class: asset; left: 0; top: 340}
+ground: "" {class: asset; left: 715; top: 340}
+ops: "" {class: asset; left: 1430; top: 340}
+satArt: "" {shape: image; icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxODAgMTAwIj48ZyB0cmFuc2Zvcm09InJvdGF0ZSgtMjAgOTAgNTApIiBzdHJva2U9IiNCQ0RGRkYiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTAgNTBoMTYwIiBzdHJva2Utd2lkdGg9IjUiLz48cmVjdCB4PSI5IiB5PSIzMCIgd2lkdGg9IjUxIiBoZWlnaHQ9IjQwIiByeD0iMyIgZmlsbD0iIzM5NjQ5NyIvPjxyZWN0IHg9IjEyMCIgeT0iMzAiIHdpZHRoPSI1MSIgaGVpZ2h0PSI0MCIgcng9IjMiIGZpbGw9IiMzOTY0OTciLz48cGF0aCBkPSJNMjYgMzB2NDBtMTcgMFYzMG05NCAwdjQwbTE3IDBWMzBNOSA1MGg1MW02MCAwaDUxIi8+PHJlY3QgeD0iNzIiIHk9IjMwIiB3aWR0aD0iMzYiIGhlaWdodD0iNDIiIGZpbGw9IiNFQUI3NjIiIHJ4PSI1Ii8+PHJlY3QgeD0iODIiIHk9IjIzIiB3aWR0aD0iMTYiIGhlaWdodD0iNyIgZmlsbD0iI0ZGQzY3NSIvPjxwYXRoIGQ9Ik04MCA3MmwtNCAxM2gyOGwtNC0xM3oiIGZpbGw9IiNDRERDRTciLz48cGF0aCBkPSJNOTAgMjNWNyIgc3Ryb2tlLXdpZHRoPSIzIi8+PGNpcmNsZSBjeD0iOTAiIGN5PSI2IiByPSIzIiBmaWxsPSIjRkE4MzVFIi8+PGNpcmNsZSBjeD0iOTAiIGN5PSI0OSIgcj0iMTAiIGZpbGw9IiMyMDM5NTEiLz48Y2lyY2xlIGN4PSI5MCIgY3k9IjQ5IiByPSI0IiBmaWxsPSIjODNFNEQ0Ii8+PC9nPjwvc3ZnPg=="; left: 34; top: 372; width: 186; height: 106}
+groundArt: "" {shape: image; icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxODAgMTAwIj48ZyBzdHJva2U9IiNDN0UzRkEiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0zMSA5MWgxMTYiIHN0cm9rZS13aWR0aD0iMyIvPjxwYXRoIGQ9Ik03MiA4OWwxNS0zOGg4bDE3IDM4aC05TDkxIDY1IDgxIDg5eiIgZmlsbD0iIzVFODJBQyIvPjxwYXRoIGQ9Ik00NyA2MFExMDMgMTAxIDEyNCAxNHoiIGZpbGw9IiNBMkM1RTkiIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIGQ9Ik00NyA2MEw3MCAxMGw1NCA0TTcwIDEwbDI5IDQ0IiBmaWxsPSJub25lIiBzdHJva2Utd2lkdGg9IjIiLz48Y2lyY2xlIGN4PSI3MCIgY3k9IjEwIiByPSI1IiBmaWxsPSIjRkZCRTYzIi8+PHBhdGggZD0iTTQ2IDlxLTkgMTAtNiAyMk0zNSAzcS0xMSAxMS0xMCAyNyIgc3Ryb2tlPSIjNzlFRkNEIiBzdHJva2Utd2lkdGg9IjMiIGZpbGw9Im5vbmUiLz48Y2lyY2xlIGN4PSI5MSIgY3k9IjYyIiByPSI2IiBmaWxsPSIjMjgzQzU5Ii8+PC9nPjwvc3ZnPg=="; left: 749; top: 371; width: 186; height: 106}
+opsArt: "" {shape: image; icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNjIgMTAwIj48cmVjdCB4PSIyNiIgeT0iNyIgd2lkdGg9IjExMCIgaGVpZ2h0PSI4NSIgcng9IjUiIGZpbGw9IiMzMzY3NUYiLz48cGF0aCBkPSJNMjcgMjJsMzMtNiA4IDI5LTMwIDV6bTQ4LTlsNDEgNC03IDIwLTMyIDN6bTEwIDUzbDM0LTE5IDE1IDE1djI0bC00NCAxeiIgZmlsbD0iIzhCQjc4RiIvPjxwYXRoIGQ9Ik0yNyA4OWwxNC0zMiAxOCAxMCA0My0xNiA1IDQxaC03NnoiIGZpbGw9IiM3NjlGOTAiLz48cGF0aCBkPSJNNzAgNnE0MSAyMCA3IDQyVDU4IDkyIiBzdHJva2U9IiM1RURDRjkiIHN0cm9rZS13aWR0aD0iOCIgZmlsbD0ibm9uZSIvPjxnIHN0cm9rZT0iI0RDRUZGRiIgZmlsbD0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIyIj48cmVjdCB4PSIyNiIgeT0iNyIgd2lkdGg9IjExMCIgaGVpZ2h0PSI4NSIgcng9IjYiLz48cGF0aCBkPSJNMjYgMzRoMTEwTTI2IDYzaDExME02MSA3djg1bTM5IDBWNyIgb3BhY2l0eT0iLjY1Ii8+PC9nPjwvc3ZnPg=="; left: 1464; top: 372; width: 186; height: 106}
+satName: "Kestrel 04" {class: name; left: 59; top: 500}
+stationName: "North station" {class: name; left: 760; top: 500}
+labName: "Mission hub" {class: name; left: 1482; top: 500}
+satNote: "Earth observation" {class: note; left: 52; top: 546}
+stationNote: "Receive & decode" {class: note; left: 770; top: 546}
+labNote: "Analysis & storage" {class: note; left: 1479; top: 546}
+
+sat -> ground: S-band · health {class: [radio; main]}
+sat -> ground: X-band · frames {class: [payload; main]}
+ground -> ops: Telemetry events {class: [radio; main]}
+ground -> ops: Raw scenes {class: [payload; main]}
+
+lock: "Carrier lock\nacquisition" {class: [tap; radio]; left: 245; top: 171}
+capture: "RF recorder\nraw samples" {class: [tap; radio]; left: 540; top: 171}
+status: "Flight console\nvital signs" {class: [tap; radio]; left: 946; top: 171}
+alarms: "Alert rules\nout of range" {class: [tap; radio]; left: 1241; top: 171}
+lock -> (sat -> ground)[0]: enables {class: gate}
+(sat -> ground)[0] -> capture: mirrors {class: [radio; hook]}
+(ground -> ops)[0] -> status: updates {class: [radio; hook]}
+(ground -> ops)[0] -> alarms: evaluates {class: [radio; hook]}
+
+window: "Pass scheduler\ncontact window" {class: [tap; payload]; left: 245; top: 688}
+gaps: "Frame counter\nmissing packets" {class: [tap; payload]; left: 540; top: 688}
+digest: "Checksum log\nobject integrity" {class: [tap; payload]; left: 946; top: 688}
+tiles: "Quicklook tiles\npreview service" {class: [tap; payload]; left: 1241; top: 688}
+window -> (sat -> ground)[1]: schedules {class: gate}
+(sat -> ground)[1] -> gaps: tracks {class: [payload; hook]}
+(ground -> ops)[1] -> digest: records {class: [payload; hook]}
+(ground -> ops)[1] -> tiles: samples {class: [payload; hook]}
+(ground -> ops)[0] -> (ground -> ops)[1]: time tags {class: gate}

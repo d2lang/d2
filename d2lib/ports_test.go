@@ -1,0 +1,380 @@
+package d2lib
+
+import (
+	"math"
+	"testing"
+
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2elklayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
+)
+
+func testPortLayouts(t *testing.T, source string, check func(*testing.T, *d2target.Diagram)) {
+	t.Helper()
+	for _, engine := range []struct {
+		name   string
+		layout d2graph.LayoutGraph
+	}{
+		{"tala", d2talalayout.DefaultLayout},
+		{"dagre", d2dagrelayout.DefaultLayout},
+		{"elk", d2elklayout.DefaultLayout},
+	} {
+		t.Run(engine.name, func(t *testing.T) {
+			d, _, err := Compile(t.Context(), source, &CompileOptions{Layout: &engine.name, LayoutFunc: engine.layout, LayoutReuse: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(t, d)
+		})
+	}
+}
+
+// The exported shape coordinates are integer pixels. Half-pixel marker
+// centers can therefore round to either side of their parent's border.
+func portOnSide(t *testing.T, d *d2target.Diagram, parent, name, side string) d2target.Shape {
+	t.Helper()
+	host := continuityRect(t, d, parent)
+	pin := shapeByID(t, d, parent+"."+name)
+	x, y := float64(pin.Pos.X)+float64(pin.Width)/2, float64(pin.Pos.Y)+float64(pin.Height)/2
+	var ok bool
+	switch side {
+	case "left":
+		ok = math.Abs(x-float64(host.Min.X)) <= 1 && y > float64(host.Min.Y) && y < float64(host.Max.Y)
+	case "right":
+		ok = math.Abs(x-float64(host.Max.X)) <= 1 && y > float64(host.Min.Y) && y < float64(host.Max.Y)
+	case "top":
+		ok = math.Abs(y-float64(host.Min.Y)) <= 1 && x > float64(host.Min.X) && x < float64(host.Max.X)
+	case "bottom":
+		ok = math.Abs(y-float64(host.Max.Y)) <= 1 && x > float64(host.Min.X) && x < float64(host.Max.X)
+	}
+	if !ok {
+		t.Errorf("%s center (%g, %g) not on %s of %v", pin.ID, x, y, side, host)
+	}
+	return pin
+}
+
+func portWire(t *testing.T, d *d2target.Diagram, src, dst string) []*geo.Point {
+	t.Helper()
+	c := continuityWire(t, d, src, dst)
+	if len(c.Route) < 2 {
+		t.Fatalf("%s -> %s has no route", src, dst)
+	}
+	a, b := c.Route[0], c.Route[len(c.Route)-1]
+	if !onRectEdge(shapeByID(t, d, src), a.X, a.Y) || !onRectEdge(shapeByID(t, d, dst), b.X, b.Y) {
+		t.Fatalf("%s -> %s detached endpoint: %s", src, dst, geo.Points(c.Route).ToString())
+	}
+	return c.Route
+}
+
+func TestPortInterfaces(t *testing.T) {
+	testPortLayouts(t, `direction: right
+payments: {
+  charge.shape: port
+  refund.shape: port
+  settled.shape: port {icon: tab}
+  charge -> verify -> write -> settled
+}
+support -> payments.refund
+web -> payments.charge
+mobile -> payments.charge
+payments.settled -> ledger
+ledger -> archive
+`, func(t *testing.T, d *d2target.Diagram) {
+		if len(d.Connections) != 8 {
+			t.Fatalf("expected all 8 connections, got %d", len(d.Connections))
+		}
+		charge := portOnSide(t, d, "payments", "charge", "left")
+		refund := portOnSide(t, d, "payments", "refund", "left")
+		settled := portOnSide(t, d, "payments", "settled", "right")
+		// Declaration order wins over the order of the external clients.
+		if charge.Pos.Y+charge.Height >= refund.Pos.Y {
+			t.Error("charge and refund swapped or overlapped")
+		}
+		for _, client := range []string{"mobile", "web"} {
+			in := portWire(t, d, client, "payments.charge")
+			if in[len(in)-1].X != float64(charge.Pos.X) {
+				t.Errorf("%s did not reach the outer face of charge", client)
+			}
+		}
+		start := portWire(t, d, "payments.charge", "payments.verify")
+		if start[0].X != float64(charge.Pos.X+charge.Width) {
+			t.Error("inside wire missed the inner face of charge")
+		}
+		stop := portWire(t, d, "payments.write", "payments.settled")
+		out := portWire(t, d, "payments.settled", "ledger")
+		if stop[len(stop)-1].X != float64(settled.Pos.X) || out[0].X != float64(settled.Pos.X+settled.Width) {
+			t.Error("settled wires did not attach to opposite faces")
+		}
+		portWire(t, d, "support", "payments.refund")
+		portWire(t, d, "payments.verify", "payments.write")
+		portWire(t, d, "ledger", "archive")
+	})
+}
+
+func TestPortNestedOwners(t *testing.T) {
+	testPortLayouts(t, `direction: right
+region: {
+  input.shape: port {side: left}
+  api: {
+    request.shape: port {side: left}
+    response.shape: port {side: right}
+    request -> worker -> response
+  }
+  output.shape: port {side: right}
+  input -> api.request
+  api.response -> output
+}
+client -> region.input
+region.output -> queue
+`, func(t *testing.T, d *d2target.Diagram) {
+		portOnSide(t, d, "region", "input", "left")
+		portOnSide(t, d, "region", "output", "right")
+		portOnSide(t, d, "region.api", "request", "left")
+		portOnSide(t, d, "region.api", "response", "right")
+		for _, pair := range [][2]string{{"region", "region.api"}, {"region.api", "region.api.worker"}} {
+			if !continuityRect(t, d, pair[1]).In(continuityRect(t, d, pair[0])) {
+				t.Errorf("%s escaped %s", pair[1], pair[0])
+			}
+		}
+		chain := []string{"client", "region.input", "region.api.request", "region.api.worker", "region.api.response", "region.output", "queue"}
+		for i := 1; i < len(chain); i++ {
+			portWire(t, d, chain[i-1], chain[i])
+		}
+	})
+}
+
+func TestPortScenarioSide(t *testing.T) {
+	testPortLayouts(t, `service: {
+  input.shape: port
+  output.shape: port
+}
+client -> service.input
+service.output -> queue
+scenarios.move: {
+  service.input.shape.side: right
+  service.output.shape.side: left
+}
+`, func(t *testing.T, d *d2target.Diagram) {
+		if len(d.Scenarios) != 1 {
+			t.Fatalf("expected a scenario, got %d", len(d.Scenarios))
+		}
+		portOnSide(t, d, "service", "input", "top")
+		portOnSide(t, d, "service", "output", "bottom")
+		moved := d.Scenarios[0]
+		portOnSide(t, moved, "service", "input", "right")
+		portOnSide(t, moved, "service", "output", "left")
+		for _, board := range []*d2target.Diagram{d, moved} {
+			portWire(t, board, "client", "service.input")
+			portWire(t, board, "service.output", "queue")
+		}
+	})
+}
+
+func TestPortDiamondAnchors(t *testing.T) {
+	testPortLayouts(t, `gate: Ready? {
+  shape: diamond
+  yes: "" {shape: port {side: right}}
+  no: "" {shape: port {side: bottom}}
+}
+gate.yes -> accept: yes
+gate.no -> retry: no
+`, func(t *testing.T, d *d2target.Diagram) {
+		gate := shapeByID(t, d, "gate")
+		yes := portOnSide(t, d, "gate", "yes", "right")
+		no := portOnSide(t, d, "gate", "no", "bottom")
+		if yes.Width != 0 || yes.Height != 0 || no.Width != 0 || no.Height != 0 {
+			t.Fatal("unlabeled anchors rendered visible markers")
+		}
+		if math.Abs(float64(yes.Pos.Y-gate.Pos.Y)-float64(gate.Height)/2) > 1 || math.Abs(float64(no.Pos.X-gate.Pos.X)-float64(gate.Width)/2) > 1 {
+			t.Fatal("anchor missed a diamond tip")
+		}
+		portWire(t, d, "gate.yes", "accept")
+		portWire(t, d, "gate.no", "retry")
+	})
+}
+
+// Different wires between the same owners coalesce for placement only.
+func TestPortMixedConnections(t *testing.T) {
+	testPortLayouts(t, `direction: left
+producer: {
+  output.shape: port
+  worker -> output
+}
+consumer: {
+  input.shape: port
+  reset.shape: port
+  input -> handler
+}
+producer.output -> consumer.input: public
+producer -> consumer: owner
+producer.worker -> consumer.handler: internal
+consumer.reset <- console
+`, func(t *testing.T, d *d2target.Diagram) {
+		if len(d.Connections) != 6 {
+			t.Fatalf("expected 6 connections, got %d", len(d.Connections))
+		}
+		portOnSide(t, d, "producer", "output", "left")
+		portOnSide(t, d, "consumer", "input", "right")
+		for _, tc := range []struct{ src, dst, label string }{
+			{"producer.output", "consumer.input", "public"},
+			{"producer", "consumer", "owner"},
+			{"producer.worker", "consumer.handler", "internal"},
+		} {
+			portWire(t, d, tc.src, tc.dst)
+			if c := continuityWire(t, d, tc.src, tc.dst); c.Label != tc.label {
+				t.Errorf("%s -> %s label = %q, want %q", tc.src, tc.dst, c.Label, tc.label)
+			}
+		}
+		portOnSide(t, d, "consumer", "reset", "right")
+		portWire(t, d, "consumer.reset", "console")
+	})
+}
+
+func TestPortNeighborAlignment(t *testing.T) {
+	testPortLayouts(t, `direction: right
+Payments: {
+  refund.shape: port
+  charge.shape: port
+  settled.shape: port
+}
+Checkout -> Payments.charge
+Support -> Payments.refund
+Payments.settled -> Ledger
+Payments.settled -> Email
+`, func(t *testing.T, d *d2target.Diagram) {
+		for _, pair := range [][2]string{{"Support", "Payments.refund"}, {"Checkout", "Payments.charge"}} {
+			route := portWire(t, d, pair[0], pair[1])
+			if len(route) != 2 || route[0].Y != route[1].Y {
+				t.Errorf("%s should align with %s, got %v", pair[0], pair[1], geo.Points(route).ToString())
+			}
+		}
+		a := portWire(t, d, "Payments.settled", "Ledger")
+		b := portWire(t, d, "Payments.settled", "Email")
+		if !a[0].Equals(b[0]) || !a[1].Equals(b[1]) {
+			t.Error("both wires should share the same exit and trunk")
+		}
+	})
+}
+
+func TestPortSQLColumn(t *testing.T) {
+	testPortLayouts(t, `direction: right
+svc.db.shape: port
+users: {shape: sql-table; id: int; email: text; balance: int}
+svc.db -> users.balance
+`, func(t *testing.T, d *d2target.Diagram) {
+		table := shapeByID(t, d, "users")
+		r := portWire(t, d, "svc.db", "users")
+		want := float64(table.Pos.Y) + 3.5*table.SQLRowHeight()
+		if y := r[len(r)-1].Y; math.Abs(y-want) > 1 {
+			t.Errorf("attached to y=%v, want balance row y=%v", y, want)
+		}
+	})
+}
+
+func TestPortsAlongsideSequence(t *testing.T) {
+	testPortLayouts(t, `svc: {
+  in.shape: port
+  in -> timeline
+  timeline: {
+    shape: sequence-diagram {numbered: true; mirrored: true}
+    client -> api: authorize
+    api -> client: status
+  }
+}
+app -> svc.in
+`, func(t *testing.T, d *d2target.Diagram) {
+		var repeats, lines, messages int
+		for _, s := range d.Shapes {
+			if s.SequenceRole == "repeat" {
+				repeats++
+				if !continuityRect(t, d, s.ID).In(continuityRect(t, d, "svc.timeline")) {
+					t.Errorf("%q escaped its sequence diagram", s.ID)
+				}
+			}
+		}
+		for _, c := range d.Connections {
+			switch c.SequenceRole {
+			case "lifeline":
+				lines++
+				actor := shapeByID(t, d, c.Src)
+				if len(c.Route) != 2 || math.Abs(c.Route[0].X-float64(actor.Pos.X)-float64(actor.Width)/2) > 1 {
+					t.Errorf("lifeline detached from %s", c.Src)
+				}
+			case "message":
+				messages++
+				if c.SequenceNumber != messages || c.ZIndex == 0 {
+					t.Errorf("%s lost message numbering or stacking order", c.ID)
+				}
+			}
+		}
+		if repeats != 2 || lines != 2 || messages != 2 {
+			t.Errorf("got %d repeats, %d lifelines and %d messages", repeats, lines, messages)
+		}
+		portWire(t, d, "app", "svc.in")
+		portWire(t, d, "svc.in", "svc.timeline")
+	})
+}
+
+func TestPortProtrudingTabs(t *testing.T) {
+	for _, kind := range []string{"rectangle", "square"} {
+		t.Run(kind, func(t *testing.T) {
+			testPortLayouts(t, `direction: right
+source: {shape: `+kind+`; out: "internal.project.v1/export/users" {shape: port {icon: tab}}}
+sink: {shape: `+kind+`; in: "customer.shard.v2/apply/transactions" {shape: port {icon: tab}}}
+source.out -> sink.in
+source -> sink
+`, func(t *testing.T, d *d2target.Diagram) {
+				out := portOnSide(t, d, "source", "out", "right")
+				in := portOnSide(t, d, "sink", "in", "left")
+				if out.Pos.X+out.Width >= in.Pos.X {
+					t.Fatalf("facing tabs overlap at x=%d and x=%d", out.Pos.X+out.Width, in.Pos.X)
+				}
+				portWire(t, d, "source.out", "sink.in")
+				link := portWire(t, d, "source", "sink")
+				for _, pin := range []d2target.Shape{out, in} {
+					b := geo.NewBox(geo.NewPoint(float64(pin.Pos.X), float64(pin.Pos.Y)), float64(pin.Width), float64(pin.Height))
+					for i, end := range link[1:] {
+						if b.Intersects(geo.Segment{Start: link[i], End: end}, 0) {
+							t.Errorf("ordinary edge %s crosses tab %q", geo.Points(link).ToString(), pin.ID)
+						}
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestPortNonRectangularPeer(t *testing.T) {
+	testPortLayouts(t, `direction: right
+user.shape: person
+api.request.shape: port
+user -> api.request
+`, func(t *testing.T, d *d2target.Diagram) {
+		user := shapeByID(t, d, "user")
+		r := continuityWire(t, d, "user", "api.request").Route
+		if len(r) < 2 || r[0].X >= float64(user.Pos.X+user.Width)-1 || r[0].Y != r[1].Y {
+			t.Errorf("route missed person outline: %s", geo.Points(r).ToString())
+		}
+	})
+}
+
+func TestPortSampledTransition(t *testing.T) {
+	const src = `vars: {w: 200; d2-config: {animate-interval: 200ms; animate-duration: 64ms}}
+direction: right
+svc: {width: ${w}; out.shape: port {icon: tab}}
+svc.out -> queue
+steps.grow.vars.w: 400
+`
+	board, _ := compileContinuityTween(t, src, d2talalayout.ContinueBoard, d2talalayout.TweenResize)
+	step := board.Steps[0]
+	if len(step.TweenFrames) == 0 {
+		t.Fatal("expected a sampled transition")
+	}
+	for _, frame := range append([]*d2target.Diagram{board, step}, step.TweenFrames...) {
+		portOnSide(t, frame, "svc", "out", "right")
+		portWire(t, frame, "svc.out", "queue")
+	}
+}

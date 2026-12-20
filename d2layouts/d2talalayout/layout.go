@@ -12,14 +12,14 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 )
 
 const (
 	maxSeeds                  = 16
 	maxSeedEntries            = maxSeeds * 4
-	defaultMaxSeedConcurrency = 4
+	defaultMaxSeedConcurrency = 5
 )
 
 // Options controls deterministic local layout attempts. The zero value uses
@@ -28,7 +28,9 @@ const (
 // default.
 type Options struct {
 	// Seeds selects deterministic attempts. Nil uses the package defaults; an
-	// explicitly empty slice is invalid.
+	// explicitly empty slice is invalid. The default sequence enables an
+	// automatic placement trial. A different sequence or an explicit
+	// tala-seeds entry on the graph limits the search to configured seeds.
 	Seeds []int64 `json:"tala-seeds"`
 
 	// MaxConcurrency bounds simultaneous attempts. Zero uses the package default.
@@ -106,6 +108,13 @@ func seedsFromData(raw any) ([]int64, error) {
 	return seeds, nil
 }
 
+func (opts *Options) workers() int {
+	if opts == nil || opts.MaxConcurrency == 0 {
+		return defaultSeedConcurrency()
+	}
+	return opts.MaxConcurrency
+}
+
 func layoutPlan(graph *d2graph.Graph, opts *Options) ([]int64, int, error) {
 	defaults := DefaultOptions()
 	if opts == nil {
@@ -130,10 +139,7 @@ func layoutPlan(graph *d2graph.Graph, opts *Options) ([]int64, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	concurrency := opts.MaxConcurrency
-	if concurrency == 0 {
-		concurrency = defaults.MaxConcurrency
-	}
+	concurrency := opts.workers()
 	if concurrency < 0 || concurrency > maxSeeds {
 		return nil, 0, fmt.Errorf("tala MaxConcurrency must be between 1 and %d, or zero for the default", maxSeeds)
 	}
@@ -148,6 +154,17 @@ func runLocalSeed(
 	input seedInput,
 	index int,
 	seed int64,
+) localSeedAttempt {
+	return runLocalSeedOptions(ctx, input, index, seed, false, nil)
+}
+
+func runLocalSeedOptions(
+	ctx context.Context,
+	input seedInput,
+	index int,
+	seed int64,
+	capturePreGap bool,
+	check func(context.Context, *layoutgraph.Graph) error,
 ) (attempt localSeedAttempt) {
 	attempt.index = index
 	attempt.seed = seed
@@ -161,15 +178,41 @@ func runLocalSeed(
 	orientation := placement.OrientationTrial{}
 	var herds placement.HerdRowsProbe
 	trialCtx := placement.WithHerdRowsProbe(placement.WithOrientationTrial(ctx, &orientation), &herds)
-	laidOut, err := runSeed(trialCtx, input, seed)
+	var tightProbe placement.TightGapProbe
+	trialCtx = placement.WithTightGapProbe(trialCtx, &tightProbe)
+	var keywordProbe hierarchy.KeywordOrderProbe
+	if probesKeywordOrders(ctx) {
+		trialCtx = hierarchy.WithKeywordOrderProbe(trialCtx, &keywordProbe)
+	}
+	trialCtx = engine.WrapFastContext(trialCtx)
+	opts := engine.LayoutOptions{Seed: seed, CheckPlacement: check}
+	var replay gapReplay
+	if capturePreGap && !layoutgraph.HasTransactionWorkGuard(ctx) {
+		// An anchor finishes every initial seed. Other trials wait for seed
+		// selection before spending a worker on an alternative spacing.
+		var ahead *anchorGapReplay
+		if seedsRunConcurrently && check == nil {
+			if spare, _ := ctx.Value(anchorSpareKey{}).(*atomic.Int32); spare != nil {
+				ahead = &anchorGapReplay{spare: spare}
+				defer ahead.work.Wait()
+			}
+		}
+		opts.PreGapCheckpoint = func(cp *engine.PreGapCheckpoint) { replay = ahead.start(ctx, cp) }
+		opts.KeepPreGap = func() bool { return tightProbe.CanDiffer }
+	}
+	laidOut, err := runSeedWithOptions(trialCtx, input, opts)
 	if err != nil {
 		attempt.err = err
 		return attempt
 	}
 	attempt.result, attempt.err = evaluateSeedResult(ctx, input, laidOut)
-	attempt.result.horizontalSource = orientation.SourceEligible
-	attempt.result.directionEligible = orientation.DirectionEligible
-	attempt.result.staggeredHerd = herds.Staggered
+	attempt.result.set(seedHorizontalSource, orientation.SourceEligible)
+	attempt.result.set(seedDirectionEligible, orientation.DirectionEligible)
+	attempt.result.set(seedStaggeredHerd, herds.Staggered)
+	attempt.result.set(seedNoHerdHoles, !herds.CanClose)
+	attempt.result.set(seedFixedGapTargets, !tightProbe.CanDiffer)
+	attempt.result.set(seedKeywordOrderDiffers, keywordProbe.CanDiffer)
+	attempt.result.resumeGaps = replay
 	return attempt
 }
 
@@ -190,6 +233,10 @@ func coordinateLocalSeeds(ctx context.Context, seeds []int64, concurrency int, r
 	var best seedResult
 	attemptErrors := make([]error, len(seeds))
 	attemptSeeds(seeds, concurrency, run, func(attempt localSeedAttempt) {
+		if attempt.err == errUnpromisingSeed {
+			// Both reference attempts have already succeeded.
+			return
+		}
 		if attempt.err != nil {
 			attemptErrors[attempt.index] = fmt.Errorf("seed %d: %w", attempt.seed, attempt.err)
 			return
@@ -221,13 +268,14 @@ func coordinateLocalSeeds(ctx context.Context, seeds []int64, concurrency int, r
 
 func runLocalSeeds(ctx context.Context, input seedInput, seeds []int64, concurrency int) (seedResult, error) {
 	return coordinateLocalSeeds(ctx, seeds, concurrency, func(index int, seed int64) localSeedAttempt {
-		return runLocalSeed(ctx, input, index, seed)
+		return runLocalSeedOptions(ctx, input, index, seed, true, nil)
 	})
 }
 
-// Layout runs every configured seed locally, selects the best complete result
-// deterministically, and then atomically applies it to graph. It never selects
-// a result from only a timing-dependent subset of the configured seeds. The
+// Layout starts every configured seed locally and atomically applies the
+// best complete result. A later seed can stop after placement when the
+// first two layouts give strong evidence against it. The decision depends
+// only on configured order and geometry, never on worker timing. The
 // caller must not mutate graph concurrently.
 func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error) {
 	defer recoverAsError("layout", &err)
@@ -244,6 +292,12 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	seeds, concurrency, err := layoutPlan(graph, opts)
 	if err != nil {
 		return err
+	}
+	if graph.HasCycles() {
+		return layoutCycles(ctx, graph, opts)
+	}
+	if graph.HasEdgeEndpoints() {
+		return layoutJunctions(ctx, graph, opts)
 	}
 	input, err := newSeedInput(ctx, graph)
 	if err != nil {
@@ -262,16 +316,25 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		workCtx, cancelWork = context.WithCancel(ctx)
 	}
 	defer cancelWork()
+	workCtx = placement.WithPlacementMemo(workCtx)
+	workCtx = hierarchy.WithOrderMemo(workCtx)
+	workCtx = hierarchy.WithWrittenOrder(workCtx, input.graph)
 	if denseResult, ok, err := tryDenseDirectedLayout(workCtx, graph, input, false); err != nil {
 		if workCtx.Err() != nil {
 			return err
 		}
 	} else if ok {
+		if graph.Root.IsNonOrthogonalHierarchy() {
+			denseResult, err = considerCurvePlacement(workCtx, graph, input, denseResult)
+			if err != nil {
+				return err
+			}
+		}
 		return applySeedResult(workCtx, graph, denseResult)
 	}
 	var twoWayFlows atomic.Bool
 	workCtx = hierarchy.WithTwoWayFlows(workCtx, &twoWayFlows)
-	best, err := runLocalSeeds(workCtx, input, seeds, concurrency)
+	best, reserve, err := runLayoutSeeds(probeKeywordOrders(workCtx), graph, input, seeds, concurrency)
 	if err != nil {
 		if workCtx.Err() == nil && isOVGOrRouteLimitError(err) {
 			if fallback, ok, fbErr := tryDenseDirectedLayout(workCtx, graph, input, true); fbErr == nil && ok {
@@ -280,43 +343,175 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 		}
 		return err
 	}
-	// Some geometry-only finishing passes replace the result without retaining
-	// the seed. Keep the winning configured seed for other placements.
-	placementSeed := best.seed
-	if err = finishLayout(workCtx, graph, input, &best); err != nil {
-		return err
-	}
-	elasticCtx := workCtx
-	if twoWayFlows.Load() {
-		preTwoWay := best.graph
-		best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
-		if best.graph != preTwoWay {
-			elasticCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
+	// layoutPlan caps the starting batch at the number of seeds. They
+	// have all joined. Finishing can use the full configured allowance:
+	// e.g. three interface trials alongside ordinary and automatic placement.
+	concurrency = opts.workers()
+
+	// A default search can spend one worker on a different placement while
+	// the selected seeds finish. Keep the comparison independent of scheduling.
+	plan := chooseAutomaticLayout(workCtx, graph, input, seeds, best)
+	var trial seedResult
+	if plan.seed != 0 && seedsRunConcurrently && concurrency > 1 {
+		runParallelTasks(2, func(i int) {
+			if i == 0 {
+				err = finishConfigured(workCtx, graph, input, seeds, concurrency-1, &twoWayFlows, reserve, &best)
+			} else {
+				trial = plan.build(workCtx, graph, input)
+			}
+		})
+	} else {
+		err = finishConfigured(workCtx, graph, input, seeds, concurrency, &twoWayFlows, reserve, &best)
+		if err == nil && plan.seed != 0 {
+			trial = plan.build(workCtx, graph, input)
 		}
 	}
-	if best.elasticTightGaps {
-		elasticCtx = placement.WithTightGaps(elasticCtx)
-	}
-	if best.elasticHerdRows {
-		elasticCtx = placement.WithHerdRows(elasticCtx)
-	}
-	preElastic := best
-	best, err = considerElasticStretch(elasticCtx, graph, input, best)
 	if err != nil {
 		return err
 	}
-	if best.graph != preElastic.graph {
-		best, err = considerParallelLabelLanes(elasticCtx, graph, input, best)
-		if err != nil {
-			return err
-		}
-		best, err = considerPartLabelClearance(elasticCtx, input, best)
+	if trial.graph != nil {
+		best, err = selectAutomaticLayout(workCtx, graph, input, best, trial)
 		if err != nil {
 			return err
 		}
 	}
+	applyNonOrthogonalHierarchyContainers(graph, input, best.graph)
+	return applySeedResult(workCtx, graph, best)
+}
+
+// trialWorkersKey carries the workers still available for independent
+// finishing passes. A parallel seed or replay occupies one worker itself.
+type trialWorkersKey struct{}
+
+// runParallelTrials reports whether it ran the batch. With one worker,
+// callers keep their serial early exits and transaction accounting.
+func runParallelTrials(ctx context.Context, n int, shared *layoutgraph.Graph, run func(int)) bool {
+	workers, _ := ctx.Value(trialWorkersKey{}).(int)
+	workers = min(workers, n)
+	if !seedsRunConcurrently || workers < 1 || n < 2 || layoutgraph.HasTransactionWorkGuard(ctx) {
+		return false
+	}
+	// A search can borrow workers released by its siblings. Borrow only
+	// for this batch and never wait for another search to finish.
+	spare, _ := ctx.Value(anchorSpareKey{}).(*atomic.Int32)
+	if spare == nil && workers < n {
+		spare, _ = ctx.Value(previewSpareKey{}).(*atomic.Int32)
+	}
+	if spare != nil {
+		for available := spare.Load(); available > 0 && workers < n; available = spare.Load() {
+			extra := min(available, int32(n-workers))
+			if spare.CompareAndSwap(available, available-extra) {
+				workers += int(extra)
+				defer spare.Add(extra)
+				break
+			}
+		}
+	}
+	if workers < 2 {
+		return false
+	}
+	if shared != nil {
+		shared.MarkSharedInput()
+	}
+	runParallelTasks(workers, func(i int) {
+		for ; i < n; i += workers {
+			run(i)
+		}
+	})
+	return true
+}
+
+// runTrialGroups divides the trial workers among independent candidates
+// that may each start further trials. A worker serving several candidates
+// in sequence always gives each of them a single slot.
+func runTrialGroups(ctx context.Context, n int, run func(context.Context, int)) bool {
+	workers, _ := ctx.Value(trialWorkersKey{}).(int)
+	return runParallelTrials(ctx, n, nil, func(i int) {
+		slots := workers / n
+		if i < workers%n {
+			slots++
+		}
+		run(context.WithValue(ctx, trialWorkersKey{}, max(1, slots)), i)
+	})
+}
+
+func finishConfigured(workCtx context.Context, graph *d2graph.Graph, input seedInput, seeds []int64, concurrency int, twoWayFlows *atomic.Bool, reserve seedSketch, selected *seedResult) error {
+	workCtx = context.WithValue(workCtx, trialWorkersKey{}, concurrency)
+	best := *selected
+	// Some geometry-only finishing passes replace the result without retaining
+	// the seed. Keep the winning configured seed for other placements.
+	placementSeed := best.seed
+	var replay *localSeedAttempt
+	var preElastic seedResult
+	var anchors anchorPlan
+	var err error
+	finish := func(workCtx context.Context, concurrency int) error {
+		// A change of keyword order forks the finishing path. Only the
+		// ordinary path can use the same resize preview through both passes.
+		var stretch *stretchPreview
+		trimCtx := workCtx
+		if seedsRunConcurrently && concurrency >= 2 && !best.has(seedKeywordOrderDiffers) && !layoutgraph.HasTransactionWorkGuard(workCtx) {
+			stretch = new(stretchPreview)
+			trimCtx = context.WithValue(workCtx, stretchPreviewKey{}, stretch)
+		}
+		var bars *barPreview
+		replay, bars, err = finishWithBars(workCtx, trimCtx, graph, input, seeds, concurrency, &best, reserve)
+		if err != nil {
+			return err
+		}
+		trimmed := best.graph
+		barCtx := workCtx
+		if twoWayFlows.Load() {
+			preTwoWay := best.graph
+			best = considerTwoWayFlows(workCtx, graph, input, seeds, concurrency, best)
+			if best.graph != preTwoWay {
+				barCtx = hierarchy.WithTwoWayFlows(workCtx, nil)
+				bars = nil
+			}
+		}
+		best, err = considerKeywordFlowAxisBars(barCtx, graph, input, seeds, concurrency, placementSeed, best, supportsRouteRefinements(graph), bars)
+		if err != nil {
+			return err
+		}
+		elasticCtx := barCtx
+		if best.has(seedElasticTightGaps) {
+			elasticCtx = placement.WithTightGaps(elasticCtx)
+		}
+		if best.has(seedElasticHerdRows) {
+			elasticCtx = placement.WithHerdRows(elasticCtx)
+		}
+		if best.has(seedElasticKeywordOrder) {
+			elasticCtx = hierarchy.WithKeywordOrder(elasticCtx)
+		}
+		preElastic = best
+		if best.graph != trimmed {
+			// Flow selection can switch the layout context as well as the drawing.
+			stretch = nil
+		}
+		best, err = stretchWithPreview(elasticCtx, graph, input, best, stretch)
+		if err != nil {
+			return err
+		}
+		if best.graph != preElastic.graph {
+			best, err = considerParallelLabelLanes(elasticCtx, graph, input, best)
+			if err != nil {
+				return err
+			}
+			best, err = considerPartLabelClearance(elasticCtx, input, best)
+			if err != nil {
+				return err
+			}
+		}
+		anchors, err = planInterfaceAnchors(workCtx, seeds, placementSeed, best)
+		return err
+	}
+	var preview trialPreview
+	preview.plan(workCtx, graph, input, seeds, concurrency, best)
+	if err = preview.run(workCtx, graph, input, concurrency, &anchors, finish); err != nil {
+		return err
+	}
 	preAnchored := best.graph
-	best, err = considerInterfaceAnchors(workCtx, graph, input, seeds, best)
+	best, err = considerInterfaceAnchors(workCtx, graph, input, best, anchors, preview.completed)
 	if err != nil {
 		return err
 	}
@@ -336,7 +531,7 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	}
 	best = considerDenseQualityFallback(workCtx, graph, input, best)
 	if canFinishSpacing(graph) {
-		best, err = finishSpacing(workCtx, input, best)
+		best, err = finishSpacing(workCtx, input, best, rankedScopes(input.graph))
 		if err != nil {
 			return err
 		}
@@ -349,16 +544,35 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if err != nil {
 		return err
 	}
-	best, err = considerLayoutAlternatives(workCtx, graph, input, seeds, concurrency, placementSeed, best)
+	best, err = considerParallelStages(workCtx, graph, input, best)
 	if err != nil {
 		return err
 	}
-	applyNonOrthogonalHierarchyContainers(graph, input, best)
-	return applySeedResult(workCtx, graph, best)
+	best, err = considerLayoutAlternatives(workCtx, graph, input, seeds, concurrency, placementSeed, best, &preview)
+	if err != nil {
+		return err
+	}
+	best, err = considerReservedSeed(workCtx, graph, input, best, reserve, replay)
+	if err != nil {
+		return err
+	}
+	*selected = best
+	return nil
 }
 
 // finishLayout runs every pass that follows the seeds on the selected result.
+// Where the selected attempt found a keyworded scope that both sweeps order
+// with fewer crossings, it runs them for both orders (finishKeywordOrders).
 func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
+	if selected.has(seedKeywordOrderDiffers) {
+		return finishKeywordOrders(workCtx, graph, input, selected)
+	}
+	return finishPasses(workCtx, graph, input, selected)
+}
+
+// finishPasses runs the passes of finishLayout on one placement of the
+// selected seed.
+func finishPasses(workCtx context.Context, graph *d2graph.Graph, input seedInput, selected *seedResult) error {
 	preTight := workCtx
 	workCtx, best, err := considerTightGaps(workCtx, input, *selected)
 	if err != nil {
@@ -389,6 +603,7 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 		}
 		result, err := evaluateSeedResult(workCtx, input, candidate)
 		if err == nil {
+			result.seed = best.seed
 			compound = result
 		}
 		return result, err
@@ -408,7 +623,11 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 			if err != nil {
 				return seedResult{}, err
 			}
-			return evaluateSeedResult(workCtx, input, candidate)
+			result, err := evaluateSeedResult(workCtx, input, candidate)
+			if err == nil {
+				result.seed = selected.seed
+			}
+			return result, err
 		})
 		if err != nil {
 			return err
@@ -445,7 +664,11 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 				if err != nil {
 					return seedResult{}, err
 				}
-				return evaluateSeedResult(workCtx, input, candidate)
+				result, err := evaluateSeedResult(workCtx, input, candidate)
+				if err == nil {
+					result.seed = placed.seed
+				}
+				return result, err
 			})
 			if err != nil {
 				return err
@@ -463,7 +686,7 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 						return err
 					}
 				} else if declaresDirection(refined.graph) && hasNestedContainer(refined.graph) {
-					kept, err := judgeNestedPlacement(workCtx, best, refined)
+					kept, err := judgeNestedPlacementMode(workCtx, best, refined, supportsNestedStyles(graph))
 					if err != nil {
 						return err
 					}
@@ -540,11 +763,11 @@ func finishLayout(workCtx context.Context, graph *d2graph.Graph, input seedInput
 	if err != nil {
 		return err
 	}
-	best.elasticAllowRelayout = allowRelayout
-	best.elasticDirected = directedWon
-	best.elasticRefineRoutes = refineRoutes
-	best.elasticTightGaps = tightGapsWon
-	best.elasticHerdRows = herdRowsWon
+	best.set(seedElasticAllowRelayout, allowRelayout)
+	best.set(seedElasticDirected, directedWon)
+	best.set(seedElasticRefineRoutes, refineRoutes)
+	best.set(seedElasticTightGaps, tightGapsWon)
+	best.set(seedElasticHerdRows, herdRowsWon)
 	*selected = best
 	return nil
 }
@@ -594,7 +817,7 @@ func structuralTrialImproves(ctx context.Context, incumbent, candidate seedResul
 	if incumbent.graph == nil || candidate.graph == nil {
 		return false, nil
 	}
-	before, err := quality.Inspect(ctx, incumbent.graph)
+	before, err := incumbent.inspectQuality(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return false, ctxErr
@@ -604,7 +827,7 @@ func structuralTrialImproves(ctx context.Context, incumbent, candidate seedResul
 		}
 		return false, nil
 	}
-	after, err := quality.Inspect(ctx, candidate.graph)
+	after, err := candidate.inspectQuality(ctx)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return false, ctxErr

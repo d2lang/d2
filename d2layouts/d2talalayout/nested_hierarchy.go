@@ -21,6 +21,7 @@ import (
 // lined-up one is kept unless it costs more than the ranked one
 // (linedUpHolds). With one trial left, only the ranked placement is tried.
 func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input seedInput, incumbent seedResult, budget *hierarchyTrialBudget) (seedResult, error) {
+	plainChannels := supportsNestedStyles(source)
 	var lined seedResult
 	if *budget > 1 {
 		var moved bool
@@ -30,18 +31,18 @@ func considerNestedHierarchy(ctx context.Context, source *d2graph.Graph, input s
 			return incumbent, err
 		}
 		if !moved {
-			return judgeNestedPlacement(ctx, incumbent, lined)
+			return judgeNestedPlacementMode(ctx, incumbent, lined, plainChannels)
 		}
 	}
 	plain, _, err := buildNestedPlacement(ctx, source, input, incumbent, budget, false)
 	if err != nil {
 		return incumbent, err
 	}
-	best, err := judgeNestedPlacement(ctx, incumbent, plain)
+	best, err := judgeNestedPlacementMode(ctx, incumbent, plain, plainChannels)
 	if err != nil || lined.graph == nil {
 		return best, err
 	}
-	kept, err := judgeNestedPlacement(ctx, incumbent, lined)
+	kept, err := judgeNestedPlacementMode(ctx, incumbent, lined, plainChannels)
 	switch {
 	case err != nil:
 		return kept, err
@@ -96,6 +97,21 @@ func linedUpHolds(ctx context.Context, plain, lined seedResult) (holds bool, err
 	return to >= from, nil
 }
 
+func hasKeywordNestedHierarchy(g *layoutgraph.Graph) bool {
+	if g == nil || len(g.Containers) <= 1 {
+		return false
+	}
+	if g.RootHierarchyKeyword {
+		return true
+	}
+	for _, n := range g.Nodes {
+		if n != nil && n.IsContainer() && n.HierarchyKeyword {
+			return true
+		}
+	}
+	return false
+}
+
 // buildNestedPlacement lays the incumbent out again with the nested placement,
 // lined up or not, and scores it. It reports whether lining up moved a block.
 // The candidate has no graph when the route does not apply, when the trials
@@ -107,22 +123,30 @@ func buildNestedPlacement(ctx context.Context, source *d2graph.Graph, input seed
 		// badges and paint outside those faces need their rendered geometry.
 		// Shape icons and leaf 3D/multiple modifiers may stay: nested placement
 		// reserves their margins and automaticFanFace excludes modifier faces.
-		if !engine.HasNestedHierarchy(incumbent.graph) || !supportsNestedStyles(source) || !budget.take() {
+		// For keyworded compound scopes with richer styles, still allow scored
+		// PlaceNested using standard OVG routing (skipping the rectangular
+		// channel solver).
+		plainChannels := supportsNestedStyles(source)
+		keywordStyled := !plainChannels && hasKeywordNestedHierarchy(incumbent.graph)
+		if !engine.HasNestedHierarchy(incumbent.graph) || (!plainChannels && !keywordStyled) {
 			return seedResult{}, nil
 		}
+		allowConstNear := hasKeywordNestedHierarchy(incumbent.graph)
 		order := make(map[layoutgraph.EntityID]int, len(source.Objects))
 		for i, n := range source.Objects {
-			// A near written in the source keeps the ordinary layout. A near
-			// to a shape becomes a Nears entry, and the engine takes every
-			// Nears entry for one the ordinary placement derived and drops it.
-			// A constant near leaves no Nears entry; D2 usually lays such a
-			// shape out on its own before TALA runs.
-			if n.NearKey != nil {
+			// A near to a shape becomes a Nears entry, and the engine takes
+			// every Nears entry for one the ordinary placement derived and
+			// drops it. A constant near (such as a top-center title) leaves no
+			// Nears entry, so keyworded scopes may still try nested placement.
+			if n.NearKey != nil && (!allowConstNear || !n.IsConstantNear()) {
 				return seedResult{}, nil
 			}
 			order[input.bindings.objectIDs[n]] = i
 		}
-		g, aligned, err := engine.NestedHierarchyCandidate(ctx, incumbent.graph, order, align)
+		if !budget.take() {
+			return seedResult{}, nil
+		}
+		g, aligned, err := engine.NestedHierarchyCandidateWithChannels(ctx, incumbent.graph, order, align, plainChannels)
 		if err != nil || g == incumbent.graph {
 			return seedResult{}, err
 		}
@@ -140,6 +164,10 @@ func buildNestedPlacement(ctx context.Context, source *d2graph.Graph, input seed
 // it adds no defect the inspection counts and does better in one of the ways
 // below. A candidate without a graph keeps the incumbent.
 func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) (seedResult, error) {
+	return judgeNestedPlacementMode(ctx, incumbent, candidate, true)
+}
+
+func judgeNestedPlacementMode(ctx context.Context, incumbent, candidate seedResult, plainChannels bool) (seedResult, error) {
 	if candidate.graph == nil {
 		return incumbent, nil
 	}
@@ -154,6 +182,9 @@ func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) 
 			return incumbent, err
 		}
 		if after.HiddenTerminals > before.HiddenTerminals || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions || after.Crossings > before.Crossings {
+			return incumbent, nil
+		}
+		if !plainChannels && after.InteriorCrossings > 0 && after.InteriorCrossings >= before.InteriorCrossings {
 			return incumbent, nil
 		}
 		// The placement keeps room for the loops on the sides they took
@@ -189,6 +220,9 @@ func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) 
 		// the flow axis. Prefer a smaller drawing that gives more edges a
 		// genuine forward rank boundary at the same number of forward pairs.
 		clearerRanks := separatedAfter > separatedBefore && candidate.score.area < incumbent.score.area
+		if !plainChannels && clearerRanks && (after.RouteLength > before.RouteLength*1.35 || countRouteBends(g) > countRouteBends(incumbent.graph)) {
+			clearerRanks = false
+		}
 		moreForward := to > from
 		staggeredWin := false
 		if !declaresDirection(g) {

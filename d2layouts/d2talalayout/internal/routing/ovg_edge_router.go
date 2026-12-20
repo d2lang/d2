@@ -45,12 +45,18 @@ func returnPortMap(m map[geo.Point]bool) {
 edge is already in some route or if it intersects with other routes.
 */
 type ovgEdgeRouter struct {
+	// A worker routes one edge at a time. Reuse the maps across slingshots,
+	// clearing both before testing the next edge against the updated routes.
+	segmentSharing   map[directedOVGSegment]bool
+	segmentCrossings map[directedOVGSegment]int
+
+	bound            *flavorBound
 	flavor           RouteGenerationFlavor
 	graph            *layoutgraph.Graph
 	ovg              *OVG
 	edges            []*layoutgraph.Edge
 	routes           []*Route
-	routedEdges      []*layoutgraph.Edge
+	lineEdges        []*layoutgraph.Edge // Read-only copies of the routes used by straight-line searches.
 	positionedLabels []labeling.PositionedArrowheadLabel
 	// Routes through each point: by point class (classSlot holds 1+ the
 	// index into classRoutes, 0 for none) for points of OVG nodes, else in
@@ -66,20 +72,18 @@ type ovgEdgeRouter struct {
 	edgeSet           *ovgEdgeSet
 	crossings         *ovgCrossingIndex
 	hasNearbyEdge     map[*OVGEdge]struct{}
+	overlapSlot       []int32
+	overlapRoutes     [][]*Route
 	overlappingRoutes map[*OVGEdge][]*Route
 	fixedOverlaps     map[*layoutgraph.Node]struct{}
 	fixedOverlapsSet  bool
-	// Search state, indexed by OVGNode.Index. The slices are carved from
-	// scratch (pooled across routing calls, see route_search_scratch.go)
-	// exactly where they used to be allocated, so their lengths, and every
-	// decision and charge that depends on them, are unchanged.
-	verticalHops      []*OVGNode
-	horizontalHops    []*OVGNode
-	nodeContext       []*searchNodeContext
-	nodeContextValues []searchNodeContext
-	touchedNodes      []int
-	routeDirections   map[*Route]routeDirectionIndex
-	scratch           *routeSearchScratch
+	// Flat 32B pointer-free search state + L1-resident touched bitset indexed
+	// by OVGNode.Index, carved from scratch (see route_search_scratch.go).
+	states          []searchNodeState
+	touchedBits     []uint64
+	touchedCount    int
+	routeDirections map[*Route]routeDirectionIndex
+	scratch         *routeSearchScratch
 	// Usually, edge routing occurs before label placement. When the router is used
 	// independently, labels are already placed and the edges should move out of the way.
 	considerNodeLabels bool
@@ -214,27 +218,27 @@ func newSharingOVGEdgeRouter(
 		graph:              g,
 		ovg:                ovg,
 		routes:             make([]*Route, 0),
-		routedEdges:        make([]*layoutgraph.Edge, 0),
 		positionedLabels:   make([]labeling.PositionedArrowheadLabel, 0),
 		edges:              orderedEdges,
-		pointToRoute:       make(map[geo.Point][]*Route),
 		turnCost:           g.TurnCost(),
 		crossingCost:       math.Max(g.CrossingCost(), g.TurnCost()*1.5),
 		nonCenterPortCost:  g.NonCenterPortCost(),
 		edgeSet:            newOvgEdgeSet(),
-		hasNearbyEdge:      make(map[*OVGEdge]struct{}),
-		overlappingRoutes:  make(map[*OVGEdge][]*Route),
 		considerNodeLabels: avoidNodeLabels(guard.ctx),
 		work:               guard,
 	}
 
-	router.crossings, err = newSharedOVGCrossingIndex(ovg, shared, guard)
+	scratch := router.searchScratch()
+	router.crossings, err = newSharedOVGCrossingIndexWithScratch(ovg, shared, scratch, guard)
 	if err != nil {
+		router.releaseSearchScratch()
 		return nil, err
 	}
-	router.edgeFlags = make([]uint8, len(router.crossings.edges))
 	router.classes = pointClassesFor(ovg, shared)
-	router.classSlot = make([]int32, len(router.classes.classOf))
+	router.edgeFlags, router.overlapSlot, router.classSlot = scratch.carveRouterSlots(len(router.crossings.edges), router.classes.numClasses())
+	router.crossings.edgeFlags = router.edgeFlags
+	router.classRoutes = scratch.classRoutes[:0]
+	router.overlapRoutes = scratch.overlapRoutes[:0]
 	router.routeDirections = make(map[*Route]routeDirectionIndex)
 
 	for _, route := range existingRoutes {
@@ -523,11 +527,38 @@ func sortEdgesWithFlow(flavor RouteGenerationFlavor, edges []*layoutgraph.Edge, 
 	})
 }
 
+// During a search, addRoute only appends. A straight-line candidate
+// needs the paths chosen so far, which are not yet on the graph edges.
+// Copy each path once per worker, only when a candidate needs it.
+func (router *ovgEdgeRouter) materializedRoutedEdges() ([]*layoutgraph.Edge, error) {
+	for _, route := range router.routes[len(router.lineEdges):] {
+		if err := router.work.add(uint64(len(route.OVGNodes)) + 1); err != nil {
+			return nil, err
+		}
+		edge := layoutgraph.NewEdge(route.GEdge.From, route.GEdge.To)
+		edge.Points = route.createSegmentEndpoints()
+		edge.ReversedForLayout = route.GEdge.ReversedForLayout
+		edge.Style = route.GEdge.Style
+		edge.MovingIcon = route.GEdge.MovingIcon
+		edge.SourceArrowhead = route.GEdge.SourceArrowhead
+		edge.TargetArrowhead = route.GEdge.TargetArrowhead
+		edge.SourceArrowheadLabel = route.GEdge.SourceArrowheadLabel
+		edge.TargetArrowheadLabel = route.GEdge.TargetArrowheadLabel
+		edge.Label = route.GEdge.Label
+		router.lineEdges = append(router.lineEdges, edge)
+	}
+	return router.lineEdges, nil
+}
+
 func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Edge) ([]*OVGNode, float64, bool, error) {
 	if err := router.bindWork(ctx); err != nil {
 		return nil, 0, false, err
 	}
-	fromPort, toPort, cost, err := routeLineGuarded(router.graph, edge, router.routedEdges, router.routes, router.work)
+	routedEdges, err := router.materializedRoutedEdges()
+	if err != nil {
+		return nil, 0, false, err
+	}
+	fromPort, toPort, cost, err := routeLineGuarded(router.graph, edge, routedEdges, nil, router.work)
 
 	if err != nil {
 		if errors.Is(err, layoutgraph.ErrInvalidCandidate) {
@@ -554,10 +585,18 @@ func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Ed
 		}
 		return nil, 0, false, err
 	}
+	fromNode := router.ovg.OccupiedPoints[*fromPort]
+	if fromNode == nil {
+		fromNode = NewOVGNode(fromPort)
+	}
+	toNode := router.ovg.OccupiedPoints[*toPort]
+	if toNode == nil {
+		toNode = NewOVGNode(toPort)
+	}
 	ovgNodes := []*OVGNode{
 		router.ovg.Centers[edge.From],
-		router.ovg.OccupiedPoints[*fromPort],
-		router.ovg.OccupiedPoints[*toPort],
+		fromNode,
+		toNode,
 		router.ovg.Centers[edge.To],
 	}
 	return ovgNodes, cost, false, nil
@@ -574,6 +613,7 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 	}
 	resp.work = router.work
 	defer func() {
+		router.lineEdges = nil
 		if err := router.work.finish(); err != nil {
 			resp.Err = err
 			resp.Routes = nil
@@ -582,6 +622,10 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 
 	totalDistance := 0.0
 	for _, edge := range router.edges {
+		if router.bound != nil && router.bound.lost(resp.BlindFallbackCount, totalDistance) {
+			resp.Err = errDominatedFlavor
+			return resp
+		}
 		if err := router.work.step(); err != nil {
 			resp.Err = err
 			return resp
@@ -674,6 +718,7 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 			resp.BlindFallbackCount++
 		}
 		err = router.addRoute(&Route{
+			blind:    usedBlindFallback,
 			GEdge:    edge,
 			OVGNodes: ovgNodes,
 			FromPort: *ovgNodes[1].Point,
@@ -879,32 +924,30 @@ func diamondOrientationReserved(reserved [4]bool, port *OVGNode, owner *layoutgr
 // Among center ports, slightly favor going through center ports where the mirrored center port is occupied
 // So if a node has a route going through its left center port, another route going through the right center port looks nicely symmetrical
 func (router *ovgEdgeRouter) centerSymmetricalPorts(ctx context.Context, gSource, gTarget *layoutgraph.Node, sourcePortsUsed, targetPortsUsed map[geo.Point]bool) (map[*OVGNode]struct{}, error) {
-	nodeIsCenterSymmetricalPort := make(map[*OVGNode]struct{})
+	var nodeIsCenterSymmetricalPort map[*OVGNode]struct{}
 	if err := router.work.reserveSum(uint64(len(router.ovg.Ports[gSource])), uint64(len(router.ovg.Ports[gTarget]))); err != nil {
 		return nil, err
 	}
-	sourceMirroredPorts := gSource.MirroredPorts()
-	targetMirroredPorts := gTarget.MirroredPorts()
-	for _, port := range router.ovg.Ports[gSource] {
-		if err := router.work.step(); err != nil {
-			return nil, err
+	for i, node := range [2]*layoutgraph.Node{gSource, gTarget} {
+		used := sourcePortsUsed
+		if i == 1 {
+			used = targetPortsUsed
 		}
-		// If this is a port number that has a mirror
-		if mirroredPort, is := sourceMirroredPorts[*port.Point]; is {
-			// If the mirrored port is occupied, making this one desirable
-			if _, used := sourcePortsUsed[mirroredPort]; used {
-				nodeIsCenterSymmetricalPort[port] = struct{}{}
+		if len(used) == 0 {
+			continue
+		}
+		mirrors := node.MirroredPorts()
+		for _, port := range router.ovg.Ports[node] {
+			if err := router.work.step(); err != nil {
+				return nil, err
 			}
-		}
-	}
-	// Do the same thing for target ports
-	for _, port := range router.ovg.Ports[gTarget] {
-		if err := router.work.step(); err != nil {
-			return nil, err
-		}
-		if mirroredPort, is := targetMirroredPorts[*port.Point]; is {
-			if _, used := targetPortsUsed[mirroredPort]; used {
-				nodeIsCenterSymmetricalPort[port] = struct{}{}
+			if opposite, ok := mirrors[*port.Point]; ok {
+				if _, occupied := used[opposite]; occupied {
+					if nodeIsCenterSymmetricalPort == nil {
+						nodeIsCenterSymmetricalPort = make(map[*OVGNode]struct{})
+					}
+					nodeIsCenterSymmetricalPort[port] = struct{}{}
+				}
 			}
 		}
 	}
@@ -923,21 +966,36 @@ func (router *ovgEdgeRouter) usedPorts(
 	sourceClusterNodes, targetClusterNodes map[*layoutgraph.Node]bool,
 	undesirableClusterArrangement bool,
 ) (map[geo.Point]bool, map[geo.Point]bool, map[geo.Point]bool, map[geo.Point]bool, map[geo.Point]bool, map[geo.Point]bool, error) {
-	sourcePortsUsed := make(map[geo.Point]bool)
-	targetPortsUsed := make(map[geo.Point]bool)
-	duplicateSourcePortsUsed := make(map[geo.Point]bool)
-	duplicateTargetPortsUsed := make(map[geo.Point]bool)
-	sharedClusterSourcePortsUsed := make(map[geo.Point]bool)
-	sharedClusterTargetPortsUsed := make(map[geo.Point]bool)
+	sourcePortsUsed, targetPortsUsed, duplicateSourcePortsUsed, duplicateTargetPortsUsed, sharedClusterSourcePortsUsed, sharedClusterTargetPortsUsed := router.searchScratch().borrowUsedPortMaps()
 
-	for _, node := range []*OVGNode{source, target} {
-		if err := router.work.step(); err != nil {
-			return nil, nil, nil, nil, nil, nil, err
+	work := router.work
+	workFastLimit := work.fastLimit()
+	elasticSeparate := useElasticMultiPorts(ctx)
+	edgeHasTargetArrow := gEdge.HasTargetArrow()
+	edgeHasSourceArrow := gEdge.HasSourceArrow()
+	edgeIsDirected := gEdge.IsDirected()
+	sourcePorts := router.ovg.Ports[gSource]
+	targetPorts := router.ovg.Ports[gTarget]
+
+	endpoints := [2]*OVGNode{source, target}
+	for _, node := range endpoints {
+		if work.used < workFastLimit {
+			work.used++
+		} else {
+			if err := work.step(); err != nil {
+				return nil, nil, nil, nil, nil, nil, err
+			}
+			workFastLimit = work.fastLimit()
 		}
 		// we might process the same route, but since it's just assigning to maps, it's fine
 		for _, route := range router.routesAtNode(node) {
-			if err := router.work.step(); err != nil {
-				return nil, nil, nil, nil, nil, nil, err
+			if work.used < workFastLimit {
+				work.used++
+			} else {
+				if err := work.step(); err != nil {
+					return nil, nil, nil, nil, nil, nil, err
+				}
+				workFastLimit = work.fastLimit()
 			}
 			if route.GEdge.IsInvisible {
 				continue
@@ -959,25 +1017,24 @@ func (router *ovgEdgeRouter) usedPorts(
 			// we want the same port if a cluster route has the same source or target so record it here.
 			// Under WithElasticMultiPorts, skip forcing arrowed terminals onto a shared port so
 			// quality-gated elastic candidates can separate stacked arrowheads (HiddenTerminals).
-			elasticSeparate := useElasticMultiPorts(ctx)
 			if !undesirableClusterArrangement && edgesCanShareStem(gEdge, route.GEdge) {
-				if !(elasticSeparate && gEdge.HasTargetArrow()) && route.GEdge.To == gTarget && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.ToTableColumnIndex) {
+				if !(elasticSeparate && edgeHasTargetArrow) && route.GEdge.To == gTarget && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.ToTableColumnIndex) {
 					if _, is := sourceClusterNodes[route.GEdge.From]; is {
 						sharedClusterTargetPortsUsed[route.ToPort] = true
 					}
 				}
-				if !(elasticSeparate && gEdge.HasSourceArrow()) && route.GEdge.From == gSource && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.FromTableColumnIndex) {
+				if !(elasticSeparate && edgeHasSourceArrow) && route.GEdge.From == gSource && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.FromTableColumnIndex) {
 					if _, is := targetClusterNodes[route.GEdge.To]; is {
 						sharedClusterSourcePortsUsed[route.FromPort] = true
 					}
 				}
-				if !gEdge.IsDirected() && !route.GEdge.IsDirected() {
-					if !(elasticSeparate && gEdge.HasTargetArrow()) && route.GEdge.From == gTarget && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.ToTableColumnIndex) {
+				if !edgeIsDirected && !route.GEdge.IsDirected() {
+					if !(elasticSeparate && edgeHasTargetArrow) && route.GEdge.From == gTarget && sameOptionalInt(route.GEdge.FromTableColumnIndex, gEdge.ToTableColumnIndex) {
 						if _, is := sourceClusterNodes[route.GEdge.To]; is {
 							sharedClusterTargetPortsUsed[route.FromPort] = true
 						}
 					}
-					if !(elasticSeparate && gEdge.HasSourceArrow()) && route.GEdge.To == gSource && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.FromTableColumnIndex) {
+					if !(elasticSeparate && edgeHasSourceArrow) && route.GEdge.To == gSource && sameOptionalInt(route.GEdge.ToTableColumnIndex, gEdge.FromTableColumnIndex) {
 						if _, is := targetClusterNodes[route.GEdge.From]; is {
 							sharedClusterSourcePortsUsed[route.ToPort] = true
 						}
@@ -986,26 +1043,57 @@ func (router *ovgEdgeRouter) usedPorts(
 			}
 
 			for _, routeNode := range route.OVGNodes {
-				if err := router.work.step(); err != nil {
-					return nil, nil, nil, nil, nil, nil, err
-				}
-				for _, portNode := range router.ovg.Ports[gSource] {
-					if err := router.work.step(); err != nil {
+				if work.used < workFastLimit {
+					work.used++
+				} else {
+					if err := work.step(); err != nil {
 						return nil, nil, nil, nil, nil, nil, err
 					}
-					if routeNode == portNode {
-						sourcePortsUsed[*portNode.Point] = true
-						break
-					}
+					workFastLimit = work.fastLimit()
 				}
-				for _, portNode := range router.ovg.Ports[gTarget] {
-					if err := router.work.step(); err != nil {
-						return nil, nil, nil, nil, nil, nil, err
+				if work.used+uint64(len(sourcePorts)) <= workFastLimit {
+					var steps uint64
+					for _, portNode := range sourcePorts {
+						steps++
+						if routeNode == portNode {
+							sourcePortsUsed[*portNode.Point] = true
+							break
+						}
 					}
-					if routeNode == portNode {
-						targetPortsUsed[*portNode.Point] = true
-						break
+					work.used += steps
+				} else {
+					for _, portNode := range sourcePorts {
+						if err := work.step(); err != nil {
+							return nil, nil, nil, nil, nil, nil, err
+						}
+						if routeNode == portNode {
+							sourcePortsUsed[*portNode.Point] = true
+							break
+						}
 					}
+					workFastLimit = work.fastLimit()
+				}
+				if work.used+uint64(len(targetPorts)) <= workFastLimit {
+					var steps uint64
+					for _, portNode := range targetPorts {
+						steps++
+						if routeNode == portNode {
+							targetPortsUsed[*portNode.Point] = true
+							break
+						}
+					}
+					work.used += steps
+				} else {
+					for _, portNode := range targetPorts {
+						if err := work.step(); err != nil {
+							return nil, nil, nil, nil, nil, nil, err
+						}
+						if routeNode == portNode {
+							targetPortsUsed[*portNode.Point] = true
+							break
+						}
+					}
+					workFastLimit = work.fastLimit()
 				}
 			}
 		}
@@ -1048,10 +1136,6 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 	defer returnPortMap(fromFacingPorts)
 	toFacingPorts := borrowPortMap()
 	defer returnPortMap(toFacingPorts)
-
-	// Pre-allocate slices for temp storage with reasonable capacity
-	occupiedEdges := make([]*layoutgraph.Edge, 0, 32)
-	overlappingEdges := make([]*layoutgraph.Edge, 0, 32)
 
 	// When labels are obstacles (incremental RouteEdges or explicit label
 	// avoidance), every labelled node other than the edge's endpoints and every
@@ -1116,26 +1200,31 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 	// requires a 4-turn U-detour plus detour wire length, so price pre-existing
 	// edge-label hits above 4 turns.
 	edgeLabelBoxHitCost := router.turnCost * 8
-	// Quick routes need no search scratch. For the next search, clear only
-	// states reached by the previous edge on this visibility graph.
+	// Quick routes need no search scratch. For the next search, advance the
+	// generation counter in O(1) while preserving exact work-guard charges.
 	nodeCount := len(g.Nodes)
-	if len(router.nodeContext) != nodeCount {
+	firstSearch := len(router.states) != nodeCount
+	if firstSearch {
 		if err := router.work.reserveProduct(uint64(nodeCount), 4); err != nil {
 			return nil, 0, err
 		}
 		router.carveSearchState(nodeCount)
 	} else {
-		if err := router.work.reserveProduct(uint64(len(router.touchedNodes)), 3); err != nil {
+		if err := router.work.reserveProduct(uint64(router.touchedCount), 3); err != nil {
 			return nil, 0, err
 		}
-		for _, i := range router.touchedNodes {
-			router.verticalHops[i] = nil
-			router.horizontalHops[i] = nil
-			router.nodeContext[i] = nil
-		}
+		router.resetSearchState()
 	}
-	router.touchedNodes = router.touchedNodes[:0]
-	verticalHops, horizontalHops, nodeContext := router.verticalHops, router.horizontalHops, router.nodeContext
+	states := router.states
+	touchedBits := router.touchedBits
+	ovgNodes := g.Nodes
+	scratch := router.searchScratch()
+	occupiedEdges := scratch.occupiedEdges[:0]
+	overlappingEdges := scratch.overlappingEdges[:0]
+	defer func() {
+		scratch.occupiedEdges = occupiedEdges[:0]
+		scratch.overlappingEdges = overlappingEdges[:0]
+	}()
 
 	var nonAncestors layoutgraph.Nodes
 	if gEdge.SourceArrowheadLabel != nil || gEdge.TargetArrowheadLabel != nil {
@@ -1299,7 +1388,15 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		}
 	}
 
-	idealTurnAxes := idealTurnAxes(gSource, gTarget)
+	idealAxes, numIdealAxes := idealTurnAxesFixed(gSource, gTarget)
+	var idealAxis0IsX, idealAxis1IsX bool
+	var idealAxis0Val, idealAxis1Val float64
+	if numIdealAxes > 0 {
+		idealAxis0IsX, idealAxis0Val = idealAxes[0].isX, idealAxes[0].val
+	}
+	if numIdealAxes > 1 {
+		idealAxis1IsX, idealAxis1Val = idealAxes[1].isX, idealAxes[1].val
+	}
 
 	sourcePortsUsed, targetPortsUsed, duplicateSourcePortsUsed, duplicateTargetPortsUsed, sharedClusterSourcePortsUsed, sharedClusterTargetPortsUsed, err := router.usedPorts(
 		ctx, gEdge, gSource, gTarget, source, target, sourceClusterNodes, targetClusterNodes, undesirableClusterArrangement,
@@ -1362,36 +1459,308 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 	}
 	fixedOverlaps := router.fixedOverlaps
 
-	// Create the initial source node context
-	sourceContext := &router.nodeContextValues[source.Index]
-	*sourceContext = searchNodeContext{
-		verticalDistance:   math.Inf(1),
-		horizontalDistance: math.Inf(1),
+	work := router.work
+	directedFacePorts := useDirectedFacePorts(ctx)
+	elasticMultiPorts := useElasticMultiPorts(ctx)
+	directedOrElasticPorts := directedFacePorts || elasticMultiPorts
+	sourceIsDiamond := isDiamondNode(gSource)
+	targetIsDiamond := isDiamondNode(gTarget)
+	sourceOrTargetAncestor := isSourceDescendantOfTarget || isTargetDescendantOfSource
+	sameSourceTargetContainer := sourceContainer != nil && sourceContainer == targetContainer && !sourceOrTargetAncestor
+	directedScopeHasFlow := directedFacePorts && gEdge.TargetArrowhead != layoutgraph.NoArrowhead &&
+		(directedScopeFlowDir(gSource) != geo.NONE || directedScopeFlowDir(gTarget) != geo.NONE)
+	edgeHasSourceArrow := gEdge.HasSourceArrow()
+	edgeHasTargetArrow := gEdge.HasTargetArrow()
+	var sourceLength, targetLength float64
+	if gSource.GridCell || gTarget.GridCell {
+		sourceLength, _ = gEdge.MarkerSize(gEdge.SourceArrowhead)
+		targetLength, _ = gEdge.MarkerSize(gEdge.TargetArrowhead)
 	}
-	nodeContext[source.Index] = sourceContext
-	router.touchedNodes = append(router.touchedNodes, source.Index)
-
-	// Priority queue storage is reusable because a flavor routes its edges
-	// sequentially.
-	pq := &router.searchScratch().queue
-	pq.reset()
-
-	// Each node can be visited twice -- once from each direction. Seed the
-	// vertical state first to make the equal-cost source preference explicit.
-	if _, err := pq.push(0, source, false, router.work); err != nil {
-		return nil, 0, err
+	edgeIsDirected := gEdge.IsDirected()
+	hasPositionedLabels := len(router.positionedLabels) > 0
+	hasSourceArrowLabel := gEdge.SourceArrowheadLabel != nil
+	hasTargetArrowLabel := gEdge.TargetArrowheadLabel != nil
+	hasFixedOverlaps := len(fixedOverlaps) > 0
+	hasEvenCluster := gEdge.From.Cluster != nil &&
+		gSource.Cluster.Arrangement == gSource.Cluster.DesiredArrangement &&
+		len(gEdge.From.Cluster.Nodes)%2 == 0
+	idealHitMultiplier := idealTurnMultiplier
+	if hasEvenCluster {
+		idealHitMultiplier = idealTurnEvenClusterMultiplier
 	}
-	if _, err := pq.push(0, source, true, router.work); err != nil {
-		return nil, 0, err
+	type positionedLabelBounds struct {
+		left, top, right, bottom float64
+		valid                    bool
 	}
-	// We've already pre-allocated these slices above
+	var labelBoundsBuf [16]positionedLabelBounds
+	var labelBounds []positionedLabelBounds
+	hasValidLabelBox := false
+	uLeft, uTop := math.Inf(1), math.Inf(1)
+	uRight, uBottom := math.Inf(-1), math.Inf(-1)
+	if hasPositionedLabels {
+		nLbl := len(router.positionedLabels)
+		if nLbl <= len(labelBoundsBuf) {
+			labelBounds = labelBoundsBuf[:nLbl]
+		} else {
+			labelBounds = make([]positionedLabelBounds, nLbl)
+		}
+		for i := range router.positionedLabels {
+			box := &router.positionedLabels[i].Box
+			if box.TopLeft == nil {
+				continue
+			}
+			l := math.Min(box.TopLeft.X, box.TopLeft.X+box.Width)
+			r := math.Max(box.TopLeft.X, box.TopLeft.X+box.Width)
+			t := math.Min(box.TopLeft.Y, box.TopLeft.Y+box.Height)
+			b := math.Max(box.TopLeft.Y, box.TopLeft.Y+box.Height)
+			if l != l || r != r || t != t || b != b {
+				continue
+			}
+			labelBounds[i] = positionedLabelBounds{left: l, top: t, right: r, bottom: b, valid: true}
+			hasValidLabelBox = true
+			if l < uLeft {
+				uLeft = l
+			}
+			if r > uRight {
+				uRight = r
+			}
+			if t < uTop {
+				uTop = t
+			}
+			if b > uBottom {
+				uBottom = b
+			}
+		}
+	}
+	workHasDone := work.done != nil
+	workFastLimit := work.fastLimit()
 
-	for !pq.empty() {
-		if err := router.work.step(); err != nil {
+	// Hoist dense index slices and the shared pointer-free CSR search graph so
+	// interior grid steps touch zero *OVGNode, *geo.Point, or *OVGEdge pointers.
+	if firstSearch && g.immutable && nodeCount >= minTurnGraphNodes {
+		// Charge both component scans to each order independently. The shared
+		// graph is built by whichever worker arrives first.
+		if err := work.add(uint64(nodeCount)*4 + uint64(len(g.Edges))*4); err != nil {
 			return nil, 0, err
 		}
-		// Get the least distance node, regardless of direction
-		leastDistanceEntry, err := pq.pop(router.work)
+	}
+	sg := g.getSearchGraph()
+	sgNodes := sg.nodes
+	adjEdges := sg.adjEdges
+	hasContainerMask := len(sg.containers) <= 64 && len(sgNodes) == len(ovgNodes)
+	var allowedContainerMask uint64
+	var sourceCID uint16
+	if hasContainerMask {
+		allowedContainerMask = 1 // bit 0 == nil container
+		for cid := 1; cid < len(sg.containers); cid++ {
+			c := sg.containers[cid]
+			if c == sourceContainer {
+				sourceCID = uint16(cid)
+			}
+			if slices.Contains(allowedContainers, c) {
+				allowedContainerMask |= uint64(1) << uint(cid)
+			} else if hasFixedOverlaps {
+				if _, in := fixedOverlaps[c]; in && (c.DoesOverlapExact(gSource) || c.DoesOverlapExact(gTarget)) {
+					allowedContainerMask |= uint64(1) << uint(cid)
+				}
+			}
+		}
+	}
+	sourceIdx := int32(source.Index)
+	targetIdx := int32(target.Index)
+	classesDirect := router.classes != nil && router.classes.direct && len(router.classes.nodes) == len(ovgNodes)
+	var nodeClass []int32
+	if !classesDirect && router.classes != nil && len(router.classes.nodes) == len(ovgNodes) && len(router.classes.nodeClass) == len(ovgNodes) {
+		nodeClass = router.classes.nodeClass
+	}
+	classSlot := router.classSlot
+	classRoutes := router.classRoutes
+	var ovgEdges []*OVGEdge
+	var crossedSlots []uint16
+	crossingsTrackFlag := false
+	if router.crossings != nil {
+		ovgEdges = router.crossings.edges
+		crossedSlots = router.crossings.crossedSlots
+		crossingsTrackFlag = router.crossings.edgeFlags != nil
+	}
+	sgEdgesMatch := sg.edgeCount == len(ovgEdges)
+	edgeFlags := router.edgeFlags
+	overlapSlot := router.overlapSlot
+	overlapRoutes := router.overlapRoutes
+	hasOverlapSlot := len(overlapSlot) >= len(ovgEdges)
+
+	// Hoist endpoint bounding boxes for branchless turn clearance checks.
+	var srcX1, srcY1, srcX2, srcY2 float64
+	var tgtX1, tgtY1, tgtX2, tgtY2 float64
+	if !sourceOrTargetAncestor && gSource.TopLeft != nil && gTarget.TopLeft != nil {
+		srcX1 = gSource.TopLeft.X
+		srcY1 = gSource.TopLeft.Y
+		srcX2 = srcX1 + gSource.Width
+		srcY2 = srcY1 + gSource.Height
+		tgtX1 = gTarget.TopLeft.X
+		tgtY1 = gTarget.TopLeft.Y
+		tgtX2 = tgtX1 + gTarget.Width
+		tgtY2 = tgtY1 + gTarget.Height
+	}
+
+	// A* only changes the queue order. Keep the actual distances and both
+	// predecessor axes exactly as in the distance-ordered search.
+
+	// The endpoint charge depends only on the final port and already
+	// routed edges. The bound and the actual last step must agree.
+	targetCost := func(port *OVGNode, isPort bool) float64 {
+		nextDistance := 1.0
+		// To avoid overlapping duplicate edges, don't use the same target port as a duplicate edge
+		if !allowDstPortSharing && duplicateTargetPortsUsed[*port.Point] {
+			nextDistance = basicallyInfinity
+		}
+		// ClusterPortSharing Step 2b.
+		// penalize not using the same target port if another node in the cluster already connects to that target
+		if len(sharedClusterTargetPortsUsed) > 0 {
+			if _, isShared := sharedClusterTargetPortsUsed[*port.Point]; !isShared {
+				// If it takes more than 2 turns to get there, not worth sharing
+				nextDistance += (2 * router.turnCost)
+			}
+		}
+		if preferToFacingPorts {
+			if _, is := toFacingPorts[*port.Point]; !is {
+				nextDistance += nonFacingPortsCost
+			}
+		}
+
+		if isPort && port.isPortOf(gTarget) {
+			if !port.isCenterPortOf(gTarget) {
+				nextDistance += router.nonCenterPortCost
+			} else {
+				if _, is := nodeIsCenterSymmetricalPort[port]; !is {
+					nextDistance += 1
+				}
+			}
+			if targetIsDiamond {
+				if diamondOrientationReserved(diamondTargetReserved, port, gTarget) {
+					nextDistance += math.Max(router.turnCost*2.5, 250.0)
+				}
+				isSharedEntry := diamondTargetSharedEntry != geo.NONE && port.hasPortDirection(gTarget, diamondTargetSharedEntry)
+				if targetPortsUsed[*port.Point] && !sharedClusterTargetPortsUsed[*port.Point] && !isSharedEntry {
+					nextDistance += router.turnCost * 2
+				}
+			} else if directedOrElasticPorts && !allowDstPortSharing && edgeHasTargetArrow &&
+				targetPortsUsed[*port.Point] && !sharedClusterTargetPortsUsed[*port.Point] {
+				nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
+			}
+		}
+		return nextDistance
+	}
+	// Round the turn cost before adding it to the path length. A fused
+	// multiply-add on arm64 can break a tie that holds on amd64 and Wasm.
+	turnFloor := float64(router.turnCost * idealHitMultiplier)
+	if nestedTurn.active {
+		turnFloor = float64(router.turnCost * 0.75)
+	}
+	center := &sgNodes[targetIdx]
+	bounds := portBounds{left: center.x, right: center.x, top: center.y, bottom: center.y, limit: sharedRouteCost}
+	price := func(idx uint32) uint8 {
+		n := &sgNodes[idx]
+		bounds.include(n)
+		port := ovgNodes[idx]
+		isPort := n.flags&ovgNodeFlagPort != 0
+		if _, blocked := blockedTargetPorts[*port.Point]; blocked && isPort && port.isPortOf(gTarget) {
+			return turnHorizon
+		}
+		return turnUnits(targetCost(port, isPort), turnFloor)
+	}
+	marks, err := sg.turnsTo(targetIdx, &scratch.turns, work, price)
+	if err != nil {
+		return nil, 0, err
+	}
+retry:
+	if router.touchedCount != 0 {
+		// At most one retry. Reuse port preparation and retain the first
+		// pass's charges against this search's work and cancellation guard.
+		if err := work.reserveProduct(uint64(router.touchedCount), 3); err != nil {
+			return nil, 0, err
+		}
+		router.resetSearchState()
+		marks = nil
+	}
+	workFastLimit = work.fastLimit()
+
+	// Initialize source state
+	states[sourceIdx] = searchNodeState{
+		verticalDistance:   math.Inf(1),
+		horizontalDistance: math.Inf(1),
+		verticalHop:        -1,
+		horizontalHop:      -1,
+		verticalEntry:      -1,
+		horizontalEntry:    -1,
+	}
+	touchedBits[sourceIdx>>6] |= 1 << (uint(sourceIdx) & 63)
+	router.touchedCount = 1
+
+	pq := &scratch.queue
+	pq.reset()
+
+	// The source has no incoming span. Both axes would relax exactly
+	// the same neighbors without a turn penalty, so seed it only once.
+	if _, err := pq.push(0, sourceIdx, false, work); err != nil {
+		return nil, 0, err
+	}
+
+	// For short routes the extra reverse search would cost more than
+	// it saves. Trigger at most once, based only on the number of states
+	// discovered, and only with indexed occupancy and a full work budget.
+	barrierAt := 0
+	// Sparse grids rarely force an extra crossing. Wait for roughly one
+	// occupied point in twenty-eight. Use a minimum sample on small grids,
+	// and cap the threshold since wires can cluster in a small region.
+	minOccupied := min(1024, max(180, len(sgNodes)/28))
+	if marks != nil && sgEdgesMatch && classesDirect && len(sgNodes) >= minBarrierNodes &&
+		len(classRoutes) >= minOccupied && router.crossingCost >= turnFloor*1.5 && work.limit == maxRouteSearchWorkUnits {
+		barrierAt = barrierThreshold
+	}
+	for !pq.empty() {
+		if barrierAt != 0 && len(pq.heapIndex) >= barrierAt {
+			barrierAt = 0
+			var blocked uint64
+			if !allowUnrelatedContainers && hasContainerMask {
+				blocked = ^allowedContainerMask
+			}
+			occupied := func(slot int32) (bool, error) {
+				routes := classRoutes[slot-1]
+				if len(routes) == 0 {
+					return false, nil
+				}
+				// One pass to collect the edges, and at most ten to
+				// test sharing (see edgeCanOverlapEdgesGuarded).
+				if err := work.reserveProduct(11, uint64(len(routes))); err != nil {
+					return false, err
+				}
+				occupiedEdges = occupiedEdges[:0]
+				for _, r := range routes {
+					occupiedEdges = append(occupiedEdges, r.GEdge)
+				}
+				return !edgeCanOverlapEdges(gEdge, occupiedEdges, sourceClusterNodes, targetClusterNodes), nil
+			}
+			if err := scratch.barriers.build(sg, targetIdx, blocked, crossedSlots, classSlot, price, occupied, work); err != nil {
+				return nil, 0, err
+			}
+			bounds.barriers = scratch.barriers.points
+			if err := pq.reprice(states, sg, sourceIdx, targetIdx, &bounds, turnFloor, work); err != nil {
+				return nil, 0, err
+			}
+			workFastLimit = work.fastLimit()
+		}
+
+		if work.used < workFastLimit {
+			work.used++
+		} else {
+			if err := work.step(); err != nil {
+				return nil, 0, err
+			}
+			workFastLimit = work.fastLimit()
+		}
+		// The heap contains lower bounds. Read actual path costs from states.
+		leastNodeIdx, isFromHorizontal, _, err := pq.pop(work)
 		if err != nil {
 			if errors.Is(err, errRouteSearchWorkLimit) || isContextTermination(err) {
 				return nil, 0, err
@@ -1404,33 +1773,84 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 				),
 			)
 		}
-		isFromHorizontal := leastDistanceEntry.isHorizontal
-		leastDistanceNode := leastDistanceEntry.node
-		leastDistance := leastDistanceEntry.priority
 
-		if leastDistanceNode == target {
-			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, nodeContext, verticalHops, horizontalHops)
+		leastState := &states[leastNodeIdx]
+		leastDistance := leastState.verticalDistance
+		if isFromHorizontal {
+			leastDistance = leastState.horizontalDistance
+		}
+		if leastNodeIdx == sourceIdx {
+			leastDistance = 0
+		}
+		if leastNodeIdx == targetIdx {
+			arrival := leastState.verticalHop
+			if isFromHorizontal {
+				arrival = leastState.horizontalHop
+			}
+			if marks != nil && arrival&viaReturn != 0 {
+				goto retry
+			}
+			var frontier *turnFrontier
+			if marks != nil {
+				minimum := math.Inf(1)
+				if !pq.empty() {
+					minimum = pq.items[1].priority
+				}
+				frontier = &turnFrontier{
+					nodes: sgNodes, marks: marks, positions: pq.heapIndex,
+					goal: leastDistance, minimum: minimum, floor: turnFloor, bounds: bounds,
+				}
+			}
+			routeNodes, err := router.bestRoute(ctx, gSource, gTarget, source, target, ovgNodes, states, touchedBits, frontier)
+			if err == errDistanceOrder {
+				goto retry
+			}
 			if err != nil {
 				return nil, 0, err
 			}
 			return routeNodes, leastDistance, nil
 		}
 
-		var lastNode *OVGNode
+		lastNodeIdx := leastState.verticalHop
 		if isFromHorizontal {
-			lastNode = horizontalHops[leastDistanceNode.Index]
-		} else {
-			lastNode = verticalHops[leastDistanceNode.Index]
+			lastNodeIdx = leastState.horizontalHop
 		}
+		// A tied predecessor can change which immediate reversal is
+		// forbidden. Permit both ways out of a disputed arrival and
+		// propagate a tag on any costs that might be too low.
+		// We can use a result only if both the target cost and the entire
+		// traceback are independent of those optimistic arrivals.
+		disputed := lastNodeIdx >= 0 && lastNodeIdx&(tiedReturn|viaReturn) != 0
+		optimistic := disputed && lastNodeIdx&viaReturn != 0
+		if lastNodeIdx >= 0 {
+			lastNodeIdx &= hopIndex
+		}
+		leastIsSource := leastNodeIdx == sourceIdx
 
 		// Reset occupiedEdges array for reuse
 		occupiedEdges = occupiedEdges[:0]
 		mixedFan := false
-		if (leastDistanceNode != source) && (leastDistanceNode != target) {
-			pointRoutes := router.routesAtNode(leastDistanceNode)
+		if !leastIsSource {
+			var pointRoutes []*Route
+			if classesDirect {
+				if slot := classSlot[leastNodeIdx]; slot != 0 {
+					pointRoutes = classRoutes[slot-1]
+				}
+			} else if nodeClass != nil {
+				if slot := classSlot[nodeClass[leastNodeIdx]]; slot != 0 {
+					pointRoutes = classRoutes[slot-1]
+				}
+			} else {
+				pointRoutes = router.routesAtNode(ovgNodes[leastNodeIdx])
+			}
 			for _, route := range pointRoutes {
-				if err := router.work.step(); err != nil {
-					return nil, 0, err
+				if work.used < workFastLimit {
+					work.used++
+				} else {
+					if err := work.step(); err != nil {
+						return nil, 0, err
+					}
+					workFastLimit = work.fastLimit()
 				}
 				mixedFan = mixedFan || mixesDirectedFans(gEdge, occupiedEdges, route.GEdge)
 				occupiedEdges = append(occupiedEdges, route.GEdge)
@@ -1438,9 +1858,12 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		}
 
 		isOnNodeOfRoute := len(occupiedEdges) > 0
-		areAllOccupiedRoutesShareable, err := edgeCanOverlapEdgesGuarded(gEdge, occupiedEdges, sourceClusterNodes, targetClusterNodes, router.work)
-		if err != nil {
-			return nil, 0, err
+		areAllOccupiedRoutesShareable := true
+		if isOnNodeOfRoute || !workHasDone {
+			areAllOccupiedRoutesShareable, err = edgeCanOverlapEdgesGuarded(gEdge, occupiedEdges, sourceClusterNodes, targetClusterNodes, work)
+			if err != nil {
+				return nil, 0, err
+			}
 		}
 		unshareableOccupiedCount := 0
 		if isOnNodeOfRoute && !areAllOccupiedRoutesShareable {
@@ -1448,7 +1871,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 				unshareableOccupiedCount = 1
 			} else {
 				for idx := range occupiedEdges {
-					shareable, err := edgeCanOverlapEdgesGuarded(gEdge, occupiedEdges[idx:idx+1], sourceClusterNodes, targetClusterNodes, router.work)
+					shareable, err := edgeCanOverlapEdgesGuarded(gEdge, occupiedEdges[idx:idx+1], sourceClusterNodes, targetClusterNodes, work)
 					if err != nil {
 						return nil, 0, err
 					}
@@ -1462,133 +1885,158 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			}
 		}
 
-		for _, e := range leastDistanceNode.Edges {
-			if err := router.work.step(); err != nil {
-				return nil, 0, err
+		boundaryChecked := false
+		closeToTarget := false
+		closeToSource := false
+		leastSN := &sgNodes[leastNodeIdx]
+		leastX := leastSN.x
+		leastY := leastSN.y
+		leastFlags := leastSN.flags
+		leastCID := leastSN.containerID
+		leastIsPort := leastFlags&ovgNodeFlagPort != 0
+		canPayTurn := lastNodeIdx >= 0 && !leastIsSource && lastNodeIdx != sourceIdx
+
+		var leastDistanceNode *OVGNode
+		var sourcePort ovgPortMetadata
+		atSourcePort := false
+		if leastIsPort {
+			leastDistanceNode = ovgNodes[leastNodeIdx]
+			sourcePort, atSourcePort = leastDistanceNode.portMetadataFor(gSource)
+		}
+
+		edgeStart := leastSN.adjStart
+		edgeEnd := leastSN.adjEnd
+		for edgeCursor := edgeStart; edgeCursor < edgeEnd; edgeCursor++ {
+			if work.used < workFastLimit {
+				work.used++
+			} else {
+				if err := work.step(); err != nil {
+					return nil, 0, err
+				}
+				workFastLimit = work.fastLimit()
 			}
-			adjacentNode := leastDistanceNode.Adjacent(e)
-			if adjacentNode == lastNode {
+			adj := &adjEdges[edgeCursor]
+			packed := adj.toIdxFlags
+			adjIdx := int32(packed & ovgAdjIdxMask)
+			if adjIdx == lastNodeIdx && !disputed {
 				continue
 			}
 
-			// Every traversal cost is nonnegative. An arrival that already
-			// costs at least as much as this neighbor's best arrival on the
-			// same axis cannot improve it, even before checking penalties.
-			if known := nodeContext[adjacentNode.Index]; known != nil {
-				best := known.verticalDistance
-				if adjacentNode.Y == leastDistanceNode.Y {
-					best = known.horizontalDistance
+			adjFlags := uint8((packed >> ovgAdjFlagShift) & ovgAdjFlagMask)
+			adjIsTarget := adjIdx == targetIdx
+			if adjFlags&ovgNodeFlagCenter != 0 && !adjIsTarget {
+				// Never traverse a non-target node's center (routing through an unrelated shape).
+				continue
+			}
+
+			isHorizStep := packed&ovgAdjFlagHoriz != 0
+			isVertStep := packed&ovgAdjFlagVert != 0
+			if !adjIsTarget && !leastIsSource && !isVertStep && !isHorizStep {
+				continue
+			}
+
+			if !allowUnrelatedContainers && hasContainerMask &&
+				adjFlags&(ovgNodeFlagContainer|ovgNodeFlagPort) == ovgNodeFlagContainer &&
+				!leastIsSource && !adjIsTarget &&
+				(allowedContainerMask&(uint64(1)<<uint(sgNodes[adjIdx].containerID))) == 0 {
+				continue
+			}
+
+			// A regular span starts at its length. Endpoint spans start at one,
+			// and prohibited sharing can replace either cost with sharedRouteCost.
+			// All other penalties only increase the result. Keep equal
+			// bounds so that ties, even at interior bends, are detected.
+			adjWord := adjIdx >> 6
+			adjMask := uint64(1) << (uint(adjIdx) & 63)
+			adjTouched := touchedBits[adjWord]&adjMask != 0
+			if adjTouched {
+				adjState := &states[adjIdx]
+				best := adjState.verticalDistance
+				if isHorizStep {
+					best = adjState.horizontalDistance
 				}
-				if leastDistance >= best {
+				minimumCost := adj.distance
+				if leastIsSource || adjIsTarget {
+					minimumCost = 1
+				}
+				if lower := leastDistance + min(minimumCost, sharedRouteCost); lower > best || (marks == nil && lower == best) {
 					continue
 				}
 			}
 
 			// Prevent exiting source port node at weird angles
-			if sourcePort, ok := leastDistanceNode.portMetadataFor(gSource); ok {
-				validExit := sourcePort.directions.any(func(direction geo.Orientation) bool {
-					// When overlapped, the requirements are relaxed a little.
-					if overlap {
-						switch direction {
-						case geo.Top, geo.Bottom:
-							return adjacentNode.Point.Y != leastDistanceNode.Point.Y
-						case geo.Right, geo.Left:
-							return adjacentNode.Point.X != leastDistanceNode.Point.X
-						default:
-							return true
-						}
-					}
-
-					switch direction {
-					case geo.Top:
-						return adjacentNode.Point.Y < leastDistanceNode.Point.Y
-					case geo.Bottom:
-						return adjacentNode.Point.Y > leastDistanceNode.Point.Y
-					case geo.Right:
-						return adjacentNode.Point.X > leastDistanceNode.Point.X
-					case geo.Left:
-						return adjacentNode.Point.X < leastDistanceNode.Point.X
-					default:
-						return true
-					}
-				})
-				if !validExit {
+			if atSourcePort {
+				adjSN := &sgNodes[adjIdx]
+				if !sourcePort.directions.allowsStep(leastX, leastY, adjSN.x, adjSN.y, overlap) {
 					continue
 				}
 			}
 
-			if targetPort, ok := adjacentNode.portMetadataFor(gTarget); ok {
+			adjIsPort := adjFlags&ovgNodeFlagPort != 0
+			var adjacentNode *OVGNode
+			var targetPort ovgPortMetadata
+			approachingTargetPort := false
+			adjIsSourcePort := false
+			if adjIsPort {
+				adjacentNode = ovgNodes[adjIdx]
+				targetPort, approachingTargetPort = adjacentNode.portMetadataFor(gTarget)
+				adjIsSourcePort = adjacentNode.isPortOf(gSource)
+			}
+			if approachingTargetPort {
 				if _, blocked := blockedTargetPorts[*adjacentNode.Point]; blocked {
 					continue
 				}
-
-				// Prevent approaching target port node from weird angles. Coincident
-				// rounded ports can represent several sides of the same node, so one
-				// valid approach is enough.
-				validApproach := targetPort.directions.any(func(direction geo.Orientation) bool {
-					if overlap {
-						switch direction {
-						case geo.Top, geo.Bottom:
-							return adjacentNode.Point.Y != leastDistanceNode.Point.Y
-						case geo.Right, geo.Left:
-							return adjacentNode.Point.X != leastDistanceNode.Point.X
-						default:
-							return true
-						}
-					}
-
-					switch direction {
-					case geo.Top:
-						return adjacentNode.Point.Y > leastDistanceNode.Point.Y
-					case geo.Bottom:
-						return adjacentNode.Point.Y < leastDistanceNode.Point.Y
-					case geo.Right:
-						return adjacentNode.Point.X < leastDistanceNode.Point.X
-					case geo.Left:
-						return adjacentNode.Point.X > leastDistanceNode.Point.X
-					default:
-						return true
-					}
-				})
-				if !validApproach {
+				adjSN := &sgNodes[adjIdx]
+				// Check the step away from the target port in reverse.
+				if !targetPort.directions.allowsStep(adjSN.x, adjSN.y, leastX, leastY, overlap) {
 					continue
 				}
 			}
 
 			entersUnrelatedContainer := false
-			if leastDistanceNode != source && adjacentNode != target &&
-				!adjacentNode.isPortOf(gSource) &&
-				!adjacentNode.isPortOf(gTarget) {
-				// Cannot go through a container unless the target or source is a descendant of that container (or is that container)
-				if adjacentNode.Container != nil && !slices.Contains(allowedContainers, adjacentNode.Container) {
-					exempt := false
-					if _, in := fixedOverlaps[adjacentNode.Container]; in {
-						exempt = adjacentNode.Container.DoesOverlapExact(gSource) || adjacentNode.Container.DoesOverlapExact(gTarget)
-					}
-					if !exempt {
+			if adjFlags&ovgNodeFlagContainer != 0 && !leastIsSource && !adjIsTarget &&
+				!adjIsSourcePort &&
+				!approachingTargetPort {
+				if hasContainerMask {
+					if (allowedContainerMask & (uint64(1) << uint(sgNodes[adjIdx].containerID))) == 0 {
 						if !allowUnrelatedContainers {
 							continue
 						}
 						entersUnrelatedContainer = true
 					}
+				} else {
+					if adjacentNode == nil {
+						adjacentNode = ovgNodes[adjIdx]
+					}
+					// Cannot go through a container unless the target or source is a descendant of that container (or is that container)
+					if adjacentNode.Container != nil && !slices.Contains(allowedContainers, adjacentNode.Container) {
+						exempt := false
+						if hasFixedOverlaps {
+							if _, in := fixedOverlaps[adjacentNode.Container]; in {
+								exempt = adjacentNode.Container.DoesOverlapExact(gSource) || adjacentNode.Container.DoesOverlapExact(gTarget)
+							}
+						}
+						if !exempt {
+							if !allowUnrelatedContainers {
+								continue
+							}
+							entersUnrelatedContainer = true
+						}
+					}
 				}
 			}
 
-			// only use adjacent nodes that are vertically or horizontally aligned with leastDistanceNode (no diagonals), unless using source/target center
-			if (adjacentNode != target) && (leastDistanceNode != source) {
-				if (adjacentNode.Point.X != leastDistanceNode.Point.X) && (adjacentNode.Point.Y != leastDistanceNode.Point.Y) {
-					continue
-				}
-			}
-
-			if adjacentNode.isPortOf(gSource) {
+			if adjIsSourcePort {
 				if _, blocked := blockedSourcePorts[*adjacentNode.Point]; blocked {
 					continue
 				}
 			}
 
 			var nextDistance float64
-			if leastDistanceNode == source {
+			if leastIsSource {
+				if adjacentNode == nil {
+					adjacentNode = ovgNodes[adjIdx]
+				}
 				nextDistance = 1
 				// To avoid overlapping duplicate edges, avoid using the same source port as a duplicate edge
 				if !allowSrcPortSharing && duplicateSourcePortsUsed[*adjacentNode.Point] {
@@ -1602,8 +2050,10 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 						nextDistance += (2 * router.turnCost)
 					}
 				}
-				if _, is := fromFacingPorts[*adjacentNode.Point]; !is && preferFromFacingPorts {
-					nextDistance += nonFacingPortsCost
+				if preferFromFacingPorts {
+					if _, is := fromFacingPorts[*adjacentNode.Point]; !is {
+						nextDistance += nonFacingPortsCost
+					}
 				}
 
 				// Looks nicer when arrows come out of center ports
@@ -1616,7 +2066,7 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 						nextDistance += 1
 					}
 				}
-				if isDiamondNode(gSource) {
+				if sourceIsDiamond {
 					if sourcePortsUsed[*adjacentNode.Point] && !sharedClusterSourcePortsUsed[*adjacentNode.Point] {
 						nextDistance += router.turnCost * 2
 					}
@@ -1629,15 +2079,21 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 							nextDistance += router.turnCost * 0.5
 						}
 					}
-				} else if useElasticMultiPorts(ctx) && !allowSrcPortSharing && gEdge.HasSourceArrow() &&
+				} else if elasticMultiPorts && !allowSrcPortSharing && edgeHasSourceArrow &&
 					sourcePortsUsed[*adjacentNode.Point] && !sharedClusterSourcePortsUsed[*adjacentNode.Point] {
 					nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
 				}
 			} else {
-				nextDistance = e.Distance
+				nextDistance = adj.distance
 			}
 
 			if entersUnrelatedContainer {
+				if leastDistanceNode == nil {
+					leastDistanceNode = ovgNodes[leastNodeIdx]
+				}
+				if adjacentNode == nil {
+					adjacentNode = ovgNodes[adjIdx]
+				}
 				if leastDistanceNode.Container != adjacentNode.Container &&
 					(leastDistanceNode.Container == nil || leastDistanceNode.Container.Container != adjacentNode.Container) {
 					nextDistance += math.Max(router.crossingCost*4, router.turnCost*8)
@@ -1648,112 +2104,154 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 
 			// Cannot go outside a container if both the source and target are inside that container
 			// but for nested going to parent, there may not be enough paths otherwise, so we allow that
-			if sourceContainer != nil && sourceContainer == targetContainer && !(isSourceDescendantOfTarget || isTargetDescendantOfSource) {
-				if adjacentNode.Container == nil || adjacentNode.Container != sourceContainer {
-					// Note: penalty is if adjacent is outside the source container, and the edge from least distance to adjacent enters a different container
-					if leastDistanceNode.Container != adjacentNode.Container {
+			if sameSourceTargetContainer {
+				if hasContainerMask {
+					adjCID := sgNodes[adjIdx].containerID
+					if adjCID != sourceCID && leastCID != adjCID {
 						nextDistance += router.turnCost * 4
+					}
+				} else {
+					if leastDistanceNode == nil {
+						leastDistanceNode = ovgNodes[leastNodeIdx]
+					}
+					if adjacentNode == nil {
+						adjacentNode = ovgNodes[adjIdx]
+					}
+					if adjacentNode.Container == nil || adjacentNode.Container != sourceContainer {
+						// Note: penalty is if adjacent is outside the source container, and the edge from least distance to adjacent enters a different container
+						if leastDistanceNode.Container != adjacentNode.Container {
+							nextDistance += router.turnCost * 4
+						}
 					}
 				}
 			}
 
 			// Penalize routing between ports of the same node
-			if leastDistanceNode.sharesPortOwner(adjacentNode) {
+			if leastIsPort && adjIsPort && leastDistanceNode.sharesPortOwner(adjacentNode) {
 				nextDistance += router.turnCost * 4
 			}
 
-			// APPLY SPECIAL WEIGHTS --------------
-			if adjacentNode == target {
-				nextDistance = 1
-				// To avoid overlapping duplicate edges, don't use the same target port as a duplicate edge
-				if !allowDstPortSharing && duplicateTargetPortsUsed[*leastDistanceNode.Point] {
-					nextDistance = basicallyInfinity
+			// Resolve dense edge slot once from CSR (fallback only for non-OVG edges).
+			eSlot := -1
+			if sgEdgesMatch {
+				eSlot = int(adj.edgeIdx)
+			} else if len(ovgEdges) > 0 {
+				if leastDistanceNode == nil {
+					leastDistanceNode = ovgNodes[leastNodeIdx]
 				}
-				// ClusterPortSharing Step 2b.
-				// penalize not using the same target port if another node in the cluster already connects to that target
-				if len(sharedClusterTargetPortsUsed) > 0 {
-					if _, isShared := sharedClusterTargetPortsUsed[*leastDistanceNode.Point]; !isShared {
-						// If it takes more than 2 turns to get there, not worth sharing
-						nextDistance += (2 * router.turnCost)
-					}
+				e := leastDistanceNode.Edges[edgeCursor-edgeStart]
+				if idx := int(e.index); idx >= 0 && idx < len(ovgEdges) && ovgEdges[idx] == e {
+					eSlot = idx
 				}
-				if _, is := toFacingPorts[*leastDistanceNode.Point]; !is && preferToFacingPorts {
-					nextDistance += nonFacingPortsCost
-				}
+			}
 
-				if leastDistanceNode.isPortOf(gTarget) {
-					if !leastDistanceNode.isCenterPortOf(gTarget) {
-						nextDistance += router.nonCenterPortCost
-					} else {
-						if _, is := nodeIsCenterSymmetricalPort[leastDistanceNode]; !is {
-							nextDistance += 1
-						}
-					}
-					if isDiamondNode(gTarget) {
-						if diamondOrientationReserved(diamondTargetReserved, leastDistanceNode, gTarget) {
-							nextDistance += math.Max(router.turnCost*2.5, 250.0)
-						}
-						isSharedEntry := diamondTargetSharedEntry != geo.NONE && leastDistanceNode.hasPortDirection(gTarget, diamondTargetSharedEntry)
-						if targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] && !isSharedEntry {
-							nextDistance += router.turnCost * 2
-						}
-					} else if (useDirectedFacePorts(ctx) || useElasticMultiPorts(ctx)) && !allowDstPortSharing && gEdge.HasTargetArrow() &&
-						targetPortsUsed[*leastDistanceNode.Point] && !sharedClusterTargetPortsUsed[*leastDistanceNode.Point] {
-						nextDistance += math.Max(router.nonCenterPortCost*2, router.turnCost*2)
-					}
+			// APPLY SPECIAL WEIGHTS --------------
+			if adjIsTarget {
+				if leastDistanceNode == nil {
+					leastDistanceNode = ovgNodes[leastNodeIdx]
 				}
-			} else if adjacentNode.IsNodeCenter {
-				// Never traverse a non-target node's center (routing through an unrelated shape).
-				continue
+				nextDistance = targetCost(leastDistanceNode, leastIsPort)
 			} else {
-				// Reset overlappingEdges array for reuse
-				overlappingEdges = overlappingEdges[:0]
 				isProhibitedSharing := false
 
-				if leastDistanceNode != source && leastDistanceNode != target {
-					routes := router.overlappingRoutesOf(e)
-					for _, route := range routes {
-						if err := router.work.step(); err != nil {
-							return nil, 0, err
-						}
-						overlappingEdges = append(overlappingEdges, route.GEdge)
-					}
-					canOverlap, err := edgeCanOverlapEdgesGuarded(gEdge, overlappingEdges, sourceClusterNodes, targetClusterNodes, router.work)
-					if err != nil {
-						return nil, 0, err
-					}
-					if canOverlap && len(overlappingEdges) > 0 && useDirectedFacePorts(ctx) {
-						if prohibitDirectedSharedTrunk {
-							canOverlap = false
-						} else if gEdge.TargetArrowhead != layoutgraph.NoArrowhead &&
-							(directedScopeFlowDir(gSource) != geo.NONE || directedScopeFlowDir(gTarget) != geo.NONE) {
-							for _, other := range overlappingEdges {
-								if other.To == gEdge.To && other.From != gEdge.From &&
-									(gEdge.Label != nil || other.Label != nil) {
-									canOverlap = false
-									break
+				var eFlag uint8
+				if eSlot >= 0 {
+					eFlag = edgeFlags[eSlot]
+				}
+
+				if !leastIsSource {
+					var routes []*Route
+					if eSlot >= 0 {
+						if eFlag&routeEdgeOverlapped != 0 {
+							if hasOverlapSlot {
+								if oIdx := overlapSlot[eSlot]; oIdx != 0 {
+									routes = overlapRoutes[oIdx-1]
 								}
+							} else {
+								routes = router.overlappingRoutes[ovgEdges[eSlot]]
 							}
 						}
+					} else {
+						if leastDistanceNode == nil {
+							leastDistanceNode = ovgNodes[leastNodeIdx]
+						}
+						routes = router.overlappingRoutes[leastDistanceNode.Edges[edgeCursor-edgeStart]]
 					}
-					// Only a shareable edge needs the more expensive geometric checks.
-					isProhibitedSharing = !canOverlap
-					if canOverlap {
-						isProhibitedSharing, err = router.routesBlockTraversal(routes, leastDistanceNode, adjacentNode, gEdge.IsDirected())
+					if len(routes) > 0 {
+						overlappingEdges = overlappingEdges[:0]
+						for _, route := range routes {
+							if work.used < workFastLimit {
+								work.used++
+							} else {
+								if err := work.step(); err != nil {
+									return nil, 0, err
+								}
+								workFastLimit = work.fastLimit()
+							}
+							overlappingEdges = append(overlappingEdges, route.GEdge)
+						}
+						canOverlap, err := edgeCanOverlapEdgesGuarded(gEdge, overlappingEdges, sourceClusterNodes, targetClusterNodes, work)
 						if err != nil {
 							return nil, 0, err
 						}
+						if canOverlap && directedFacePorts {
+							if prohibitDirectedSharedTrunk {
+								canOverlap = false
+							} else if directedScopeHasFlow {
+								for _, other := range overlappingEdges {
+									if other.To == gEdge.To && other.From != gEdge.From &&
+										(gEdge.Label != nil || other.Label != nil) {
+										canOverlap = false
+										break
+									}
+								}
+							}
+						}
+						// Only a shareable edge needs the more expensive geometric checks.
+						isProhibitedSharing = !canOverlap
+						if canOverlap && (edgeIsDirected || adjFlags&ovgNodeFlagTunnel != 0) {
+							adjSN := &sgNodes[adjIdx]
+							isProhibitedSharing, err = router.routesBlockTraversalCoords(
+								routes, leastNodeIdx, adjIdx, leastX, leastY, adjSN.x, adjSN.y,
+								adjFlags&ovgNodeFlagTunnel != 0, ovgNodes, edgeIsDirected,
+							)
+							if err != nil {
+								return nil, 0, err
+							}
+						}
+					} else if !workHasDone {
+						overlappingEdges = overlappingEdges[:0]
+						if _, err := edgeCanOverlapEdgesGuarded(gEdge, overlappingEdges, sourceClusterNodes, targetClusterNodes, work); err != nil {
+							return nil, 0, err
+						}
 					}
 				}
 
-				isAdjacentNodeOnRoute := false
-				if !isProhibitedSharing && (leastDistanceNode != source) && (leastDistanceNode != target) {
-					isAdjacentNodeOnRoute = len(router.routesAtNode(adjacentNode)) > 0
-				}
-
-				if !isProhibitedSharing && !isOnNodeOfRoute && !isAdjacentNodeOnRoute && (leastDistanceNode != source) {
-					if router.isNearbyEdge(e) {
-						isProhibitedSharing = true
+				if !isProhibitedSharing && !isOnNodeOfRoute && !leastIsSource {
+					var nearby bool
+					if eSlot >= 0 {
+						nearby = eFlag&routeEdgeNearby != 0
+					} else {
+						if leastDistanceNode == nil {
+							leastDistanceNode = ovgNodes[leastNodeIdx]
+						}
+						_, nearby = router.hasNearbyEdge[leastDistanceNode.Edges[edgeCursor-edgeStart]]
+					}
+					if nearby {
+						var adjHasRoute bool
+						if classesDirect {
+							adjHasRoute = classSlot[adjIdx] != 0
+						} else if nodeClass != nil {
+							adjHasRoute = classSlot[nodeClass[adjIdx]] != 0
+						} else {
+							if adjacentNode == nil {
+								adjacentNode = ovgNodes[adjIdx]
+							}
+							adjHasRoute = len(router.routesAtNode(adjacentNode)) > 0
+						}
+						if !adjHasRoute {
+							isProhibitedSharing = true
+						}
 					}
 				}
 
@@ -1768,18 +2266,32 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 					// Case 1: charge every unshareable route occupying leastDistanceNode
 					// (without suppressing adjacent parallel tracks where adjacentNode
 					// also lies on another route).
-					if leastDistanceNode != source && unshareableOccupiedCount > 0 {
+					if !leastIsSource && unshareableOccupiedCount > 0 {
 						crossings += unshareableOccupiedCount
 					}
 
 					// Case 2: add all mid-span crossings along e (ovgCrossingIndex
 					// excludes segments sharing a vertex with e, so this is disjoint
 					// from Case 1).
-					if leastDistanceNode != source {
-						if err := router.work.step(); err != nil {
-							return nil, 0, err
+					if !leastIsSource {
+						if work.used < workFastLimit {
+							work.used++
+						} else {
+							if err := work.step(); err != nil {
+								return nil, 0, err
+							}
+							workFastLimit = work.fastLimit()
 						}
-						crossings += router.crossings.crossingsFor(e)
+						if eSlot >= 0 {
+							if !crossingsTrackFlag || eFlag&routeEdgeCrossed != 0 {
+								crossings += int(crossedSlots[eSlot])
+							}
+						} else {
+							if leastDistanceNode == nil {
+								leastDistanceNode = ovgNodes[leastNodeIdx]
+							}
+							crossings += int(router.crossings.crossedOther[leastDistanceNode.Edges[edgeCursor-edgeStart]])
+						}
 					}
 
 					if crossings > 0 {
@@ -1789,27 +2301,84 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			}
 
 			// Check intersection with positioned labels (avoiding allocation)
-			for i := range router.positionedLabels {
-				if err := router.work.step(); err != nil {
-					return nil, 0, err
+			if hasPositionedLabels {
+				adjSN := &sgNodes[adjIdx]
+				adjX, adjY := adjSN.x, adjSN.y
+				minX, maxX := leastX, adjX
+				if minX > maxX {
+					minX, maxX = maxX, minX
 				}
-				if segmentIntersectsBox(e.From.Point, e.To.Point, &router.positionedLabels[i].Box) {
-					nextDistance += basicallyInfinity
-					break
+				minY, maxY := leastY, adjY
+				if minY > maxY {
+					minY, maxY = maxY, minY
+				}
+				if !hasValidLabelBox || maxX < uLeft || uRight < minX || maxY < uTop || uBottom < minY {
+					nLbl := uint64(len(labelBounds))
+					if workFastLimit >= nLbl && work.used <= workFastLimit-nLbl {
+						work.used += nLbl
+					} else {
+						if err := work.stepN(int(nLbl)); err != nil {
+							return nil, 0, err
+						}
+						workFastLimit = work.fastLimit()
+					}
+				} else if !isVertStep && !isHorizStep {
+					var e *OVGEdge
+					if eSlot >= 0 {
+						e = ovgEdges[eSlot]
+					} else {
+						if leastDistanceNode == nil {
+							leastDistanceNode = ovgNodes[leastNodeIdx]
+						}
+						e = leastDistanceNode.Edges[edgeCursor-edgeStart]
+					}
+					for i := range router.positionedLabels {
+						if work.used < workFastLimit {
+							work.used++
+						} else {
+							if err := work.step(); err != nil {
+								return nil, 0, err
+							}
+							workFastLimit = work.fastLimit()
+						}
+						if segmentIntersectsBox(e.From.Point, e.To.Point, &router.positionedLabels[i].Box) {
+							nextDistance += basicallyInfinity
+							break
+						}
+					}
+				} else {
+					for i := range labelBounds {
+						if work.used < workFastLimit {
+							work.used++
+						} else {
+							if err := work.step(); err != nil {
+								return nil, 0, err
+							}
+							workFastLimit = work.fastLimit()
+						}
+						b := &labelBounds[i]
+						if b.valid && segmentIntersectsBoxBounds(leastX, leastY, adjX, adjY, b.left, b.top, b.right, b.bottom) {
+							nextDistance += basicallyInfinity
+							break
+						}
+					}
 				}
 			}
 
-			// Check intersection with node label, outside-icon, and pre-existing
-			// edge-label boxes. Charge the full box scan when an OVG edge's hit list
-			// is computed for the first time, and the lookup plus hit iterations on
-			// cached lookups.
+			// Charge the actual obstacle comparisons or a cache lookup,
+			// plus the checks against this edge's endpoints.
 			if nodeLabelBoxCount > 0 {
-				hits, computed := router.labelBoxes.hitsFor(e)
-				workUnits := 1 + len(hits)
-				if computed {
-					workUnits = len(router.labelBoxes.boxes) + len(hits)
+				var e *OVGEdge
+				if eSlot >= 0 {
+					e = ovgEdges[eSlot]
+				} else {
+					if leastDistanceNode == nil {
+						leastDistanceNode = ovgNodes[leastNodeIdx]
+					}
+					e = leastDistanceNode.Edges[edgeCursor-edgeStart]
 				}
-				if err := router.work.stepN(workUnits); err != nil {
+				hits, comparisons := router.labelBoxes.hitsFor(e)
+				if err := work.stepN(comparisons + len(hits)); err != nil {
 					return nil, 0, err
 				}
 				for _, hit := range hits {
@@ -1830,183 +2399,218 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 			}
 
 			// Handle arrow labels
-			if leastDistanceNode.isPortOf(gSource) {
-				if l := gEdge.SourceArrowheadLabel; l != nil {
-					routePoints[0] = leastDistanceNode.Point
-					routePoints[1] = adjacentNode.Point
-					al := labeling.PositionArrowheadLabel(gEdge, false, routePoints[:])
-					labelCost, err := positionedArrowheadLabelCostGuarded(*al, nonAncestors, router.positionedLabels, router.routes, nil, router.work)
-					if err != nil {
-						return nil, 0, err
-					}
-					nextDistance += labelCost
+			if atSourcePort && hasSourceArrowLabel {
+				if adjacentNode == nil {
+					adjacentNode = ovgNodes[adjIdx]
 				}
+				routePoints[0] = leastDistanceNode.Point
+				routePoints[1] = adjacentNode.Point
+				al := labeling.PositionArrowheadLabel(gEdge, false, routePoints[:])
+				labelCost, err := positionedArrowheadLabelCostGuarded(*al, nonAncestors, router.positionedLabels, router.routes, nil, work)
+				if err != nil {
+					return nil, 0, err
+				}
+				nextDistance += labelCost
 			}
-			if adjacentNode.isPortOf(gTarget) {
-				if l := gEdge.TargetArrowheadLabel; l != nil {
-					routePoints[0] = leastDistanceNode.Point
-					routePoints[1] = adjacentNode.Point
-					al := labeling.PositionArrowheadLabel(gEdge, true, routePoints[:])
-					labelCost, err := positionedArrowheadLabelCostGuarded(*al, nonAncestors, router.positionedLabels, router.routes, nil, router.work)
-					if err != nil {
-						return nil, 0, err
-					}
-					nextDistance += labelCost
+			if approachingTargetPort && hasTargetArrowLabel {
+				if leastDistanceNode == nil {
+					leastDistanceNode = ovgNodes[leastNodeIdx]
 				}
+				routePoints[0] = leastDistanceNode.Point
+				routePoints[1] = adjacentNode.Point
+				al := labeling.PositionArrowheadLabel(gEdge, true, routePoints[:])
+				labelCost, err := positionedArrowheadLabelCostGuarded(*al, nonAncestors, router.positionedLabels, router.routes, nil, work)
+				if err != nil {
+					return nil, 0, err
+				}
+				nextDistance += labelCost
 			}
 
 			// Don't count coming from source or heading to target as turns
-			if lastNode != nil && ((adjacentNode != target) && (leastDistanceNode != source)) && (lastNode != source) {
-				turns := (!isFromHorizontal && (adjacentNode.Point.X != leastDistanceNode.Point.X)) ||
-					(isFromHorizontal && (adjacentNode.Point.Y != leastDistanceNode.Point.Y))
+			if canPayTurn && !adjIsTarget {
+				turns := (!isFromHorizontal && !isVertStep) ||
+					(isFromHorizontal && !isHorizStep)
 				if turns {
 					if mixedFan && areAllOccupiedRoutesShareable {
 						nextDistance += router.crossingCost
 					}
 					// Knock off a few points for turning at an ideal axis
-					multiplier := 1.0
+					penalty := router.turnCost
 					if nestedTurn.active {
-						multiplier = nestedTurn.turnMultiplier(leastDistanceNode.Point)
-					} else {
-						for _, idealTurnAxis := range idealTurnAxes {
-							if err := router.work.step(); err != nil {
+						penalty = float64(router.turnCost * nestedTurn.turnMultiplierCoords(leastX, leastY))
+					} else if numIdealAxes > 0 {
+						adjSN := &sgNodes[adjIdx]
+						adjX, adjY := adjSN.x, adjSN.y
+						if work.used < workFastLimit {
+							work.used++
+						} else {
+							if err := work.step(); err != nil {
 								return nil, 0, err
 							}
-							if idealTurnAxis.isX {
-								if math.Abs(adjacentNode.Point.X-idealTurnAxis.val) <= idealTurnAxisTolerance {
-									multiplier = idealTurnMultiplier
-									break
-								}
+							workFastLimit = work.fastLimit()
+						}
+						axis0Coord := adjY
+						if idealAxis0IsX {
+							axis0Coord = adjX
+						}
+						if math.Abs(axis0Coord-idealAxis0Val) <= idealTurnAxisTolerance {
+							penalty = turnFloor
+						} else if numIdealAxes > 1 {
+							if work.used < workFastLimit {
+								work.used++
 							} else {
-								if math.Abs(adjacentNode.Point.Y-idealTurnAxis.val) <= idealTurnAxisTolerance {
-									multiplier = idealTurnMultiplier
-									break
+								if err := work.step(); err != nil {
+									return nil, 0, err
 								}
+								workFastLimit = work.fastLimit()
 							}
-						}
-						if multiplier != 1.0 {
-							if gEdge.From.Cluster != nil && (gSource.Cluster.Arrangement == gSource.Cluster.DesiredArrangement) && len(gEdge.From.Cluster.Nodes)%2 == 0 {
-								multiplier = idealTurnEvenClusterMultiplier
+							axis1Coord := adjY
+							if idealAxis1IsX {
+								axis1Coord = adjX
 							}
-						}
-					}
-					// Turns right or left
-					if !isFromHorizontal && (adjacentNode.Point.X != leastDistanceNode.Point.X) {
-						nextDistance += (router.turnCost * multiplier)
-						// Not allowed to turn too close to the target, looks ugly
-						// but you gotta do what you gotta do for weird situations like child routing to container
-						if !(isSourceDescendantOfTarget || isTargetDescendantOfSource) {
-							if leastDistanceNode.distanceToBoundary(gTarget) <= turnEndpointClearance {
-								nextDistance += router.turnCost
-							}
-							if leastDistanceNode.distanceToBoundary(gSource) <= turnEndpointClearance {
-								nextDistance += router.turnCost
+							if math.Abs(axis1Coord-idealAxis1Val) <= idealTurnAxisTolerance {
+								penalty = turnFloor
 							}
 						}
 					}
-					// Turns up or down
-					if isFromHorizontal && (adjacentNode.Point.Y != leastDistanceNode.Point.Y) {
-						nextDistance += (router.turnCost * multiplier)
-						if !(isSourceDescendantOfTarget || isTargetDescendantOfSource) {
-							if leastDistanceNode.distanceToBoundary(gTarget) <= turnEndpointClearance {
-								nextDistance += router.turnCost
+					nextDistance += penalty
+					// Not allowed to turn too close to the target, looks ugly
+					// but you gotta do what you gotta do for weird situations like child routing to container
+					if !sourceOrTargetAncestor {
+						if !boundaryChecked {
+							boundaryChecked = true
+							closeToTarget = pointWithinBoxClearance(leastX, leastY, tgtX1, tgtY1, tgtX2, tgtY2, turnEndpointClearance)
+							closeToSource = pointWithinBoxClearance(leastX, leastY, srcX1, srcY1, srcX2, srcY2, turnEndpointClearance)
+						}
+						// Don't turn across a grid arrowhead. A port can have
+						// an unobstructed line with too little room for the marker.
+						if closeToTarget {
+							if gTarget.GridCell && edgeHasTargetArrow && turnsIntoGridArrow(leastX, leastY, tgtX1, tgtY1, tgtX2, tgtY2, targetLength, isHorizStep) {
+								continue
 							}
-							if leastDistanceNode.distanceToBoundary(gSource) <= turnEndpointClearance {
-								nextDistance += router.turnCost
+							nextDistance += router.turnCost
+						}
+						if closeToSource {
+							if gSource.GridCell && edgeHasSourceArrow && turnsIntoGridArrow(leastX, leastY, srcX1, srcY1, srcX2, srcY2, sourceLength, isFromHorizontal) {
+								continue
 							}
+							nextDistance += router.turnCost
 						}
 					}
 				}
 			}
 
 			// All else being equal, penalize taking routes that are too close to nodes
-			if leastDistanceNode != source && adjacentNode != target && len(adjacentNode.IsNearPort) > 0 {
-				if _, is := adjacentNode.IsNearPort[gSource]; is {
+			if adjFlags&ovgNodeFlagNearPort != 0 && !leastIsSource && !adjIsTarget {
+				if adjacentNode == nil {
+					adjacentNode = ovgNodes[adjIdx]
+				}
+				if adjacentNode.isNearPortOf(gSource) {
 					nextDistance += nodeProximityPenalty
-				} else if _, is := adjacentNode.IsNearPort[gTarget]; is {
+				} else if adjacentNode.isNearPortOf(gTarget) {
 					nextDistance += nodeProximityPenalty
 				}
 			}
 
 			maybeNewDistance := leastDistance + nextDistance
+			adjState := &states[adjIdx]
 
-			// Create node context if it doesn't exist
-			if nodeContext[adjacentNode.Index] == nil {
-				adjacentContext := &router.nodeContextValues[adjacentNode.Index]
-				*adjacentContext = searchNodeContext{
+			// Initialize node state on first visit in this search
+			if !adjTouched {
+				*adjState = searchNodeState{
 					verticalDistance:   math.Inf(1),
 					horizontalDistance: math.Inf(1),
+					verticalHop:        -1,
+					horizontalHop:      -1,
+					verticalEntry:      -1,
+					horizontalEntry:    -1,
 				}
-				nodeContext[adjacentNode.Index] = adjacentContext
-				router.touchedNodes = append(router.touchedNodes, adjacentNode.Index)
+				touchedBits[adjWord] |= adjMask
+				router.touchedCount++
 			}
 
-			// Horizontal path
-			if adjacentNode.Point.Y == leastDistanceNode.Point.Y {
-				if maybeNewDistance < nodeContext[adjacentNode.Index].horizontalDistance {
-					// If we already visited this node horizontally, enqueue the current hop
-					// to potentially be revisited
-					if horizontalHops[adjacentNode.Index] != nil {
-						if _, err := pq.push(
-							nodeContext[horizontalHops[adjacentNode.Index].Index].horizontalDistance,
-							horizontalHops[adjacentNode.Index],
-							true,
-							router.work,
-						); err != nil {
-							return nil, 0, err
-						}
+			// A better arrival changes nothing at the old predecessor.
+			// Each finite predecessor state has its own queue entry or
+			// has already been expanded; an infinite one cannot improve a path.
+			distance, hop, entry := &adjState.verticalDistance, &adjState.verticalHop, &adjState.verticalEntry
+			if isHorizStep {
+				distance, hop, entry = &adjState.horizontalDistance, &adjState.horizontalHop, &adjState.horizontalEntry
+			}
+			if !(maybeNewDistance < *distance) {
+				// Equal arrivals from different neighbors depend on queue
+				// order. A later improvement clears the flag with the old hop.
+				if marks != nil && maybeNewDistance == *distance && *hop >= 0 && *hop&hopIndex != leastNodeIdx {
+					// A tie discovered after expansion cannot be tagged
+					// retroactively. Direct arrivals from the source also
+					// carry the special first-turn exemption.
+					if pq.heapIndex[*entry] < 1 || *hop&hopIndex == sourceIdx || leastIsSource {
+						goto retry
 					}
-
-					// Create or update entry
-					if nodeContext[adjacentNode.Index].horizontalEntry == nil {
-						horizontalEntry, err := pq.push(maybeNewDistance, adjacentNode, true, router.work)
-						if err != nil {
-							return nil, 0, err
-						}
-						nodeContext[adjacentNode.Index].horizontalEntry = horizontalEntry
-					} else {
-						err = pq.decrease(nodeContext[adjacentNode.Index].horizontalEntry, maybeNewDistance, router.work)
-						if err != nil {
-							return nil, 0, err
-						}
+					// A reversal cannot help if both predecessors have already
+					// been reached more cheaply on this axis without relying on
+					// another disputed reversal.
+					prior := &states[*hop&hopIndex]
+					a, b := prior.verticalDistance, leastState.verticalDistance
+					pa, pb := prior.verticalHop, leastState.verticalHop
+					if isHorizStep {
+						a, b = prior.horizontalDistance, leastState.horizontalDistance
+						pa, pb = prior.horizontalHop, leastState.horizontalHop
 					}
-
-					nodeContext[adjacentNode.Index].horizontalDistance = maybeNewDistance
-					horizontalHops[adjacentNode.Index] = leastDistanceNode
+					if a >= *distance || b >= *distance || (pa|pb)&viaReturn != 0 {
+						*hop |= tiedReturn
+					}
+					*hop |= tiedHop
 				}
-			} else { // Vertical path
-				if maybeNewDistance < nodeContext[adjacentNode.Index].verticalDistance {
-					// If we already visited this node vertically, enqueue the current hop
-					// to potentially be revisited
-					if verticalHops[adjacentNode.Index] != nil {
-						if _, err := pq.push(
-							nodeContext[verticalHops[adjacentNode.Index].Index].verticalDistance,
-							verticalHops[adjacentNode.Index],
-							false,
-							router.work,
-						); err != nil {
-							return nil, 0, err
-						}
-					}
-
-					// Create or update entry
-					if nodeContext[adjacentNode.Index].verticalEntry == nil {
-						verticalEntry, err := pq.push(maybeNewDistance, adjacentNode, false, router.work)
-						if err != nil {
-							return nil, 0, err
-						}
-						nodeContext[adjacentNode.Index].verticalEntry = verticalEntry
-					} else {
-						err = pq.decrease(nodeContext[adjacentNode.Index].verticalEntry, maybeNewDistance, router.work)
-						if err != nil {
-							return nil, 0, err
-						}
-					}
-
-					nodeContext[adjacentNode.Index].verticalDistance = maybeNewDistance
-					verticalHops[adjacentNode.Index] = leastDistanceNode
+				continue
+			}
+			priority := maybeNewDistance
+			if marks != nil && adjIsTarget {
+				// Before stopping, settle nearby alternatives that could
+				// affect traceback. Usually only the turn discount matters.
+				// Above the sharing threshold, even a full bend can be
+				// ignored. This monotone delay affects both target axes
+				// alike, never the distances returned to the caller. The
+				// frontier still checks every choice and retries on doubt.
+				slack := turnFloor
+				if maybeNewDistance < basicallyInfinity {
+					slack = min(slack, router.turnCost-turnFloor)
+				}
+				priority += slack + geo.PRECISION
+			} else if marks != nil {
+				n := &sgNodes[adjIdx]
+				priority = turnPriority(maybeNewDistance, turnFloor, marks, n, isHorizStep, leastIsSource) + bounds.distance(n)
+				if bounds.barriers != nil {
+					priority = bounds.refine(priority, maybeNewDistance, n, adjIdx, isHorizStep, leastIsSource, turnFloor)
 				}
 			}
+			if *entry < 0 {
+				*entry, err = pq.push(priority, adjIdx, isHorizStep, work)
+			} else {
+				// A cheaper arrival at a port may lose the free first turn.
+				// Rounding can also map two actual costs to the same priority.
+				pos := pq.heapIndex[*entry]
+				if marks != nil && (pos < 1 || priority > pq.items[pos].priority) {
+					goto retry
+				}
+				if pos < 1 || priority != pq.items[pos].priority {
+					err = pq.decrease(*entry, priority, work)
+				}
+			}
+			if err != nil {
+				return nil, 0, err
+			}
+			// Only the same axis can reverse a tied arrival. After such
+			// a reversal every further improvement is optimistic until
+			// replaced by a cheaper independent path.
+			nextHop := leastNodeIdx
+			if optimistic || disputed && !adjIsTarget && isHorizStep == isFromHorizontal {
+				if *hop >= 0 && *hop&hopIndex == sourceIdx {
+					// Replacing the direct arrival could lose a free turn.
+					goto retry
+				}
+				nextHop |= viaReturn
+			}
+			*distance, *hop = maybeNewDistance, nextHop
 		}
 	}
 
@@ -2017,20 +2621,55 @@ func (router *ovgEdgeRouter) routesBlockTraversal(routes []*Route, from, to *OVG
 	if !directed && !to.IsTunnel {
 		return false, nil
 	}
+	return router.routesBlockTraversalNodes(routes, from, to, from.X, from.Y, to.X, to.Y, to.IsTunnel, directed)
+}
+
+func (router *ovgEdgeRouter) routesBlockTraversalCoords(
+	routes []*Route,
+	fromIdx, toIdx int32,
+	fromX, fromY, toX, toY float64,
+	toIsTunnel bool,
+	ovgNodes []*OVGNode,
+	directed bool,
+) (bool, error) {
+	var from, to *OVGNode
+	if toIsTunnel {
+		from = ovgNodes[fromIdx]
+		to = ovgNodes[toIdx]
+	}
+	return router.routesBlockTraversalNodes(routes, from, to, fromX, fromY, toX, toY, toIsTunnel, directed)
+}
+
+func (router *ovgEdgeRouter) routesBlockTraversalNodes(
+	routes []*Route,
+	from, to *OVGNode,
+	fromX, fromY, toX, toY float64,
+	toIsTunnel bool,
+	directed bool,
+) (bool, error) {
+	work := router.work
+	workFastLimit := work.fastLimit()
 	for _, route := range routes {
-		if err := router.work.step(); err != nil {
-			return false, err
+		if work.used < workFastLimit {
+			work.used++
+		} else {
+			if err := work.step(); err != nil {
+				return false, err
+			}
+			workFastLimit = work.fastLimit()
 		}
 		if directed && route.GEdge.IsDirected() {
-			opposing, err := router.hasOpposingSegment(route, from, to)
+			opposing, err := router.hasOpposingSegmentCoords(route, fromX, fromY, toX, toY)
 			if err != nil || opposing {
 				return opposing, err
 			}
+			workFastLimit = work.fastLimit()
 		}
-		if to.IsTunnel {
-			if err := router.work.add(uint64(len(route.OVGNodes))); err != nil {
+		if toIsTunnel {
+			if err := work.add(uint64(len(route.OVGNodes))); err != nil {
 				return false, err
 			}
+			workFastLimit = work.fastLimit()
 			if route.isEntireColinear(from, to) {
 				return true, nil
 			}
@@ -2062,22 +2701,9 @@ func (router *ovgEdgeRouter) quickRoute(ctx context.Context, gEdge *layoutgraph.
 		return nil, 0, nil
 	}
 	if !gEdge.HasTableColumn() && !overlap && !fromOrientation.IsDiagonal() && gSource.DistanceTo(gTarget, true) < 2*(layoutgraph.MinRouteNodeClearance+1) && (gSource.DistanceTo(gTarget, true) > layoutgraph.MinArrowheadClearance) {
-		edges := make([]*layoutgraph.Edge, 0)
-		for _, route := range router.routes {
-			if err := router.work.add(uint64(len(route.OVGNodes)) + 1); err != nil {
-				return nil, 0, err
-			}
-			edge := layoutgraph.NewEdge(route.GEdge.From, route.GEdge.To)
-			edge.Points = route.createSegmentEndpoints()
-			edge.ReversedForLayout = route.GEdge.ReversedForLayout
-			edge.Style = route.GEdge.Style
-			edge.MovingIcon = route.GEdge.MovingIcon
-			edge.SourceArrowhead = route.GEdge.SourceArrowhead
-			edge.TargetArrowhead = route.GEdge.TargetArrowhead
-			edge.SourceArrowheadLabel = route.GEdge.SourceArrowheadLabel
-			edge.TargetArrowheadLabel = route.GEdge.TargetArrowheadLabel
-			edge.Label = route.GEdge.Label
-			edges = append(edges, edge)
+		edges, err := router.materializedRoutedEdges()
+		if err != nil {
+			return nil, 0, err
 		}
 		if err := checkEdgeRoutingCanceled(ctx); err != nil {
 			return nil, 0, err
@@ -2164,47 +2790,72 @@ func (router *ovgEdgeRouter) bestRoute(
 	ctx context.Context,
 	gSource, gTarget *layoutgraph.Node,
 	source, target *OVGNode,
-	nodeContext []*searchNodeContext,
-	verticalHops, horizontalHops []*OVGNode) ([]*OVGNode, error) {
+	ovgNodes []*OVGNode,
+	states []searchNodeState,
+	touchedBits []uint64,
+	frontier *turnFrontier,
+) ([]*OVGNode, error) {
 	if err := router.bindWork(ctx); err != nil {
 		return nil, err
 	}
-	sequence := make([]*OVGNode, 0)
+	sequence := make([]*OVGNode, 0, 16)
 
-	idealTurnAxes := idealTurnAxes(gSource, gTarget)
+	idealAxesBuf, numIdealAxes := idealTurnAxesFixed(gSource, gTarget)
+	idealTurnAxes := idealAxesBuf[:numIdealAxes]
 
 	curr := target
 	var prev *OVGNode
 	var next *OVGNode
-	visited := make(map[*OVGNode]struct{})
+	var visited map[*OVGNode]struct{}
 	for curr != nil {
 		if err := router.work.step(); err != nil {
 			return nil, err
 		}
-		if _, ok := visited[curr]; ok {
-			// Cycle detected, take corrective action
-			break
+		if len(sequence) <= 16 {
+			if slices.Contains(sequence, curr) {
+				break
+			}
+		} else {
+			if visited == nil {
+				visited = make(map[*OVGNode]struct{}, len(sequence)*2)
+				for _, seen := range sequence {
+					visited[seen] = struct{}{}
+				}
+			}
+			if _, ok := visited[curr]; ok {
+				// Cycle detected, take corrective action
+				break
+			}
+			visited[curr] = struct{}{}
 		}
-		visited[curr] = struct{}{}
 		sequence = append(sequence, curr)
 
 		var isHorizontal bool
-		entry := nodeContext[curr.Index]
+		entry := &states[curr.Index]
 		verticalDistance := entry.verticalDistance
 		horizontalDistance := entry.horizontalDistance
-		if (verticalHops[curr.Index] != nil) && (horizontalHops[curr.Index] != nil) {
+		var vHop, hHop *OVGNode
+		if touchedBits[curr.Index>>6]&(1<<(uint(curr.Index)&63)) != 0 {
+			if entry.verticalHop >= 0 {
+				vHop = ovgNodes[entry.verticalHop&hopIndex]
+			}
+			if entry.horizontalHop >= 0 {
+				hHop = ovgNodes[entry.horizontalHop&hopIndex]
+			}
+		}
+		if vHop != nil && hHop != nil {
 			if verticalDistance < horizontalDistance {
-				next = verticalHops[curr.Index]
+				next = vHop
 				isHorizontal = false
 			} else {
-				next = horizontalHops[curr.Index]
+				next = hHop
 				isHorizontal = true
 			}
-		} else if verticalHops[curr.Index] != nil {
-			next = verticalHops[curr.Index]
+		} else if vHop != nil {
+			next = vHop
 			isHorizontal = false
 		} else {
-			next = horizontalHops[curr.Index]
+			next = hHop
 			isHorizontal = true
 		}
 
@@ -2245,15 +2896,16 @@ func (router *ovgEdgeRouter) bestRoute(
 						}
 					}
 				}
-				// And the margin is only by turn distance ...
-				if isHorizontal && (geo.PrecisionCompare(horizontalDistance+router.turnCost*multiplier, verticalDistance, geo.PRECISION) > 0) {
+				// Charge the same separately rounded penalty as the forward search.
+				penalty := float64(router.turnCost * multiplier)
+				if isHorizontal && geo.PrecisionCompare(horizontalDistance+penalty, verticalDistance, geo.PRECISION) > 0 {
 					// Then we should use the other direction
 					alternativeDistance = verticalDistance
-					alternative = verticalHops[curr.Index]
+					alternative = vHop
 				}
-				if !isHorizontal && (geo.PrecisionCompare(verticalDistance+router.turnCost*multiplier, horizontalDistance, geo.PRECISION) > 0) {
+				if !isHorizontal && geo.PrecisionCompare(verticalDistance+penalty, horizontalDistance, geo.PRECISION) > 0 {
 					alternativeDistance = horizontalDistance
-					alternative = horizontalHops[curr.Index]
+					alternative = hHop
 				}
 				// If alternative is basically infinity, it'll cycle
 				if alternative != nil && alternativeDistance < basicallyInfinity {
@@ -2262,6 +2914,16 @@ func (router *ovgEdgeRouter) bestRoute(
 			}
 		}
 
+		// Traceback only cares about ties on its chosen path. Off-path
+		// ties are common on symmetric grids.
+		if next != nil && (next == vHop && entry.verticalHop&(tiedHop|viaReturn) != 0 ||
+			next == hHop && entry.horizontalHop&(tiedHop|viaReturn) != 0) {
+			return nil, errDistanceOrder
+		}
+		if frontier != nil && prev != nil && next != nil &&
+			frontier.uncertain(curr, prev, entry, next == hHop, next == source, router.turnCost) {
+			return nil, errDistanceOrder
+		}
 		prev = curr
 		curr = next
 	}
@@ -2299,12 +2961,12 @@ n2
 |
 t2
 */
-func (router *ovgEdgeRouter) findOverlappingRoutes(start, end *OVGNode) ([]*Route, error) {
+func (router *ovgEdgeRouter) findOverlappingRoutes(start, end *OVGNode, buf []OVGEdge) ([]*Route, error) {
 	var overlappingRoutes []*Route
-	routeSet := make(map[*Route]struct{})
+	var routeSet map[*Route]struct{}
 
 	// find all overlapping edges
-	overlaps, err := router.edgeSet.overlappingEdgesGuarded(NewOVGEdge(start, end), router.work)
+	overlaps, err := router.edgeSet.appendOverlaps(buf[:0], NewOVGEdge(start, end), router.work)
 	if err != nil {
 		return nil, err
 	}
@@ -2320,12 +2982,29 @@ func (router *ovgEdgeRouter) findOverlappingRoutes(start, end *OVGNode) ([]*Rout
 				if err := router.work.step(); err != nil {
 					return nil, err
 				}
-				// find the route that contains the edge
-				// only add the route if not seen before
-				if _, exists := routeSet[rt]; !exists && rt == rf {
-					routeSet[rt] = struct{}{}
-					overlappingRoutes = append(overlappingRoutes, rt)
+				if rt != rf {
+					continue
 				}
+				// Most candidates share no route or a single route.
+				// Pay for a set only on crowded segments.
+				if routeSet == nil {
+					if slices.Contains(overlappingRoutes, rt) {
+						continue
+					}
+					if len(overlappingRoutes) == 8 {
+						routeSet = make(map[*Route]struct{}, len(overlappingRoutes)+1)
+						for _, old := range overlappingRoutes {
+							routeSet[old] = struct{}{}
+						}
+					}
+				}
+				if routeSet != nil {
+					if _, found := routeSet[rt]; found {
+						continue
+					}
+					routeSet[rt] = struct{}{}
+				}
+				overlappingRoutes = append(overlappingRoutes, rt)
 			}
 		}
 	}
@@ -2369,7 +3048,6 @@ func (router *ovgEdgeRouter) addRoute(route *Route) error {
 	// A transparent stroke can still have visible endpoint labels. Keep
 	// those and the exported route, but don't occupy ports or crossing tracks.
 	router.routes = append(router.routes, route)
-	router.routedEdges = append(router.routedEdges, route.GEdge)
 	if route.GEdge.IsInvisible {
 		return router.work.check()
 	}
@@ -2509,4 +3187,13 @@ func (router *ovgEdgeRouter) markAdjacentColumnNodes(node *layoutgraph.Node, col
 		}
 	}
 	return nil
+}
+
+// Check only the projection of the face approached by the wire.
+// A turn passing around the corner on the other axis remains usable.
+func turnsIntoGridArrow(x, y, left, top, right, bottom, room float64, horizontal bool) bool {
+	if horizontal {
+		return y >= top && y <= bottom && x >= left-room && x <= right+room
+	}
+	return x >= left && x <= right && y >= top-room && y <= bottom+room
 }

@@ -151,8 +151,14 @@ def upload(repository, version, commit, assets):
         if "-" in version:
             args.append("--prerelease")
         gh(*args)
-        release = find_release(repository, version)
-        if release is None:
+        # The releases list can lag a successful create. Retry only the read.
+        for delay in (0, 1, 2, 4, 8, 16):
+            if delay:
+                time.sleep(delay)
+            release = find_release(repository, version)
+            if release is not None:
+                break
+        else:
             raise ValueError("created draft release was not found")
     verify_draft(release, version)
     release_id = release["id"]

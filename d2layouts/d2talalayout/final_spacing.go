@@ -83,9 +83,11 @@ func hasFinishGeometry(g *d2graph.Graph) bool {
 	if g.Parent != nil || len(g.Steps) != 0 || len(g.Scenarios) != 0 {
 		return false
 	}
-	// Non-orthogonal hierarchies replace routes after seed selection.
+	// A scope with shape: hierarchy {orthogonal: false} only redraws its own
+	// connections after these passes, so it does not stop them for the
+	// rest of the drawing.
 	for _, n := range g.Objects {
-		if n.Annotation != nil || n.IsNonOrthogonalHierarchy() {
+		if n.Annotation != nil {
 			return false
 		}
 	}
@@ -100,7 +102,10 @@ func hasFinishGeometry(g *d2graph.Graph) bool {
 // finishSpacing operates on the final routes, after all passes that may
 // reroute, resize or replace a component. A partial layout can be missing
 // obstacles such as notes with an absolute near position.
-func finishSpacing(ctx context.Context, input seedInput, best seedResult) (seedResult, error) {
+//
+// ranked holds the scopes the source ranks (see rankedScopes): the passes keep
+// the one-way connections in them forward.
+func finishSpacing(ctx context.Context, input seedInput, best seedResult, ranked map[layoutgraph.EntityID]bool) (seedResult, error) {
 	g := best.graph
 	// Bound the pairwise geometry checks, including graphs with long paths.
 	if g.IsTweenSample || len(g.Nodes) > 200 || len(g.Edges) > 200 {
@@ -126,7 +131,7 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult) (seedR
 	if len(g.Nodes) < 2 || g.HasFixedNode() {
 		return best, nil
 	}
-	// All three trials model a boundary as four straight walls. A child
+	// The remaining trials model a boundary as four straight walls. A child
 	// can fit inside a circle's bounding box and still cross its outline.
 	for _, n := range g.Nodes {
 		if n.IsContainer() && !resizeBoardFlatFace(n) {
@@ -152,13 +157,23 @@ func finishSpacing(ctx context.Context, input seedInput, best seedResult) (seedR
 	}
 	// Judge rerouting independently. A rejected slide must not prevent a
 	// crossing-free route on the original geometry from being considered.
-	trials := [][]spacingPass{{compactFramePadding, compactLocalLanes, alignLinkedGroups}}
+	lanes := func(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
+		return compactLocalLanes(ctx, g, ranked)
+	}
+	align := func(ctx context.Context, g *layoutgraph.Graph) (bool, error) {
+		return alignLinkedGroups(ctx, g, ranked)
+	}
+	var trials [][]spacingPass
+	if step := uncrossTerminal(best.graph); step != nil {
+		trials = append(trials, []spacingPass{step})
+	}
+	trials = append(trials, []spacingPass{compactFramePadding, lanes, align})
 	if hasInteriorRun {
 		trials = append(trials, []spacingPass{searchRouteLanes})
-		if slices.ContainsFunc(g.Edges, shortcutWorthTrying) {
-			if paint, ok := shortcutPaintFor(input); ok {
-				trials = append(trials, []spacingPass{paint.shortenRoutes})
-			}
+	}
+	if slices.ContainsFunc(best.graph.Edges, shortcutWorthTrying) {
+		if paint, ok := shortcutPaintFor(input); ok {
+			trials = append(trials, []spacingPass{paint.shortenRoutes})
 		}
 	}
 	for _, passes := range trials {
@@ -211,7 +226,11 @@ func refineSpacing(ctx context.Context, input seedInput, best seedResult, passes
 	if err != nil || !after.Preserves(before) {
 		return best, ctx.Err()
 	}
-	best.graph, best.score = trial, candidate.score
+	best.graph = trial
+	best.sequenceEdges = candidate.sequenceEdges
+	best.score = candidate.score
+	best.metrics = candidate.metrics
+	best.set(seedHasMetrics, candidate.has(seedHasMetrics))
 	return best, nil
 }
 

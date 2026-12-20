@@ -28,7 +28,7 @@ func TestFinishSpacingPreservesSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	best.seed = 17
-	got, err := finishSpacing(ctx, in, best)
+	got, err := finishSpacing(ctx, in, best, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestFinishSpacingPreservesSeed(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if got, err := finishSpacing(canceled, in, best); !errors.Is(err, context.Canceled) || got.graph != g {
+	if got, err := finishSpacing(canceled, in, best, nil); !errors.Is(err, context.Canceled) || got.graph != g {
 		t.Fatalf("canceled refinement replaced a completed result or lost cancellation: %v", err)
 	}
 }
@@ -69,6 +69,15 @@ func TestFinishSpacingSkipsAnnotations(t *testing.T) {
 	}
 }
 
+// A container with shape: hierarchy {orthogonal: false} redraws only its own
+// connections after the finishing passes, so it does not stop them.
+func TestFinishSpacingRunsAroundNonOrthogonalScopes(t *testing.T) {
+	g, _ := directionTestInput(t, "a -> box.x\nbox: {\n  shape: hierarchy {orthogonal: false}\n  x -> y\n}")
+	if !canFinishSpacing(g) {
+		t.Fatal("a container with the option stops the finishing passes for the whole drawing")
+	}
+}
+
 func TestFinishSpacingLeavesSpaceForWideMarkers(t *testing.T) {
 	t.Parallel()
 	_, in := directionTestInput(t, "a -> b: {style.stroke-width: 15; target-arrowhead.shape: diamond}\nc -> d")
@@ -93,7 +102,7 @@ func TestFinishSpacingLeavesSpaceForWideMarkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := finishSpacing(t.Context(), in, best)
+	got, err := finishSpacing(t.Context(), in, best, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +139,7 @@ func TestFinishSpacingPreservesCircularFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := finishSpacing(ctx, in, best)
+	got, err := finishSpacing(ctx, in, best, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

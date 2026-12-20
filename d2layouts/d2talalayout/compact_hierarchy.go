@@ -12,15 +12,24 @@ import (
 
 // Along-flow and across-flow clearances serve different purposes. Reducing
 // rank gaps may help a drawing that still needs its wider sibling corridors.
-// Keep the best completed drawing while testing the two axes in succession.
+// Both trials start from the same input and seed. Compare in the original
+// order even when their placements are built together.
 func considerCompactHierarchy(ctx context.Context, input seedInput, incumbent seedResult, pending *seedResult, budget *hierarchyTrialBudget) (seedResult, error) {
 	canTighten, siblings := compactableRanks(ctx, incumbent.graph)
 	if !canTighten || !budget.take() {
 		return incumbent, ctx.Err()
 	}
-	try := func(incumbent seedResult, compactChannels bool) (seedResult, error) {
-		return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
-			opts := engine.LayoutOptions{Seed: incumbent.seed, CompactHierarchySpacing: true, CompactHierarchyChannels: compactChannels}
+	channels := siblings && len(incumbent.graph.Nodes) <= 128 && len(incumbent.graph.Edges) <= 256
+	// With only one trial left, tighten both axes together.
+	modes := []bool{channels && *budget == 0}
+	if channels && *budget > 0 {
+		modes = append(modes, true)
+	}
+	var candidates [2]seedResult
+	var errs [2]error
+	build := func(i int) {
+		candidates[i], errs[i] = refineSeedResult(ctx, seedResult{}, func() (seedResult, error) {
+			opts := engine.LayoutOptions{Seed: incumbent.seed, CompactHierarchySpacing: true, CompactHierarchyChannels: modes[i]}
 			trialCtx := ctx
 			if len(input.graph.Edges) <= 45 {
 				trialCtx = routing.WithMultiFlavorHierarchy(ctx)
@@ -33,6 +42,15 @@ func considerCompactHierarchy(ctx context.Context, input seedInput, incumbent se
 			if err != nil {
 				return seedResult{}, err
 			}
+
+			candidate.seed = incumbent.seed
+			candidate.hierarchyOptions = &opts
+			return candidate, nil
+		})
+	}
+	compare := func(incumbent, candidate seedResult) (seedResult, error) {
+		return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
+			graph := candidate.graph
 			if candidate.score.compare(incumbent.score) >= 0 || candidate.score.area >= incumbent.score.area {
 				return incumbent, nil
 			}
@@ -50,8 +68,7 @@ func considerCompactHierarchy(ctx context.Context, input seedInput, incumbent se
 				after.RouteObstructions > before.RouteObstructions || after.NodeOverlaps > before.NodeOverlaps || after.TextOcclusions > before.TextOcclusions {
 				return incumbent, nil
 			}
-			candidate.seed = incumbent.seed
-			candidate.hierarchyOptions = opts
+
 			deferCandidate := after.HiddenTerminals > before.HiddenTerminals ||
 				(after.HiddenTerminals > 0 && after.HiddenTerminals == before.HiddenTerminals && after.InteriorCrossings < before.InteriorCrossings)
 			if !deferCandidate && after.HiddenTerminals == before.HiddenTerminals {
@@ -74,17 +91,29 @@ func considerCompactHierarchy(ctx context.Context, input seedInput, incumbent se
 			return candidate, nil
 		})
 	}
-	channels := siblings && len(incumbent.graph.Nodes) <= 128 && len(incumbent.graph.Edges) <= 256
-	if *budget == 0 {
-		// A single trial can tighten both axes. The completed seed remains
-		// available if narrowing the sibling channels introduces a conflict.
-		return try(incumbent, channels)
+
+	parallel := runParallelTrials(ctx, len(modes), nil, build)
+	best := incumbent
+	for i := range modes {
+		if i > 0 && !budget.take() {
+			break
+		}
+		if !parallel {
+			build(i)
+		}
+		if errs[i] != nil {
+			return best, errs[i]
+		}
+		if candidates[i].graph == nil {
+			continue
+		}
+		var err error
+		best, err = compare(best, candidates[i])
+		if err != nil {
+			return best, err
+		}
 	}
-	best, err := try(incumbent, false)
-	if err != nil || !channels || !budget.take() {
-		return best, err
-	}
-	return try(best, true)
+	return best, nil
 }
 
 // A deferred placement must actually eliminate a crossing once its arrowheads

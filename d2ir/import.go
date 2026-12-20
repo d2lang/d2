@@ -365,6 +365,13 @@ func (c *compiler) loadImportAST(impPath string, source d2ast.Node, parseErr *d2
 	return cloned, nil, true
 }
 
+func (ctx *RefContext) clearImportScope() {
+	if ctx.ScopeMap != nil {
+		ctx.importedVarsEscape = ctx.escapesVariables()
+		ctx.ScopeMap = nil
+	}
+}
+
 func nilScopeMap(n Node) {
 	switch n := n.(type) {
 	case *Map:
@@ -376,14 +383,14 @@ func nilScopeMap(n Node) {
 		}
 	case *Edge:
 		for _, r := range n.References {
-			r.context.ScopeMap = nil
+			r.context.clearImportScope()
 		}
 		if n.Map() != nil {
 			nilScopeMap(n.Map())
 		}
 	case *Field:
 		for _, r := range n.References {
-			r.context.ScopeMap = nil
+			r.context.clearImportScope()
 		}
 		if n.Map() != nil {
 			nilScopeMap(n.Map())

@@ -1,0 +1,9 @@
+layout: sequence
+App -> Service: Request report
+Service -> App: Pending {style.stroke-dash: 3}
+
+App -- App: Retry in 5s {vertical-gap: 0}
+Service -> Service: Build report {icon.shape: diamond}
+
+App -> Service: Get report
+Service -> App: Ready {style.stroke-dash: 3}

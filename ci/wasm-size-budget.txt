@@ -96,5 +96,169 @@
 # The final layout and per-shape padding changes bring the pinned local build
 # to 12,812,493 raw / 4,347,222 Brotli. With refreshed Go dependencies, the
 # release candidate measures 12,822,146 raw / 4,350,758 Brotli. Allow ~1%.
-raw 12950000
-brotli 4395000
+# TALA's faster routing, placement, scoring and pipeline passes in PR #3314
+# measured 13,050,143 raw and 4,417,294 Brotli bytes in PR #3315 CI, merged
+# with master at 6d9c575. Allow ~1%. Removing dagre and ELK for 1.0 should
+# win this room back.
+# Since that measurement, TALA layout changes through #3339 and sequence
+# layout, wrapping, lifetime validation and rich labels in #3342 brought
+# CI to 13,289,791 raw / 4,482,943 Brotli at 34f13fb. The sequence wrapper
+# now scans only grapheme and line breaks so the unused Unicode word and
+# sentence tables stay out of the module. Keep less than 1% over that build.
+# Named ports add boundary placement, routing and completion to the module.
+# CI at 41f9b8b measured 13,306,133 raw / 4,501,177 Brotli bytes, up
+# 51,847 / 19,882 from the scheduled build of 77bbbb5. Only the compressed
+# module exceeds its budget. Allow 10 KB for it and the final clearance fixes.
+# Indexed connection endpoints add resolution, layout, rendering and editor
+# support. CI at 889baaa measured 13,309,210 raw / 4,521,251 Brotli bytes.
+# Keep the raw limit and allow 25 KB more compressed for the feature,
+# including scoped references and the final editor and indexing fixes.
+# With the port fixes at f2c0b02, pinned local builds already measure
+# 13,371,089 raw and 4,541,956 Brotli. TALA's aligned transitions, folded
+# fans and direct routing add 19,492 raw and 8,335 compressed bytes.
+# This buys straight, unobstructed routes without a general layout search
+# for compatible chains. Paired totals are 13,390,581 and 4,550,291.
+# With matching version strings, TALA's port alignment, turn lanes and
+# caption placement add 15,916 raw and 3,654 compressed bytes. The paired
+# local builds measured 13,390,581 / 4,550,239 and 13,406,497 / 4,553,893.
+# Leave room for the embedded revision in the release build.
+# Paired TinyGo d2.3 builds before and after integrating the sequence
+# stack with 642e801 measured 13,407,456 / 4,554,171 and 13,579,896 /
+# 4,581,243. Layout, compiler and renderer changes add 210,514 bytes
+# of code. The data section shrinks by 38,991 bytes.
+# Sequence tooltip clearance, printed references, shared note icons
+# and accessible endpoint labels add 2,305 bytes of code and 72 bytes
+# of data. Paired TinyGo d2.3 builds with the same version string measured
+# 13,588,471 / 4,585,267 and 13,590,850 / 4,586,974. Keep about the same
+# headroom for the embedded revision after compression.
+# Grid-map parsing, formatting and layout add 16,629 bytes of code
+# and 1,572 bytes of data. Paired TinyGo d2.3 builds with the same
+# version string on 0b6dafe measured 13,582,025 / 4,581,451 before
+# and 13,600,253 / 4,591,498 after. Leave room for version metadata.
+# With grid-map and the glob changes on master at 827eb2f, CI measured
+# 13,609,907 raw and 4,595,844 Brotli bytes on the merge build 1d88bf5.
+# Allow 20 KB raw over the pre-grid-map budget for the measured 18,228
+# byte increase. The compressed build still fits.
+# Per-scope layout modes add 11,675 bytes of code and 1,914 bytes of
+# data. Paired TinyGo d2.3 builds with identical version strings measured
+# 13,609,907 / 4,595,709 on ee50725 and 13,623,514 / 4,599,232 with
+# layout. Keep room for the embedded revision.
+# Including sequence layout and shaped timelines, the total change
+# over 2128f8a is 18,456 bytes of code and 2,272 bytes of data.
+# With the same version string the two TinyGo d2.3 builds measure
+# 13,612,606 / 4,595,981 and 13,633,373 / 4,602,588 bytes.
+# Integrating grid caption clearance and alignment from a5b251d adds
+# 8,112 bytes of code and 82 bytes of data. TinyGo d2.3 measures
+# 13,641,577 / 4,606,659 bytes with both changes.
+# Cycle placement and routing, including marker clearance and text output.
+# Paired TinyGo d2.3 builds with the same version string measure
+# 13,641,577 / 4,606,844 on cee7911 and 13,723,944 / 4,637,492 here.
+# Cycle contacts, socket clearance and endpoint label placement take paired
+# TinyGo d2.3 builds from 13,724,386 / 4,639,605 on 76e5cc0 to
+# 13,730,222 / 4,639,853 with the same version string.
+# Grid sizing, nested frame fill, diagnostics and completions. With the same
+# version string, paired TinyGo d2.3 builds measure 13,730,810 / 4,640,233
+# on 05c9667 and 13,748,515 / 4,641,752 here.
+# Grid validation, map overrides, route clearance and completions. With
+# the same version string, paired TinyGo d2.3 builds measure 13,748,515 /
+# 4,641,752 on 8b7cb52 and 13,766,394 / 4,649,921 here.
+# Grid panel alignment, nested labels, port frames and map overrides.
+# With the same version string, paired TinyGo d2.3 builds measure
+# 13,766,394 / 4,649,921 on b48c92b and 13,776,071 / 4,656,322 here.
+# TALA indexes obstacles to route large linked grids within its work
+# limits. Paired TinyGo d2.3 builds with the same version string measure
+# 13,775,925 / 4,655,075 on bf0492c and 13,784,919 / 4,657,882 here.
+# Grid turns and painted label bounds. Paired TinyGo d2.3 builds with
+# the same version string go from 13,787,547 / 4,658,593 on 8dd5c1f to
+# 13,790,593 / 4,661,359 bytes.
+# Routing panel links and pruning caption obstacles take paired TinyGo
+# d2.3 builds with the same version string from 13,790,593 / 4,661,359
+# on 5980933 to 13,802,575 / 4,662,258 bytes. Keep the compressed limit.
+# Checking grid obstacles, finding clear lanes and protecting both
+# markers take paired TinyGo d2.3 builds with the same version string
+# from 13,802,575 / 4,662,258 on 2fd272f to 13,819,570 / 4,671,385.
+# Span lanes, marker envelopes and label placement take paired d2.3
+# builds from 13,819,670 / 4,670,773 on 1d77f97 to 13,828,016 / 4,675,353.
+# Shorter grid routes, caption retries and stable crossing gaps take
+# paired TinyGo d2.3 builds with identical version strings from
+# 13,828,016 / 4,675,353 on 3c42085 to 13,835,701 / 4,679,234.
+# Separate lanes keep request and response labels off neighboring cells
+# and wires. Paired TinyGo d2.3 builds of 9e8d6c7 and this change measure
+# 13,836,432 / 4,680,531 and 13,845,180 / 4,682,223 bytes respectively.
+# Spaced turns and marker clearance for repeated grid routes. Paired
+# builds with TinyGo d2.3 and the same version string measure 13,845,180
+# / 4,682,223 bytes on a7f552a and 13,853,242 / 4,686,002 here.
+# Direct paths between adjacent grid cells and a spatial caption index
+# take paired TinyGo d2.3 builds from 13,853,242 / 4,686,002 bytes on
+# 00dfe44 to 13,860,150 / 4,688,810 bytes. With CI Binaryen 133 the
+# same pair measures 13,852,673 / 4,683,558 and 13,859,582 / 4,687,446.
+# Separating grid arrowheads and growing crowded tracks takes paired
+# TinyGo d2.3 / Binaryen 133 builds with the same version string from
+# 13,854,797 / 4,687,189 bytes on 1fe6c84 to 13,858,604 / 4,689,644.
+# Grid loop tip and caption clearance, including the second spacing pass.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,861,052 / 4,690,352 on d3534b9 and 13,871,193 / 4,693,173 here.
+# Reposition nested grid cells, links and captions after filling tracks.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,871,489 / 4,695,863 on 6c84f4e and 13,882,064 / 4,700,230 here.
+# Spacing for grid connection labels and short turns in nested grids.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,884,781 / 4,698,050 on 5e8503c and 13,890,061 / 4,699,317 here.
+# Marker clearance at narrow grid seams, balanced ports and panel corners.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,890,061 / 4,699,317 on efde8e6 and 13,893,621 / 4,703,088 here.
+# Make room for Markdown captions beside grid arrows. With TinyGo d2.3,
+# Binaryen 133 and a fixed version string the paired measurements are
+# 13,893,621 / 4,703,088 on 37ab184 and 13,896,861 / 4,704,850 here.
+# Share lane sizing and route parallel links around shaped grid cells.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,896,921 / 4,702,625 on 511be5c and 13,900,898 / 4,705,530 here.
+# Keep resized panels attached to their shaped cells and clear the arrows.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,900,912 / 4,705,158 on 72c51f5 and 13,915,670 / 4,712,278 here.
+# Reserve and reroute automatic names beside people and images in grids.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,914,265 / 4,710,176 on 4fcfcf3 and 13,925,260 / 4,714,102 here.
+# CI measured 4,714,554 compressed bytes for the same 13,925,260-byte
+# module size. Leave room for differences in the embedded version.
+# Clear captions and arrowheads beside fitted and spanning grid cells.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,921,269 / 4,713,057 on 976fc96 and 13,929,853 / 4,717,604 here.
+# Check final grid captions and route parallel calls around blocked cells.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,932,008 / 4,717,843 on 44dfc6e and 13,937,604 / 4,721,169 here.
+# Move wires and labels around one another in crowded grid panels.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,938,477 / 4,720,405 on ab86232 and 13,941,039 / 4,722,939 here.
+# Stop grid connections on the near face of a fitted or curved cell.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,941,039 / 4,722,939 on 60336bb and 13,947,461 / 4,724,969 here.
+# Place parallel grid connections together when one cannot move alone.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,947,461 / 4,724,969 on 8aa1d7f and 13,954,847 / 4,727,427 here.
+# Center grid captions on their own calls when parallel lines are ambiguous.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,956,451 / 4,728,748 on cf1eb3a and 13,963,070 / 4,733,122 here.
+# Exchange parallel grid calls and ignore false crossings on shared bends.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,963,070 / 4,733,122 on 10a8525 and 13,969,507 / 4,734,148 here.
+# Keep a blocked grid call and its caption clear between facing sides.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,971,386 / 4,734,849 on 80a77c8 and 13,975,884 / 4,738,375 here.
+# Clear branch crossings by exchanging parallel host routes and refitting captions.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,976,954 / 4,736,504 on b7a38e4 and 13,979,340 / 4,737,815 here.
+# Leave room for painted markers and labels on scoped and parallel branches.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 13,979,340 / 4,737,815 on 1ade343 and 14,011,967 / 4,748,440 here.
+# Keep immediate replies clear of the entire arriving arrowhead.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 14,012,442 / 4,745,947 on fad28b7e and 14,017,689 / 4,750,339 here.
+# Fit hierarchy arrows to flat faces and rounded corners.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 14,017,689 / 4,750,339 on 66b495af and 14,020,468 / 4,750,037 here.
+# Give obstructed grid cells temporary lanes during reorders.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same version string
+# measure 14,020,468 / 4,750,037 on 0e9333d7 and 14,029,438 / 4,753,148 here.
+raw 14030500
+brotli 4754000

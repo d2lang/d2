@@ -87,4 +87,4 @@ func (mf *MemoryFile) Size() int64        { return int64(len(mf.content)) }
 func (mf *MemoryFile) Mode() fs.FileMode  { return 0644 }
 func (mf *MemoryFile) ModTime() time.Time { return mf.modTime }
 func (mf *MemoryFile) IsDir() bool        { return mf.isDir }
-func (mf *MemoryFile) Sys() interface{}   { return nil }
+func (mf *MemoryFile) Sys() any           { return nil }

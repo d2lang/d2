@@ -19,7 +19,7 @@ func Candidates(graph *layoutgraph.Graph) map[*layoutgraph.Node]struct{} {
 		if graph.IsTreeSentinel(node) || node.Sequence != nil || node.FixedTopLeft != nil {
 			continue
 		}
-		if isSimpleCandidate(graph, node) {
+		if isSimpleCandidate(graph, node) || isRankedRun(graph, node) {
 			candidates[node] = struct{}{}
 			continue
 		}
@@ -39,6 +39,14 @@ func isSimpleCandidate(graph *layoutgraph.Graph, node *layoutgraph.Node) bool {
 		return false
 	}
 	return true
+}
+
+// Where the source writes `shape: hierarchy`, a run of steps stays fused
+// only when it can take one rank (see grouping.AddSequences), and then it is
+// ranked like any shape.
+func isRankedRun(graph *layoutgraph.Graph, node *layoutgraph.Node) bool {
+	sequence := graph.Sequences[node]
+	return sequence != nil && graph.HasHierarchyKeyword(sequence.Container)
 }
 
 func hasMultipleNestedAnchors(node *layoutgraph.Node) bool {
@@ -81,8 +89,13 @@ func shapeCanBeContainer(candidate *nodeshape.Shape) bool {
 // A container can participate only when it has no internal edges and none of
 // its descendants belongs to another specialized layout structure.
 func isEligibleContainer(graph *layoutgraph.Graph, root *layoutgraph.Node) bool {
+	// Discovery ranks every descendant of an eligible container. Leave
+	// orthogonal interiors intact for the later rigid-block placements.
+	if root.ForceOrthogonal {
+		return false
+	}
 	for _, child := range graph.AllDescendantNodes(root, false) {
-		if child.FixedTopLeft != nil {
+		if child.ForceOrthogonal || child.FixedTopLeft != nil {
 			return false
 		}
 		if _, inTree := graph.NodeToTree[child]; inTree {
@@ -91,7 +104,7 @@ func isEligibleContainer(graph *layoutgraph.Graph, root *layoutgraph.Node) bool 
 		if graph.IsTreeSentinel(child) || child.Sequence != nil {
 			return false
 		}
-		if !child.IsContainer() && !isSimpleCandidate(graph, child) {
+		if !child.IsContainer() && !isSimpleCandidate(graph, child) && !isRankedRun(graph, child) {
 			return false
 		}
 		for _, edge := range child.Edges {

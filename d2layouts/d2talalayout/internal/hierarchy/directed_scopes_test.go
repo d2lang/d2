@@ -573,7 +573,7 @@ func TestDirectedCrossingCancellation(t *testing.T) {
 		byLevel[1][j].connect(byLevel[0][(j+1)%4])
 		byLevel[2][j].connect(byLevel[1][(j+2)%4])
 	}
-	err := optimizeDirectedCrossings(ctx, byLevel)
+	err := optimizeDirectedCrossings(ctx, byLevel, false)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("optimizeDirectedCrossings with canceled ctx = %v, want context.Canceled", err)
 	}
