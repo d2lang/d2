@@ -503,8 +503,9 @@ func (t *Ruler) scaleUnicodeLegacy(w float64, fontSpec d2fonts.Font, s string) f
 	if atlas == nil {
 		return w
 	}
+	fixed := atlas.fixedSet()
 	for line := range strings.SplitSeq(measurementText, "\n") {
-		lineW, _ := t.MeasurePrecise(fontSpec, line)
+		lineW, _ := t.measurePrecise(fontSpec, line, true)
 		lineFloor := lineW
 		graphemes := newGraphemes(line)
 		mono := d2fonts.SourceCodePro.Font(fontSpec.Size, fontSpec.Style)
@@ -522,7 +523,7 @@ func (t *Ruler) scaleUnicodeLegacy(w float64, fontSpec d2fonts.Font, s string) f
 					continue
 				}
 				var glyphBounds *rect
-				_, _, glyphBounds, dot = atlas.DrawRune(previous, r, dot)
+				_, _, glyphBounds, dot = fixed.DrawRune(previous, r, dot)
 				bounds = bounds.union(glyphBounds)
 				previous = r
 			}
@@ -675,6 +676,10 @@ func (t *Ruler) Measure(font d2fonts.Font, s string) (width, height int) {
 }
 
 func (t *Ruler) MeasurePrecise(font d2fonts.Font, s string) (width, height float64) {
+	return t.measurePrecise(font, s, false)
+}
+
+func (t *Ruler) measurePrecise(font d2fonts.Font, s string, fixedOnly bool) (width, height float64) {
 	if _, ok := t.atlases[font]; !ok {
 		if !t.addFontSize(font) {
 			return 0, 0
@@ -682,7 +687,12 @@ func (t *Ruler) MeasurePrecise(font d2fonts.Font, s string) (width, height float
 	}
 	t.clear()
 	t.buf = append(t.buf, s...)
-	t.drawBuf(font)
+	a := t.atlases[font]
+	if fixedOnly && hasMultibyte(s) {
+		fixed := a.fixedSet()
+		a = &fixed
+	}
+	t.drawBufWithAtlas(font, a)
 	b := t.bounds
 	return b.w(), b.h()
 }
@@ -723,9 +733,12 @@ func (txt *Ruler) controlRune(r rune, dot *geo.Point, font d2fonts.Font) (newDot
 }
 
 func (txt *Ruler) drawBuf(font d2fonts.Font) {
+	txt.drawBufWithAtlas(font, txt.atlases[font])
+}
+
+func (txt *Ruler) drawBufWithAtlas(font d2fonts.Font, a *atlas) {
 	// A width fit measures many short runs with the same font. Look up
 	// the atlas once per run and reuse the buffer for the next one.
-	a := txt.atlases[font]
 	rest := txt.buf
 	for len(rest) != 0 {
 		r, size := rune(rest[0]), 1

@@ -493,7 +493,7 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 		if isCode {
 			str = normalizeCarriageReturns(str)
 		}
-		w, h := ruler.MeasurePrecise(font, str)
+		w, h := ruler.measurePrecise(font, str, !cssLineBoxes)
 		if cssLineBoxes {
 			// CSS lays out adjacent inline runs by cursor advance, not glyph ink
 			// bounds. Use the same advance as the SVG painter so table columns,

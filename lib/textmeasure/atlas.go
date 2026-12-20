@@ -26,6 +26,8 @@ type atlas struct {
 	ascii      *[utf8.RuneSelf]glyph
 	face       font.Face
 	mapping    map[rune]glyph
+	extra      map[rune]glyph // local to this ruler; mapping can be shared
+	fixedOnly  bool
 	ascent     float64
 	descent    float64
 	lineHeight float64
@@ -167,7 +169,10 @@ func (a *atlas) contains(r rune) bool {
 			return true
 		}
 	}
-	_, ok := a.mapping[r]
+	if _, ok := a.mapping[r]; ok {
+		return true
+	}
+	_, ok := a.extra[r]
 	return ok
 }
 
@@ -176,7 +181,54 @@ func (a *atlas) glyph(r rune) glyph {
 	if a.ascii != nil && uint32(r) < utf8.RuneSelf {
 		return a.ascii[r]
 	}
-	return a.mapping[r]
+	if g, ok := a.mapping[r]; ok {
+		return g
+	}
+	return a.extra[r]
+}
+
+// fixedSet keeps the historical Markdown box independent of characters
+// measured for ordinary labels, including ones already cached on this ruler.
+func (a *atlas) fixedSet() atlas {
+	fixed := *a
+	fixed.extra = nil
+	fixed.fixedOnly = true
+	return fixed
+}
+
+// loadGlyph measures a character outside the precomputed set. Keep the shared
+// atlas immutable and cache only glyphs actually present in the requested
+// face. GlyphBounds alone also succeeds for glyph zero (the missing glyph).
+func (a *atlas) loadGlyph(r rune) bool {
+	if r < utf8.RuneSelf || a.fixedOnly {
+		return false
+	}
+	face, ok := a.face.(*metricPreservingFace)
+	if !ok {
+		return false
+	}
+	index, err := face.font.GlyphIndex(&face.buffer, r)
+	if err != nil || index == 0 {
+		return false
+	}
+	b, advance, err := face.font.GlyphBounds(&face.buffer, index, face.scale, font.HintingNone)
+	if err != nil {
+		return false
+	}
+	// Match the outward rounding and flipped Y axis of the packed atlas.
+	// This glyph has its own frame, so its origin can stay at zero.
+	if a.extra == nil {
+		a.extra = make(map[rune]glyph)
+	}
+	a.extra[r] = glyph{
+		dot: geo.NewPoint(0, 0),
+		frame: &rect{
+			tl: geo.NewPoint(float64(b.Min.X.Floor()), -float64(b.Max.Y.Ceil())),
+			br: geo.NewPoint(float64(b.Max.X.Ceil()), -float64(b.Min.Y.Floor())),
+		},
+		advance: i2f(advance),
+	}
+	return true
 }
 
 // Kern returns the kerning distance between runes r0 and r1. Positive distance means that the
@@ -221,13 +273,13 @@ func (r runeRect) h() float64  { return r.br.Y - r.tl.Y }
 func (r runeRect) rect() *rect { return &rect{tl: r.tl.Copy(), br: r.br.Copy()} }
 
 func (a *atlas) measureRune(prevR, r rune, dot *geo.Point) (position, bounds runeRect, frame *rect) {
-	if !a.contains(r) {
+	if !a.contains(r) && !a.loadGlyph(r) {
 		r = unicode.ReplacementChar
 	}
 	if !a.contains(unicode.ReplacementChar) {
 		return runeRect{}, runeRect{}, nil
 	}
-	if !a.contains(prevR) {
+	if !a.contains(prevR) && !a.loadGlyph(prevR) {
 		prevR = unicode.ReplacementChar
 	}
 	if prevR >= 0 {
