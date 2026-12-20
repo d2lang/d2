@@ -3,8 +3,10 @@ package d2cli
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -475,8 +477,8 @@ func TestBoardOutputPublicationRollsBackWholeTransaction(t *testing.T) {
 	}
 	if info, err := os.Stat(replacedPath); err != nil {
 		t.Errorf("inspect replacement mode after rollback: %v", err)
-	} else if info.Mode().Perm() != 0o640 {
-		t.Errorf("replacement mode after rollback = %v; want 0640", info.Mode().Perm())
+	} else if wantMode := replacedModeAfterRollback(); info.Mode().Perm() != wantMode {
+		t.Errorf("replacement mode after rollback = %v; want %v", info.Mode().Perm(), wantMode)
 	}
 	if _, err := os.Stat(filepath.Join(outputDirectory, "created.svg")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("new file survived rollback: %v", err)
@@ -786,4 +788,13 @@ func runBoardOutputCLIResult(t *testing.T, directory string, inputPath, outputPa
 	state.Start(t, ctx)
 	defer state.Cleanup(t)
 	return state.Wait(ctx)
+}
+
+// replacedModeAfterRollback is the mode the rolled-back file should keep. Windows
+// only tracks the read-only attribute, so Go reports a writable file as 0666.
+func replacedModeAfterRollback() fs.FileMode {
+	if runtime.GOOS == "windows" {
+		return 0o666
+	}
+	return 0o640
 }
