@@ -91,6 +91,8 @@ func TestSVGSerializationRatchet(t *testing.T) {
 			if err != nil {
 				return err
 			}
+			// Allowlist keys use forward slashes on every OS.
+			relative = filepath.ToSlash(relative)
 			ast.Inspect(parsed, func(node ast.Node) bool {
 				switch node := node.(type) {
 				case *ast.AssignStmt:

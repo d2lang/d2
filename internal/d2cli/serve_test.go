@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -403,7 +404,13 @@ func TestServeHandlerErrorsAndSecurity(t *testing.T) {
 		if err := os.WriteFile(included, []byte("trusted_node"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		req := httptest.NewRequest(http.MethodPost, "/render/svg", strings.NewReader("x: @"+included))
+		script := "x: @" + included
+		if runtime.GOOS == "windows" {
+			// A Windows path has a drive colon and backslashes, so quote it
+			// with forward slashes to keep it a single import path.
+			script = "x: @'" + filepath.ToSlash(included) + "'"
+		}
+		req := httptest.NewRequest(http.MethodPost, "/render/svg", strings.NewReader(script))
 		rec := httptest.NewRecorder()
 		trusted.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
