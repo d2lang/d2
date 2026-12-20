@@ -43,7 +43,9 @@ type sharedShaft struct {
 
 func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2target.Shape, crossings map[int]crossingEffect, themes []d2themes.Theme, borderOwned map[int]bool) map[int]sharedShaft {
 	groups := borderplan.SharedShaftGroups(connections, shapes, func(i int) bool {
-		return !borderOwned[i] && crossings[i].id == "" && shareableSVGStroke(connections[i].Stroke, connections[i].Classes, themes)
+		// A hollow arrowhead masks its own connection's shaft.
+		return !borderOwned[i] && crossings[i].id == "" && !hollowArrowhead(connections[i].SrcArrow) && !hollowArrowhead(connections[i].DstArrow) &&
+			shareableSVGStroke(connections[i].Stroke, connections[i].Classes, themes)
 	})
 	if len(groups) == 0 {
 		return nil

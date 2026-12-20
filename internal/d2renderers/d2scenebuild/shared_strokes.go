@@ -16,7 +16,9 @@ func (b *builder) sharedStrokes(crossings [][]d2target.ConnectionGap, lifelineGa
 	}
 	edges, shapes := b.diagram.Connections, b.diagram.Shapes
 	eligibleEdge := func(i int) bool {
-		return len(crossings[i]) == 0 && len(lifelineGaps[i]) == 0 && svgtheme.OpaqueStrokeIn(edges[i].Stroke, b.theme)
+		// A hollow arrowhead masks its own connection's shaft.
+		return len(crossings[i]) == 0 && len(lifelineGaps[i]) == 0 && !hollowArrowhead(edges[i].SrcArrow) && !hollowArrowhead(edges[i].DstArrow) &&
+			svgtheme.OpaqueStrokeIn(edges[i].Stroke, b.theme)
 	}
 	eligibleShape := func(i int) bool { return b.opaqueShapeBorder(shapes[i]) }
 	var covering []*d2target.Connection
