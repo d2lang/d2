@@ -140,7 +140,7 @@ func dagroCallInput(g *d2graph.Graph) *dagro.LayoutInput {
 	}
 	sameWay, bothWays := countParallelEdges(resolvedSrc, resolvedDst)
 	rootAttrs := dagreOpts{ranksep: 100, rankdir: "TB", Options: Options{NodeSep: 60, EdgeSep: 20}}
-	in := dagroInput(g, ix, rootAttrs, resolvedSrc, resolvedDst, sameWay, bothWays)
+	in := dagroInput(g, ix, rootAttrs, resolvedSrc, resolvedDst, sameWay, bothWays, resolver.dummies)
 	return &in
 }
 

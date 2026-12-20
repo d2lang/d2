@@ -168,7 +168,7 @@ func Layout(ctx context.Context, g *d2graph.Graph, opts *Options) (err error) {
 	sameWay, bothWays := countParallelEdgesInto(sc.counts, resolvedSrc, resolvedDst)
 
 	topLefts := make([]geo.Point, ix.distinct)
-	sc.in = dagroInput(g, ix, rootAttrs, resolvedSrc, resolvedDst, sameWay, bothWays)
+	sc.in = dagroInput(g, ix, rootAttrs, resolvedSrc, resolvedDst, sameWay, bothWays, resolver.dummies)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -504,6 +504,13 @@ type containerEndpoints struct {
 type endpointResolver struct {
 	g          *d2graph.Graph
 	containers map[*d2graph.Object]containerEndpoints
+	// dummies maps the placeholder objects handed out by dummy to the
+	// container each one stands for. It is nil until the first one.
+	dummies map[*d2graph.Object]*d2graph.Object
+	// sources and sinks hold the placeholder of a container for edges that
+	// leave it and for edges that enter it, so that edges with the same
+	// container and direction share one dummy node.
+	sources, sinks map[*d2graph.Object]*d2graph.Object
 }
 
 func newEndpointResolver(g *d2graph.Graph) *endpointResolver {
@@ -530,19 +537,74 @@ func (r *endpointResolver) endpoints(container *d2graph.Object) containerEndpoin
 	return endpoints
 }
 
+// isRoutedContainer reports whether dagre sees obj as a compound node, one
+// that cannot be an edge endpoint.
+func isRoutedContainer(obj *d2graph.Object) bool {
+	return len(obj.Children) > 0 && obj.Class == nil && obj.SQLTable == nil
+}
+
+// dummy returns the placeholder for container at the source (source is true)
+// or the target of an edge. dagroInput gives it a node of its own, outside
+// container, in the same parent.
+func (r *endpointResolver) dummy(container *d2graph.Object, source bool) *d2graph.Object {
+	byContainer := &r.sinks
+	if source {
+		byContainer = &r.sources
+	}
+	if d, ok := (*byContainer)[container]; ok {
+		return d
+	}
+	if *byContainer == nil {
+		*byContainer = make(map[*d2graph.Object]*d2graph.Object)
+	}
+	if r.dummies == nil {
+		r.dummies = make(map[*d2graph.Object]*d2graph.Object)
+	}
+	// The placeholder is only an identity: layout and the parallel edge count
+	// compare it by address and dagroInput reads the container from dummies.
+	d := &d2graph.Object{Graph: container.Graph, Parent: container.Parent}
+	(*byContainer)[container] = d
+	r.dummies[d] = container
+	return d
+}
+
 func (r *endpointResolver) resolve(edge *d2graph.Edge) (*d2graph.Object, *d2graph.Object) {
+	// An edge between a container and one of its own descendants cannot be
+	// routed to a child of the container: the child at the container's end is
+	// inside the container, so the route would run between two descendants and
+	// the chop below would find no crossing of the container's border. Route
+	// it from, or to, a dummy node next to the container instead; the chop then
+	// drops the part of the route outside the container, which ends on its
+	// border. The container end is a source of the route unless the edge is
+	// reversed (see below).
+	reversed := edge.SrcArrow && !edge.DstArrow
+	var srcDummy, dstDummy *d2graph.Object
+	if edge.Src != edge.Dst {
+		if isRoutedContainer(edge.Src) && edge.Dst.IsDescendantOf(edge.Src) {
+			srcDummy = r.dummy(edge.Src, !reversed)
+		} else if isRoutedContainer(edge.Dst) && edge.Src.IsDescendantOf(edge.Dst) {
+			dstDummy = r.dummy(edge.Dst, reversed)
+		}
+	}
+
 	// dagre doesn't work with edges to containers so we connect container edges to their first child instead (going all the way down)
 	// we will chop the edge where it intersects the container border so it only shows the edge from the container
 	src := edge.Src
+	if srcDummy != nil {
+		src = srcDummy
+	}
 	for len(src.Children) > 0 && src.Class == nil && src.SQLTable == nil {
 		// We want to get the bottom node of sources, setting its rank higher than all children
 		src = r.tail(src)
 	}
 	dst := edge.Dst
+	if dstDummy != nil {
+		dst = dstDummy
+	}
 	for len(dst.Children) > 0 && dst.Class == nil && dst.SQLTable == nil {
 		dst = r.head(dst)
 	}
-	if edge.SrcArrow && !edge.DstArrow {
+	if reversed {
 		// for `b <- a`, edge.Edge is `a -> b` and we expect this routing result
 		src, dst = dst, src
 	}

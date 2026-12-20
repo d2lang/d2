@@ -1,6 +1,8 @@
 package d2dagrelayout
 
 import (
+	"strconv"
+
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/dagro"
 )
@@ -24,7 +26,14 @@ import (
 //     empty id (the node "" of the original);
 //   - two edges with the same resolved endpoints and AbsID repeat an edge;
 //   - parents that form a cycle (the input then has no edges).
-func dagroInput(g *d2graph.Graph, ix *objectIndex, rootAttrs dagreOpts, resolvedSrc, resolvedDst []*d2graph.Object, sameWay, bothWays []int) (in dagro.LayoutInput) {
+//
+// dummies maps placeholder endpoints (see endpointResolver.dummy) to the
+// container each stands for. A placeholder gets a node of its own after all the
+// others, a small one in the parent of its container, and every edge that
+// has it as an endpoint is connected to that node. It is nil, and the input is
+// unchanged, for a diagram without edges between a container and one of its
+// descendants.
+func dagroInput(g *d2graph.Graph, ix *objectIndex, rootAttrs dagreOpts, resolvedSrc, resolvedDst []*d2graph.Object, sameWay, bothWays []int, dummies map[*d2graph.Object]*d2graph.Object) (in dagro.LayoutInput) {
 	// Every graph attribute is set: zero values are not dagro's defaults. The
 	// original set rankdir, ranksep, edgesep and nodesep; a zero MarginX or
 	// MarginY and empty Acyclicer, Ranker and Align mean "not set".
@@ -63,7 +72,24 @@ func dagroInput(g *d2graph.Graph, ix *objectIndex, rootAttrs dagreOpts, resolved
 
 	in.Edges = grow(ix.sc.in.Edges, len(g.Edges))
 	for i, edge := range g.Edges {
-		v, w := ix.node(resolvedSrc[i], n), ix.node(resolvedDst[i], n)
+		var v, w int
+		var dummyV, dummyW bool
+		if dummies != nil {
+			_, dummyV = dummies[resolvedSrc[i]]
+			_, dummyW = dummies[resolvedDst[i]]
+		}
+		// The node of a placeholder is made below, once the nodes this loop
+		// may add are known.
+		if dummyV {
+			v = -1
+		} else {
+			v = ix.node(resolvedSrc[i], n)
+		}
+		if dummyW {
+			w = -1
+		} else {
+			w = ix.node(resolvedDst[i], n)
+		}
 		width := edge.LabelDimensions.Width
 		height := edge.LabelDimensions.Height
 		// We want to leave some gap between multiple edges
@@ -97,7 +123,53 @@ func dagroInput(g *d2graph.Graph, ix *objectIndex, rootAttrs dagreOpts, resolved
 		}
 	}
 
+	if dummies != nil {
+		addDummyNodes(g, ix, &in, resolvedSrc, resolvedDst, dummies)
+	}
 	return in
+}
+
+// dummyNodeSize is the width and height of a placeholder's node. dagre places
+// it, and the route to it, but nothing is drawn for it.
+const dummyNodeSize = 1
+
+// addDummyNodes appends a node for each placeholder in dummies that an edge
+// has as an endpoint, in the order the edges first have them, and points the
+// edges at those nodes. Their ids, "d2-dummy-" and the number, cannot be
+// those of objects.
+func addDummyNodes(g *d2graph.Graph, ix *objectIndex, in *dagro.LayoutInput, resolvedSrc, resolvedDst []*d2graph.Object, dummies map[*d2graph.Object]*d2graph.Object) {
+	n := len(g.Objects)
+	nodeOf := make(map[*d2graph.Object]int, len(dummies))
+	node := func(placeholder *d2graph.Object) int {
+		if k, ok := nodeOf[placeholder]; ok {
+			return k
+		}
+		parent := -1
+		if container := dummies[placeholder]; container.Parent != g.Root {
+			// A parent outside g.Objects is the node "", which is not always
+			// in in.Nodes here; the dummy goes to the top level then.
+			if p := ix.node(container.Parent, n); p != n {
+				parent = p
+			}
+		}
+		k := len(in.Nodes)
+		in.Nodes = append(in.Nodes, dagro.LayoutNode{
+			ID:     "d2-dummy-" + strconv.Itoa(len(nodeOf)),
+			Parent: parent,
+			Width:  dummyNodeSize,
+			Height: dummyNodeSize,
+		})
+		nodeOf[placeholder] = k
+		return k
+	}
+	for i := range in.Edges {
+		if _, ok := dummies[resolvedSrc[i]]; ok {
+			in.Edges[i].V = node(resolvedSrc[i])
+		}
+		if _, ok := dummies[resolvedDst[i]]; ok {
+			in.Edges[i].W = node(resolvedDst[i])
+		}
+	}
 }
 
 // hasParentCycleState reports whether following Parent from some node never

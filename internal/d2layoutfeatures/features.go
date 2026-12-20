@@ -15,6 +15,7 @@ const (
 	containerDimensions
 	topLeft
 	descendantEdges
+	containerLoops
 )
 
 // Check rejects diagram attributes unsupported by the named built-in layout.
@@ -23,10 +24,11 @@ func Check(name string, g *d2graph.Graph) error {
 	var supported features
 	switch name {
 	case "dagre":
+		supported = descendantEdges
 	case "elk":
-		supported = containerDimensions | descendantEdges
+		supported = containerDimensions | descendantEdges | containerLoops
 	case "tala":
-		supported = nearObject | containerDimensions | topLeft | descendantEdges
+		supported = nearObject | containerDimensions | topLeft | descendantEdges | containerLoops
 	default:
 		return fmt.Errorf("unknown built-in layout engine %q", name)
 	}
@@ -55,7 +57,7 @@ func Check(name string, g *d2graph.Graph) error {
 			}
 		}
 	}
-	if supported&descendantEdges == 0 {
+	if supported&(descendantEdges|containerLoops) != descendantEdges|containerLoops {
 		for _, e := range g.Edges {
 			// descendant edges are ok in sequence diagrams
 			if e.Src.OuterSequenceDiagram() != nil || e.Dst.OuterSequenceDiagram() != nil {
@@ -65,9 +67,12 @@ func Check(name string, g *d2graph.Graph) error {
 				continue
 			}
 			if e.Src == e.Dst {
-				return fmt.Errorf(`Connection "%s" is a self loop on a container, but layout engine "%s" does not support this. See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, e.AbsID(), name)
+				if supported&containerLoops == 0 {
+					return fmt.Errorf(`Connection "%s" is a self loop on a container, but layout engine "%s" does not support this. See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, e.AbsID(), name)
+				}
+				continue
 			}
-			if e.Src.IsDescendantOf(e.Dst) || e.Dst.IsDescendantOf(e.Src) {
+			if supported&descendantEdges == 0 && (e.Src.IsDescendantOf(e.Dst) || e.Dst.IsDescendantOf(e.Src)) {
 				return fmt.Errorf(`Connection "%s" goes from a container to a descendant, but layout engine "%s" does not support this. See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, e.AbsID(), name)
 			}
 		}

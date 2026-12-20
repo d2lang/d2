@@ -22,7 +22,8 @@ func TestFeatureSupport(t *testing.T) {
 		{"ordinary container enclosing a sequence", "box: {width: 300; s: {shape: sequence-diagram; api -> client}}", false, true},
 		{"object near", "a\nb: {near: a}", false, false},
 		{"constant near", "a: {near: top-center}", true, true},
-		{"descendant edges", "a.b\na -> a.b", false, true},
+		{"descendant edges", "a.b\na -> a.b", true, true},
+		{"descendant edge to a container", "a.b.c\na -> a.b\na.b.c -> a", true, true},
 		{"container loop", "a.b\na -> a", false, true},
 		{"grid dimensions", "a: {grid-columns: 1; width: 300; b}", true, true},
 	}
