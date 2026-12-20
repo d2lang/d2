@@ -15,6 +15,18 @@ test("installed ESM package compiles and renders", async () => {
   }
 });
 
+test("await using disposes the installed ESM instance at block exit", async (t) => {
+  const d2 = new D2();
+  t.after(() => d2.dispose());
+
+  {
+    await using scoped = d2;
+    assert.match(await scoped.renderSVG("x -> y"), /<svg\b/);
+  }
+
+  await assert.rejects(d2.version(), /D2 instance has been disposed/);
+});
+
 test("Playground links round-trip D2 source through the installed package", async (t) => {
   const d2 = new D2();
   t.after(() => d2.dispose());
