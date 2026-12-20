@@ -13,12 +13,9 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 )
 
-const (
-	// SharedSegmentClearance reserves space around shared route segments where
-	// an edge label would otherwise be ambiguous.
-	SharedSegmentClearance  = 2.5 * label.PADDING
-	placementSearchInterval = 0.025
-)
+// SharedSegmentClearance reserves space around shared route segments where
+// an edge label would otherwise be ambiguous.
+const SharedSegmentClearance = 2.5 * label.PADDING
 
 // Place chooses positions for every movable node label, icon, and routed edge
 // label in graph.
@@ -541,16 +538,27 @@ func place(ctx context.Context, g *layoutgraph.Graph, workLimit int64) (err erro
 		sortedEdges = append(sortedEdges, e)
 	}
 
-	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard)
+	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard, nil)
 }
 
 // PlaceNewEdges chooses label positions only for edges, preserving all
 // existing label placements in graph as obstacles.
 func PlaceNewEdges(ctx context.Context, graph *layoutgraph.Graph, edges []*layoutgraph.Edge) error {
-	return placeNewEdges(ctx, graph, edges, maxLabelPlacementWorkUnits)
+	return placeNewEdges(ctx, graph, edges, maxLabelPlacementWorkUnits, nil)
 }
 
-func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgraph.Edge, workLimit int64) (err error) {
+// GridLabelDetour proposes a replacement if all positions for a movable
+// caption obscure content. The callback leaves the original route untouched.
+// wireOnly indicates a wire behind the text with no marker or cell hidden.
+type GridLabelDetour func(e *layoutgraph.Edge, obstacles layoutgraph.Nodes, wireOnly bool) ([]*geo.Point, error)
+
+// PlaceNewEdgesWithDetour can try one alternate route per obstructed
+// grid caption. A failed request restores both placement and routes.
+func PlaceNewEdgesWithDetour(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgraph.Edge, detour GridLabelDetour) error {
+	return placeNewEdges(ctx, g, edges, maxLabelPlacementWorkUnits, detour)
+}
+
+func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgraph.Edge, workLimit int64, detour GridLabelDetour) (err error) {
 	const location = "PlaceNewEdgeLabels"
 	if err := layoutgraph.ValidatePositionedGraphSelection(ctx, location, g, edges); err != nil {
 		return err
@@ -633,11 +641,7 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 			return err
 		}
 		fakeLabelNode := &layoutgraph.Node{
-			Box: geo.Box{
-				TopLeft: topLeft,
-				Width:   e.Label.Width,
-				Height:  e.Label.Height,
-			},
+			Box:   e.Label.CaptionBox(topLeft),
 			D2ID:  new(e.Label.Text),
 			Graph: g,
 		}
@@ -655,11 +659,7 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 				return err
 			}
 			fakeLabelNode := &layoutgraph.Node{
-				Box: geo.Box{
-					TopLeft: topLeft,
-					Width:   e.Label.Width,
-					Height:  e.Label.Height,
-				},
+				Box:   e.Label.CaptionBox(topLeft),
 				D2ID:  new(e.Label.Text),
 				Graph: g,
 			}
@@ -753,22 +753,53 @@ func placeNewEdges(ctx context.Context, g *layoutgraph.Graph, edges []*layoutgra
 		sortedEdges = append(sortedEdges, e)
 	}
 
-	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard)
+	return placeMovableEdgeLabels(g, sortedEdges, placedFakeNodes, sharedSegmentFakeNodes, arrowheadNodes, guard, detour)
 }
 
-func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, placedFakeNodes, sharedSegmentFakeNodes []*layoutgraph.Node, arrowheadNodes map[*layoutgraph.Edge][2]*layoutgraph.Node, alternatives *edgeLabelAlternatives, guard *labelPlacementWorkGuard) (edgeLabelPlacement, error) {
-	// we don't want to count the edge itself as overlapping, we already prefer outside labels
-	otherEdges := make([]*layoutgraph.Edge, 0, len(g.Edges))
-	for _, otherEdge := range g.Edges {
-		if err := guard.step(); err != nil {
-			return edgeLabelPlacement{}, err
-		}
-		if otherEdge == edge {
-			continue
-		}
-		otherEdges = append(otherEdges, otherEdge)
+// The route midpoint often falls inside one panel. For direct links
+// and short orthogonal detours, try the center of the widest gap crossed
+// by a straight segment. Measure from the source along the whole route.
+// A single diagonal has the same fraction on either projected axis.
+func gridGapFraction(edge *layoutgraph.Edge, fromCell, toCell *layoutgraph.Node) float64 {
+	if fromCell == nil || toCell == nil || fromCell.Container != toCell.Container ||
+		fromCell == edge.From && toCell == edge.To || edge.LabelPercentage != 0 || edge.IsCurve || len(edge.Points) > 6 {
+		return 0
 	}
+	var length, widest, at float64
+	gap := func(start, end, lo, hi, extent float64) {
+		if hi-lo <= widest || hi-lo < extent+2*label.PADDING || min(start, end) > lo || max(start, end) < hi {
+			return
+		}
+		widest = hi - lo
+		at = length + math.Abs((lo+hi)/2-start)
+	}
+	for i := 1; i < len(edge.Points); i++ {
+		a, b := edge.Points[i-1], edge.Points[i]
+		first, last := fromCell, toCell
+		switch {
+		case a.Y == b.Y || len(edge.Points) == 2 && math.Abs(a.X-b.X) > math.Abs(a.Y-b.Y):
+			if a.X > b.X {
+				first, last = last, first
+			}
+			gap(a.X, b.X, first.TopLeft.X+first.Width, last.TopLeft.X, edge.Label.Width)
+			length += math.Abs(a.X - b.X)
+		case a.X == b.X || len(edge.Points) == 2:
+			if a.Y > b.Y {
+				first, last = last, first
+			}
+			gap(a.Y, b.Y, first.TopLeft.Y+first.Height, last.TopLeft.Y, edge.Label.Height)
+			length += math.Abs(a.Y - b.Y)
+		default:
+			return 0
+		}
+	}
+	if widest == 0 {
+		return 0
+	}
+	return at / length
+}
 
+func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, placedFakeNodes, sharedSegmentFakeNodes []*layoutgraph.Node, arrowheadNodes map[*layoutgraph.Edge][2]*layoutgraph.Node, alternatives *edgeLabelAlternatives, grid *gridLabelIndex, guard *labelPlacementWorkGuard) (edgeLabelPlacement, error) {
 	positions := make([]label.Position, 0, len(edgeLabelPreferenceOrder)+3)
 	if edge.Label.Position.IsUnlocked() {
 		// prefer the unlocked positions before trying other positions
@@ -852,21 +883,76 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		positions = append(positions, label.UnlockedMiddle)
 	}
 
+	// On a large grid each endpoint's ancestry would otherwise be walked
+	// once per node per caption. Small diagrams can avoid the maps.
+	var fromPath, toPath map[*layoutgraph.Node]bool
+	if len(g.Nodes) >= layoutgraph.MinIndexedGridNodes && (edge.From.GridCell || edge.To.GridCell) {
+		var err error
+		fromPath, err = labelPlacementPath(edge.From, guard)
+		if err != nil {
+			return edgeLabelPlacement{}, err
+		}
+		toPath, err = labelPlacementPath(edge.To, guard)
+		if err != nil {
+			return edgeLabelPlacement{}, err
+		}
+	}
+	hasArrowheadLabels := edge.SourceArrowheadLabel != nil || edge.TargetArrowheadLabel != nil
+	indexed := grid != nil && fromPath != nil && !hasArrowheadLabels && len(edge.Points) > 1
+	var window layoutgraph.RouteBounds
+	all := edgeLabelObstacles{nodes: g.Nodes, edges: g.Edges, labels: placedFakeNodes}
+	if indexed {
+		// Filter before partitioning nodes by ancestry. Require every ancestor
+		// to survive, including group vessels with independent bounds.
+		var err error
+		window, all, err = all.nearRoute(edge, grid, guard)
+		if err != nil {
+			return edgeLabelPlacement{}, err
+		}
+		for _, path := range []map[*layoutgraph.Node]bool{fromPath, toPath} {
+			if err := guard.add(int64(len(path))); err != nil {
+				return edgeLabelPlacement{}, err
+			}
+			for n := range path {
+				if !window.Intersects(n.Box) {
+					return edgeLabelPlacement{}, errOutsideGridWindow
+				}
+			}
+		}
+	} else if err := all.excludeOwner(edge, guard); err != nil {
+		return edgeLabelPlacement{}, err
+	}
+	var fromCell, toCell *layoutgraph.Node
 	var ancestors, nonAncestors layoutgraph.Nodes
-	for _, n := range g.Nodes {
+	for _, n := range all.nodes {
 		if err := guard.step(); err != nil {
 			return edgeLabelPlacement{}, err
 		}
-		fromDescendant, err := isLabelPlacementDescendantOf(edge.From, n, guard)
-		if err != nil {
-			return edgeLabelPlacement{}, err
-		}
-		toDescendant, err := isLabelPlacementDescendantOf(edge.To, n, guard)
-		if err != nil {
-			return edgeLabelPlacement{}, err
+		fromDescendant, toDescendant := fromPath[n], toPath[n]
+		if fromPath == nil {
+			var err error
+			fromDescendant, err = isLabelPlacementDescendantOf(edge.From, n, guard)
+			if err != nil {
+				return edgeLabelPlacement{}, err
+			}
+			toDescendant, err = isLabelPlacementDescendantOf(edge.To, n, guard)
+			if err != nil {
+				return edgeLabelPlacement{}, err
+			}
 		}
 		if n != edge.From && n != edge.To && n.IsInvisible {
 			continue
+		}
+		// For nested links keep the outermost distinct cell at each end.
+		// Only their common gap is available for a caption.
+		if n.GridCell && fromDescendant != toDescendant {
+			cell := &fromCell
+			if toDescendant {
+				cell = &toCell
+			}
+			if *cell == nil || n.Area() > (*cell).Area() {
+				*cell = n
+			}
 		}
 		// An endpoint that contains the other endpoint encloses the whole route,
 		// so its label belongs inside it like inside any other ancestor.
@@ -877,8 +963,7 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		}
 	}
 
-	hasArrowheadLabels := edge.SourceArrowheadLabel != nil || edge.TargetArrowheadLabel != nil
-	otherObstacles := placedFakeNodes
+	all.nodes = nonAncestors
 	var ahNonAncestors layoutgraph.Nodes
 	if hasArrowheadLabels {
 		var ownAH [2]*layoutgraph.Node
@@ -886,7 +971,7 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 			ownAH = arrowheadNodes[edge]
 		}
 		if ownAH[0] != nil || ownAH[1] != nil {
-			otherObstacles = make([]*layoutgraph.Node, 0, len(placedFakeNodes))
+			all.labels = make([]*layoutgraph.Node, 0, len(placedFakeNodes))
 			for _, obs := range placedFakeNodes {
 				if err := guard.step(); err != nil {
 					return edgeLabelPlacement{}, err
@@ -894,7 +979,7 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 				if obs == ownAH[0] || obs == ownAH[1] {
 					continue
 				}
-				otherObstacles = append(otherObstacles, obs)
+				all.labels = append(all.labels, obs)
 			}
 		}
 		// Arrowhead labels intentionally dock beside edge.From / edge.To, so
@@ -908,6 +993,16 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 				continue
 			}
 			ahNonAncestors = append(ahNonAncestors, n)
+		}
+	}
+
+	var near edgeLabelObstacles
+	local := !indexed && len(g.Nodes) >= layoutgraph.MinIndexedGridNodes && (fromCell != nil || toCell != nil) && !hasArrowheadLabels && len(edge.Points) > 1
+	if local {
+		var err error
+		window, near, err = all.nearRoute(edge, nil, guard)
+		if err != nil {
+			return edgeLabelPlacement{}, err
 		}
 	}
 
@@ -953,16 +1048,20 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		if err != nil {
 			return err
 		}
-		candNode.Box = geo.Box{
-			TopLeft: topLeft,
-			Width:   edge.Label.Width,
-			Height:  edge.Label.Height,
-		}
+		paint := edge.Label.CaptionBox(topLeft)
+		candNode.Box = paint
 		fakeLabelNode := &candNode
 
-		baseEdges := layoutgraph.Edges(g.Edges)
+		if indexed && !window.Contains(candNode.Box, label.PADDING) {
+			return errOutsideGridWindow
+		}
+		obstacles := &all
+		if local && window.Contains(candNode.Box, label.PADDING) {
+			obstacles = &near
+		}
+		baseEdges := obstacles.edges
 		if labelPosition.IsOnEdge() {
-			baseEdges = layoutgraph.Edges(otherEdges)
+			baseEdges = obstacles.otherEdges
 		}
 
 		// it only counts as overlapping an ancestor if it is partially overlapping
@@ -970,11 +1069,15 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		if err != nil {
 			return err
 		}
-		nodeOverlaps, err := nodeOverlapArea(fakeLabelNode, nonAncestors, label.PADDING, false, guard)
+		nodeOverlaps, err := nodeOverlapArea(fakeLabelNode, obstacles.nodes, label.PADDING, false, guard)
 		if err != nil {
 			return err
 		}
+		// The paint must clear cells and other labels. A wire can run
+		// through its outer margin without obscuring the actual text.
+		candNode.Box = geo.Box{TopLeft: topLeft, Width: edge.Label.Width, Height: edge.Label.Height}
 		edgeStats, err := edgeLabelEdgeOverlaps(fakeLabelNode, edge, baseEdges, label.PADDING, guard)
+		candNode.Box = paint
 		if err != nil {
 			return err
 		}
@@ -985,7 +1088,7 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 				edgeExactConflicts++
 			}
 		}
-		overlaps, blocker, err := edgeLabelObstacleOverlaps(fakeLabelNode, otherObstacles, guard)
+		overlaps, blocker, err := edgeLabelObstacleOverlaps(fakeLabelNode, obstacles.labels, guard)
 		if err != nil {
 			return err
 		}
@@ -1038,11 +1141,11 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 				if err != nil {
 					return err
 				}
-				ahEdgeStats, err := edgeLabelEdgeOverlaps(ahNode, edge, otherEdges, label.PADDING, guard)
+				ahEdgeStats, err := edgeLabelEdgeOverlaps(ahNode, edge, all.otherEdges, label.PADDING, guard)
 				if err != nil {
 					return err
 				}
-				ahObs, _, err := edgeLabelObstacleOverlaps(ahNode, otherObstacles, guard)
+				ahObs, _, err := edgeLabelObstacleOverlaps(ahNode, all.labels, guard)
 				if err != nil {
 					return err
 				}
@@ -1084,8 +1187,43 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		) + ahExtraScore
 
 		conflicts := ancestorOverlaps.exact + nodeOverlaps.exact + overlaps.exact + edgeExactConflicts + ahExactConflicts
+		// Prefer a wire behind text to an unreadable arrow. Solid cells
+		// and other captions take priority over every softer conflict.
+		markerHit := 0
+		if edge.From.GridCell && edge.To.GridCell {
+			if err := guard.add(int64(len(obstacles.markers))); err != nil {
+				return err
+			}
+			for _, b := range obstacles.markers {
+				if b.Intersects(paint) {
+					markerHit = gridMarkerConflict
+					break
+				}
+			}
+			solid := nodeOverlaps.exact - nodeOverlaps.frames
+			conflicts = gridContentConflict*(solid+overlaps.exact+ahExactConflicts) +
+				gridFrameConflict*min(1, nodeOverlaps.frames) + gridAncestorConflict*min(1, ancestorOverlaps.exact) +
+				markerHit + min(gridWireConflict, edgeExactConflicts)
+			// A fractional translation can round touching captions
+			// onto the same pixel. Favor a gap between close alternatives.
+			if overlaps.touches {
+				score += 0.25
+			}
+			// Prefer a full pixel at the border, then space for the
+			// stroke. Neither can outweigh an actual intersection.
+			if nodeOverlaps.touches {
+				score += 30
+			}
+			if edgeStats.brushesText {
+				score += 20
+			}
+		}
 		beatsBest := conflicts < best.conflicts || (conflicts == best.conflicts && score < best.score)
-		wantAlt := alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+edgeExactConflicts+ahExactConflicts == 0 && overlaps.exact == alternatives.conflicts
+		// A grid wire can run behind the caption as a last resort.
+		// Never allow this exception for a marker or fixed content.
+		wantAlt := alternatives != nil && markerHit == 0 && ancestorOverlaps.exact+nodeOverlaps.exact+ahExactConflicts == 0 &&
+			overlaps.exact == alternatives.conflicts && (edgeExactConflicts == 0 ||
+			edge.From.GridCell && edge.To.GridCell && edgeExactConflicts == edgeStats.exactConflicts)
 		if beatsBest || wantAlt {
 			var ahCopies [2]*layoutgraph.Node
 			if candAH[0] != nil {
@@ -1108,10 +1246,38 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 			}
 			if wantAlt {
 				candidate.blocker = blocker
+				// For a pair, compare the conflicts that would remain
+				// after moving its one permitted blocker out of the way.
+				candidate.conflicts = min(1, edgeExactConflicts)
 				alternatives.choices = append(alternatives.choices, candidate)
 			}
 		}
 		return nil
+	}
+
+	if pos, at, err := parallelCaption(edge, guard); err != nil {
+		return edgeLabelPlacement{}, err
+	} else if pos != label.Unset {
+		prev := edge.LabelPercentage
+		edge.LabelPercentage = at
+		err := checkPosition(pos)
+		edge.LabelPercentage = prev
+		if err != nil {
+			return edgeLabelPlacement{}, err
+		}
+	}
+	if fraction := gridGapFraction(edge, fromCell, toCell); fraction > 0 && fraction < 1 && fraction != .5 {
+		edge.LabelPercentage = fraction
+		for _, pos := range []label.Position{label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {
+			if err := checkPosition(pos); err != nil {
+				edge.LabelPercentage = 0
+				return edgeLabelPlacement{}, err
+			}
+			if alternatives == nil && best.conflicts == 0 && best.score == 0 {
+				break
+			}
+		}
+		edge.LabelPercentage = 0
 	}
 
 	// On a horizontal wire the renderer anchors the text, not the combined
@@ -1155,7 +1321,7 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 					routeLengthCalculated = true
 				}
 				r := labelPercentageSearchRange(edge, routeLength)
-				for i := r.start; i < r.end; i += placementSearchInterval {
+				for i := r.start; i < r.end; i += layoutgraph.LabelSearchInterval {
 					if err := guard.step(); err != nil {
 						return edgeLabelPlacement{}, err
 					}

@@ -122,3 +122,25 @@ func TestEquivalentStylesClassifiesEveryOwnedStyleField(t *testing.T) {
 		}
 	}
 }
+
+func TestGridCaptionAtReversedElbow(t *testing.T) {
+	e := NewEdge(NewNode(1, 40, 40), NewNode(2, 40, 40))
+	e.From.GridCell, e.To.GridCell = true, true
+	e.ReversedForLayout = true
+	e.Points = []*geo.Point{geo.NewPoint(339, 22), geo.NewPoint(371, 22), geo.NewPoint(371, 118)}
+	e.Label = &Label{Text: "prefetch", Width: 45, Height: 17, PadX: 5, PadY: 2, Position: label.OutsideTopLeft}
+	// The first quarter of the normalized route ends exactly on the
+	// elbow. In the authored direction the incoming leg is vertical.
+	a, b, c := e.Points[0], e.Points[1], e.Points[2]
+	for _, pos := range []label.Position{label.OutsideTopLeft, label.UnlockedBottom} {
+		e.Label.Position, e.LabelPercentage = pos, .25
+		want, _ := pos.Mirrored().GetPointOnRoute(geo.Route{c, b, a}, e.labelStrokeWidth(), .75, e.Label.Width, e.Label.Height)
+		got := e.LabelTopLeft(pos, e.Label.Width, e.Label.Height)
+		if !got.Equals(want) || !e.RenderedLabelTopLeft().Equals(want) {
+			t.Errorf("%s placement %v differs from render %v", pos.String(), got, want)
+		}
+		if e.Points[0] != a || e.Points[1] != b || e.Points[2] != c {
+			t.Fatal("checking a candidate changed the stored path")
+		}
+	}
+}

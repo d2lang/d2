@@ -1990,6 +1990,7 @@ func (d *diagram) routeEndpoints() {
 			continue
 		}
 		e := it.edge
+		e.SequenceReplyInset = 0
 		// A slide belongs to the previous lane geometry. Start each
 		// reflow with the dock and offset that cleared the actual turn.
 		if saved := it.beforeSlide; saved != nil {

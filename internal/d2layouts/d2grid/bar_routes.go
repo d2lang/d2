@@ -9,9 +9,17 @@ import (
 
 type barRoutesKey struct{}
 
-// BarRoute returns a grid's direct route between a shared bar and a facing
-// cell. Hints are scoped to the current call, so custom routers can ignore them.
-func BarRoute(ctx context.Context, e *d2graph.Edge) []*geo.Point {
+// FixedRoute returns a path reserved by the grid for an outside turn
+// or a shared bar. Hints are scoped to the current call.
+func FixedRoute(ctx context.Context, e *d2graph.Edge) []*geo.Point {
+	if lanes, _ := ctx.Value(clearanceKey{}).(map[*d2graph.Edge]clearanceLane); lanes[e].outside {
+		path, _ := clearancePath(e, lanes[e])
+		return path
+	}
+	return barRoute(ctx, e)
+}
+
+func barRoute(ctx context.Context, e *d2graph.Edge) []*geo.Point {
 	paths, _ := ctx.Value(barRoutesKey{}).(map[*d2graph.Edge][2]geo.Point)
 	if p, ok := paths[e]; ok {
 		return []*geo.Point{&p[0], &p[1]}
@@ -47,9 +55,16 @@ func (gd *gridDiagram) barNeighbors() map[cellPair]bool {
 // Reserve simple connections before routing the others. No guessed sizes or
 // searches through the graph are needed once the grid's tracks are known.
 func (gd *gridDiagram) withBarRoutes(ctx context.Context, edges []*d2graph.Edge) context.Context {
+	if paths := gd.barRoutes(edges); len(paths) > 0 {
+		return context.WithValue(ctx, barRoutesKey{}, paths)
+	}
+	return ctx
+}
+
+func (gd *gridDiagram) barRoutes(edges []*d2graph.Edge) map[*d2graph.Edge][2]geo.Point {
 	bars := gd.barNeighbors()
 	if gd.mapped == nil && len(bars) == 0 {
-		return ctx
+		return nil
 	}
 
 	// Parallel and reciprocal connections need separate lanes. Count even
@@ -92,8 +107,5 @@ func (gd *gridDiagram) withBarRoutes(ctx context.Context, edges []*d2graph.Edge)
 		}
 		paths[e] = [2]geo.Point{*path[0], *path[1]}
 	}
-	if len(paths) == 0 {
-		return ctx
-	}
-	return context.WithValue(ctx, barRoutesKey{}, paths)
+	return paths
 }

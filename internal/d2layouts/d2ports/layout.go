@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -45,20 +46,29 @@ type scope struct {
 	edges   map[string]*d2graph.Edge
 	bounds  *geo.Box
 	inset   geo.Point
+	grid    *d2grid.PortLayout
+}
+
+func (s *scope) gridLayout() *d2grid.PortLayout {
+	if s.grid == nil {
+		s.grid = &d2grid.PortLayout{}
+	}
+	return s.grid
 }
 
 type plan struct {
-	scopes   []*scope
-	at       map[*d2graph.Object]*scope
-	proxy    map[*d2graph.Object]*d2graph.Object
-	owners   map[*d2graph.Object]*host
-	pins     map[*d2graph.Object]*pin
-	wires    []*d2graph.Edge
-	curves   map[*d2graph.Edge][]*geo.Point
-	branches []*d2graph.Edge
-	guide    BranchGuide
-	refine   bool // TALA can adjust the port placement and try direct routes.
-	solePeer map[*d2graph.Object]*d2graph.Object
+	scopes    []*scope
+	at        map[*d2graph.Object]*scope
+	proxy     map[*d2graph.Object]*d2graph.Object
+	owners    map[*d2graph.Object]*host
+	pins      map[*d2graph.Object]*pin
+	wires     []*d2graph.Edge
+	curves    map[*d2graph.Edge][]*geo.Point
+	branches  []*d2graph.Edge
+	guide     BranchGuide
+	junctions bool // TALA can reserve marker space on tapped boards.
+	refine    bool // TALA can adjust the port placement and try direct routes.
+	solePeer  map[*d2graph.Object]*d2graph.Object
 }
 
 func Layout(ctx context.Context, g *d2graph.Graph, engine string, layout d2graph.LayoutGraph) error {
@@ -127,6 +137,7 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 	p.sanitizeNearKeys(g)
 	tala := strings.EqualFold(engine, "tala")
 	p.connect(g, tala && p.fixedPortBoard(g))
+	p.junctions = tala && len(p.branches) != 0
 	p.refine = taps != nil || cycles == nil && tala && p.canRefine(g)
 	for i := len(p.scopes) - 1; i >= 0; i-- {
 		s := p.scopes[i]
@@ -138,38 +149,24 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 				return ErrBranchDetour
 			}
 		}
-		var grids []*d2graph.Object
-		var overhangs [][4]float64
 		for _, o := range s.graph.Objects {
 			if h := p.owners[s.objects[o.AbsID()]]; h != nil {
 				if cycles == nil || !h.singleSocket() {
 					h.measure(o)
 				}
-				if o.Parent != nil && o.Parent.IsGridDiagram() {
-					idx := slices.Index(grids, o.Parent)
-					if idx < 0 {
-						idx = len(grids)
-						grids = append(grids, o.Parent)
-						overhangs = append(overhangs, [4]float64{})
+				if o.Parent.IsGridDiagram() {
+					tabs := geo.Spacing{
+						Left: h.tabProtrusion("left"), Right: h.tabProtrusion("right"),
+						Top: h.tabProtrusion("top"), Bottom: h.tabProtrusion("bottom"),
 					}
-					overhangs[idx][0] = max(overhangs[idx][0], h.tabProtrusion("left"))
-					overhangs[idx][1] = max(overhangs[idx][1], h.tabProtrusion("right"))
-					overhangs[idx][2] = max(overhangs[idx][2], h.tabProtrusion("top"))
-					overhangs[idx][3] = max(overhangs[idx][3], h.tabProtrusion("bottom"))
+					if tabs != (geo.Spacing{}) {
+						s.gridLayout().AddTabs(o, tabs)
+					}
 				}
 			}
 		}
 		if len(stages) > 0 {
 			p.placePipeline(s.graph, stages, face, taps)
-		}
-		for idx, grid := range grids {
-			ov := overhangs[idx]
-			if maxTabH := ov[0] + ov[1]; maxTabH > 0 && grid.HorizontalGap == nil && grid.GridGap == nil {
-				grid.HorizontalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabH)) + 48)}
-			}
-			if maxTabV := ov[2] + ov[3]; maxTabV > 0 && grid.VerticalGap == nil && grid.GridGap == nil {
-				grid.VerticalGap = &d2graph.Scalar{Value: strconv.Itoa(int(math.Ceil(maxTabV)) + 48)}
-			}
 		}
 		if cycles != nil && s.owner.IsCycle() {
 			var err error
@@ -179,16 +176,28 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 			}
 			continue
 		}
-		if err := layout(ctx, s.graph); err != nil {
+		if h := p.owners[s.owner]; h.gridFrame() && len(h.sides) > 0 {
+			h.prepareGrid()
+		}
+		if err := layout(s.grid.WithContext(ctx), s.graph); err != nil {
 			return err
 		}
-		s.bounds = bounds(s.graph)
+		if p.owners[s.owner].gridFrame() {
+			// The grid has already measured the entire host, including
+			// the frame, title and insets, in frame-local coordinates.
+			s.bounds = s.graph.Root.Box
+		} else {
+			s.bounds = bounds(s.graph)
+		}
 	}
 	for _, s := range p.scopes {
 		if cycles != nil && s.owner.IsCycle() {
 			if err := cycles.Place(ctx, s.owner, s.offset()); err != nil {
 				return err
 			}
+		}
+		if err := s.grid.Fill(ctx, s.graph, s.owner); err != nil {
+			return err
 		}
 		s.restore(p)
 	}
@@ -276,7 +285,12 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 		// or a near inside its own contents would move it a second time.
 		part.Root.NearKey = nil
 		part.Root.Left, part.Root.Top = nil, nil
-		part.Root.WidthAttr, part.Root.HeightAttr = nil, nil
+		if p.owners[owner].gridFrame() {
+			part.Root.LabelDimensions = owner.LabelDimensions
+			part.Root.LabelPosition, part.Root.IconPosition = owner.LabelPosition, owner.IconPosition
+		} else {
+			part.Root.WidthAttr, part.Root.HeightAttr = nil, nil
+		}
 	}
 	s := &scope{graph: part, owner: owner, depth: depth, objects: make(map[string]*d2graph.Object), edges: make(map[string]*d2graph.Edge)}
 	p.scopes = append(p.scopes, s)
@@ -466,6 +480,9 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 			if fixedOuter && p.at[a].depth == 0 {
 				continue
 			}
+			if a != b && !e.IsBranch() && a.Parent == b.Parent && a.Parent.IsGridDiagram() {
+				p.at[a].gridLayout().AddWire(p.proxy[a], p.proxy[b], e)
+			}
 			pair := [2]*d2graph.Object{a, b}
 			if a == b || seen[pair] || seen[[2]*d2graph.Object{b, a}] {
 				continue
@@ -566,7 +583,7 @@ func (s *scope) restore(p *plan) {
 			}
 		}
 		orig.ZIndex, orig.ContentAspectRatio = o.ZIndex, o.ContentAspectRatio
-		if h := p.owners[orig]; h.isCycleBody() {
+		if h := p.owners[orig]; h.isCycleBody() && !h.gridFrame() {
 			// The parent (especially a grid) may have enlarged the
 			// proxy. Center the measured body in its final interior.
 			box := orig.LayoutInnerBox()

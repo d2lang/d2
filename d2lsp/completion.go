@@ -49,25 +49,22 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 	}
 
 	ast, err := d2parser.Parse("", strings.NewReader(text), parseOpts)
-	if err != nil {
-		prefix := getTextUntilPosition(text, line, column, utf16Pos)
-		// A dangling dot is a parse error. Keep the full AST for port
-		// declarations that may appear below the connection.
-		if ast != nil {
-			if items := portCompletions(ast, line, column); len(items) > 0 {
-				return items, nil
-			}
-		}
-		ast, _ = d2parser.Parse("", strings.NewReader(prefix), parseOpts)
-	} else if ast != nil {
+	// A dangling dot is a parse error. Check the full AST for port
+	// declarations below the connection before falling back to the prefix.
+	if ast != nil {
 		if items := portCompletions(ast, line, column); len(items) > 0 {
 			return items, nil
 		}
 	}
+	if err != nil {
+		prefix := getTextUntilPosition(text, line, column, utf16Pos)
+		ast, _ = d2parser.Parse("", strings.NewReader(prefix), parseOpts)
+	}
 
-	keyword := completionScope{root: ast}.keywordContext(text, ast, line, column, utf16Pos)
+	var layout layoutScope
+	keyword := completionScope{root: ast, layout: &layout}.keywordContext(text, ast, line, column, utf16Pos)
 	if owner, field, ok := strings.Cut(keyword, ".layout."); ok {
-		return getLayoutOptionCompletions(owner, field), nil
+		return getLayoutOptionCompletions(owner, field, &layout), nil
 	}
 	if owner, field, ok := strings.Cut(keyword, ".shape."); ok {
 		if field == "" {
@@ -86,8 +83,6 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 	switch keyword {
 	case "annotation.style.font-color:", "annotation.style.stroke:":
 		return []CompletionItem{{Label: "(color name or hex code)", Kind: KeywordCompletion, Detail: `e.g. blue or "#ff0000"`}}, nil
-	case "grid-map:":
-		return getLayoutOptionCompletions(d2target.LayoutGrid, "map:"), nil
 	case "layout:":
 		return getLayoutCompletions(), nil
 	case "style", "style.":
@@ -114,6 +109,8 @@ func getCompletionItems(text string, line, column int, utf16Pos bool) ([]Complet
 		"style.opacity:", "style.stroke-width:", "style.stroke-dash:", "style.border-radius:", "style.font-size:",
 		"style.stroke:", "style.fill:", "style.font-color:":
 		return getValueCompletions(strings.TrimSuffix(strings.TrimPrefix(keyword, "style."), ":")), nil
+	case "grid-cell.width:", "grid-cell.height:":
+		return append(getValueCompletions("width"), CompletionItem{Label: "fit", Kind: KeywordCompletion, InsertText: "fit", Detail: "Keep the measured size and center it in the cell"}), nil
 	case "width", "height", "top", "left":
 		return getValueCompletions(keyword), nil
 	case "width:", "height:", "top:", "left:":
@@ -200,6 +197,7 @@ func getTextUntilPosition(text string, line, column int, utf16Pos bool) string {
 
 // Shape and layout declarations can live in a different block from the property being edited.
 type completionScope struct {
+	layout                     *layoutScope
 	root                       *d2ast.Map
 	path                       []*d2ast.StringBox
 	edgeField, annotationField string
@@ -249,14 +247,16 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 				lastKey := key.Path[pathLen-1].Unbox()
 				if lastKey.IsUnquoted() {
 					lastPart = strings.ToLower(lastKey.ScalarString())
-					_, isHolderLast := d2ast.ReservedKeywordHolders[lastPart]
-					if !isHolderLast {
-						_, isHolderLast = d2ast.CompositeReservedKeywords[lastPart]
-					}
+					_, isHolderLast := d2ast.CompositeReservedKeywords[lastPart]
 					end := lastKey.GetRange().End
 					if isHolderLast && line == end.Line && column == end.Column+1 && isAfterDot(lines[line], lineColumn) {
 						if edgeField == "connection.icon" || edgeField == "connection.icon.style" {
 							return edgeField + "."
+						}
+						// A port's shape.icon is a scalar and has no .near option.
+						if lastPart == "icon" && d2ast.Keyword(key.Path[pathLen-2].Unbox()) == "shape" &&
+							optionPath(s.qualified(key.Path[:pathLen-1])) {
+							return ""
 						}
 						if lastPart == "shape" || lastPart == "layout" {
 							if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
@@ -288,10 +288,7 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			firstPart = ""
 		}
 
-		_, isHolder := d2ast.ReservedKeywordHolders[firstPart]
-		if !isHolder {
-			_, isHolder = d2ast.CompositeReservedKeywords[firstPart]
-		}
+		_, isHolder := d2ast.CompositeReservedKeywords[firstPart]
 
 		// Check nested map
 		if n.MapKey.Value.Map != nil && isPositionInMap(line, column, n.MapKey.Value.Map) {
@@ -299,7 +296,7 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			if len(n.MapKey.Edges) == 0 && key != nil {
 				child = completionScope{root: s.root, path: s.qualified(key.Path)}
 			}
-			child.edgeField, child.annotationField = edgeField, annotationField
+			child.edgeField, child.annotationField, child.layout = edgeField, annotationField, s.layout
 			if lastKeyword == "shape" || lastKeyword == "layout" {
 				if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
 					return ""
@@ -335,7 +332,7 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 					// If we got a direct key completion from inside a holder's map,
 					// prefix it with the holder's name
 					if strings.HasSuffix(nested, ":") && !strings.Contains(nested, ".") {
-						return holder + "." + strings.TrimSuffix(nested, ":") + ":"
+						return holder + "." + nested
 					}
 				}
 				return nested
@@ -378,11 +375,17 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			if edgeField == "connection.icon.near" || edgeField == "connection.icon.shape" || edgeField == "connection.icon.style.animated" {
 				return edgeField + ":"
 			}
-			if lastKeyword == "layout" {
+			if lastKeyword == "layout" || lastKeyword == "grid-map" {
 				if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
 					return ""
 				}
-				return "layout:"
+				if lastKeyword == "layout" {
+					return "layout:"
+				}
+				return s.optionsContext(key.Path, true)
+			}
+			if edgeField == "" && (lastKeyword == "width" || lastKeyword == "height") && s.gridCell(s.qualified(key.Path[:len(key.Path)-1])) {
+				return "grid-cell." + lastKeyword + ":"
 			}
 			if len(n.MapKey.Edges) == 0 && lastKeyword == "shape" {
 				return s.shapeValueContext(s.qualified(key.Path[:len(key.Path)-1]))
@@ -397,7 +400,7 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 					if prefix == "" {
 						return ""
 					}
-					return prefix + strings.ToLower(lastPart) + ":"
+					return prefix + lastPart + ":"
 				}
 				if isHolder && (firstPart == "source-arrowhead" || firstPart == "target-arrowhead") {
 					return firstPart + "." + lastPart + ":"
@@ -406,7 +409,7 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 					return "annotation." + lastPart + ":"
 				}
 				if parent := key.Path[len(key.Path)-2].Unbox(); parent.IsUnquoted() && strings.EqualFold(parent.ScalarString(), "fill-pattern") {
-					return "fill-pattern." + strings.ToLower(lastPart) + ":"
+					return "fill-pattern." + lastPart + ":"
 				}
 
 				_, isHolder := d2ast.ReservedKeywordHolders[lastPart]
@@ -525,14 +528,10 @@ func optionPath(full []*d2ast.StringBox) bool {
 	if len(full) == 0 {
 		return false
 	}
-	for _, seg := range full {
-		if d2ast.Keyword(seg.Unbox()) == "vars" {
-			return false
-		}
-	}
-	if len(full) >= 2 {
-		switch d2ast.Keyword(full[len(full)-2].Unbox()) {
-		case "annotation", "icon", "source-arrowhead", "target-arrowhead":
+	// Options belong to shapes and containers. A quoted keyword
+	// is an ordinary name, including inside a board or a class.
+	for _, seg := range full[:len(full)-1] {
+		if d2ast.Keyword(seg.Unbox()) != "" {
 			return false
 		}
 	}
@@ -540,19 +539,30 @@ func optionPath(full []*d2ast.StringBox) bool {
 }
 
 // Follow declarations across nested maps and dotted keys. When the layout
-// comes from a class or another file, offer the options of all layouts.
+// is unknown, offer the options of all layouts.
 func (s completionScope) optionsContext(path []*d2ast.StringBox, atValue bool) string {
 	full := s.qualified(path)
 	if !optionPath(full) {
 		return ""
 	}
-	value := declaredScalar(s.root, full)
-	if d2ast.Keyword(path[len(path)-1].Unbox()) == "layout" {
+	keyword := d2ast.Keyword(path[len(path)-1].Unbox())
+	if keyword == "layout" || keyword == "grid-map" {
+		owner := full[:len(full)-1]
+		*s.layout = layoutAt(s.root, owner)
+		value := s.layout.value("layout")
+		if keyword == "grid-map" {
+			// Resolve the flat spelling in the same scope as layout.map.
+			if value != nil && !strings.EqualFold(value.ScalarString(), d2target.LayoutGrid) {
+				return ""
+			}
+			return "grid.layout.map:"
+		}
 		if value == nil {
 			return ".layout."
 		}
 		return strings.ToLower(value.ScalarString()) + ".layout."
 	}
+	value := declaredScalar(s.root, full)
 	if value == nil {
 		if atValue {
 			return "shape."
@@ -578,13 +588,22 @@ func hasShapeOptions(shape string) bool {
 // Scenarios and steps can inherit their layout and shape from the base
 // board. A layer starts a fresh scope.
 func declaredScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
+	if k, _ := declaredKey(m, path); k != nil {
+		return keyScalar(k)
+	}
+	return nil
+}
+
+// A nil key with found=true marks a mode change. It stops lookup of
+// earlier grid options, including those on a parent board.
+func declaredKey(m *d2ast.Map, path []*d2ast.StringBox) (*d2ast.Key, bool) {
 	for {
-		if value := localScalar(m, path); value != nil {
-			return value
+		if value, found := localKey(m, path); found {
+			return value, true
 		}
 		board := boardPrefixOf(path)
 		if len(board) == 0 || d2ast.Keyword(board[len(board)-2].Unbox()) == "layers" {
-			return nil
+			return nil, false
 		}
 		n := len(board) - 2
 		path = append(path[:n:n], path[n+2:]...)
@@ -592,7 +611,7 @@ func declaredScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
 }
 
 // A declaration for a.b.shape may be split across maps or dotted keys.
-func localScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
+func localKey(m *d2ast.Map, path []*d2ast.StringBox) (*d2ast.Key, bool) {
 	for i := len(m.Nodes) - 1; i >= 0; i-- {
 		k := m.Nodes[i].MapKey
 		if k == nil || len(k.Edges) != 0 || k.NotAmpersand || k.Key == nil {
@@ -604,8 +623,14 @@ func localScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
 		}
 		if n < len(path) {
 			if k.Value.Map != nil {
-				if value := localScalar(k.Value.Map, path[n:]); value != nil {
-					return value
+				if value, found := localKey(k.Value.Map, path[n:]); found {
+					return value, true
+				}
+			}
+			// Repeating the same layout keeps its options.
+			if n+1 == len(path) && d2ast.Keyword(k.Key.Last().Unbox()) == "layout" {
+				if mode := keyScalar(k); mode != nil && !strings.EqualFold(mode.ScalarString(), d2target.LayoutGrid) {
+					return nil, true
 				}
 			}
 			continue
@@ -613,14 +638,14 @@ func localScalar(m *d2ast.Map, path []*d2ast.StringBox) d2ast.Scalar {
 		if !k.Key.Last().Unbox().IsUnquoted() {
 			continue
 		}
-		if value := shapeScalar(k); value != nil {
-			return value
+		if keyScalar(k) != nil || k.Value.Array != nil {
+			return k, true
 		}
 	}
-	return nil
+	return nil, false
 }
 
-func shapeScalar(k *d2ast.Key) d2ast.Scalar {
+func keyScalar(k *d2ast.Key) d2ast.Scalar {
 	if primary := k.Primary.Unbox(); primary != nil {
 		return primary
 	}
@@ -750,7 +775,7 @@ func getShapeCompletions(context string) []CompletionItem {
 			InsertText: shape,
 		}
 		if shape == d2target.ShapePort {
-			item.Detail = "Named connection point on the parent border. Set shape.side and shape.marker."
+			item.Detail = "Named connection point on the parent border. Set shape.side and shape.icon."
 		}
 		items = append(items, item)
 	}
@@ -780,13 +805,33 @@ func getLayoutCompletions() []CompletionItem {
 	return items
 }
 
-func getLayoutOptionCompletions(owner, field string) []CompletionItem {
+func getLayoutOptionCompletions(owner, field string, scope *layoutScope) []CompletionItem {
 	var items []CompletionItem
 	for _, layout := range d2target.Layouts {
 		if owner != "" && owner != layout {
 			continue
 		}
+		var mapped, canMap bool
+		if layout == d2target.LayoutGrid {
+			mapped, canMap = scope.gridPlacement()
+		}
 		for _, option := range d2target.LayoutOptions(layout) {
+			if layout == d2target.LayoutGrid {
+				switch option.Name {
+				case "padding":
+					if scope.boardRoot {
+						continue
+					}
+				case "map":
+					if !canMap {
+						continue
+					}
+				case "rows", "columns", "flow":
+					if mapped {
+						continue
+					}
+				}
+			}
 			if field == "" {
 				// An unknown mode can offer the same option from multiple layouts.
 				if owner == "" && slices.ContainsFunc(items, func(item CompletionItem) bool { return item.Label == option.Name }) {
@@ -794,6 +839,9 @@ func getLayoutOptionCompletions(owner, field string) []CompletionItem {
 				}
 				items = append(items, CompletionItem{Label: option.Name, Kind: KeywordCompletion, Detail: option.Detail, InsertText: option.Name + ": "})
 			} else if field == option.Name+":" {
+				if option.Values != nil && option.Values.Type == "grid tracks" {
+					return gridTrackCompletions(scope.trackCount(option.Name))
+				}
 				if option.Values != nil && option.Values.Type == "block" {
 					return []CompletionItem{{Label: "(grid map)", Kind: KeywordCompletion, Detail: option.Detail, InsertText: "|\n  a a\n  b _\n|"}}
 				}
@@ -872,23 +920,13 @@ func getShapeOptionValueCompletions(owner, name string) []CompletionItem {
 }
 
 func getImageFitCompletions() []CompletionItem {
-	fits := []d2target.ImageFit{
-		d2target.ImageContain,
-		d2target.ImageCover,
-		d2target.ImageFill,
-		d2target.ImageNone,
-		d2target.ImageScaleDown,
-	}
-	items := make([]CompletionItem, len(fits))
-	for i, fit := range fits {
-		items[i] = CompletionItem{
-			Label:      string(fit),
-			Kind:       KeywordCompletion,
-			Detail:     "image fit",
-			InsertText: string(fit),
-		}
-	}
-	return items
+	return getShapeOptionValues(&d2target.ShapeOptionValues{
+		Type: "image fit",
+		Allowed: []string{
+			string(d2target.ImageContain), string(d2target.ImageCover),
+			string(d2target.ImageFill), string(d2target.ImageNone), string(d2target.ImageScaleDown),
+		},
+	})
 }
 
 func getImagePositionCompletions() []CompletionItem {
@@ -898,16 +936,7 @@ func getImagePositionCompletions() []CompletionItem {
 		"center-left", "center-center", "center-right",
 		"bottom-left", "bottom-center", "bottom-right",
 	}
-	items := make([]CompletionItem, len(positions))
-	for i, pos := range positions {
-		items[i] = CompletionItem{
-			Label:      pos,
-			Kind:       KeywordCompletion,
-			Detail:     "image position",
-			InsertText: pos,
-		}
-	}
-	return items
+	return getShapeOptionValues(&d2target.ShapeOptionValues{Type: "image position", Allowed: positions})
 }
 
 func getShapeOptionValues(values *d2target.ShapeOptionValues) []CompletionItem {

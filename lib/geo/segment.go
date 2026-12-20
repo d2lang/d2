@@ -39,7 +39,8 @@ func (s Segment) Overlaps(otherS Segment, isHorizontal bool, buffer float64) boo
 }
 
 func (segment Segment) Intersects(otherSegment Segment) bool {
-	return IntersectionPoint(segment.Start, segment.End, otherSegment.Start, otherSegment.End) != nil
+	_, ok := segmentHit(segment.Start, segment.End, otherSegment.Start, otherSegment.End, false)
+	return ok
 }
 
 //nolint:unused

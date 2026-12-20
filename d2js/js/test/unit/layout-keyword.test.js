@@ -8,10 +8,18 @@ test("per-container layouts compile without an engine option", async () => {
 layout: grid {columns: 2}
 pipeline: {shape: package; layout: hierarchical {orthogonal: false}; a -> b}
 services: {layout: orthogonal; ui -> api}
-cells: {layout: grid {map: |
-  topRow topRow
-  foo _
-|}}
+cells: {
+  layout: grid {
+    widths: fit 2 1
+    heights: equal
+    padding: 0
+    map: |
+      topRow topRow _
+      foo    bar    baz
+    |
+  }
+  foo: {width: fit; height: fit}
+}
 other: {layout: auto; x -> y}
 receipt: {
   shape: package
@@ -28,6 +36,12 @@ receipt: {
     expect(attrs("pipeline").hierarchy.orthogonal).toBe(false);
     expect(attrs("services").layout.value).toBe("orthogonal");
     expect(attrs("cells").gridMap.toprow.columns).toBe(2);
+    expect(attrs("cells").gridSizing).toEqual({
+      widths: [0, 2, 1],
+      heights: [1],
+      padding: 0,
+    });
+    expect(attrs("foo").gridSizing).toEqual({ fitWidth: true, fitHeight: true });
     expect(attrs("other").layout.value).toBe("auto");
     expect(attrs("receipt").shape.value).toBe("package");
     expect(attrs("receipt").layout.value).toBe("sequence");

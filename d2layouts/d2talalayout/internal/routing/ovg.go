@@ -30,6 +30,11 @@ type OVG struct {
 	Centers                map[*layoutgraph.Node]*OVGNode
 	directedUniformFaces   map[*layoutgraph.Node]portDirectionSet
 
+	// Only populated after the parallel route searches have joined. Let
+	// standalone routing check side entries against the final set of links.
+	gridFallback  map[*layoutgraph.Edge][]*geo.Point
+	gridShortcuts map[*layoutgraph.Edge][]*geo.Point
+
 	fixedOverlapsMu    sync.Mutex
 	fixedOverlapsCache []fixedOverlapsCacheEntry
 	buildGuard         *ovgBuildGuard
@@ -1104,6 +1109,9 @@ func (ovg *OVG) addEdgesNodes(g *layoutgraph.Graph, hierarchies map[*layoutgraph
 		return err
 	}
 	near := newOVGNearScan(g.Nodes)
+	if err := near.indexGrid(guard); err != nil {
+		return err
+	}
 	if err := ovg.addEdgeFillPointsWithViews(g, hierarchies, portIndex, view, &near, guard); err != nil {
 		return err
 	}
@@ -1420,7 +1428,7 @@ func (ovg *OVG) addCorridorLanePoints(g *layoutgraph.Graph, hierarchies map[*lay
 	if err := guard.reserveSortWork(len(keys)); err != nil {
 		return err
 	}
-	xsort.Func(keys, func(a, b corridorBandKey) int {
+	xsort.SharedFunc(keys, func(a, b corridorBandKey) int {
 		if a.horizontal != b.horizontal {
 			if a.horizontal {
 				return -1
@@ -2602,6 +2610,10 @@ func (ovg *OVG) createPortsConnectionsToBoundaries(owner *layoutgraph.Node, port
 	if err := guard.check(); err != nil {
 		return err
 	}
+	neighbors, err := ovg.escapeNeighbors(owner, ports, guard)
+	if err != nil {
+		return err
+	}
 	seenPorts := make(map[*OVGNode]struct{}, len(ports))
 	for _, port := range ports {
 		if err := guard.step(); err != nil {
@@ -2618,7 +2630,7 @@ func (ovg *OVG) createPortsConnectionsToBoundaries(owner *layoutgraph.Node, port
 				directionErr = err
 				return true
 			}
-			offset, err := ovg.portEscapeClearance(owner, port, portDirection, guard)
+			offset, err := portEscapeClearance(neighbors, owner, port, portDirection, guard)
 			if err != nil {
 				directionErr = err
 				return true
@@ -2685,6 +2697,41 @@ func (ovg *OVG) createPortsConnectionsToBoundaries(owner *layoutgraph.Node, port
 	return guard.check()
 }
 
+// A wall twice the normal clearance away cannot shorten an escape.
+// Scan the diagram once per owner and keep all walls within reach of
+// the owner's box or any of its ports, including ports outside the box.
+func (ovg *OVG) escapeNeighbors(owner *layoutgraph.Node, ports []*OVGNode, guard *ovgBuildGuard) ([]*layoutgraph.Node, error) {
+	nodes := ovg.NodesInsideBoundingBox
+	if owner == nil || !owner.GridCell || len(nodes) < layoutgraph.MinIndexedGridNodes || owner.TopLeft == nil {
+		return nodes, nil
+	}
+	x0, y0 := owner.TopLeft.X, owner.TopLeft.Y
+	x1, y1 := x0+owner.Width, y0+owner.Height
+	for _, p := range ports {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		x0, x1 = min(x0, p.X), max(x1, p.X)
+		y0, y1 = min(y0, p.Y), max(y1, p.Y)
+	}
+	const reach = 2 * layoutgraph.MinPortClearance
+	var neighbors []*layoutgraph.Node
+	for _, o := range nodes {
+		if err := guard.step(); err != nil {
+			return nil, err
+		}
+		if o == nil || o.TopLeft == nil || o.IsInvisible || o == owner {
+			continue
+		}
+		if o.TopLeft.X-x1 > reach || x0-(o.TopLeft.X+o.Width) > reach ||
+			o.TopLeft.Y-y1 > reach || y0-(o.TopLeft.Y+o.Height) > reach {
+			continue
+		}
+		neighbors = append(neighbors, o)
+	}
+	return neighbors, nil
+}
+
 // portEscapeClearance chooses the escape offset along dir out of port so the
 // boundary-escape node sits clear of nearby facing shapes. In spacious gaps
 // (>= 2*MinPortClearance) it uses MinPortClearance (20px); in tighter corridors
@@ -2692,7 +2739,7 @@ func (ovg *OVG) createPortsConnectionsToBoundaries(owner *layoutgraph.Node, port
 // inside the neighboring wall. If a non-ancestor obstacle sits flush against
 // port (d == 0 within geo.PRECISION), it returns 0 so no inside-wall escape
 // point is added.
-func (ovg *OVG) portEscapeClearance(owner *layoutgraph.Node, port *OVGNode, dir geo.Orientation, guard *ovgBuildGuard) (float64, error) {
+func portEscapeClearance(nodes []*layoutgraph.Node, owner *layoutgraph.Node, port *OVGNode, dir geo.Orientation, guard *ovgBuildGuard) (float64, error) {
 	if owner == nil || owner.TopLeft == nil || port == nil || port.Point == nil {
 		return layoutgraph.MinPortClearance, nil
 	}
@@ -2706,7 +2753,7 @@ func (ovg *OVG) portEscapeClearance(owner *layoutgraph.Node, port *OVGNode, dir 
 	spanMaxX := math.Max(owner.TopLeft.X+owner.Width, port.X)
 	spanMinY := math.Min(owner.TopLeft.Y, port.Y)
 	spanMaxY := math.Max(owner.TopLeft.Y+owner.Height, port.Y)
-	for _, other := range ovg.NodesInsideBoundingBox {
+	for _, other := range nodes {
 		if err := guard.step(); err != nil {
 			return 0, err
 		}

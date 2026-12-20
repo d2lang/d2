@@ -7,7 +7,7 @@ type keywordDoc struct {
 
 var keywordDocs = map[string]keywordDoc{
 	"label":                {"attribute", "Text shown on the shape or connection. Also holds `label.near` to position it."},
-	"shape":                {"attribute", "Choose the node's appearance, such as `package`, `person`, `image`, or `sql-table`. The default is `rectangle`. Images accept `shape.src`, `shape.fit`, and `shape.position`. Tables accept `shape.primary-key`. A sequence `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.marker`. For D2 1.0, replace `shape: hierarchy` with `layout: hierarchical` and `shape: sequence-diagram` with `layout: sequence`. The legacy `sequence_diagram` uses different rules."},
+	"shape":                {"attribute", "Choose the node's appearance, such as `package`, `person`, `image`, or `sql-table`. The default is `rectangle`. Images accept `shape.src`, `shape.fit`, and `shape.position`. Tables accept `shape.primary-key`. A sequence `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.icon`. For D2 1.0, replace `shape: hierarchy` with `layout: hierarchical` and `shape: sequence-diagram` with `layout: sequence`. The legacy `sequence_diagram` uses different rules."},
 	"icon":                 {"attribute", "URL or local path of an image on a shape or connection. Use `icon.near` to position it. On a connection, `icon.shape` accepts `circle`, `square`, `triangle`, or `diamond`. Use `icon.style.animated` to send icons along its route."},
 	"style":                {"attribute", "Holds style keywords such as `fill`, `stroke`, `opacity` and `font-size`."},
 	"class":                {"attribute", "Name of a class from `classes` to apply, or an array of names."},
@@ -17,8 +17,8 @@ var keywordDocs = map[string]keywordDoc{
 	"tooltip":              {"attribute", "Text shown on hover."},
 	"annotation":           {"attribute", "A mark and a Markdown note drawn over the shape or connection for this board only. On a board's root it is the caption. Also holds `annotation.shape` (`circle`, `box`, `underline`, `brace`, `cross`, `highlight`, `arrow`, `lasso`, or `trace` on a connection), `annotation.near`, `annotation.style.stroke`, the color of the pen, and `annotation.style.font-color`, the color of the text alone."},
 	"near":                 {"attribute", "Position: a constant such as `top-center` on a top-level shape, or another shape's name."},
-	"width":                {"attribute", "Width in pixels. Integer."},
-	"height":               {"attribute", "Height in pixels. Integer."},
+	"width":                {"attribute", "Width in whole pixels. On a grid cell, use fit to keep its measured width and center it in the cell."},
+	"height":               {"attribute", "Height in whole pixels. On a grid cell, use fit to keep its measured height and center it in the cell."},
 	"top":                  {"attribute", "Fixed distance from the top in pixels. Supported by the TALA layout engine."},
 	"left":                 {"attribute", "Fixed distance from the left in pixels. Supported by the TALA layout engine."},
 	"layout":               {"attribute", "Arrange the children of a board or container. Choose `auto` (default), `hierarchical`, `orthogonal`, `grid`, `cycle`, or `sequence`. Use `layout: cycle {center: bus}` to arrange peers around the child named bus. Set options in a block such as `layout: grid {columns: 3}` or with a dotted key such as `layout.columns: 3`. To show actors and messages, explicitly set `layout: sequence`. Use `layout.numbered` for message numbering and `layout.mirrored` to repeat actors at the bottom."},
@@ -68,7 +68,7 @@ var layoutGapDocs = map[string]string{
 var shapeOptionDocs = map[string]keywordDoc{
 	"orthogonal":  {"shape option", "Route hierarchy connections at right angles. For D2 1.0, move this setting to `layout: hierarchical {orthogonal: true}`."},
 	"side":        {"shape option", "Place a port on its parent's `left`, `right`, `top` or `bottom` side. With `auto` (default), inputs face upstream and outputs face downstream."},
-	"marker":      {"shape option", "Draw a port as a `square` (default) or a labeled `tab` across the border. Use `none` to show only the label. An explicitly empty label defaults to `none`."},
+	"icon":        {"shape option", "Draw a port as a `square` (default) or a labeled `tab` across the border. Use `none` to show only the label. An explicitly empty label defaults to `none`."},
 	"src":         {"shape option", "Image URL or file path for `shape: image`. Takes precedence over `icon`."},
 	"fit":         {"shape option", "How an `image` shape fits its box: `contain` (default), `cover`, `fill`, `none`, or `scale-down`."},
 	"position":    {"shape option", "Anchor position for a fitted `image` shape: `center` (default), `top-left`, `top-center`, `top-right`, `center-left`, `center-center`, `center-right`, `bottom-left`, `bottom-center`, or `bottom-right`."},

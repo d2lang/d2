@@ -72,6 +72,76 @@ func TestTALAParallelJunctions(t *testing.T) {
 	}
 }
 
+// The Frame counter in the connections guide should reach the indexed stream
+// without crossing another stream. Swapping routes must preserve identities.
+func TestTALAJunctionParallelHosts(t *testing.T) {
+	const streams = `
+Satellite -> Station: Telemetry
+Satellite -> Station: Images
+`
+	const images = "(Satellite -> Station)[1]"
+	const telemetry = "(Satellite -> Station)[0]"
+	const styled = images + ".style.stroke: purple\n"
+	const third = "Satellite -> Station: Control\n"
+	for _, tc := range []struct {
+		name, direction, host, extra string
+		incoming                     bool
+	}{
+		{"docs", "right", images, "", false},
+		{"incoming", "left", images, styled, true},
+		{"down", "down", images, "", false},
+		{"up", "up", images, "", false},
+		{"already_clear", "right", telemetry, "", false},
+		{"three", "right", telemetry, third, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src, dst := tc.host, "Frame counter"
+			if tc.incoming {
+				src, dst = dst, src
+			}
+			d, _ := compileContinuity(t, "direction: "+tc.direction+streams+tc.extra+src+" -> "+dst, nil)
+			branch := continuityWire(t, d, src, dst)
+			if branch.SrcIsConnection == tc.incoming || branch.DstIsConnection != tc.incoming || len(branch.Route) < 2 {
+				t.Fatalf("missing branch or junction on %s", branch.ID)
+			}
+			if tc.incoming {
+				verifyBranchContact(t, d, tc.host, branch.Route[len(branch.Route)-1], 1, 10)
+			} else {
+				verifyBranchContact(t, d, tc.host, branch.Route[0], 0, .6)
+			}
+			labels := map[string]string{telemetry: "Telemetry", images: "Images"}
+			if tc.extra == third {
+				labels["(Satellite -> Station)[2]"] = "Control"
+			}
+			if len(d.Connections) != len(labels)+1 {
+				t.Fatalf("got %d connections, want %d", len(d.Connections), len(labels)+1)
+			}
+			for _, c := range d.Connections {
+				if c.ID == branch.ID {
+					continue
+				}
+				if c.Label != labels[c.ID] || len(c.Route) < 2 {
+					t.Fatalf("missing route or wrong label %q on %s", c.Label, c.ID)
+				}
+				if c.ID == tc.host {
+					if tc.extra == styled && c.Stroke != "purple" {
+						t.Errorf("%s lost its stroke", c.ID)
+					}
+					continue
+				}
+				for i, p := range branch.Route[1:] {
+					segment := geo.Segment{Start: branch.Route[i], End: p}
+					for j, q := range c.Route[1:] {
+						if segment.Intersects(geo.Segment{Start: c.Route[j], End: q}) {
+							t.Errorf("%s crosses %s", branch.ID, c.ID)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 // Measure the full detour, allowing subpixel rounding at the taps.
 func checkJunctionAxis(t *testing.T, c d2target.Connection, horizontal bool) float64 {
 	t.Helper()
@@ -351,7 +421,7 @@ d <- c
 
 func TestTALAJunctionTurnedPorts(t *testing.T) {
 	const code = `direction: right
-classes.socket: {shape: port {marker: square}; style.font-size: 15}
+classes.socket: {shape: port {icon: square}; style.font-size: 15}
 mix: {left: 20; top: 0; width: 192; height: 120}
 tx: {left: 1170; top: 0; width: 192; height: 120}
 aux: {left: 20; top: 556; width: 192; height: 120}

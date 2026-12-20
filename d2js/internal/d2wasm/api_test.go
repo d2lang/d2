@@ -735,3 +735,16 @@ api -> db`
 		t.Fatalf("render override did not preserve description or apply title:\n%s", svgOverride)
 	}
 }
+
+// Scaling this valid track by 1000 for decimal truncation used to
+// overflow TinyGo's 32-bit int and collapse both ends of the last segment.
+func TestGridBeyondInt32Thousandths(t *testing.T) {
+	const src = `layout: grid {widths: 50000 1 1}
+API; Replica; Search
+Replica -> Search`
+	engine := "tala"
+	_, err := NewD2API().RenderSVG(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": src}, Opts: &CompileOptions{Layout: &engine}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+}

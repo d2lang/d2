@@ -11,7 +11,7 @@ func TestPortRouteAvoidsUnrelatedTab(t *testing.T) {
 	// but passes through its unused tab.
 	d, _ := compileContinuity(t, `sender: {left: 0; top: 0; width: 200; out.shape: port {side: bottom}}
 receiver: {left: 0; top: 500; width: 200; in.shape: port {side: top}}
-other: {left: 130; top: 230; spare: Diagnostics {shape: port {side: left; marker: tab}}}
+other: {left: 130; top: 230; spare: Diagnostics {shape: port {side: left; icon: tab}}}
 sender.out -> receiver.in
 `, nil)
 	route := portWire(t, d, "sender.out", "receiver.in")

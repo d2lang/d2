@@ -86,20 +86,12 @@ func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, 
 	// generic route label first would only discard that position.
 	// A full-size image can be taller than the caption, even on a flat wire.
 	if !pos.IsOnEdge() && c.isInterLaneMessage() && (fixedIcon || c.Route[0].Y != c.Route[1].Y) {
-		switch pos {
-		case label.OutsideTopLeft, label.OutsideBottomLeft:
-			fraction = label.LEFT_LABEL_POSITION
-		case label.OutsideTopCenter, label.OutsideBottomCenter:
-			fraction = label.CENTER_LABEL_POSITION
-		case label.OutsideTopRight, label.OutsideBottomRight:
-			fraction = label.RIGHT_LABEL_POSITION
-		case label.UnlockedTop, label.UnlockedBottom:
-			// Keep the caller's fraction.
-		default:
+		side, fraction := pos.RouteFraction(fraction)
+		if side != label.UnlockedTop && side != label.UnlockedBottom {
 			return nil
 		}
 		x := c.Route[0].X + fraction*(c.Route[1].X-c.Route[0].X)
-		bottom := pos == label.OutsideBottomLeft || pos == label.OutsideBottomCenter || pos == label.OutsideBottomRight || pos == label.UnlockedBottom
+		bottom := side == label.UnlockedBottom
 		gap := label.PADDING + c.StrokeWidth/2
 		topLeft = c.slantCaption(x, width, height, gap, bottom)
 		if fixedIcon {

@@ -100,7 +100,7 @@ func TestPortEscapeClearanceCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := ovg.portEscapeClearance(m, NewOVGNode(geo.NewPoint(160, 120)), geo.Top, guard)
+		got, err := portEscapeClearance(ovg.NodesInsideBoundingBox, m, NewOVGNode(geo.NewPoint(160, 120)), geo.Top, guard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,7 +123,7 @@ func TestPortEscapeClearanceCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := ovg.portEscapeClearance(m, NewOVGNode(geo.NewPoint(200, 150)), geo.Right, guard)
+		got, err := portEscapeClearance(ovg.NodesInsideBoundingBox, m, NewOVGNode(geo.NewPoint(200, 150)), geo.Right, guard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -148,7 +148,7 @@ func TestPortEscapeClearanceCases(t *testing.T) {
 		}
 		port := ovg.AddNode(NewOVGNode(geo.NewPoint(200, 150)))
 		port.addPortOwner(m, geo.Right, true)
-		got, err := ovg.portEscapeClearance(m, port, geo.Right, guard)
+		got, err := portEscapeClearance(ovg.NodesInsideBoundingBox, m, port, geo.Right, guard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +189,7 @@ func TestPortEscapeClearanceCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := ovg.portEscapeClearance(m, NewOVGNode(geo.NewPoint(150, 200)), geo.Bottom, guard)
+		got, err := portEscapeClearance(ovg.NodesInsideBoundingBox, m, NewOVGNode(geo.NewPoint(150, 200)), geo.Bottom, guard)
 		if err != nil {
 			t.Fatal(err)
 		}
