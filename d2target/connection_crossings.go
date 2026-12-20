@@ -142,7 +142,8 @@ func ConnectionCrossings(connections []Connection, shapes map[string]Shape, sket
 			if p == nil {
 				continue
 			}
-			radius := 2 + 2*max(connections[lower].StrokeWidth, connections[upper].StrokeWidth)
+			backWidth, frontWidth := connections[lower].StrokeWidth, connections[upper].StrokeWidth
+			radius := 2 + 2*max(backWidth, frontWidth)
 			if ra.touchesEndpoint(*p, radius) || rb.touchesEndpoint(*p, radius) {
 				continue
 			}
@@ -152,13 +153,13 @@ func ConnectionCrossings(connections []Connection, shapes map[string]Shape, sket
 			}
 			if route := &routes[lower]; len(route.points) > 2 {
 				var inspected int
-				radius, inspected = route.gapRadius(underSegment.start, *p, radius, connections[lower].StrokeWidth)
+				radius, inspected = route.gapRadius(underSegment.start, *p, radius, backWidth, frontWidth)
 				comparisons += inspected
 				if comparisons > maxCrossingComparisons {
 					clear(gaps)
 					return gaps
 				}
-				if radius <= connections[lower].StrokeWidth/2 {
+				if radius <= max(backWidth, frontWidth)/2 {
 					continue
 				}
 			}
@@ -169,7 +170,7 @@ func ConnectionCrossings(connections []Connection, shapes map[string]Shape, sket
 					continue
 				}
 			}
-			if dash := routes[upper].dash; dash.unknownPhase || dash.period != 0 && dash.emptyAtCrossing(overSegment, underSegment, *p, routes, connections[lower].StrokeWidth, radius) {
+			if dash := routes[upper].dash; dash.unknownPhase || dash.period != 0 && dash.emptyAtCrossing(overSegment, underSegment, *p, routes, backWidth, radius) {
 				continue
 			}
 			locations[lower] = append(locations[lower], locatedGap{index: len(gaps[lower]), distance: underSegment.distanceTo(*p, routes), maxRadius: radius, minRadius: minRadius})
@@ -228,8 +229,9 @@ func spaceCrossingGaps(gaps []ConnectionGap, locations []locatedGap, strokeWidth
 
 // Follow the back stroke in both directions so its visible ends still point
 // at each other across the gap. Charge the extra segments to the sweep.
-func (r *crossingRoute) gapRadius(segment int, center geo.Point, radius, width float64) (float64, int) {
-	margin := width/2 + crossingFlatness
+func (r *crossingRoute) gapRadius(segment int, center geo.Point, radius, backWidth, frontWidth float64) (float64, int) {
+	margin := backWidth/2 + crossingFlatness
+	front := frontWidth / 2
 	a, b := r.points[segment], r.points[segment+1]
 	dx, dy := b.X-a.X, b.Y-a.Y
 	ends := [2]int{segment, segment + 1}
@@ -237,7 +239,10 @@ func (r *crossingRoute) gapRadius(segment int, center geo.Point, radius, width f
 		for i := ends[side] + step; i >= 0 && i < len(r.points); i += step {
 			p := r.points[i-step]
 			dist := math.Hypot(p.X-center.X, p.Y-center.Y)
-			if dist > radius+margin {
+			// Split the space between the front stroke and the bend
+			// evenly between the opening and the visible back stroke.
+			limit := (dist - margin + front) / 2
+			if limit >= radius {
 				break
 			}
 			// Preserve a turn unless the change in direction fits within
@@ -248,11 +253,13 @@ func (r *crossingRoute) gapRadius(segment int, center geo.Point, radius, width f
 			dot := (dx*x + dy*y) * float64(step)
 			cross := math.Abs(dx*y - dy*x)
 			if dot <= 0 {
-				radius = min(radius, dist-margin)
-			} else if cross > 0 {
-				// The new heading diverges by r*tan(angle) at distance r.
-				// Keep the bend outside the gap or that offset within the margin.
-				radius = min(radius, max(dist-margin, margin*dot/cross))
+				radius = limit
+				break
+			}
+			if cross > 0 {
+				// Over the clear part of the gap the headings diverge
+				// by (radius-front)*tan(angle), where tan = cross/dot.
+				radius = min(radius, max(limit, front+margin*dot/cross))
 			}
 			ends[side] = i
 		}
