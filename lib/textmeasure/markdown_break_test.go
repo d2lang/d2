@@ -1,0 +1,94 @@
+package textmeasure
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestHardBreakSoftLines(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, in, want string }{
+		{"no newline", "foo bar", "foo bar"},
+		{"soft break", "foo\nbar", "foo  \nbar"},
+		{"two soft breaks", "one\ntwo\nthree", "one  \ntwo  \nthree"},
+		{"paragraph", "foo\n\nbar", "foo\n\nbar"},
+		{"list", "- a\n- b", "- a\n- b"},
+		{"table", "| a | b |\n| --- | --- |\n| c | d |", "| a | b |\n| --- | --- |\n| c | d |"},
+		{"fence", "```\ncode\n```", "```\ncode\n```"},
+		{"inline code", "`foo\nbar`", "`foo\nbar`"},
+		{"styled", "**foo**\n*bar*", "**foo**  \n*bar*"},
+		{"link", "[foo](https://example.com)\nbar", "[foo](https://example.com)  \nbar"},
+		{"already hard", "foo  \nbar", "foo  \nbar"},
+		{"html break", "foo<br/>bar", "foo<br/>bar"},
+		{"crlf", "foo\r\nbar", "foo  \nbar"},
+		{"after code", "```\ncode\n```\nthen\nmore", "```\ncode\n```\nthen  \nmore"},
+		{"blockquote", "> foo\n> bar", "> foo  \n> bar"},
+		{"reference link", "[load\nbalancer]\n\n[load balancer]: https://example.org", "[load  \nbalancer]\n\n[load balancer]: https://example.org"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := HardBreakSoftLines(tc.in); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHardBreakSoftLinesRendersQuoteAndReferenceLink(t *testing.T) {
+	t.Parallel()
+
+	ruler, err := NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("blockquote", func(t *testing.T) {
+		layout, err := LayoutMarkdown(HardBreakSoftLines("> foo\n> bar"), ruler, nil, nil, 16)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		seenY := map[float64]struct{}{}
+		for _, primitive := range layout.Primitives {
+			if primitive.Kind != MarkdownTextPrimitive {
+				continue
+			}
+			if strings.Contains(primitive.Text, ">") {
+				t.Fatalf("blockquote marker leaked into rendered text %q", primitive.Text)
+			}
+			lines = append(lines, primitive.Text)
+			seenY[primitive.Y] = struct{}{}
+		}
+		if strings.Join(lines, "\n") != "foo\nbar" || len(seenY) != 2 {
+			t.Fatalf("rendered quote = %q on %d lines, want foo and bar on 2 lines", lines, len(seenY))
+		}
+	})
+
+	t.Run("reference link", func(t *testing.T) {
+		const source = "[load\nbalancer]\n\n[load balancer]: https://example.org"
+		layout, err := LayoutMarkdown(HardBreakSoftLines(source), ruler, nil, nil, 16)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		var link string
+		seenY := map[float64]struct{}{}
+		for _, primitive := range layout.Primitives {
+			if primitive.Kind != MarkdownTextPrimitive {
+				continue
+			}
+			lines = append(lines, primitive.Text)
+			seenY[primitive.Y] = struct{}{}
+			if primitive.Link != "" {
+				link = primitive.Link
+			}
+		}
+		if link != "https://example.org" {
+			t.Fatalf("link target = %q, want https://example.org", link)
+		}
+		if strings.Join(lines, "\n") != "load\nbalancer" || len(seenY) != 2 {
+			t.Fatalf("rendered link text = %q on %d lines, want load and balancer on 2 lines", lines, len(seenY))
+		}
+	})
+}

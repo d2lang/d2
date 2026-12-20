@@ -1,0 +1,31 @@
+header: Packet header {
+  width: 640
+  layout: grid {
+    widths: 1 1 2 4
+    gap: 0
+    padding: 16
+    map: |
+      ver  kind  flags  len
+      id   id    id     id
+      seq  seq   seq    seq
+      crc  crc   crc    crc
+    |
+  }
+  ver: Ver\n4 bits
+  kind: Type\n4 bits
+  flags: Flags\n8 bits
+  len: Length\n16 bits
+  id: Stream ID (32 bits)
+  seq: Sequence number (32 bits)
+  crc: Checksum (32 bits)
+}
+
+# Appearance
+header.style: {fill: "#F6F8FC"; stroke: "#B6C5DE"; stroke-width: 1; font-color: "#263E63"; bold: true; border-radius: 10}
+header.*.style: {stroke-width: 2; stroke: white; font-size: 16; font-color: "#263E63"; fill: "#E6EFFF"; bold: true; border-radius: 0}
+header.ver.style.fill: "#C8D2FF"
+header.kind.style.fill: "#AEBDF8"
+header.flags.style.fill: "#BCF3E3"
+header.len.style.fill: "#FFEDC7"
+header.seq.style.fill: "#D6E3FB"
+header.crc.style.fill: "#E7E2FF"

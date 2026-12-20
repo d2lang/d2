@@ -251,6 +251,11 @@ func TestBuildAnimatedCrowsFootAtBothEnds(t *testing.T) {
 	connection.DstArrow = d2target.CfMany
 	document := buildAnimatedConnectionDocument(t, diagram)
 	group := findSceneNode(t, document.Root, connection.ID)
+	assertChildIDs(t, group, []string{connection.ID + ":hollow-arrowheads"})
+	group = findSceneNode(t, group, connection.ID+":hollow-arrowheads")
+	if group.Mask == nil {
+		t.Fatal("animated crow's foot is missing its own mask")
+	}
 	assertChildIDs(t, group, []string{
 		connection.ID + ":path:reverse",
 		connection.ID + ":src-shaft",

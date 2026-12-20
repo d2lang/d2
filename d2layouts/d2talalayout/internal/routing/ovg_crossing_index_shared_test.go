@@ -88,13 +88,84 @@ func TestRouteLabelBoxesHitsMatchScan(t *testing.T) {
 					want = append(want, int32(i))
 				}
 			}
-			got, computed := boxes.hitsFor(edge)
-			if computed != (round == 0) {
-				t.Fatalf("round %d edge %v-%v: computed = %v, want %v", round, edge.From.Point, edge.To.Point, computed, round == 0)
+			got, work := boxes.hitsFor(edge)
+			expected := len(boxes.boxes)
+			if round != 0 {
+				expected = 1
+			}
+			if work != expected {
+				t.Fatalf("round %d: work %d, want %d", round, work, expected)
 			}
 			if len(got) != len(want) || (len(want) > 0 && !reflect.DeepEqual(got, want)) {
 				t.Fatalf("round %d edge %v-%v: hits %v, want %v", round, edge.From.Point, edge.To.Point, got, want)
 			}
 		}
+	}
+}
+
+// Reusing the coordinate scratch for the other axis must not disturb
+// the first axis, including when successive graphs shrink or grow.
+func TestCrossingIndexStorage(t *testing.T) {
+	var buffers gridBuffers
+	node := func(x, y float64) *OVGNode { return NewOVGNode(geo.NewPoint(x, y)) }
+	for _, size := range []int{90, 2, 0, 1, 129, 17} {
+		ovg := NewOVG(nil)
+		for i := size - 1; i >= 0; i-- {
+			at := float64(i) - 5.5
+			ovg.Connect(node(10, at), node(3, at))
+			ovg.Connect(node(1, at), node(2, at))
+			if i%2 == 0 {
+				ovg.Connect(node(at, 7), node(at, 4))
+			}
+		}
+		guard, err := newRouteSearchWorkGuard(t.Context(), Default, maxRouteSearchWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		idx, err := newOVGCrossingIndexWithScratch(ovg, nil, guard, &buffers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(idx.horizontal) != size || len(idx.vertical) != (size+1)/2 {
+			t.Fatalf("wrong line counts after resize to %d", size)
+		}
+		for i, h := range idx.horizontal {
+			at := float64(i) - 5.5
+			if h.coordinate != at || len(h.intervals) != 2 || h.intervals[0].start != 1 || h.intervals[1].maxEnd != 10 || h.intervals[1].edge.From.Y != at {
+				t.Fatalf("bad horizontal line %d of %d: %v", i, size, h)
+			}
+			if i%2 == 0 {
+				v := idx.vertical[i/2]
+				if v.coordinate != at || len(v.intervals) != 1 || v.intervals[0].edge.From.X != at {
+					t.Fatalf("bad vertical line %d of %d: %v", i/2, size, v)
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkGridCrossingIndex(b *testing.B) {
+	ovg := NewOVG(nil)
+	node := func(x, y float64) *OVGNode { return NewOVGNode(geo.NewPoint(x, y)) }
+	for i := range 128 {
+		t := float64(i)
+		for j := range 8 {
+			a := float64(j * 3 % 8)
+			ovg.Connect(node(t, a), node(t, a+2))
+			ovg.Connect(node(a, t), node(a+2, t))
+		}
+	}
+	guard, err := newRouteSearchWorkGuard(b.Context(), Default, maxRouteSearchWorkUnits)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		var shared ovgRouterShared
+		guard.used = 0
+		if _, err := newSharedOVGCrossingIndex(ovg, &shared, guard); err != nil {
+			b.Fatal(err)
+		}
+		shared.releaseLines()
 	}
 }

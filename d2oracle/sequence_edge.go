@@ -338,7 +338,7 @@ func replaceAttributeWithOptions(board *d2graph.Graph, boardPath []string, ast *
 		return slices.ContainsFunc(option.References, inherited)
 	}
 	if shared(field) || slices.ContainsFunc(field.Map().Fields, shared) ||
-		field.Map().HasClearedField("side") || field.Map().HasClearedField("marker") {
+		field.Map().HasClearedField("side") || field.Map().HasClearedField("icon") {
 		reset := *change
 		reset.Value = d2ast.MakeValueBox(&d2ast.Null{})
 		appendMapKey(ast, &reset)

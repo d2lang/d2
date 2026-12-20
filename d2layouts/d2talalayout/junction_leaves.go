@@ -6,7 +6,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -15,11 +15,13 @@ import (
 // space along its host in TALA's spacing pass. Keep both ends of the host
 // and all their other neighbors in the ordinary placement graph.
 type junctionLeaf struct {
+	path               *junctionPath
 	node               *d2graph.Object
 	host               *d2graph.Edge
 	pitch, stem        float64
 	incoming, opposite bool
-	caption            float64
+	caption, radius    float64
+	slack, tapDepth    float64
 	before             float64
 }
 
@@ -40,7 +42,6 @@ func freeJunctionLeaves(g *d2graph.Graph) []junctionLeaf {
 		degree[e.Dst]++
 	}
 	var leaves []junctionLeaf
-	horizontal := g.Root.Direction.Value == "left" || g.Root.Direction.Value == "right"
 	for _, e := range g.Edges {
 		if (e.SrcEdge == nil) == (e.DstEdge == nil) {
 			continue
@@ -59,17 +60,40 @@ func freeJunctionLeaves(g *d2graph.Graph) []junctionLeaf {
 			h.Src == h.Dst || h.SrcTableColumnIndex != nil || h.DstTableColumnIndex != nil || h.Attributes.LabelPosition != nil {
 			continue
 		}
+		horizontal := horizontalJunctions(h.Src.Parent)
 		span, depth := o.Height, o.Width
 		caption, reach := e.LabelDimensions.Height, e.LabelDimensions.Width
 		if horizontal {
 			span, depth = o.Width, o.Height
 			caption, reach = reach, caption
 		}
+		tap, terminal := e.Arrowheads()
+		if e.DstEdge != nil {
+			tap, terminal = terminal, tap
+		}
+		stroke := e.StrokeWidth()
+		radius := tap.JunctionRadius(stroke)
+		tapDepth := radius
+		if radius == 0 {
+			width, diameter := tap.InkDimensions(stroke)
+			radius = diameter / 2
+			tapDepth = width + d2ports.JunctionGap(tap, h.StrokeWidth())
+		}
+		width, height := terminal.InkDimensions(stroke)
+		// The two markers share a stem. Leave the larger clearance
+		// on both ends of a centered caption, even on a folded row.
+		minimum := tapDepth + width + o.StrokeWidth()/2 + 10
+		if e.Label.Value != "" {
+			minimum = junctionCaptionSpan(e, !horizontal) + 2*max(tapDepth, width+o.StrokeWidth()/2) + 10
+		}
+		stem := max(84, float64(reach)+56, minimum)
 		leaves = append(leaves, junctionLeaf{
-			node: o, host: h, caption: float64(caption),
+			node: o, host: h, radius: radius, tapDepth: tapDepth,
+			caption:  float64(caption),
 			incoming: (e.DstEdge != nil) != (e.SrcArrow && !e.DstArrow),
-			pitch:    max(span+30, float64(caption)+32),
-			stem:     max(84, float64(reach)+56) + depth/2,
+			pitch:    max(span+30, float64(caption)+32, 2*radius+24, height+24),
+			stem:     stem + depth/2,
+			slack:    stem - minimum,
 		})
 	}
 	return leaves
@@ -78,7 +102,7 @@ func freeJunctionLeaves(g *d2graph.Graph) []junctionLeaf {
 // With a single linear spine there are no competing attachment sides.
 // A disconnected cycle also has degree two, so walk the entire path.
 func isJunctionChain(g *d2graph.Graph, leaves []junctionLeaf) bool {
-	if len(g.Objects) != len(g.Edges)+1 {
+	if len(leaves) == 0 || len(g.Objects) != len(g.Edges)+1+int(leaves[0].host.Src.Parent.Level()) {
 		return false
 	}
 	next := map[*d2graph.Object]*d2graph.Object{}
@@ -111,15 +135,31 @@ func isJunctionChain(g *d2graph.Graph, leaves []junctionLeaf) bool {
 	return false
 }
 
+type junctionMode uint8
+
+const (
+	junctionTrial  junctionMode = iota // general placement or spacing retry
+	junctionLinear                     // flat chain, with room for each leaf
+	junctionFold                       // staggered fan on both sides
+	junctionDirect                     // enclosed chain or parallel hosts
+)
+
 type junctionRow struct {
-	host   *d2graph.Edge
-	leaves []junctionLeaf
-	room   int64
+	host      *d2graph.Edge
+	leaves    []junctionLeaf
+	room      int64
+	clearance float64
+	margin    float64 // terminal space excluded from caption slots
+	folded    bool
+	side      float64 // fixed for parallel hosts, otherwise chosen during placement
 }
 
 // Measure each row on the authored board. Reject an unprofitable fold
 // before copying the board or projecting any placement dependencies.
-func junctionRows(g *d2graph.Graph, leaves []junctionLeaf, fold bool) []junctionRow {
+func junctionRows(leaves []junctionLeaf, mode junctionMode) []junctionRow {
+	if len(leaves) == 0 {
+		return nil
+	}
 	index := make(map[*d2graph.Edge]int)
 	var rows []junctionRow
 	for _, l := range leaves {
@@ -131,20 +171,24 @@ func junctionRows(g *d2graph.Graph, leaves []junctionLeaf, fold bool) []junction
 		}
 		rows[i].leaves = append(rows[i].leaves, l)
 	}
-	horizontal := g.Root.Direction.Value == "left" || g.Root.Direction.Value == "right"
+	horizontal := horizontalJunctions(leaves[0].host.Src.Parent)
 	changed := false
 	for i := range rows {
 		row := &rows[i]
-		if fold {
+		if mode == junctionFold {
 			extra, folded := foldJunctionRow(row.host, row.leaves, horizontal)
 			row.room = int64(math.Ceil(extra))
+			row.folded = folded
 			changed = changed || folded
 		}
 		for _, l := range row.leaves {
 			row.room += int64(math.Ceil(l.pitch + l.before))
 		}
+		if mode == junctionLinear || mode == junctionDirect {
+			row.reserve(horizontal)
+		}
 	}
-	if fold && !changed {
+	if mode == junctionFold && !changed {
 		return nil
 	}
 	return rows
@@ -152,7 +196,7 @@ func junctionRows(g *d2graph.Graph, leaves []junctionLeaf, fold bool) []junction
 
 // The port pass owns this short-lived projection. Leaves and their
 // provisional dependencies are omitted only from the ordinary solver.
-func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, rows []junctionRow, fold bool) error {
+func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, rows []junctionRow, mode junctionMode) error {
 	byID := make(map[string]*d2graph.Object, len(g.Objects))
 	for _, o := range g.Objects {
 		byID[o.AbsID()] = o
@@ -162,7 +206,7 @@ func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, rows []junctionR
 		hosts[e.AbsID()] = e
 	}
 	deferred := map[*d2graph.Object]bool{}
-	room := map[string]int64{}
+
 	for i := range rows {
 		row := &rows[i]
 		id := row.host.AbsID()
@@ -170,7 +214,7 @@ func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, rows []junctionR
 		if row.host == nil {
 			return errJunctionSpace
 		}
-		room[id] = row.room
+
 		for j := range row.leaves {
 			l := &row.leaves[j]
 			l.node = byID[l.node.AbsID()]
@@ -178,62 +222,78 @@ func placeJunctionLeaves(ctx context.Context, g *d2graph.Graph, rows []junctionR
 				return errJunctionSpace
 			}
 			deferred[l.node] = true
+			if l.path != nil {
+				pitch := l.pitch
+				if err := l.measurePath(ctx, g, byID, horizontalJunctions(row.host.Src.Parent)); err != nil {
+					return err
+				}
+				for _, o := range l.path.nodes {
+					deferred[o] = true
+				}
+				row.room += int64(math.Ceil(l.pitch - pitch))
+			}
 		}
 	}
-	objects, children, edges := g.Objects, g.Root.ChildrenArray, g.Edges
-	byName := g.Root.Children
-	defer func() {
-		g.Objects, g.Root.Children, g.Root.ChildrenArray, g.Edges = objects, byName, children, edges
-	}()
-	g.Root.Children = make(map[string]*d2graph.Object, len(byName))
-	g.Objects = nil
-	g.Root.ChildrenArray = nil
-	g.Edges = nil
-	for key, o := range byName {
-		if !deferred[o] {
-			g.Root.Children[key] = o
-		}
+	// Work in the scope that contains the hosts. Its ancestors will be
+	// fitted from the inside out after all leaf positions are known.
+	root := g.Root
+	scope := rows[0].host.Src.Parent
+	parent := scope.Parent
+	defer projectJunctionScope(g, scope, func(o *d2graph.Object) bool { return !deferred[o] })()
+	room := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		room[r.host.AbsID()] = r.room
 	}
-	for _, o := range objects {
-		if !deferred[o] {
-			g.Objects = append(g.Objects, o)
-		}
+	var tracks *junctionTracks
+	if mode != junctionTrial && len(g.Edges)+1 == len(g.Objects) {
+		tracks = planJunctionTracks(g, room)
 	}
-	for _, o := range children {
-		if !deferred[o] {
-			g.Root.ChildrenArray = append(g.Root.ChildrenArray, o)
-		}
-	}
-	for _, e := range edges {
-		if !deferred[e.Src] && !deferred[e.Dst] {
-			g.Edges = append(g.Edges, e)
-		}
-	}
-	if g.Root.Direction.Value == "" {
-		g.Root.Direction.Value = "down"
-	}
-	if fold {
-		p := planJunctionTracks(g, room)
-		if p == nil {
-			return errJunctionSpace
-		}
-		if err := p.place(ctx, g); err != nil {
+	horizontal := horizontalJunctions(g.Root)
+	if mode == junctionDirect && len(g.Edges) == 2 && len(g.Objects) == 2 {
+		if err := placeJunctionLanes(ctx, g, rows, horizontal); err != nil {
 			return err
 		}
+	} else if tracks != nil {
+		if err := tracks.place(ctx, g); err != nil {
+			return err
+		}
+	} else if mode == junctionFold {
+		return errJunctionSpace
 	} else if err := directedJunctionLayout(ctx, g, room); err != nil {
 		return err
 	}
-	horizontal := g.Root.Direction.Value == "left" || g.Root.Direction.Value == "right"
-	for _, r := range rows {
+	if len(g.Objects) == 2 && len(g.Edges) == 1 && (mode == junctionLinear || mode == junctionDirect) {
+		straightenJunctionHost(g.Edges[0], horizontal)
+	}
+	for i, r := range rows {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		h, row := r.host, r.leaves
-		if !placeAlongHost(g, h, row, horizontal, 1) && !placeAlongHost(g, h, row, horizontal, -1) {
-			return errJunctionSpace
+		if mode == junctionTrial && scope != root {
+			// A return path can occupy one side of the host. Keep
+			// the whole row together so either side can be tried.
+			for j := range r.leaves {
+				r.leaves[j].opposite = false
+			}
 		}
-		for _, leaf := range row {
-			g.Objects = append(g.Objects, leaf.node)
+		if !placeAlongHost(g, r, horizontal, 1) {
+			if mode == junctionDirect || !placeAlongHost(g, r, horizontal, -1) {
+				return errJunctionSpace
+			}
+			rows[i].side = -1
+		}
+		for _, l := range r.leaves {
+			g.Objects = append(g.Objects, l.node)
+		}
+	}
+	if scope != root {
+		fitJunctionScopes(scope, parent, junctionContentBounds(g), rows, horizontal)
+	}
+	for _, r := range rows {
+		for _, l := range r.leaves {
+			if l.path != nil {
+				l.movePath()
+			}
 		}
 	}
 	return nil
@@ -309,7 +369,7 @@ func foldJunctionRow(h *d2graph.Edge, row []junctionLeaf, horizontal bool) (floa
 		shorten = min(shorten, 8)
 	}
 	for i := range row {
-		row[i].stem -= shorten
+		row[i].stem -= min(shorten, row[i].slack)
 		row[i].opposite = row[i].incoming
 		if oneWay {
 			row[i].opposite = i%2 == 0
@@ -322,7 +382,11 @@ func foldJunctionRow(h *d2graph.Edge, row []junctionLeaf, horizontal bool) (floa
 
 // Distribute the leaves by measured size, reserving the opposite side for
 // the host caption. A bend or an occupied row can disqualify this trial.
-func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horizontal bool, side float64) bool {
+func placeAlongHost(g *d2graph.Graph, r junctionRow, horizontal bool, side float64) bool {
+	h, row := r.host, r.leaves
+	if r.side != 0 {
+		side = r.side
+	}
 	if len(h.Route) < 2 || h.IsCurve {
 		return false
 	}
@@ -353,6 +417,9 @@ func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horiz
 	for _, l := range row {
 		o := l.node
 		offset := side * stem
+		if l.node.Parent != h.Src.Parent || l.opposite && !r.folded {
+			offset = side * l.stem
+		}
 		if l.opposite {
 			offset = -offset
 		}
@@ -369,6 +436,15 @@ func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horiz
 				continue
 			}
 			for i, p := range e.Route[1:] {
+				// A parallel lane can trade places with this host during
+				// routing. A different wire blocks this side of the row.
+				if e.Src != h.Src || e.Dst != h.Dst {
+					tapX, tapY := axes(cursor-l.pitch/2, across)
+					at := geo.Point{X: tapX, Y: tapY}
+					if junctionStraddles(e.Route[i], p, &at, o.Center()) && junctionStraddles(&at, o.Center(), e.Route[i], p) {
+						return false
+					}
+				}
 				if o.Contains(p) || o.Intersects(geo.Segment{Start: e.Route[i], End: p}, 8) {
 					return false
 				}
@@ -391,13 +467,17 @@ func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horiz
 		}
 	}
 	if h.Label.Value != "" {
+		// On parallel hosts the caption faces away from the other lane.
+		if r.side != 0 || len(h.Route) > 2 && r.margin > 0 {
+			side = -side
+		}
 		pos := label.OutsideTopCenter
 		a, b := h.Route[0], h.Route[len(h.Route)-1]
 		if (horizontal && a.X > b.X || !horizontal && a.Y < b.Y) != (side < 0) {
 			pos = label.OutsideBottomCenter
 		}
 		// Center the label in its reserved gap between the staggered taps.
-		if len(h.Route) == 2 && len(row) > 1 && row[0].opposite != row[1].opposite {
+		if len(h.Route) == 2 && r.folded {
 			if len(row)%2 == 1 {
 				if pos == label.OutsideTopCenter {
 					pos = label.UnlockedTop
@@ -412,23 +492,23 @@ func placeAlongHost(g *d2graph.Graph, h *d2graph.Edge, row []junctionLeaf, horiz
 			// Otherwise slide it between taps in the host's own direction.
 			// Keep 12px around the text and 10px around its background
 			// for the 8px tap clearance and rounding at export.
-			caption := d2target.Connection{Text: d2target.Text{
-				Language:    h.Language,
-				LabelWidth:  h.LabelDimensions.Width,
-				LabelHeight: h.LabelDimensions.Height,
-			}}
-			_, _, width, height := caption.LabelFillBounds(0, 0)
-			paint, _ := axes(width, height)
-			text, _ := axes(float64(caption.LabelWidth), float64(caption.LabelHeight))
+			paint := junctionCaptionSpan(h, horizontal)
+			text, _ := axes(float64(h.LabelDimensions.Width), float64(h.LabelDimensions.Height))
 			needed := max(text/2+12, paint/2+10)
-			nearest, shift := math.Inf(1), math.Inf(1)
-			prev := 0.
+			if r.clearance > 0 {
+				needed = paint/2 + r.clearance
+			}
+			nearest, shift := longest/2-r.margin, math.Inf(1)
+			prev := r.margin
 			for i := 0; i <= len(row); i++ {
-				next := longest
+				next := longest - r.margin
 				if i < len(row) {
 					c := row[i].node.Center()
 					at, _ := axes(c.X, c.Y)
 					next = at - start
+					if row[i].path != nil {
+						next += row[i].path.offset
+					}
 					nearest = min(nearest, math.Abs(next-longest/2))
 				}
 				mid := (prev + next) / 2

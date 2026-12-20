@@ -15,7 +15,7 @@ classes: {
     style: {fill: "#F8FBFF"; stroke: "#1A376B"; font-color: "#FFFFFF"; font-size: 16}
   }
   output: {
-    shape: port {side: bottom; marker: tab}
+    shape: port {side: bottom; icon: tab}
     style: {fill: "#EAF2FF"; stroke: "#235DAD"; font-color: "#184B92"; font-size: 16}
   }
   traffic.style: {fill: "#F4F0FF"; stroke: "#7957BF"; font-color: "#593696"}
@@ -67,8 +67,8 @@ gate: "Canary rate\n≤ 2× stable?" {
   shape: diamond
   style: {fill: "#FFF3CF"; stroke: "#D09328"; font-color: "#6F4600"; font-size: 18}
   sample: "" {shape: port {side: top}}
-  pass: Yes {shape: port {side: left; marker: tab}; class: ok; style.bold: true}
-  fail: No {shape: port {side: right; marker: tab}; class: fail; style.bold: true}
+  pass: Yes {shape: port {side: left; icon: tab}; class: ok; style.bold: true}
+  fail: No {shape: port {side: right; icon: tab}; class: fail; style.bold: true}
 }
 promote: Promote to 100% {class: [card; ok]}
 rollback: Roll back to v2.8.1 {class: [card; fail]}

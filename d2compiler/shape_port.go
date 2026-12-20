@@ -20,7 +20,7 @@ func (c *compiler) compilePort(obj *d2graph.Object, m *d2ir.Map, entries []shape
 		if options.HasClearedField("side") {
 			obj.Port.Side = "auto"
 		}
-		if options.HasClearedField("marker") {
+		if options.HasClearedField("icon") {
 			obj.Port.Marker = marker
 		}
 		c.compileShapeOptions(obj, entry)
@@ -69,7 +69,7 @@ func (c *compiler) compilePort(obj *d2graph.Object, m *d2ir.Map, entries []shape
 	reject(&obj.HeightAttr, "height")
 	reject(&obj.Attributes.LabelPosition, "label.near")
 	if icon := m.GetField(d2ast.FlatUnquotedString("icon")); icon != nil && !c.isImplicitField(icon) && (obj.Icon != nil || icon.Composite != nil) {
-		c.errorf(fieldErrorNode(icon), "a port cannot use icon")
+		c.errorf(fieldErrorNode(icon), "a port cannot use icon directly. Use shape.icon to choose square, tab or none")
 	}
 	obj.Icon = nil
 	obj.Attributes.IconPosition = nil

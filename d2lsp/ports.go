@@ -95,17 +95,14 @@ func boardPrefixOf(owner []*d2ast.StringBox) []*d2ast.StringBox {
 }
 
 func classNamesFromKey(k *d2ast.Key) []string {
+	if name := keyScalar(k); name != nil {
+		return []string{name.ScalarString()}
+	}
 	var names []string
-	if k.Value.ScalarBox().Unbox() != nil {
-		names = append(names, k.Value.ScalarBox().Unbox().ScalarString())
-	} else if k.Primary.Unbox() != nil {
-		names = append(names, k.Primary.Unbox().ScalarString())
-	} else if k.Value.Array != nil {
-		for _, av := range k.Value.Array.Nodes {
-			if av.Unbox() != nil {
-				if sc, ok := av.Unbox().(d2ast.Scalar); ok {
-					names = append(names, sc.ScalarString())
-				}
+	if k.Value.Array != nil {
+		for _, item := range k.Value.Array.Nodes {
+			if sc, ok := item.Unbox().(d2ast.Scalar); ok {
+				names = append(names, sc.ScalarString())
 			}
 		}
 	}
@@ -150,7 +147,7 @@ func collectPortClasses(root *d2ast.Map, classBoards [][]*d2ast.StringBox) map[s
 					continue
 				}
 				id := strings.ToLower(path[len(clsPrefix)].Unbox().ScalarString())
-				shape := shapeScalar(k)
+				shape := keyScalar(k)
 				if shape == nil || seen[id] {
 					continue
 				}
@@ -189,7 +186,7 @@ func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, classBoards
 				if !globSeen && len(path) >= len(owner)+1 && slices.EqualFunc(path[:len(owner)], owner, sameOwnerPart) {
 					if path[len(owner)].Unbox().ScalarString() == "*" {
 						if len(path) == len(owner)+2 && d2ast.Keyword(path[len(path)-1].Unbox()) == "shape" {
-							if s := shapeScalar(k); s != nil {
+							if s := keyScalar(k); s != nil {
 								globSeen = true
 								globPort = d2target.CanonicalShape(s.ScalarString()) == d2target.ShapePort
 							}
@@ -197,7 +194,7 @@ func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, classBoards
 							for j := len(k.Value.Map.Nodes) - 1; j >= 0; j-- {
 								gn := k.Value.Map.Nodes[j]
 								if gn.MapKey != nil && gn.MapKey.Key != nil && len(gn.MapKey.Key.Path) == 1 && d2ast.Keyword(gn.MapKey.Key.Path[0].Unbox()) == "shape" {
-									if s := shapeScalar(gn.MapKey); s != nil {
+									if s := keyScalar(gn.MapKey); s != nil {
 										globSeen = true
 										globPort = d2target.CanonicalShape(s.ScalarString()) == d2target.ShapePort
 										break
@@ -243,7 +240,7 @@ func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, classBoards
 				globCandidates = append(globCandidates, port)
 			}
 			if kw == "shape" {
-				shape := shapeScalar(k)
+				shape := keyScalar(k)
 				if shape == nil || seen[id] {
 					continue
 				}

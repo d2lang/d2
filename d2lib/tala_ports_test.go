@@ -179,7 +179,7 @@ func TestTALAPortPipelineFallback(t *testing.T) {
 }
 
 func TestTALAPortDirectClearance(t *testing.T) {
-	const src = `a: "" {left: 0; top: 0; width: 240; height: 240; out: Response {shape: port {side: right; marker: tab}}}
+	const src = `a: "" {left: 0; top: 0; width: 240; height: 240; out: Response {shape: port {side: right; icon: tab}}}
 b: "" {left: 660; top: 120; width: 240; height: 240; in.shape: port {side: left}}
 a.out -> b.in
 `
@@ -208,8 +208,8 @@ a.out -> b.in
 }
 
 func TestTALAPortHalfPixel(t *testing.T) {
-	d := compileTALAPorts(t, `a: "" { left: 0; top: 0; width: 190; height: 240; out: Send {shape: port {side: right; marker: tab}} }
-b: "" { left: 460; top: 48; width: 190; height: 240; in: "" {shape: port {side: left; marker: none}} }
+	d := compileTALAPorts(t, `a: "" { left: 0; top: 0; width: 190; height: 240; out: Send {shape: port {side: right; icon: tab}} }
+b: "" { left: 460; top: 48; width: 190; height: 240; in: "" {shape: port {side: left; icon: none}} }
 a.out -> b.in`)
 	r := portWire(t, d, "a.out", "b.in")
 	in := portOnSide(t, d, "b", "in", "left")
@@ -372,7 +372,7 @@ Matrix: {
   two.class: pin
   three.class: pin
   four.class: pin
-  five.shape: port {side: top; marker: none}
+  five.shape: port {side: top; icon: none}
   six.class: pin
 }
 Matrix.one -> a: Order processing state

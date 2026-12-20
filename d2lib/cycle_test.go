@@ -305,7 +305,7 @@ func TestCycleHubAndBranch(t *testing.T) {
 	const src = `edge: {
   layout: cycle {center: Origin}
   SFO; ORD; IAD; FRA; SIN; SYD
-  Origin.release: "" {shape: port {side: left; marker: square}}
+  Origin.release: "" {shape: port {side: left; icon: square}}
   Origin -> *
   SFO -> ORD -> IAD -> FRA -> SIN -> SYD
 }
@@ -358,7 +358,7 @@ X: {layout: cycle; A -> B -> C -> D -> E -> F -> A}
 		verifyBranchContact(t, d, a.ID, tap.Route[0], 0, .1)
 	})
 	t.Run("occupied face", func(t *testing.T) {
-		d, _ := compileContinuity(t, ring+`Audit.trace: "" {shape: port {side: left; marker: square}}
+		d, _ := compileContinuity(t, ring+`Audit.trace: "" {shape: port {side: left; icon: square}}
 (X.B -> X.C)[0] -> Audit: sync`, nil)
 		a := continuityWire(t, d, "X.B", "X.C")
 		tap := continuityWire(t, d, a.ID, "Audit")
@@ -496,7 +496,7 @@ A -> D: failover`, nil)
 	}
 	d, _ = compileContinuity(t, `layout: cycle {center: Hub; start: top}
 A; B; C; D
-Hub.tx: "" {shape: port {side: right; marker: square}}
+Hub.tx: "" {shape: port {side: right; icon: square}}
 Hub -> *
 Hub.tx -> C`, nil)
 	pin := portOnSide(t, d, "Hub", "tx", "right")
@@ -648,7 +648,7 @@ func TestCycleFixedHubDensity(t *testing.T) {
 
 func TestCycleEntryAvoidsPort(t *testing.T) {
 	d, _ := compileContinuity(t, `ring: {layout: cycle; A -> B -> C -> D -> A}
-ring.A.rx: "" {shape: port {side: top; marker: square}}
+ring.A.rx: "" {shape: port {side: top; icon: square}}
 Client -> ring.A`, nil)
 	pin := portOnSide(t, d, "ring.A", "rx", "top")
 	c := continuityWire(t, d, "Client", "ring.A")

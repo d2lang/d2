@@ -572,7 +572,9 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 	x2 := int(math.MinInt32)
 	y2 := int(math.MinInt32)
 
+	var maxBorder float64
 	for i := range diagram.Shapes {
+		maxBorder = max(maxBorder, diagram.Shapes[i].StrokeWidth/2)
 		left, top, right, bottom := diagram.shapeInkBounds(&diagram.Shapes[i])
 		x1, y1 = min(x1, left), min(y1, top)
 		x2, y2 = max(x2, right), max(y2, bottom)
@@ -593,12 +595,32 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 			y2 = go2.Max(y2, int(math.Ceil(point.Y))+halfStroke)
 		}
 
-		if diagram.HasCycleLayout && len(connection.Route) >= 2 {
-			if widths == nil {
-				widths = diagram.shapeStrokeWidths()
-			}
+		if len(connection.Route) >= 2 && (connection.SrcArrow != NoArrowhead || connection.DstArrow != NoArrowhead) {
 			for _, dst := range [2]bool{false, true} {
-				if lo, hi, ok := connection.markerBounds(dst, widths); ok {
+				r := connection.Route
+				head, id, a, b := connection.SrcArrow, connection.Src, r[1], r[0]
+				if dst {
+					head, id, a, b = connection.DstArrow, connection.Dst, r[len(r)-2], r[len(r)-1]
+				}
+				if head == NoArrowhead || head == "" || connection.CenteredJunction(dst) {
+					continue
+				}
+				w, h := head.InkDimensions(connection.StrokeWidth)
+				// Most markers fit even at the largest border width.
+				// Test a square, then the actual direction. Only build
+				// the width index if a marker can expand the canvas.
+				pad := w + h/2 + maxBorder
+				if b.X-pad >= float64(x1) && b.X+pad <= float64(x2) && b.Y-pad >= float64(y1) && b.Y+pad <= float64(y2) {
+					continue
+				}
+				if widths == nil {
+					lo, hi, ok := projectedBounds(a, b, w+maxBorder, h, 0)
+					if !ok || lo.X >= float64(x1) && hi.X <= float64(x2) && lo.Y >= float64(y1) && hi.Y <= float64(y2) {
+						continue
+					}
+					widths = diagram.shapeStrokeWidths()
+				}
+				if lo, hi, ok := projectedBounds(a, b, w, h, widths[id]/2); ok {
 					x1, y1 = min(x1, int(math.Floor(lo.X))), min(y1, int(math.Floor(lo.Y)))
 					x2, y2 = max(x2, int(math.Ceil(hi.X))), max(y2, int(math.Ceil(hi.Y)))
 				}
@@ -607,7 +629,9 @@ func (diagram Diagram) InkBoundingBox() (topLeft, bottomRight Point) {
 
 		if connection.HasLabel() {
 			labelTL := connection.GetLabelTopLeft()
-			if diagram.HasCycleLayout && connection.Fill != "" && connection.Opacity != 0 {
+			// The background of a caption on an outer wire or loop can be
+			// the outermost ink, even when the label itself fits.
+			if connection.Fill != "" && connection.Opacity != 0 {
 				l, t, w, h := connection.LabelFillBounds(math.Round(labelTL.X), math.Round(labelTL.Y))
 				x1, y1 = min(x1, int(l)), min(y1, int(t))
 				x2, y2 = max(x2, int(l+w)), max(y2, int(t+h))
@@ -1513,6 +1537,8 @@ type Connection struct {
 	SequenceRole         string `json:"sequenceRole,omitempty"`
 	SequenceLost         bool   `json:"sequenceLost,omitempty"`
 	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceReplyInset trims the bare tail of a reply at a shared receipt.
+	SequenceReplyInset float64 `json:"sequenceReplyInset,omitempty"`
 	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
 	SequenceLabelOffsetY float64      `json:"sequenceLabelOffsetY,omitempty"`
 	WrappedLabel         string       `json:"wrappedLabel,omitempty"`
@@ -1830,24 +1856,22 @@ func ToArrowhead(arrowheadType string, filled *bool) Arrowhead {
 	}
 }
 
-// On an arc or diagonal the shoulders can extend beyond both the
-// centerline and the shapes. Include them even on a zero-padding export.
-func (c *Connection) markerBounds(dst bool, widths map[string]float64) (lo, hi geo.Point, ok bool) {
-	r := c.Route
-	head, id, a, b := c.SrcArrow, c.Src, r[1], r[0]
-	if dst {
-		head, id, a, b = c.DstArrow, c.Dst, r[len(r)-2], r[len(r)-1]
-	}
-	if head == NoArrowhead || c.CenteredJunction(dst) {
-		return lo, hi, false
-	}
-	// The 1.5 stroke marker offset cancels the wire's inset, leaving
-	// half the shape stroke. Open diamonds use a 0.6 stroke offset.
-	w, h := head.Dimensions(c.StrokeWidth)
+// InkDimensions measures the marker from the edge of the endpoint stroke.
+// The 1.5 stroke marker offset cancels the wire's inset, leaving
+// half the shape stroke. Open diamonds use a 0.6 stroke offset.
+func (head Arrowhead) InkDimensions(stroke float64) (float64, float64) {
+	w, h := head.Dimensions(stroke)
 	if head == DiamondArrowhead {
-		w += .9 * c.StrokeWidth
+		w += .9 * stroke
 	}
-	return projectedBounds(a, b, w, h, widths[id]/2)
+	return w, h
+}
+
+// MarkerBounds projects a painted marker onto the final segment a → b.
+// The border argument is the full stroke width of the endpoint shape.
+func (head Arrowhead) MarkerBounds(a, b *geo.Point, stroke, border float64) (lo, hi geo.Point, ok bool) {
+	w, h := head.InkDimensions(stroke)
+	return projectedBounds(a, b, w, h, border/2)
 }
 
 // ProjectedBounds projects the arrowhead onto both axes using the direction
@@ -1929,7 +1953,10 @@ func (arrowhead Arrowhead) Dimensions(strokeWidth float64) (width, height float6
 	}
 
 	clippedStrokeWidth := go2.Max(MIN_ARROWHEAD_STROKE_WIDTH, strokeWidth)
-	return baseWidth + clippedStrokeWidth*widthMultiplier, baseHeight + clippedStrokeWidth*heightMultiplier
+	// Round the products explicitly before adding the base dimensions.
+	// A fused multiply-add can move a fractional lane across a pixel
+	// boundary on native targets but not in WebAssembly.
+	return baseWidth + float64(clippedStrokeWidth*widthMultiplier), baseHeight + float64(clippedStrokeWidth*heightMultiplier)
 }
 
 // CrowsFootCover is the shaft length hidden by a crow's foot, measured back

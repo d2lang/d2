@@ -25,7 +25,7 @@ func TestBalanceBoundsReuseUnchangedSegments(t *testing.T) {
 	check := func(known int, wantFloor, wantCeil float64, wantWork uint64) {
 		t.Helper()
 		before := guard.used
-		floor, ceil, err := bounds.updateBound(moving, locked, known, guard)
+		floor, ceil, err := bounds.updateBound(moving, locked, known, nil, guard)
 		if err != nil || floor != wantFloor || ceil != wantCeil || guard.used-before != wantWork {
 			t.Fatalf("bounds (%g, %g), work %d, err %v", floor, ceil, guard.used-before, err)
 		}
@@ -62,7 +62,7 @@ func TestBalanceBoundsReuseUnchangedSegments(t *testing.T) {
 		vertical(0, 0, 37.5),
 		vertical(100, 0, 37.5),
 	}
-	floor, ceil, err := balanceBoundSegmentBounds(target, walls, segmentSpacingBuffer, guard)
+	floor, ceil, err := balanceBoundSegmentBounds(target, walls, segmentSpacingBuffer, nil, guard)
 	assert.NoError(t, err)
 	assert.Equal(t, 0.0, floor)
 	assert.Equal(t, 100.0, ceil)

@@ -153,8 +153,8 @@ a.class: [tree; position]
 classes.pin: {shape: port; label: ""}
 gateway: {
   p: {class: pin; shape.side: left}
-  *: {&shape.marker: none; style.fill: green}
-  *: {&shape.marker: square; style.stroke: pink}
+  *: {&shape.icon: none; style.fill: green}
+  *: {&shape.icon: square; style.stroke: pink}
 }
 `, nil)
 	require.NotNil(t, findObject(t, g, "a").Tooltip)

@@ -878,6 +878,9 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 						continue
 					}
 
+					if crampedGridArrow(gEdge, sPort, next, next, tPort) {
+						continue
+					}
 					d, err := scan.launch(sPort, next, tPort)
 					if err != nil {
 						return nil, 0, err
@@ -1237,6 +1240,9 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 				}
 				tAnchor := tAnchorOrder[tIdx]
 				tPort := targetAnchors[tAnchor]
+				if crampedGridArrow(gEdge, sPort, sAnchor, tAnchor, tPort) {
+					continue
+				}
 				d := 0.0
 				pairs := [3][2]*OVGNode{
 					{sPort, sAnchor},
@@ -1418,4 +1424,11 @@ func (router *ovgEdgeRouter) placedContainerLabelPenalty(gEdge *layoutgraph.Edge
 		}
 	}
 	return penalty, nil
+}
+
+// Let the general search choose the approach if an L or S shortcut
+// leaves no room to round the corner before the marker.
+func crampedGridArrow(e *layoutgraph.Edge, source, first, last, target *OVGNode) bool {
+	return e.From.GridCell && e.HasSourceArrow() && math.Abs(source.X-first.X)+math.Abs(source.Y-first.Y) < fanMarkerPitch ||
+		e.To.GridCell && e.HasTargetArrow() && math.Abs(target.X-last.X)+math.Abs(target.Y-last.Y) < fanMarkerPitch
 }

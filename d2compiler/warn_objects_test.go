@@ -11,6 +11,7 @@ import (
 
 func TestObjectSettingWarnings(t *testing.T) {
 	const (
+		track   = "empty-grid-track"
 		grid    = "grid-gap-without-grid"
 		elk     = "elk-constraint-with-dagre"
 		icon    = "icon-option-without-icon"
@@ -20,6 +21,12 @@ func TestObjectSettingWarnings(t *testing.T) {
 		name, src, engine, code string
 		line                    int
 	}{
+		{"unused weighted row", "p: {layout: grid {heights: 1 1 1 4}; a;b;c;d;e;f}", "", track, 1},
+		{"unused weighted column", "layout: grid {flow: column; widths: 1 1 1 4}\na;b;c;d;e;f", "", track, 1},
+		{"full rows", "layout: grid {heights: 1 1 1 4; flow: column}\na;b;c;d;e;f", "", "", 0},
+		{"partial last row", "layout: grid {heights: 1 1 1 4}\na;b;c;d;e;f;g", "", "", 0},
+		{"explicit holes", "layout: grid {heights: 1 1 1 4; map: |\na b\nc d\ne f\n_ _\n|}", "", "", 0},
+		{"row used in scenario", "p: {layout: grid {heights: 1 1 1 4}; a;b;c;d;e;f}\nscenarios.next.p.g", "", "", 0},
 		{"grid gap", "panel: {\n grid-gap: 32\n api; worker\n}", "", grid, 2},
 		{"horizontal gap", "panel.horizontal-gap: 32", "", grid, 1},
 		{"vertical gap at board root", "vertical-gap: 32\napi; worker", "", grid, 1},
@@ -75,7 +82,7 @@ b -> a`, "", "", 0},
 			var got []d2ast.Error
 			ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) {
 				switch w.Code {
-				case grid, elk, icon, tooltip:
+				case grid, track, elk, icon, tooltip:
 					got = append(got, w)
 				}
 			})

@@ -8,10 +8,24 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 type gridDiagram struct {
+	fitted          bool
+	hasInsetCells   bool // At least one cell can leave part of its slot unoccupied.
+	titleGap        float64
+	slots           []slotBounds
+	frame           *gridFrame
+	widths, heights d2graph.GridTracks
+	// The natural amount of space assigned to proportional tracks, excluding
+	// fitted tracks and gutters. Used to round the final boundaries only once.
+	sharedWidth, sharedHeight float64
+	sharedGaps                SharedTracks // Set only if a matching panel needs a larger gap.
+
+	links   map[cellPair]parallelLinks
 	objects []*d2graph.Object
+	names   map[*d2graph.Object]label.Position // Automatic exterior labels, before routing.
 	edges   []*d2graph.Edge
 	mapped  *mappedGrid
 	// Dynamic rows or columns have different numbers of cells. Keep their
@@ -140,6 +154,23 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 		}
 	}
 
+	if s := root.GridSizing; s != nil {
+		if (len(s.Widths) != 0 || len(s.Heights) != 0 || s.Padding != nil) &&
+			(root.Layout == nil || root.Layout.Value != d2target.LayoutGrid) {
+			return nil, fmt.Errorf("grid sizing requires layout: grid")
+		}
+		if s.Padding != nil && (*s.Padding < 0 || *s.Padding > maxGridExtent/2) {
+			return nil, fmt.Errorf("invalid grid padding %d", *s.Padding)
+		}
+		if err := validateTracks("widths", s.Widths, gd.columns); err != nil {
+			return nil, err
+		}
+		if err := validateTracks("heights", s.Heights, gd.rows); err != nil {
+			return nil, err
+		}
+		gd.widths, gd.heights = s.Widths, s.Heights
+	}
+
 	// grid gap sets both, but can be overridden
 	invalidGap := false
 	readGap := func(v *d2graph.Scalar) int {
@@ -162,8 +193,14 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 		return nil, fmt.Errorf("grid-map gaps must be nonnegative integers")
 	}
 
-	for _, o := range gd.objects {
-		o.TopLeft = geo.NewPoint(0, 0)
+	// Cell positions have the same lifetime. Give each its own point
+	// without allocating a separate heap object for each grid cell.
+	positions := make([]geo.Point, len(gd.objects))
+	for i, o := range gd.objects {
+		if o == nil || o.Box == nil {
+			return nil, fmt.Errorf("grid cell has no bounds")
+		}
+		o.TopLeft = &positions[i]
 	}
 
 	return &gd, nil
