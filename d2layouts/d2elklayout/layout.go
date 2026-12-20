@@ -279,14 +279,19 @@ func newContainerLayoutOptions(opts *ConfigurableOpts) *elkOpts {
 // containerLayoutOptions is *newContainerLayoutOptions(opts) with the values
 // its pointers would point to stored in edgeNode and edgeEdge.
 func containerLayoutOptions(opts *ConfigurableOpts, edgeNode *float64, edgeEdge *int) elkOpts {
+	// Model-order processing below the root is on only for
+	// elk-forceNodeModelOrder (see nestedModelOrder). Everywhere else it stays
+	// off, and so do the layouts that predate the option.
+	considerModelOrder, cycleBreaking := "NONE", "GREEDY"
+	if opts.nestedModelOrder() {
+		considerModelOrder, cycleBreaking = "NODES_AND_EDGES", "GREEDY_MODEL_ORDER"
+	}
 	return elkOpts{
-		Thoroughness:      8,
-		HierarchyHandling: "INCLUDE_CHILDREN",
-		FixedAlignment:    "BALANCED",
-		// ELK 0.12 crashes on compound subgraphs when model-order
-		// processing is enabled below the root. Keep it disabled there.
-		ConsiderModelOrder:    "NONE",
-		CycleBreakingStrategy: "GREEDY",
+		Thoroughness:          8,
+		HierarchyHandling:     "INCLUDE_CHILDREN",
+		FixedAlignment:        "BALANCED",
+		ConsiderModelOrder:    considerModelOrder,
+		CycleBreakingStrategy: cycleBreaking,
 		NodeSizeConstraints:   "MINIMUM_SIZE",
 		ContentAlignment:      "H_CENTER V_CENTER",
 		ConfigurableOpts: ConfigurableOpts{

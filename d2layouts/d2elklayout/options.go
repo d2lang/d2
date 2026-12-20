@@ -54,9 +54,24 @@ func (opts *ConfigurableOpts) parentOptionsInto(root bool, edgeNode *float64) La
 		*edgeNode = float64(edge_node_spacing)
 		o.EdgeNode = edgeNode
 	}
-	// D2 disables model-order processing below the root for compound graphs.
-	o.ForceNodeModelOrder = root && o.ForceNodeModelOrder
+	// Below the root, declaration order is kept only where nestedModelOrder
+	// allows it.
+	o.ForceNodeModelOrder = o.ForceNodeModelOrder && (root || opts.nestedModelOrder())
 	return o
+}
+
+// nestedModelOrder reports whether containers keep their children in
+// declaration order: elk-forceNodeModelOrder is set, so the order is
+// requested, the algorithm is the layered one, and neither wrapping nor edge
+// merging is on. elk-go panics on some hierarchical graphs with either of
+// those ("p3order: expected N hierarchical ports, but found only M" for merged
+// edges, "long-edge dummy edge lists are inconsistent" for wrapped layers),
+// and model-order processing below the root makes a few more graphs fail.
+// Containers of such diagrams are laid out as they were before the option
+// reached them.
+func (opts *ConfigurableOpts) nestedModelOrder() bool {
+	return opts.ForceNodeModelOrder && opts.usesAlgorithm("layered") && !opts.MergeEdges &&
+		(opts.WrappingStrategy == "" || opts.WrappingStrategy == "OFF")
 }
 
 var diagramOptions = []string{

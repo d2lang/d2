@@ -39,7 +39,7 @@ var elkLayoutFlags = []struct {
 	{"elk-edgeEdge", 10., "minimum spacing between edges passing through the same layer"},
 	{"elk-edgeRouting", "orthogonal", "edge routing style: orthogonal or polyline"},
 	{"elk-wrappingStrategy", "off", "graph wrapping strategy: off, single_edge or multi_edge"},
-	{"elk-forceNodeModelOrder", false, "keep declaration order within layers at the diagram root"},
+	{"elk-forceNodeModelOrder", false, "keep declaration order within layers, in containers as well as at the diagram root"},
 	{"elk-feedbackEdges", false, "route backward edges around the main flow"},
 	{"elk-mergeEdges", false, "share attachment points for ordinary incoming or outgoing edges"},
 	{"elk-forceModel", "fruchterman_reingold", "force model: fruchterman_reingold or eades"},

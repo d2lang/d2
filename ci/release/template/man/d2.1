@@ -373,7 +373,7 @@ Route ELK edges with orthogonal or polyline segments.
 .It Fl -elk-wrappingStrategy Ar strategy
 Wrap a long ELK pipeline with single_edge or multi_edge. The default is off.
 .It Fl -elk-forceNodeModelOrder
-Preserve the declaration order of nodes within layers at the root of the diagram.
+Preserve the declaration order of nodes within layers, in containers as well as at the root of the diagram. Inside containers it is not applied when elk-mergeEdges or elk-wrappingStrategy is on.
 .It Fl -elk-feedbackEdges
 Route backward connections around the main flow.
 .It Fl -elk-mergeEdges
