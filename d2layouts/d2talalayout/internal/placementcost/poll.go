@@ -41,6 +41,9 @@ type scoringPoll struct {
 	// sess is set while an EdgeLengthSession evaluates node terms: it records
 	// what the evaluation reads and answers symmetry sub-results.
 	sess *EdgeLengthSession
+	// roots is read-only during one complete graph evaluation. Sessions
+	// and Err-only contexts always use the original ordered scans.
+	roots *obstacleIndex
 }
 
 func newScoringPoll(ctx context.Context) scoringPoll {

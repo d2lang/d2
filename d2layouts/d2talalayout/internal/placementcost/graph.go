@@ -151,6 +151,10 @@ func edgeLengthWorkerCount(nodeCount, gomaxprocs int) int {
 // EdgeLength evaluates the graph's placement cost and may populate its
 // graph-owned edge-length cache.
 func EdgeLength(ctx context.Context, graph *layoutgraph.Graph, options EdgeLengthOptions) (float64, error) {
+	return edgeLength(ctx, graph, options, nil)
+}
+
+func edgeLength(ctx context.Context, graph *layoutgraph.Graph, options EdgeLengthOptions, pass *EdgeLengthPass) (float64, error) {
 	p := newScoringPoll(ctx)
 	if err := p.entry(); err != nil {
 		return 0, err
@@ -168,7 +172,7 @@ func EdgeLength(ctx context.Context, graph *layoutgraph.Graph, options EdgeLengt
 		return 0, err
 	}
 
-	crossings, err := GraphEdgeCrossings(ctx, graph)
+	crossings, err := graphEdgeCrossings(ctx, graph, pass)
 	if err != nil {
 		return 0, err
 	}
@@ -198,6 +202,10 @@ func addCrossingCost(totalSum float64, graph *layoutgraph.Graph, crossings int64
 type edgeCenters struct {
 	from, to               geo.Point
 	minX, maxX, minY, maxY float64
+}
+
+func (a *edgeCenters) overlaps(b *edgeCenters) bool {
+	return !(a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY)
 }
 
 func edgeEndpointCenter(node *layoutgraph.Node, anchor layoutgraph.NestedAnchor) geo.Point {
@@ -299,13 +307,12 @@ func countEdgeCrossingsExcludingSharedNodes(p *scoringPoll, edges []*layoutgraph
 		edge1 := edges[i]
 		scope1 := scopes[i]
 		segment1 := &centers[i]
-		minX1, maxX1, minY1, maxY1 := segment1.minX, segment1.maxX, segment1.minY, segment1.maxY
 		for j := i + 1; j < len(edges); j++ {
 			if err := p.at(j - i - 1); err != nil {
 				return 0, err
 			}
 			segment2 := &centers[j]
-			if maxX1 < segment2.minX || segment2.maxX < minX1 || maxY1 < segment2.minY || segment2.maxY < minY1 {
+			if !segment1.overlaps(segment2) {
 				continue
 			}
 			if !edgesCanCross(edge1, edges[j], scope1, scopes[j]) {
@@ -351,6 +358,10 @@ func putGraphEdgeCrossingScratch(scratch *graphEdgeCrossingScratch) {
 // GraphEdgeCrossings counts crossings between placed visible edges across all
 // container depths that do not share an endpoint and can enter a shared scope.
 func GraphEdgeCrossings(ctx context.Context, graph *layoutgraph.Graph) (int64, error) {
+	return graphEdgeCrossings(ctx, graph, nil)
+}
+
+func graphEdgeCrossings(ctx context.Context, graph *layoutgraph.Graph, pass *EdgeLengthPass) (int64, error) {
 	p := newScoringPoll(ctx)
 	if err := p.entry(); err != nil {
 		return 0, err
@@ -384,7 +395,7 @@ func GraphEdgeCrossings(ctx context.Context, graph *layoutgraph.Graph) (int64, e
 	for k, edge := range edges {
 		centers[k] = edgeEndpointCenters(edge)
 	}
-	totalCrossings, err := countEdgeCrossingsExcludingSharedNodes(&p, edges, scratch.scopes, centers)
+	totalCrossings, err := pass.count(&p, edges, scratch.scopes, centers)
 	if err != nil {
 		return 0, err
 	}

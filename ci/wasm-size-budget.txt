@@ -268,5 +268,8 @@
 # Add keyboard and touch access to SVG tooltips without scripts. Paired
 # TinyGo d2.3 / Binaryen 133 builds with the same linked versions measure
 # 14,048,266 / 4,759,750 on aafc470e8 and 14,058,150 / 4,762,032 here.
-raw 14060500
-brotli 4765000
+# Reuse TALA crossings and filter obstacles during placement. Paired
+# TinyGo d2.3 / Binaryen 133 builds with the same linked versions measure
+# 14,058,022 / 4,760,550 on d8b000ff0 and 14,065,111 / 4,764,506 here.
+raw 14067500
+brotli 4767500

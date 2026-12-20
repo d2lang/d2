@@ -104,9 +104,18 @@ func edgeLengthTermValue(nl, columnCrossingCost, symmetry, symmetryCost float64,
 
 // sumNodeEdgeLengths sums every node's EdgeLength term in node order.
 func sumNodeEdgeLengths(ctx context.Context, p *scoringPoll, graph *layoutgraph.Graph, options EdgeLengthOptions) (float64, error) {
+	if p.done != nil && p.sess == nil && options.IncludeNodeSizes {
+		if index := indexObstacles(graph); index != nil {
+			p.roots = index
+			defer func() {
+				p.roots = nil
+				index.release()
+			}()
+		}
+	}
 	gomaxprocs := runtime.GOMAXPROCS(0)
 	if helpers := edgeLengthHelpers(len(graph.Nodes), len(graph.Edges), gomaxprocs); helpers > 0 {
-		return sumNodeEdgeLengthsShared(ctx, graph, options, helpers)
+		return sumNodeEdgeLengthsShared(ctx, graph, options, helpers, p.roots)
 	}
 	// Where the original implementation used workers, a panic while
 	// evaluating nodes was reported only as an invariant failure; keep that.
@@ -150,6 +159,7 @@ func sumNodeEdgeLengthsInline(ctx context.Context, p *scoringPoll, graph *layout
 // are left, so the caller never waits for a helper that has not started; it
 // waits only for chunks that were claimed and are still being evaluated.
 type edgeLengthBatch struct {
+	roots        *obstacleIndex
 	ctx          context.Context
 	nodes        []*layoutgraph.Node
 	options      EdgeLengthOptions
@@ -164,9 +174,10 @@ type edgeLengthBatch struct {
 	done         chan struct{}
 }
 
-func sumNodeEdgeLengthsShared(ctx context.Context, graph *layoutgraph.Graph, options EdgeLengthOptions, helpers int) (float64, error) {
+func sumNodeEdgeLengthsShared(ctx context.Context, graph *layoutgraph.Graph, options EdgeLengthOptions, helpers int, roots *obstacleIndex) (float64, error) {
 	chunks := (len(graph.Nodes) + edgeLengthChunkNodes - 1) / edgeLengthChunkNodes
 	b := &edgeLengthBatch{
+		roots:        roots,
 		ctx:          ctx,
 		nodes:        graph.Nodes,
 		options:      options,
@@ -209,6 +220,7 @@ func (b *edgeLengthBatch) startHelper() {
 
 func (b *edgeLengthBatch) work() {
 	p := newScoringPoll(b.ctx)
+	p.roots = b.roots
 	p.symmetry = getSymmetryWorkspace()
 	defer putSymmetryWorkspace(p.symmetry)
 	p.symmetry.memoOn = p.done != nil
