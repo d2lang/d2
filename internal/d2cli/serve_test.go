@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +22,8 @@ import (
 	"github.com/d2lang/util-go/xmain"
 	"github.com/d2lang/util-go/xos"
 
+	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/internal/netpolicy"
 	"github.com/d2lang/d2/internal/urlenc"
@@ -401,16 +402,13 @@ func TestServeHandlerErrorsAndSecurity(t *testing.T) {
 	t.Run("allows local file access when explicitly enabled", func(t *testing.T) {
 		trusted := newTestServerHandler(t, true)
 		dir := t.TempDir()
-		included := filepath.Join(dir, "part.d2")
+		included := filepath.Join(dir, "owner's part.d2")
 		if err := os.WriteFile(included, []byte("trusted_node"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		script := "x: @" + included
-		if runtime.GOOS == "windows" {
-			// A Windows path has a drive colon and backslashes, so quote it
-			// with forward slashes to keep it a single import path.
-			script = "x: @'" + filepath.ToSlash(included) + "'"
-		}
+		// Quote the path as a single D2 import, including any drive colon,
+		// spaces or apostrophes in the temporary directory.
+		script := "x: @" + d2format.Format(&d2ast.SingleQuotedString{Value: filepath.ToSlash(included)})
 		req := httptest.NewRequest(http.MethodPost, "/render/svg", strings.NewReader(script))
 		rec := httptest.NewRecorder()
 		trusted.ServeHTTP(rec, req)
