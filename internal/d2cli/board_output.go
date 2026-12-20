@@ -339,8 +339,17 @@ func validateBoardOutputRoot(path string) error {
 }
 
 func (w *boardOutputWorkspace) outputPaths(displayPath string) boardOutputPaths {
+	writePath := w.stageRoot + w.extension
+	if w.extension == "" {
+		// The staging directory is a dot-prefixed name (".d2-board-output-NNN"),
+		// which filepath.Ext reads as one long extension. Every board path is
+		// built by splitting writePath, so without an extension the staged files
+		// would be named "index.d2-board-output-NNN" and published under those
+		// names. A trailing separator makes the split see no extension.
+		writePath += string(filepath.Separator)
+	}
 	return boardOutputPaths{
-		writePath:   w.stageRoot + w.extension,
+		writePath:   writePath,
 		displayPath: displayPath,
 	}
 }
