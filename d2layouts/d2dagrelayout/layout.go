@@ -1160,6 +1160,84 @@ func fitPadding(ix *objectIndex, k int32) {
 			obj.Width -= rightDelta
 		}
 	}
+
+	if obj.HasLabel() && obj.LabelPosition != nil {
+		widenForInsideLabel(obj, labelPosition)
+	}
+}
+
+// widenForInsideLabel makes room for a label placed at the top or bottom
+// inside obj when obj is narrower than the label. dagre does not know the
+// label is there, so obj grows from the side its label is anchored to and
+// everything beside obj moves out of the way.
+func widenForInsideLabel(obj *d2graph.Object, position label.Position) {
+	var leftShare float64
+	switch position {
+	case label.InsideTopLeft, label.InsideBottomLeft:
+		leftShare = 0
+	case label.InsideTopCenter, label.InsideBottomCenter:
+		leftShare = 0.5
+	case label.InsideTopRight, label.InsideBottomRight:
+		leftShare = 1
+	default:
+		return
+	}
+	delta := float64(obj.LabelDimensions.Width) + 2*label.PADDING - obj.Width
+	if delta <= 0 {
+		return
+	}
+	left := math.Floor(delta * leftShare)
+	right := delta - left
+	if right > 0 {
+		growRight(obj.Graph, obj.TopLeft.X+obj.Width, right)
+	}
+	if left > 0 {
+		growLeft(obj.Graph, obj.TopLeft.X, left)
+	}
+}
+
+// growRight opens a gap of distance at x, widening the containers that span it.
+func growRight(g *d2graph.Graph, x, distance float64) {
+	for _, obj := range g.Objects {
+		if obj.IsContainer() && obj.TopLeft.X < x && x <= obj.TopLeft.X+obj.Width {
+			obj.Width += distance
+		}
+	}
+	shiftDown(g, x, distance, true)
+}
+
+// growLeft opens a gap of distance at x, widening the containers that span it.
+func growLeft(g *d2graph.Graph, x, distance float64) {
+	for _, obj := range g.Objects {
+		if obj.IsContainer() && obj.TopLeft.X <= x && x < obj.TopLeft.X+obj.Width {
+			obj.Width += distance
+		}
+	}
+	// shiftUp leaves the route ends that sit on the left border of an object it
+	// moves; they move with the border.
+	type routeEnd struct {
+		point *geo.Point
+		obj   *d2graph.Object
+	}
+	var ends []routeEnd
+	for _, edge := range g.Edges {
+		if len(edge.Route) == 0 {
+			continue
+		}
+		first, last := edge.Route[0], edge.Route[len(edge.Route)-1]
+		if first.X <= x && first.X == edge.Src.TopLeft.X {
+			ends = append(ends, routeEnd{first, edge.Src})
+		}
+		if last.X <= x && last.X == edge.Dst.TopLeft.X {
+			ends = append(ends, routeEnd{last, edge.Dst})
+		}
+	}
+	shiftUp(g, x, distance, true)
+	for _, end := range ends {
+		if end.point.X == end.obj.TopLeft.X+distance {
+			end.point.X -= distance
+		}
+	}
 }
 
 func adjustDeltaForEdges(obj *d2graph.Object, objPosition, delta float64, isHorizontal bool) (newMagnitude float64) {

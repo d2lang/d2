@@ -11,6 +11,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/textmeasure"
 	"github.com/d2lang/util-go/go2"
 )
@@ -394,4 +395,82 @@ func legacyLongestEdgeChainTail(g *d2graph.Graph, container *d2graph.Object) *d2
 		}
 	}
 	return tails[len(tails)/2]
+}
+
+func TestContainerIsAtLeastAsWideAsItsInsideLabel(t *testing.T) {
+	t.Parallel()
+	positions := []string{
+		"top-left", "top-center", "top-right",
+		"bottom-left", "bottom-center", "bottom-right",
+	}
+	for _, direction := range []string{"down", "right"} {
+		for _, position := range positions {
+			direction, position := direction, position
+			t.Run(direction+"/"+position, func(t *testing.T) {
+				t.Parallel()
+				script := `direction: ` + direction + `
+*.label.near: ` + position + `
+a: "Internal Corporate Network" { x }
+b: "External Partner Network" { y }
+c: "Third Network" { z }
+a -> b
+a -> c
+`
+				g, _, err := d2compiler.Compile("index.d2", strings.NewReader(script), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := g.ApplyTheme(d2themescatalog.NeutralDefault.ID); err != nil {
+					t.Fatal(err)
+				}
+				ruler, err := textmeasure.NewRuler()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := g.SetDimensions(nil, ruler, nil, nil); err != nil {
+					t.Fatal(err)
+				}
+				if err := DefaultLayout(context.Background(), g); err != nil {
+					t.Fatal(err)
+				}
+
+				var containers []*d2graph.Object
+				for _, obj := range g.Objects {
+					if !obj.IsContainer() {
+						continue
+					}
+					containers = append(containers, obj)
+					labelWidth := float64(obj.LabelDimensions.Width)
+					if min := labelWidth + 2*label.PADDING; obj.Width < min {
+						t.Errorf("%s is %v wide, want at least %v for its label", obj.AbsID(), obj.Width, min)
+					}
+					labelBox := geo.NewBox(obj.GetLabelTopLeft(), labelWidth, float64(obj.LabelDimensions.Height))
+					if labelBox.TopLeft.X < obj.TopLeft.X || obj.TopLeft.X+obj.Width < labelBox.TopLeft.X+labelBox.Width ||
+						labelBox.TopLeft.Y < obj.TopLeft.Y || obj.TopLeft.Y+obj.Height < labelBox.TopLeft.Y+labelBox.Height {
+						t.Errorf("%s label box %v is not inside the container %v", obj.AbsID(), labelBox, obj.Box)
+					}
+					for _, child := range obj.ChildrenArray {
+						if child.TopLeft.X < obj.TopLeft.X || obj.TopLeft.X+obj.Width < child.TopLeft.X+child.Width {
+							t.Errorf("%s child %s sticks out of it", obj.AbsID(), child.AbsID())
+						}
+					}
+				}
+				for i, a := range containers {
+					for _, b := range containers[i+1:] {
+						if a.Box.Overlaps(*b.Box) {
+							t.Errorf("%s and %s overlap: %v, %v", a.AbsID(), b.AbsID(), a.Box, b.Box)
+						}
+					}
+				}
+				for _, edge := range g.Edges {
+					if !pointOnBoxBorder(edge.Route[0], edge.Src.Box) {
+						t.Errorf("%s route does not start on its source: %v, box %v", edge.AbsID(), edge.Route[0], edge.Src.Box)
+					}
+					if !pointOnBoxBorder(edge.Route[len(edge.Route)-1], edge.Dst.Box) {
+						t.Errorf("%s route does not end on its destination: %v, box %v", edge.AbsID(), edge.Route[len(edge.Route)-1], edge.Dst.Box)
+					}
+				}
+			})
+		}
+	}
 }

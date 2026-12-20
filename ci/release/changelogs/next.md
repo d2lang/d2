@@ -17,6 +17,7 @@
 - **Unicode labels.** Cyrillic and Greek labels use the width of each character in your chosen font. [#3489](https://github.com/d2lang/d2/issues/3489)
 - **Animated crow's feet.** `style.animated: true` keeps the moving dashes on the shaft, including a sketched crow's foot. The circle, bar, and claws stay solid, and the animation starts after the arrowhead instead of running through it. [#653](https://github.com/d2lang/d2/issues/653)
 - **Crow’s feet in PNG.** The lines of a crow’s foot now stop at the shape border, just as they do in SVG.
+- **Container labels in dagre.** A container with its label inside (`label.near: top-center` and the like) is now at least as wide as the label, so the text no longer runs past the border. Fixes [#1812](https://github.com/d2lang/d2/issues/1812).
 
 <a name="d2js"></a>
 
