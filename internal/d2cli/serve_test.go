@@ -241,6 +241,7 @@ func TestServeHandlerRenderFormatsAndOptions(t *testing.T) {
 			prefix      []byte
 		}{
 			{"/render/gif?animate-interval=200", "image/gif", []byte("GIF89a")},
+			{"/render/apng?animate-interval=200", "image/apng", []byte("\x89PNG\r\n\x1a\n")},
 			{"/render/pdf", "application/pdf", []byte("%PDF-")},
 			{"/render/pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", []byte("PK")},
 			{"/render/svg?target=", "image/svg+xml; charset=utf-8", []byte("<?xml")},
