@@ -12,7 +12,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
@@ -23,16 +23,23 @@ import (
 
 func renderTooltipSVG(t *testing.T, script string) ([]byte, *goquery.Document) {
 	t.Helper()
+	return renderTooltipSVGWithPad(t, script, nil)
+}
+
+func renderTooltipSVGWithPad(t *testing.T, script string, pad *int64) ([]byte, *goquery.Document) {
+	t.Helper()
 	ruler, err := textmeasure.NewRuler()
 	assert.Success(t, err)
 	diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 		Ruler: ruler,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-			return d2dagrelayout.DefaultLayout, nil
+			return func(ctx context.Context, g *d2graph.Graph) error {
+				return d2talalayout.Layout(ctx, g, nil)
+			}, nil
 		},
 	})
 	assert.Success(t, err)
-	out, err := d2svg.Render(diagram, &d2svg.RenderOpts{})
+	out, err := d2svg.Render(diagram, &d2svg.RenderOpts{Pad: pad})
 	assert.Success(t, err)
 	var parsed any
 	assert.Success(t, xml.Unmarshal(out, &parsed))
@@ -60,7 +67,7 @@ func TestTooltipOpensOnFocus(t *testing.T) {
 	out, doc := renderTooltipSVG(t, `x: {tooltip: "Line one & \"two\"\nLine three"}`)
 	svg := string(out)
 
-	triggers := doc.Find("g.appendix-icon[tabindex]")
+	triggers := doc.Find("g.tooltip-trigger")
 	if triggers.Length() != 1 {
 		t.Fatalf("expected 1 tooltip trigger, got %d", triggers.Length())
 	}
@@ -74,9 +81,14 @@ func TestTooltipOpensOnFocus(t *testing.T) {
 			t.Fatalf("trigger %s = %q, want %q", name, got, want)
 		}
 	}
-	// Hover keeps working, and the icon stays as the appendix expects it.
-	if !regexp.MustCompile(`<g tabindex="0" role="button" aria-label="Line one &amp; &#34;two&#34;&#xA;Line three" transform="translate\(-?\d+ -?\d+\)" class="appendix-icon"><title>Line one &amp; &#34;two&#34;&#xA;Line three</title><svg`).MatchString(svg) {
+	// The icon is unchanged, and hover still shows the full title on both.
+	if !regexp.MustCompile(`<g transform="translate\(-?\d+ -?\d+\)" class="appendix-icon"><title>Line one &amp; &#34;two&#34;&#xA;Line three</title><svg`).MatchString(svg) ||
+		trigger.Find("title").Text() != "Line one & \"two\"\nLine three" {
 		t.Fatal("tooltip icon or its hover title changed")
+	}
+	// A tap elsewhere in the diagram moves focus to the root, closing the box.
+	if !regexp.MustCompile(`^<\?xml[^>]*><svg [^>]*tabindex="-1"`).MatchString(svg) {
+		t.Fatal("the root SVG must take focus on a tap")
 	}
 
 	box := trigger.Next()
@@ -101,7 +113,7 @@ func TestTooltipOpensOnFocus(t *testing.T) {
 	}
 	for _, rule := range []string{
 		"." + hash[1] + " .focus-tooltip{display:none}",
-		"." + hash[1] + " .appendix-icon[tabindex]:focus + .focus-tooltip{display:inline}",
+		"." + hash[1] + " .tooltip-trigger:focus-within + .focus-tooltip{display:inline}",
 	} {
 		if !strings.Contains(svg, rule) {
 			t.Fatalf("missing CSS rule %s", rule)
@@ -146,7 +158,7 @@ func TestTooltipFocusBoxStaysInViewport(t *testing.T) {
 				t.Fatalf("box y %v..%v is outside the viewport %v..%v", y, y+h, vb[1], vb[1]+vb[3])
 			}
 
-			icon := doc.Find("g.appendix-icon[tabindex]").First()
+			icon := doc.Find("g.tooltip-trigger").First()
 			transform, _ := icon.Attr("transform")
 			iconTop, err := strconv.ParseFloat(strings.Fields(strings.Trim(transform, "translate()"))[1], 64)
 			assert.Success(t, err)
@@ -169,13 +181,99 @@ func TestPositionedTooltipHasNoFocusBox(t *testing.T) {
 	t.Parallel()
 
 	out, doc := renderTooltipSVG(t, "x: {tooltip: \"shown\"; tooltip.near: top-center}")
-	if doc.Find("g.appendix-icon[tabindex], g.focus-tooltip").Length() != 0 {
+	if doc.Find("g.tooltip-trigger, g.focus-tooltip").Length() != 0 {
 		t.Fatal("a positioned tooltip must not get a focus box")
 	}
 	if !strings.Contains(string(out), `class="positioned-tooltip"`) {
 		t.Fatal("positioned tooltip was not rendered")
 	}
-	if strings.Contains(string(out), "[tabindex]:focus") {
+	if strings.Contains(string(out), "tooltip-trigger") {
 		t.Fatal("CSS for focus tooltips must only be added when they are used")
+	}
+}
+
+// The review's cases: an unbroken URL at default padding, a tooltip taller than
+// the diagram, and icons that come later in the diagram.
+func TestTooltipFocusBoxOverflow(t *testing.T) {
+	t.Parallel()
+
+	url := "https://example.org/workers/fc8a817c837a4deb8965c060a29bbe18e3c6a8d4604227d77ed5be5972424ae8"
+	tall := strings.Repeat("line\\n", 60) + "last"
+	for _, tc := range []struct {
+		name    string
+		script  string
+		tooltip string
+	}{
+		{"unbroken token", "cache.tooltip: " + url, url},
+		{"taller than the diagram", "x.tooltip: \"" + tall + "\"", strings.ReplaceAll(tall, "\\n", "\n")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, doc := renderTooltipSVG(t, tc.script)
+
+			viewBox, _ := doc.Find("svg.d2-svg").First().Attr("viewBox")
+			var vb [4]float64
+			for i, field := range strings.Fields(viewBox) {
+				f, err := strconv.ParseFloat(field, 64)
+				assert.Success(t, err)
+				vb[i] = f
+			}
+			rect := doc.Find("g.focus-tooltip rect").First()
+			x, y := floatAttr(t, rect, "x"), floatAttr(t, rect, "y")
+			w, h := floatAttr(t, rect, "width"), floatAttr(t, rect, "height")
+			if x < vb[0] || x+w > vb[0]+vb[2] || y < vb[1] || y+h > vb[1]+vb[3] {
+				t.Fatalf("box %v,%v %vx%v is outside the viewport %v", x, y, w, h, vb)
+			}
+			// The box may be shortened, but the full text stays available.
+			trigger := doc.Find("g.tooltip-trigger")
+			if label, _ := trigger.Attr("aria-label"); label != tc.tooltip || trigger.Find("title").Text() != tc.tooltip {
+				t.Fatal("the label and title must keep the full tooltip")
+			}
+		})
+	}
+}
+
+func TestTooltipFocusBoxPaintsAboveLaterIcons(t *testing.T) {
+	t.Parallel()
+
+	pad := int64(8)
+	_, doc := renderTooltipSVGWithPad(t, `layout: grid
+grid-columns: 2
+grid-gap: 10
+a.tooltip: "Registry issue in the region"
+b.tooltip: Fetch
+c.tooltip: Fail
+d.tooltip: z`, &pad)
+
+	// In document order, every icon comes before the first focus box.
+	all := doc.Find("g.appendix-icon, g.focus-tooltip")
+	firstBox := -1
+	lastIcon := -1
+	all.Each(func(i int, s *goquery.Selection) {
+		if s.Is("g.focus-tooltip") && firstBox < 0 {
+			firstBox = i
+		}
+		if s.Is("g.appendix-icon") {
+			lastIcon = i
+		}
+	})
+	if doc.Find("g.focus-tooltip").Length() != 4 || firstBox < 0 || lastIcon > firstBox {
+		t.Fatalf("icons must be painted before the focus boxes (last icon %d, first box %d)", lastIcon, firstBox)
+	}
+	// The triggers are transparent, so a later one does not hide an earlier box.
+	if fill, _ := doc.Find("g.tooltip-trigger circle").Last().Attr("fill"); fill != "transparent" {
+		t.Fatalf("trigger fill = %q", fill)
+	}
+	// A's box covers later targets. While it is open they must not take the
+	// taps meant for the box, and the targets it does not cover still work.
+	covered := doc.Find("g.tooltip-trigger.tooltip-under-0")
+	if covered.Length() == 0 || covered.Length() == 3 {
+		t.Fatalf("expected some, not all, later targets under A's box, got %d", covered.Length())
+	}
+	svgText, _ := doc.Html()
+	hash := regexp.MustCompile(`class="(d2-\d+) d2-svg"`).FindStringSubmatch(svgText)
+	rule := "." + hash[1] + " .tooltip-pair-0:focus-within ~ .tooltip-pair .tooltip-under-0{pointer-events:none}"
+	if !strings.Contains(svgText, rule) {
+		t.Fatalf("missing CSS rule %s", rule)
 	}
 }
