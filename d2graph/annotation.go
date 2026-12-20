@@ -24,9 +24,13 @@ func (g *Graph) setAnnotationDimensions(mtexts []*d2target.MText, ruler *textmea
 		if a == nil || a.Markdown() == "" {
 			return nil
 		}
-		dims, err := getMarkdownDimensions(mtexts, ruler, a.MText(fontSize), fontFamily, monoFontFamily, false)
-		if err != nil && ruler != nil {
-			return err
+		dims := findMeasured(mtexts, a.MText(fontSize))
+		if dims == nil && ruler != nil {
+			layout, err := textmeasure.LayoutMarkdownCallout(a.Markdown(), ruler, fontFamily, monoFontFamily, fontSize)
+			if err != nil {
+				return err
+			}
+			dims = d2target.NewTextDimensions(layout.Width, layout.Height)
 		}
 		if dims == nil {
 			lines, longest := 1, 0

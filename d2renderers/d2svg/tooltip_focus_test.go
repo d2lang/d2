@@ -274,3 +274,51 @@ d.tooltip: z`, &pad)
 		}
 	}
 }
+
+func TestPositionedTooltipNewline(t *testing.T) {
+	t.Parallel()
+
+	_, ref := renderTooltipSVG(t, `d.tooltip: "foo<br/>bar" {near: top-left}`)
+	want := ref.Find("g.positioned-tooltip svg")
+
+	for _, tc := range []struct{ name, source string }{
+		{"dotted", `d: {tooltip: "foo\nbar"; tooltip.near: top-left}`},
+		{"inline", `d.tooltip: "foo\nbar" {near: top-left}`},
+		{"inherited text", `classes.tip.tooltip: "foo\nbar"
+d: {class: tip; tooltip.near: top-left}`},
+		{"inherited placement", `classes.tip.tooltip.near: top-left
+d: {class: tip; tooltip: "foo\nbar"}`},
+		{"variable", `vars.msg: "foo\nbar"
+d.tooltip: ${msg} {near: top-left}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, doc := renderTooltipSVG(t, tc.source)
+			box := doc.Find("g.positioned-tooltip svg")
+			lines := box.Find("text")
+			if lines.Length() != 2 || lines.Eq(0).Text() != "foo" || lines.Eq(1).Text() != "bar" {
+				t.Fatalf("expected foo and bar on separate lines, got %d lines with %q", lines.Length(), lines.Text())
+			}
+			for _, dim := range []string{"width", "height"} {
+				if floatAttr(t, box, dim) != floatAttr(t, want, dim) {
+					t.Errorf("tooltip %s differs from the same text with <br/>", dim)
+				}
+			}
+			first, last := floatAttr(t, lines.First(), "y"), floatAttr(t, lines.Last(), "y")
+			if first >= last || last >= floatAttr(t, box, "height") {
+				t.Fatal("tooltip must fit both lines in order")
+			}
+		})
+	}
+}
+
+func TestPositionedTooltipKeepsMarkdownBreaks(t *testing.T) {
+	t.Parallel()
+	_, doc := renderTooltipSVG(t, `d.tooltip: |md
+  foo
+  bar<br/>baz
+| {near: top-left}`)
+	lines := doc.Find("g.positioned-tooltip svg text")
+	if lines.Length() != 2 || lines.First().Text() != "foo bar" || lines.Last().Text() != "baz" {
+		t.Fatalf("expected a soft break and a hard break, got %d lines with %q", lines.Length(), lines.Text())
+	}
+}

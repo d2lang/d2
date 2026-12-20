@@ -71,7 +71,12 @@ func (c *compiler) inheritSequenceNote(dst, src *d2graph.Object) {
 			inheritNoteScalar(&dst.IconStyle.BorderRadius, src.IconStyle.BorderRadius)
 		}
 		if !noTooltip {
-			inheritNoteScalar(&dst.Tooltip, src.Tooltip)
+			if dst.Tooltip == nil && src.Tooltip != nil {
+				inheritNoteScalar(&dst.Tooltip, src.Tooltip)
+				if c.tooltipBreaks[src.Tooltip] {
+					c.tooltipBreaks[dst.Tooltip] = true
+				}
+			}
 			inheritNoteScalar(&dst.TooltipPosition, src.TooltipPosition)
 		}
 	}

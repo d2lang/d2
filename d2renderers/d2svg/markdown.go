@@ -52,6 +52,14 @@ func newMarkdownRenderer(fontFamily, monoFontFamily *d2fonts.FontFamily, inlineT
 }
 
 func (r *markdownRenderer) layout(markdown, fontName string, fontSize int, strike *d2target.MarkdownStrikeTransition) (*textmeasure.MarkdownLayout, error) {
+	return r.layoutText(markdown, fontName, fontSize, strike, false)
+}
+
+func (r *markdownRenderer) layoutCallout(markdown, fontName string, fontSize int) (*textmeasure.MarkdownLayout, error) {
+	return r.layoutText(markdown, fontName, fontSize, nil, true)
+}
+
+func (r *markdownRenderer) layoutText(markdown, fontName string, fontSize int, strike *d2target.MarkdownStrikeTransition, callout bool) (*textmeasure.MarkdownLayout, error) {
 	fontFamily := r.fontFamily
 	if strings.EqualFold(fontName, "mono") {
 		fontFamily = r.monoFontFamily
@@ -61,7 +69,23 @@ func (r *markdownRenderer) layout(markdown, fontName string, fontSize int, strik
 		}
 	}
 
-	return r.layoutWithFont(markdown, fontFamily, r.monoFontFamily, fontSize, strike)
+	if err := r.ensureRuler(); err != nil {
+		return nil, err
+	}
+	var layout *textmeasure.MarkdownLayout
+	var err error
+	if strike != nil {
+		layout, err = textmeasure.LayoutMarkdownStrikeFrame(strike.From, markdown, strike.Progress, r.ruler, fontFamily, r.monoFontFamily, fontSize)
+	} else if callout {
+		layout, err = textmeasure.LayoutMarkdownCallout(markdown, r.ruler, fontFamily, r.monoFontFamily, fontSize)
+	} else {
+		layout, err = textmeasure.LayoutMarkdown(markdown, r.ruler, fontFamily, r.monoFontFamily, fontSize)
+	}
+	if err != nil {
+		return nil, err
+	}
+	r.corpus.WriteString(layout.Corpus)
+	return layout, nil
 }
 
 func (r *markdownRenderer) connectionLayout(c *d2target.Connection) (*textmeasure.MarkdownLayout, *d2target.SequenceBadge, error) {
@@ -91,24 +115,6 @@ func (r *markdownRenderer) ensureRuler() error {
 		r.ruler, r.rulerErr = textmeasure.NewRuler()
 	}
 	return r.rulerErr
-}
-
-func (r *markdownRenderer) layoutWithFont(markdown string, fontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, strike *d2target.MarkdownStrikeTransition) (*textmeasure.MarkdownLayout, error) {
-	if err := r.ensureRuler(); err != nil {
-		return nil, err
-	}
-	var layout *textmeasure.MarkdownLayout
-	var err error
-	if strike != nil {
-		layout, err = textmeasure.LayoutMarkdownStrikeFrame(strike.From, markdown, strike.Progress, r.ruler, fontFamily, monoFontFamily, fontSize)
-	} else {
-		layout, err = textmeasure.LayoutMarkdown(markdown, r.ruler, fontFamily, monoFontFamily, fontSize)
-	}
-	if err != nil {
-		return nil, err
-	}
-	r.corpus.WriteString(layout.Corpus)
-	return layout, nil
 }
 
 func (r *markdownRenderer) render(
