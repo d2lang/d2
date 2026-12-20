@@ -11,6 +11,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
 	"github.com/d2lang/d2/internal/svg"
 )
 
@@ -60,6 +61,29 @@ func sharedShaftPaths(connections []d2target.Connection, shapes map[string]d2tar
 		shafts[members[len(members)-1]] = sharedShaft{last: true}
 	}
 	return shafts
+}
+
+// crowsFootCover is the shaft length hidden by a crow's foot. Sketch mode
+// uses the rough arrow's rear stroke; the plain marker uses its own box.
+func crowsFootCover(arrow d2target.Arrowhead, strokeWidth float64, sketch bool) float64 {
+	if sketch {
+		return d2sketch.SketchCrowsFootCover(arrow, strokeWidth)
+	}
+	return arrow.CrowsFootCover(strokeWidth)
+}
+
+// writeSolidShaft paints the portion of an animated crow's foot that the
+// dashes no longer cover. It has no dash and no animation, so a marker
+// attached to it stays solid.
+func writeSolidShaft(writer *objectWriter, c *d2target.Connection, d string, theme *d2themes.Theme, attrs []svg.Attribute) {
+	if d == "" {
+		return
+	}
+	el := connectionPath(c, d, theme)
+	el.ClassName = "connection"
+	el.Style = "stroke-width:" + svg.FormatFloat(c.StrokeWidth) + ";"
+	el.AddAttributes(attrs...)
+	writer.element(el)
 }
 
 func connectionPath(c *d2target.Connection, d string, theme *d2themes.Theme) *svgtheme.ThemableElement {

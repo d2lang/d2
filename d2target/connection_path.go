@@ -4,6 +4,7 @@ import (
 	"iter"
 	"math"
 
+	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -193,6 +194,239 @@ func (c *Connection) walkPathCommands(srcAdj, dstAdj *geo.Point, yield func(Conn
 		}
 	}
 	yield(ConnectionPathCommand{Kind: 'L', End: end})
+}
+
+// TrimPathEnds cuts src and dst distances off a painted centerline.
+// middle is what remains and always starts with M. srcPiece and dstPiece are
+// the removed ends, also starting with M, or nil when that distance is zero.
+// Curve distances follow the stroke, not the chord, so a crow's foot trims
+// the same number of pixels the marker occupies. Cuts that would consume the
+// whole stroke are scaled down until a remainder is left. An unrecognized
+// command returns the original centerline uncut.
+func TrimPathEnds(commands []ConnectionPathCommand, src, dst float64) (middle, srcPiece, dstPiece []ConnectionPathCommand) {
+	spans, ok := centerlineSpans(commands)
+	if !ok {
+		return commands, nil, nil
+	}
+	var length float64
+	for _, span := range spans {
+		length += span.length
+	}
+	src, dst = fitEndCuts(length, src, dst)
+	if src == 0 && dst == 0 {
+		return commands, nil, nil
+	}
+	var head, body, tail []ConnectionPathCommand
+	cursor := 0.0
+	for _, span := range spans {
+		spanEnd := cursor + span.length
+		clipSpan(span, cursor, spanEnd, 0, src, length, &head)
+		clipSpan(span, cursor, spanEnd, src, length-dst, length, &body)
+		clipSpan(span, cursor, spanEnd, length-dst, length, length, &tail)
+		cursor = spanEnd
+	}
+	body = nonemptyPath(body)
+	if body == nil {
+		return commands, nil, nil
+	}
+	return body, nonemptyPath(head), nonemptyPath(tail)
+}
+
+// fitEndCuts drops non-positive distances and keeps a visible remainder when
+// the requested cuts are longer than the stroke.
+func fitEndCuts(length, src, dst float64) (float64, float64) {
+	if !(src > 0) {
+		src = 0
+	}
+	if !(dst > 0) {
+		dst = 0
+	}
+	if src+dst < length {
+		return src, dst
+	}
+	keep := math.Min(1, length/2)
+	if !(length > keep) || src+dst == 0 {
+		return 0, 0
+	}
+	scale := (length - keep) / (src + dst)
+	return src * scale, dst * scale
+}
+
+type centerlineSpan struct {
+	cmd      ConnectionPathCommand
+	start    geo.Point
+	c1, c2   geo.Point
+	length   float64
+	straight bool
+}
+
+func centerlineSpans(commands []ConnectionPathCommand) ([]centerlineSpan, bool) {
+	if len(commands) == 0 || commands[0].Kind != 'M' {
+		return nil, false
+	}
+	spans := make([]centerlineSpan, 0, len(commands)-1)
+	prev := commands[0].End
+	var prevSecond geo.Point
+	hasPrevSecond := false
+	for _, cmd := range commands[1:] {
+		span := centerlineSpan{cmd: cmd, start: prev}
+		switch cmd.Kind {
+		case 'L':
+			span.straight = true
+			span.length = hypotPoint(prev, cmd.End)
+			hasPrevSecond = false
+		case 'C':
+			span.c1, span.c2 = cmd.Control1, cmd.Control2
+			span.length = curveLength(prev, span.c1, span.c2, cmd.End)
+			prevSecond = span.c2
+			hasPrevSecond = true
+		case 'S':
+			if hasPrevSecond {
+				span.c1 = geo.Point{X: 2*prev.X - prevSecond.X, Y: 2*prev.Y - prevSecond.Y}
+			} else {
+				span.c1 = prev
+			}
+			span.c2 = cmd.Control2
+			span.length = curveLength(prev, span.c1, span.c2, cmd.End)
+			prevSecond = span.c2
+			hasPrevSecond = true
+		default:
+			return nil, false
+		}
+		spans = append(spans, span)
+		prev = cmd.End
+	}
+	return spans, true
+}
+
+func clipSpan(span centerlineSpan, spanStart, spanEnd, winStart, winEnd, pathLength float64, out *[]ConnectionPathCommand) {
+	// A zero-length L between rounded corners resets SVG smooth-curve
+	// reflection. The following S is wrong without it, while the scene
+	// renderer keeps using the stored control point.
+	if span.length == 0 {
+		if spanStart >= winStart && (spanStart < winEnd || (spanStart == winEnd && winEnd == pathLength)) {
+			if len(*out) == 0 {
+				*out = append(*out, ConnectionPathCommand{Kind: 'M', End: span.start})
+			}
+			*out = append(*out, span.cmd)
+		}
+		return
+	}
+	from := math.Max(spanStart, winStart)
+	to := math.Min(spanEnd, winEnd)
+	if !(to > from) {
+		return
+	}
+	appendSubpath(out, span, from-spanStart, to-spanStart)
+}
+
+func appendSubpath(out *[]ConnectionPathCommand, span centerlineSpan, from, to float64) {
+	if !(to > from) {
+		return
+	}
+	sub := subcommand(span, from, to)
+	if len(*out) == 0 {
+		start := span.start
+		if from > 0 {
+			start = pointOnSpan(span, from)
+		}
+		*out = append(*out, ConnectionPathCommand{Kind: 'M', End: start})
+	}
+	*out = append(*out, sub)
+}
+
+func subcommand(span centerlineSpan, from, to float64) ConnectionPathCommand {
+	if from == 0 && to == span.length {
+		return span.cmd
+	}
+	if span.straight || span.length == 0 {
+		return ConnectionPathCommand{Kind: 'L', End: lerpPoint(span.start, span.cmd.End, to/span.length)}
+	}
+	t0, t1 := curveT(span, from), curveT(span, to)
+	_, c1, c2, end := svg.BezierCurveSegment(&span.start, &span.c1, &span.c2, &span.cmd.End, t0, t1)
+	return ConnectionPathCommand{Kind: 'C', Control1: c1, Control2: c2, End: end}
+}
+
+func pointOnSpan(span centerlineSpan, distance float64) geo.Point {
+	if span.straight || span.length == 0 {
+		return lerpPoint(span.start, span.cmd.End, distance/span.length)
+	}
+	return cubicAt(span.start, span.c1, span.c2, span.cmd.End, curveT(span, distance))
+}
+
+// curveT maps a distance along the sampled stroke back to a bezier parameter.
+func curveT(span centerlineSpan, distance float64) float64 {
+	if distance <= 0 {
+		return 0
+	}
+	if distance >= span.length {
+		return 1
+	}
+	lo, hi := 0.0, 1.0
+	for i := 0; i < 24; i++ {
+		mid := (lo + hi) / 2
+		if sampledLength(span.start, span.c1, span.c2, span.cmd.End, mid) < distance {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return (lo + hi) / 2
+}
+
+const curveSamples = 32
+
+func curveLength(p0, p1, p2, p3 geo.Point) float64 {
+	return sampledLength(p0, p1, p2, p3, 1)
+}
+
+// sampledLength measures a prefix of one fixed polyline, so a partial distance
+// uses the same samples as the full curve. A monotone straight cubic then has
+// length equal to its endpoint distance.
+func sampledLength(p0, p1, p2, p3 geo.Point, t float64) float64 {
+	if t <= 0 {
+		return 0
+	}
+	if t > 1 {
+		t = 1
+	}
+	var length float64
+	prev := p0
+	for i := 1; i <= curveSamples; i++ {
+		ti := float64(i) / curveSamples
+		pt := cubicAt(p0, p1, p2, p3, ti)
+		if ti > t {
+			prevT := float64(i-1) / curveSamples
+			length += hypotPoint(prev, lerpPoint(prev, pt, (t-prevT)/(ti-prevT)))
+			break
+		}
+		length += hypotPoint(prev, pt)
+		prev = pt
+	}
+	return length
+}
+
+func cubicAt(p0, p1, p2, p3 geo.Point, t float64) geo.Point {
+	u := 1 - t
+	return geo.Point{
+		X: u*u*u*p0.X + 3*t*u*u*p1.X + 3*t*t*u*p2.X + t*t*t*p3.X,
+		Y: u*u*u*p0.Y + 3*t*u*u*p1.Y + 3*t*t*u*p2.Y + t*t*t*p3.Y,
+	}
+}
+
+func lerpPoint(a, b geo.Point, t float64) geo.Point {
+	return geo.Point{X: a.X + (b.X-a.X)*t, Y: a.Y + (b.Y-a.Y)*t}
+}
+
+func hypotPoint(a, b geo.Point) float64 {
+	return math.Hypot(b.X-a.X, b.Y-a.Y)
+}
+
+func nonemptyPath(commands []ConnectionPathCommand) []ConnectionPathCommand {
+	if len(commands) < 2 {
+		return nil
+	}
+	return commands
 }
 
 // GradientBounds anchors a connection's stroke paint to its full route, before

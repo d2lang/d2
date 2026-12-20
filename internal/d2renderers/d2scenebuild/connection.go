@@ -10,6 +10,7 @@ import (
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
 	"github.com/d2lang/d2/internal/svg"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -97,6 +98,39 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		forwardTrack = &forward
 		reverseTrack = &reverse
 	}
+	var srcShaft, dstShaft *d2scene.Node
+	if connection.Animated && stroke != nil && sharedCommands == nil {
+		srcCover := crowsFootCover(connection.SrcArrow, connection.StrokeWidth, b.options.Sketch)
+		dstCover := crowsFootCover(connection.DstArrow, connection.StrokeWidth, b.options.Sketch)
+		if srcCover > 0 || dstCover > 0 {
+			cmds := make([]d2target.ConnectionPathCommand, 0, len(connection.Route))
+			for cmd := range connection.PathCommands(srcAdjustment, dstAdjustment) {
+				cmds = append(cmds, cmd)
+			}
+			middle, srcCmds, dstCmds := d2target.TrimPathEnds(cmds, srcCover, dstCover)
+			if len(srcCmds) > 0 || len(dstCmds) > 0 {
+				var trimErr error
+				path, segments, trimErr = scenePathFromCommands(middle, stroke)
+				if trimErr != nil {
+					return nil, fmt.Errorf("scene: connection %q animation: %w", connection.ID, trimErr)
+				}
+				if len(srcCmds) > 0 {
+					stub, _, trimErr := scenePathFromCommands(srcCmds, undashedStroke(stroke))
+					if trimErr != nil {
+						return nil, fmt.Errorf("scene: connection %q animation: %w", connection.ID, trimErr)
+					}
+					srcShaft = animatedConnectionPathNode(connection.ID+":src-shaft", stub, nil, crossingMask)
+				}
+				if len(dstCmds) > 0 {
+					stub, _, trimErr := scenePathFromCommands(dstCmds, undashedStroke(stroke))
+					if trimErr != nil {
+						return nil, fmt.Errorf("scene: connection %q animation: %w", connection.ID, trimErr)
+					}
+					dstShaft = animatedConnectionPathNode(connection.ID+":dst-shaft", stub, nil, crossingMask)
+				}
+			}
+		}
+	}
 	if b.options.Sketch && !connection.Animated {
 		path, err = b.sketchConnectionPath(connection, path)
 		if err != nil {
@@ -146,10 +180,16 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		// the explicit source arrow with the split paths so a two-arrow
 		// connection retains path1/marker-start/path2/marker-end z-order.
 		geometryChildren = append(geometryChildren, reverseNode)
+		if srcShaft != nil {
+			geometryChildren = append(geometryChildren, srcShaft)
+		}
 		if srcArrowNode != nil {
 			geometryChildren = append(geometryChildren, srcArrowNode)
 		}
 		geometryChildren = append(geometryChildren, forwardNode)
+		if dstShaft != nil {
+			geometryChildren = append(geometryChildren, dstShaft)
+		}
 		if dstArrowNode != nil {
 			geometryChildren = append(geometryChildren, dstArrowNode)
 		}
@@ -162,6 +202,12 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		if len(path.Commands) != 0 {
 			pathNode := animatedConnectionPathNode(connection.ID+":path", path, forwardTrack, crossingMask)
 			geometryChildren = append(geometryChildren, pathNode)
+		}
+		if srcShaft != nil {
+			geometryChildren = append(geometryChildren, srcShaft)
+		}
+		if dstShaft != nil {
+			geometryChildren = append(geometryChildren, dstShaft)
 		}
 		if srcArrowNode != nil {
 			geometryChildren = append(geometryChildren, srcArrowNode)
@@ -243,6 +289,55 @@ func applyConnectionGradient(node *d2scene.Node, transform d2scene.Matrix) error
 		}
 	}
 	return nil
+}
+
+func crowsFootCover(arrow d2target.Arrowhead, strokeWidth float64, sketch bool) float64 {
+	if sketch {
+		return d2sketch.SketchCrowsFootCover(arrow, strokeWidth)
+	}
+	return arrow.CrowsFootCover(strokeWidth)
+}
+
+func undashedStroke(stroke *d2scene.Stroke) *d2scene.Stroke {
+	solid := *stroke
+	solid.Dashes = nil
+	solid.DashOffset = 0
+	return &solid
+}
+
+func scenePathFromCommands(commands []d2target.ConnectionPathCommand, stroke *d2scene.Stroke) (d2scene.Path, []connectionPathSegment, error) {
+	var path d2scene.Path
+	path.Stroke = stroke
+	var current d2scene.Point
+	segments := make([]connectionPathSegment, 0, len(commands))
+	for _, command := range commands {
+		end := d2scene.Point{X: command.End.X, Y: command.End.Y}
+		switch command.Kind {
+		case 'M':
+			current = end
+			path.Commands = append(path.Commands, d2scene.MoveTo(end.X, end.Y))
+		case 'L':
+			op := d2scene.LineTo(end.X, end.Y)
+			segments = append(segments, connectionPathSegment{kind: connectionPathLine, start: current, command: op})
+			path.Commands = append(path.Commands, op)
+			current = end
+		case 'C', 'S':
+			kind := connectionPathCubic
+			if command.Kind == 'S' {
+				kind = connectionPathSmoothCubic
+			}
+			op := d2scene.CubicTo(command.Control1.X, command.Control1.Y, command.Control2.X, command.Control2.Y, end.X, end.Y)
+			segments = append(segments, connectionPathSegment{kind: kind, start: current, command: op})
+			path.Commands = append(path.Commands, op)
+			current = end
+		default:
+			return d2scene.Path{}, nil, fmt.Errorf("unexpected connection path command %q", command.Kind)
+		}
+	}
+	if len(path.Commands) == 0 || path.Commands[0].Kind != d2scene.MoveCommand {
+		return d2scene.Path{}, nil, fmt.Errorf("trimmed connection path is empty")
+	}
+	return path, segments, nil
 }
 
 func animatedConnectionPathNode(id string, path d2scene.Path, track *d2scene.Track, crossingMask *d2scene.Mask) *d2scene.Node {

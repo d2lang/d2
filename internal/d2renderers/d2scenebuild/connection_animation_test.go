@@ -120,6 +120,159 @@ func TestBuildAnimatedConnectionDashTimingAndDirection(t *testing.T) {
 	}
 }
 
+func TestBuildAnimatedCrowsFootStopsBeforeArrowhead(t *testing.T) {
+	diagram := validDiagram()
+	connection := &diagram.Connections[0]
+	connection.Animated = true
+	connection.DstArrow = d2target.CfMany
+	document := buildAnimatedConnectionDocument(t, diagram)
+	group := findSceneNode(t, document.Root, connection.ID)
+
+	dashNode := findSceneNode(t, group, connection.ID+":path")
+	dash := dashNode.Primitive.(d2scene.Path)
+	stubNode := findSceneNode(t, group, connection.ID+":dst-shaft")
+	stub := stubNode.Primitive.(d2scene.Path)
+	if len(dash.Stroke.Dashes) != 2 || len(dashNode.Animations) != 1 {
+		t.Fatalf("animated shaft dashes = %v animations = %d", dash.Stroke.Dashes, len(dashNode.Animations))
+	}
+	if len(stub.Stroke.Dashes) != 0 || stub.Stroke.DashOffset != 0 || len(stubNode.Animations) != 0 {
+		t.Fatalf("crow's foot shaft is still dashed: %+v animations=%d", stub.Stroke, len(stubNode.Animations))
+	}
+
+	cover := connection.DstArrow.CrowsFootCover(connection.StrokeWidth)
+	shapes := map[string]d2target.Shape{"a": diagram.Shapes[0], "b": diagram.Shapes[1]}
+	_, dstAdj := connection.ArrowheadAdjustments(shapes)
+	endX := connection.Route[1].X + dstAdj.X
+	dashEnd := dash.Commands[len(dash.Commands)-1].P1.X
+	if math.Abs(dashEnd-(endX-cover)) > 0.05 {
+		t.Fatalf("animated shaft ends at %v, want %v", dashEnd, endX-cover)
+	}
+	if math.Abs(stub.Commands[0].P1.X-dashEnd) > 0.05 || math.Abs(stub.Commands[len(stub.Commands)-1].P1.X-endX) > 0.05 {
+		t.Fatalf("solid shaft = %v -> %v, want %v -> %v", stub.Commands[0].P1.X, stub.Commands[len(stub.Commands)-1].P1.X, dashEnd, endX)
+	}
+
+	// The arrowhead stays on the shape border. A horizontal target marker's
+	// origin is one marker-box width behind that border, plus the 1.5 stroke refX.
+	head := findSceneNode(t, group, connection.ID+":dst-arrowhead")
+	width, _ := connection.DstArrow.Dimensions(connection.StrokeWidth)
+	wantOrigin := endX - width + 1.5*connection.StrokeWidth
+	if math.Abs(head.Transform.E-wantOrigin) > 0.05 {
+		t.Fatalf("arrowhead origin x = %v, want %v (endpoint %v)", head.Transform.E, wantOrigin, endX)
+	}
+}
+
+func TestBuildSketchAnimatedCrowsFootStopsOutsideRearBar(t *testing.T) {
+	for _, arrow := range []d2target.Arrowhead{
+		d2target.CfOne, d2target.CfMany, d2target.CfOneRequired, d2target.CfManyRequired,
+	} {
+		t.Run(string(arrow), func(t *testing.T) {
+			diagram := validDiagram()
+			connection := &diagram.Connections[0]
+			connection.Animated = true
+			connection.StrokeWidth = 2
+			connection.DstArrow = arrow
+			pad := int64(0)
+			document, err := Build(context.Background(), diagram, Options{
+				Pad:    &pad,
+				Sketch: true,
+				SketchBudget: SketchBudget{
+					MaxOperationSets: 100_000,
+					MaxOperations:    1_000_000,
+					MaxPathCommands:  1_000_000,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			group := findSceneNode(t, document.Root, connection.ID)
+			dash := findSceneNode(t, group, connection.ID+":path").Primitive.(d2scene.Path)
+			head := findSceneNode(t, group, connection.ID+":dst-arrowhead")
+			rear := arrowheadRearX(head)
+			dashEnd := commandEnd(dash.Commands[len(dash.Commands)-1]).X
+			outside := rear - connection.StrokeWidth
+			if dashEnd > outside+0.05 {
+				t.Fatalf("dash ends at x=%v, rear centerline x=%v; want the endpoint at or before %v", dashEnd, rear, outside)
+			}
+		})
+	}
+}
+
+func arrowheadRearX(node *d2scene.Node) float64 {
+	rear := math.Inf(1)
+	var walk func(*d2scene.Node, d2scene.Matrix)
+	walk = func(n *d2scene.Node, parent d2scene.Matrix) {
+		here := parent.Mul(n.Transform)
+		if path, ok := n.Primitive.(d2scene.Path); ok {
+			for _, cmd := range path.Commands {
+				for _, p := range commandPoints(cmd) {
+					if x := here.Point(p).X; x < rear {
+						rear = x
+					}
+				}
+			}
+		}
+		for _, child := range n.Children {
+			walk(child, here)
+		}
+	}
+	walk(node, d2scene.Identity())
+	return rear
+}
+
+func commandPoints(cmd d2scene.PathCommand) []d2scene.Point {
+	switch cmd.Kind {
+	case d2scene.MoveCommand, d2scene.LineCommand:
+		return []d2scene.Point{cmd.P1}
+	case d2scene.QuadraticCommand:
+		return []d2scene.Point{cmd.P1, cmd.P2}
+	case d2scene.CubicCommand:
+		return []d2scene.Point{cmd.P1, cmd.P2, cmd.P3}
+	default:
+		return nil
+	}
+}
+
+func commandEnd(cmd d2scene.PathCommand) d2scene.Point {
+	switch cmd.Kind {
+	case d2scene.CubicCommand:
+		return cmd.P3
+	case d2scene.QuadraticCommand:
+		return cmd.P2
+	default:
+		return cmd.P1
+	}
+}
+
+func TestBuildAnimatedCrowsFootAtBothEnds(t *testing.T) {
+	diagram := validDiagram()
+	connection := &diagram.Connections[0]
+	connection.Animated = true
+	connection.SrcArrow = d2target.CfOneRequired
+	connection.DstArrow = d2target.CfMany
+	document := buildAnimatedConnectionDocument(t, diagram)
+	group := findSceneNode(t, document.Root, connection.ID)
+	assertChildIDs(t, group, []string{connection.ID + ":hollow-arrowheads"})
+	group = findSceneNode(t, group, connection.ID+":hollow-arrowheads")
+	if group.Mask == nil {
+		t.Fatal("animated crow's foot is missing its own mask")
+	}
+	assertChildIDs(t, group, []string{
+		connection.ID + ":path:reverse",
+		connection.ID + ":src-shaft",
+		connection.ID + ":src-arrowhead",
+		connection.ID + ":path:forward",
+		connection.ID + ":dst-shaft",
+		connection.ID + ":dst-arrowhead",
+	})
+	for _, id := range []string{connection.ID + ":src-shaft", connection.ID + ":dst-shaft"} {
+		node := findSceneNode(t, group, id)
+		stroke := node.Primitive.(d2scene.Path).Stroke
+		if len(stroke.Dashes) != 0 || len(node.Animations) != 0 {
+			t.Fatalf("%s is animated: dashes=%v animations=%d", id, stroke.Dashes, len(node.Animations))
+		}
+	}
+}
+
 func TestBuildAnimatedConnectionPreservesExplicitDash(t *testing.T) {
 	diagram := validDiagram()
 	connection := &diagram.Connections[0]

@@ -1959,6 +1959,34 @@ func (arrowhead Arrowhead) Dimensions(strokeWidth float64) (width, height float6
 	return baseWidth + float64(clippedStrokeWidth*widthMultiplier), baseHeight + float64(clippedStrokeWidth*heightMultiplier)
 }
 
+// CrowsFootCover is the shaft length hidden by a crow's foot, measured back
+// from the rendered endpoint to the outer edge of its circle or required bar.
+// Animated dashes stop there so they do not run through the arrowhead.
+// The SVG marker anchors refX at 1.5 stroke widths inside the marker box.
+// Optional crow's feet put the circle's outer rear edge at x = 2 - stroke/2
+// in that box; required crow's feet put the bar's outer rear edge at
+// offset - stroke/2. Other arrowheads cover none of the shaft this way.
+func (arrowhead Arrowhead) CrowsFootCover(strokeWidth float64) float64 {
+	if math.IsNaN(strokeWidth) || math.IsInf(strokeWidth, 0) || strokeWidth < 0 {
+		return 0
+	}
+	var rear float64
+	switch arrowhead {
+	case CfOne, CfMany:
+		rear = 2 - strokeWidth/2
+	case CfOneRequired, CfManyRequired:
+		rear = 3 + strokeWidth*1.8 - strokeWidth/2
+	default:
+		return 0
+	}
+	width, _ := arrowhead.Dimensions(strokeWidth)
+	cover := width - 1.5*strokeWidth - rear
+	if math.IsNaN(cover) || math.IsInf(cover, 0) || cover <= 0 {
+		return 0
+	}
+	return cover
+}
+
 type Point struct {
 	X int `json:"x"`
 	Y int `json:"y"`
