@@ -73,11 +73,14 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 	for _, seq := range g.Sequences {
 		edgeAbductions = append(edgeAbductions, seq.EdgeAbductions...)
 	}
+	scores := &placementcost.EdgeLengthPass{Options: placementcost.EdgeLengthOptions{
+		EdgeAbductions: edgeAbductions, IncludeNodeSizes: true, PenalizeDirection: true,
+	}}
 
 	// need to compute it here because as we align a single edge, it may end up aligning other edges
 	// and it would affect the actual count on the fly
 	hasTableColumns := false
-	initialLength, err := placementcost.EdgeLength(ctx, g, placementcost.EdgeLengthOptions{EdgeAbductions: edgeAbductions, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
+	initialLength, err := scores.Score(ctx, g)
 	if err != nil {
 		return false, err
 	}
@@ -110,7 +113,7 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 
 		var dxBest, dyBest float64
 		var bestNodes []*layoutgraph.Node
-		bestEdgeLength, err := placementcost.EdgeLength(ctx, g, placementcost.EdgeLengthOptions{EdgeAbductions: edgeAbductions, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
+		bestEdgeLength, err := scores.Score(ctx, g)
 		if err != nil {
 			return false, err
 		}
@@ -123,7 +126,7 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 		{
 			excluded[len(excluded)-1] = e.To
 			connectedNodes := groups.connected(g, i, 0, e.From, excluded)
-			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, connectedNodes, edgeAbductions, xDiff, yDiff)
+			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, connectedNodes, scores, xDiff, yDiff)
 			if err != nil {
 				return false, err
 			}
@@ -144,7 +147,7 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 		{
 			excluded[len(excluded)-1] = e.From
 			connectedNodes := groups.connected(g, i, 1, e.To, excluded)
-			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, connectedNodes, edgeAbductions, -xDiff, -yDiff)
+			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, connectedNodes, scores, -xDiff, -yDiff)
 			if err != nil {
 				return false, err
 			}
@@ -183,7 +186,7 @@ func alignAxes(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Trans
 		}
 		// Without more aligned columns, accept only a strict edge-length improvement.
 		if nAlignedTableColumns <= nInitialAlignedTableColumns {
-			edgeLength, err := placementcost.EdgeLength(ctx, g, placementcost.EdgeLengthOptions{EdgeAbductions: edgeAbductions, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
+			edgeLength, err := scores.Score(ctx, g)
 			if err != nil {
 				return false, err
 			}
@@ -644,6 +647,9 @@ func alignUnroutableSlivers(ctx context.Context, g *layoutgraph.Graph, txn *layo
 	for _, seq := range g.Sequences {
 		edgeAbductions = append(edgeAbductions, seq.EdgeAbductions...)
 	}
+	scores := &placementcost.EdgeLengthPass{Options: placementcost.EdgeLengthOptions{
+		EdgeAbductions: edgeAbductions, IncludeNodeSizes: true, PenalizeDirection: true,
+	}}
 
 	for _, e := range g.Edges {
 		if _, is := isTreeEdge[e]; is || e.IsAxisAligned() || e.HasTableColumn() {
@@ -674,7 +680,7 @@ func alignUnroutableSlivers(ctx context.Context, g *layoutgraph.Graph, txn *layo
 			continue
 		}
 
-		bestEdgeLength, err := placementcost.EdgeLength(ctx, g, placementcost.EdgeLengthOptions{EdgeAbductions: edgeAbductions, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
+		bestEdgeLength, err := scores.Score(ctx, g)
 		if err != nil {
 			return err
 		}
@@ -705,7 +711,7 @@ func alignUnroutableSlivers(ctx context.Context, g *layoutgraph.Graph, txn *layo
 			if len(unit) == 0 || len(unit) >= len(candidate.connected) {
 				continue
 			}
-			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, unit, edgeAbductions, candidate.dx, candidate.dy)
+			edgeLength, dx, dy, err := tryMove(ctx, txn, g, e, unit, scores, candidate.dx, candidate.dy)
 			if err != nil {
 				return err
 			}
@@ -730,7 +736,7 @@ func alignUnroutableSlivers(ctx context.Context, g *layoutgraph.Graph, txn *layo
 	return nil
 }
 
-func tryMove(ctx context.Context, txn *layoutgraph.Transaction, g *layoutgraph.Graph, e *layoutgraph.Edge, connectedNodes []*layoutgraph.Node, edgeAbductions []*layoutgraph.EdgeAbduction, xDiff, yDiff float64) (bestLen, dx, dy float64, err error) {
+func tryMove(ctx context.Context, txn *layoutgraph.Transaction, g *layoutgraph.Graph, e *layoutgraph.Edge, connectedNodes []*layoutgraph.Node, scores *placementcost.EdgeLengthPass, xDiff, yDiff float64) (bestLen, dx, dy float64, err error) {
 	bestEdgeLength := math.Inf(1)
 	var bestAttempt geo.Point
 	attempts := make([]*geo.Point, 0, 2)
@@ -757,7 +763,7 @@ func tryMove(ctx context.Context, txn *layoutgraph.Transaction, g *layoutgraph.G
 		})
 
 		if err := txn.Commit(ctx); err == nil {
-			edgeLength, scoreErr := placementcost.EdgeLength(ctx, g, placementcost.EdgeLengthOptions{EdgeAbductions: edgeAbductions, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: true})
+			edgeLength, scoreErr := scores.Score(ctx, g)
 			if scoreErr != nil {
 				txn.Rollback()
 				txn.Clear()

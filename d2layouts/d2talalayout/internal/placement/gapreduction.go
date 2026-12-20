@@ -27,6 +27,7 @@ type gapNormalizationOptions struct {
 }
 
 type gapReductionOptions struct {
+	scores                 *placementcost.EdgeLengthPass
 	axis                   layoutAxis
 	direction              traversalDirection
 	attemptRecoverSymmetry bool
@@ -55,6 +56,7 @@ func gapNormalization(ctx context.Context, nodes layoutgraph.Nodes, txn *layoutg
 		return cmp.Compare(a.ID, b.ID)
 	})
 
+	scores := &placementcost.EdgeLengthPass{Options: placementcost.EdgeLengthOptions{IncludeNodeSizes: true}}
 	changed := false
 	noops := options.noops
 	if noops == nil || (!noops.disabled && noops.guard != guard) {
@@ -70,6 +72,7 @@ func gapNormalization(ctx context.Context, nodes layoutgraph.Nodes, txn *layoutg
 			continue
 		}
 		reductionOptions := gapReductionOptions{
+			scores:                 scores,
 			axis:                   options.axis,
 			direction:              options.direction,
 			attemptRecoverSymmetry: true,
@@ -475,7 +478,11 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 			return false, 0, err
 		}
 	}
-	oldEdgeLength, err := placementcost.EdgeLength(ctx, node.Graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: false})
+	scores := options.scores
+	if scores == nil {
+		scores = &placementcost.EdgeLengthPass{Options: placementcost.EdgeLengthOptions{IncludeNodeSizes: true}}
+	}
+	oldEdgeLength, err := scores.Score(ctx, node.Graph)
 	if err != nil {
 		return false, 0, err
 	}
@@ -585,7 +592,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 					}
 				}
 				var err error
-				candidateEdgeLength, err = placementcost.EdgeLength(ctx, node.Graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: false})
+				candidateEdgeLength, err = scores.Score(ctx, node.Graph)
 				if err != nil {
 					return err
 				}
@@ -631,6 +638,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 					defer mirroredTxn.Release()
 					backwardTxn.AddOp(func() error {
 						moved, mirroredEdgeLength, err := reduceGapToNeighbors(ctx, node, mirroredTxn, gapReductionOptions{
+							scores:    scores,
 							axis:      options.axis,
 							direction: options.direction.opposite(),
 							costTxn:   options.costTxn,
@@ -779,7 +787,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 					}
 					rolledBack = true
 				} else {
-					movedEdgeLength, err := placementcost.EdgeLength(ctx, node.Graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: false})
+					movedEdgeLength, err := scores.Score(ctx, node.Graph)
 					if err != nil {
 						txn.Rollback()
 						return false, newEdgeLength, err
@@ -872,7 +880,7 @@ func reduceGapToNeighbors(ctx context.Context, node *layoutgraph.Node, txn *layo
 								return false, newEdgeLength, err
 							}
 						} else {
-							movedEdgeLength, err := placementcost.EdgeLength(ctx, node.Graph, placementcost.EdgeLengthOptions{EdgeAbductions: nil, IncludeNodeSizes: true, EnforceMinimumGap: false, PenalizeDirection: false})
+							movedEdgeLength, err := scores.Score(ctx, node.Graph)
 							if err != nil {
 								txn.Rollback()
 								return false, newEdgeLength, err

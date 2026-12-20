@@ -2807,28 +2807,18 @@ func (router *ovgEdgeRouter) bestRoute(
 	curr := target
 	var prev *OVGNode
 	var next *OVGNode
-	var visited map[*OVGNode]struct{}
+	// Every predecessor in the search and the target were touched.
+	// This traceback is the last use of the bitset, including on a
+	// distance-order retry, which clears it before starting over.
 	for curr != nil {
 		if err := router.work.step(); err != nil {
 			return nil, err
 		}
-		if len(sequence) <= 16 {
-			if slices.Contains(sequence, curr) {
-				break
-			}
-		} else {
-			if visited == nil {
-				visited = make(map[*OVGNode]struct{}, len(sequence)*2)
-				for _, seen := range sequence {
-					visited[seen] = struct{}{}
-				}
-			}
-			if _, ok := visited[curr]; ok {
-				// Cycle detected, take corrective action
-				break
-			}
-			visited[curr] = struct{}{}
+		word, bit := &touchedBits[curr.Index>>6], uint64(1)<<(uint(curr.Index)&63)
+		if *word&bit == 0 {
+			break // Already visited on this path.
 		}
+		*word &^= bit
 		sequence = append(sequence, curr)
 
 		var isHorizontal bool
@@ -2836,13 +2826,11 @@ func (router *ovgEdgeRouter) bestRoute(
 		verticalDistance := entry.verticalDistance
 		horizontalDistance := entry.horizontalDistance
 		var vHop, hHop *OVGNode
-		if touchedBits[curr.Index>>6]&(1<<(uint(curr.Index)&63)) != 0 {
-			if entry.verticalHop >= 0 {
-				vHop = ovgNodes[entry.verticalHop&hopIndex]
-			}
-			if entry.horizontalHop >= 0 {
-				hHop = ovgNodes[entry.horizontalHop&hopIndex]
-			}
+		if entry.verticalHop >= 0 {
+			vHop = ovgNodes[entry.verticalHop&hopIndex]
+		}
+		if entry.horizontalHop >= 0 {
+			hHop = ovgNodes[entry.horizontalHop&hopIndex]
 		}
 		if vHop != nil && hHop != nil {
 			if verticalDistance < horizontalDistance {

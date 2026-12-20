@@ -210,7 +210,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Lossless APNG export adds 20,800 bytes with the same Go and version flags.
 # Tappable, keyboard-accessible SVG tooltips take a paired macOS/amd64
 # build from 50,442,816 bytes on aafc470e8 to 50,463,504.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50468500}
+# TALA's placement optimizations take the macOS/amd64 v0.12.1 build
+# from 50,467,616 bytes on d8b000ff0 to 50,497,232.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50501000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -333,7 +335,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50468500}
 # 2cda92cb8, 20,933,375 on b78455820 and 20,941,697 with APNG export.
 # The matching libdeflate-gzip archives with focus tooltips measure
 # 20,941,676 bytes on aafc470e8 and 20,948,340 here.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20953500}
+# The matching libdeflate-gzip 1.26 archives measure 20,952,428 bytes on
+# d8b000ff0 and 20,964,535 here.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20969000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
