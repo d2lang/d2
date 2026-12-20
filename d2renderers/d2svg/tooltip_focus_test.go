@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -91,11 +92,11 @@ func TestTooltipOpensOnFocus(t *testing.T) {
 		t.Fatal("the root SVG must take focus on a tap")
 	}
 
-	box := trigger.Next()
-	if !box.Is("g.focus-tooltip") {
-		t.Fatal("the tooltip box must directly follow its trigger for the CSS sibling rule")
+	box := doc.Find("g.tooltip-boxes > g.focus-tooltip")
+	if box.Length() != 1 || box.AttrOr("display", "") != "none" {
+		t.Fatal("expected one tooltip hidden by default")
 	}
-	if hidden, _ := box.Attr("aria-hidden"); hidden != "true" {
+	if box.Parent().AttrOr("aria-hidden", "") != "true" {
 		t.Fatal("the box repeats the trigger's label and must be hidden from screen readers")
 	}
 	var lines []string
@@ -112,8 +113,7 @@ func TestTooltipOpensOnFocus(t *testing.T) {
 		t.Fatal("missing diagram class")
 	}
 	for _, rule := range []string{
-		"." + hash[1] + " .focus-tooltip{display:none}",
-		"." + hash[1] + " .tooltip-trigger:focus-within + .focus-tooltip{display:inline}",
+		"." + hash[1] + " .tooltip-trigger:nth-child(1):focus-within~.tooltip-boxes>.focus-tooltip:nth-child(1){display:inline}",
 	} {
 		if !strings.Contains(svg, rule) {
 			t.Fatalf("missing CSS rule %s", rule)
@@ -159,9 +159,7 @@ func TestTooltipFocusBoxStaysInViewport(t *testing.T) {
 			}
 
 			icon := doc.Find("g.tooltip-trigger").First()
-			transform, _ := icon.Attr("transform")
-			iconTop, err := strconv.ParseFloat(strings.Fields(strings.Trim(transform, "translate()"))[1], 64)
-			assert.Success(t, err)
+			iconTop := floatAttr(t, icon.Find("circle"), "cy") - float64(d2target.AppendixIconRadius)
 			iconBottom := iconTop + 2*float64(d2target.AppendixIconRadius)
 			if tc.above && y+h > iconTop {
 				t.Fatalf("box (bottom %v) should sit above the icon (top %v)", y+h, iconTop)
@@ -264,16 +262,15 @@ d.tooltip: z`, &pad)
 	if fill, _ := doc.Find("g.tooltip-trigger circle").Last().Attr("fill"); fill != "transparent" {
 		t.Fatalf("trigger fill = %q", fill)
 	}
-	// A's box covers later targets. While it is open they must not take the
-	// taps meant for the box, and the targets it does not cover still work.
-	covered := doc.Find("g.tooltip-trigger.tooltip-under-0")
-	if covered.Length() == 0 || covered.Length() == 3 {
-		t.Fatalf("expected some, not all, later targets under A's box, got %d", covered.Length())
+	// Every target, including the last one, must precede all the boxes.
+	layer := doc.Find("g.focus-tooltips")
+	if layer.Children().Length() != 5 || layer.Children().Last().Find("g.focus-tooltip").Length() != 4 {
+		t.Fatal("all tooltip boxes should be in the last layer")
 	}
-	svgText, _ := doc.Html()
-	hash := regexp.MustCompile(`class="(d2-\d+) d2-svg"`).FindStringSubmatch(svgText)
-	rule := "." + hash[1] + " .tooltip-pair-0:focus-within ~ .tooltip-pair .tooltip-under-0{pointer-events:none}"
-	if !strings.Contains(svgText, rule) {
-		t.Fatalf("missing CSS rule %s", rule)
+	for i := 1; i <= 4; i++ {
+		rule := fmt.Sprintf(".tooltip-trigger:nth-child(%d):focus-within~.tooltip-boxes>.focus-tooltip:nth-child(%d){display:inline}", i, i)
+		if !strings.Contains(doc.Find("style").Text(), rule) {
+			t.Fatalf("missing CSS rule %s", rule)
+		}
 	}
 }
