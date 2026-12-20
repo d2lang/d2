@@ -374,6 +374,8 @@ func parseServeFormat(name string) (exportExtension, bool) {
 		return TXT, true
 	case "gif":
 		return GIF, true
+	case "apng":
+		return APNG, true
 	case "pdf":
 		return PDF, true
 	case "pptx":
@@ -393,6 +395,8 @@ func contentTypeForExtension(ext exportExtension) string {
 		return "text/plain; charset=utf-8"
 	case GIF:
 		return "image/gif"
+	case APNG:
+		return "image/apng"
 	case PDF:
 		return "application/pdf"
 	case PPTX:

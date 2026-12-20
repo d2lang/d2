@@ -6,7 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 
@@ -300,7 +302,12 @@ label: meow`,
 					_, err := compileFS(t, "index.d2", map[string]string{
 						"index.d2": "...@x.d2",
 					})
-					assert.ErrorString(t, err, `index.d2:1:1: failed to import "x.d2": open x.d2: no such file or directory`)
+					want := `index.d2:1:1: failed to import "x.d2": open x.d2: no such file or directory`
+					if runtime.GOOS == "windows" {
+						// Windows reports a missing file with its own system message.
+						want = `index.d2:1:1: failed to import "x.d2": open x.d2: ` + syscall.ENOENT.Error()
+					}
+					assert.ErrorString(t, err, want)
 				},
 			},
 			{

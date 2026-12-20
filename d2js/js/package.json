@@ -48,7 +48,7 @@
   "scripts": {
     "build": "./make.sh build",
     "test": "bun test test/unit",
-    "test:types": "tsc --project test/types/tsconfig.json",
+    "test:types": "tsc --project test/types/tsconfig.json && tsc --project test/types/tsconfig.async-dispose.json",
     "test:integration": "./ci/test-integration.sh",
     "test:all": "bun run test:types && bun run test && bun run test:integration",
     "dev": "bun --watch dev-server.js"
