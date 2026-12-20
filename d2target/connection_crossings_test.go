@@ -121,6 +121,71 @@ func TestCrossingGapsLeaveVisibleStrokeBetweenTracks(t *testing.T) {
 	}
 }
 
+// In #3502 the wide foreground stroke crosses w -> sw just three pixels
+// before its rounded turn. A 10px gap radius erases nearly the entire bend.
+func TestCrossingGapPreservesBend(t *testing.T) {
+	back := *BaseConnection()
+	back.Stroke, back.StrokeWidth, back.BorderRadius = "black", 1.5, 8
+	back.Route = geo.Points{{X: 274, Y: 215}, {X: 274, Y: 277}, {X: 214, Y: 277}}
+	front := back
+	front.Route = geo.Points{{X: 214, Y: 266}, {X: 371, Y: 266}}
+	for _, reverse := range []bool{false, true} {
+		if reverse {
+			slices.Reverse(back.Route)
+		}
+		for _, width := range []float64{4, 8} {
+			front.StrokeWidth = width
+			gaps := ConnectionCrossings([]Connection{back, front}, nil, false, nil)
+			if len(gaps[0]) != 1 || len(gaps[1]) != 0 {
+				t.Fatalf("reverse=%v width=%g: want one opening on the back stroke, got %v", reverse, width, gaps)
+			}
+			g := gaps[0][0]
+			// Leave ink for at least the last half of the turn, and a visible
+			// separation on either side of the crossing.
+			if g.Center != (geo.Point{X: 274, Y: 266}) || g.Radius <= width/2 ||
+				g.Center.Y+g.Radius > back.Route[1].Y-back.BorderRadius/2 {
+				t.Errorf("reverse=%v width=%g: gap %v must separate the strokes without erasing the bend", reverse, width, g)
+			}
+		}
+	}
+}
+
+func TestCrossingGapNearVertex(t *testing.T) {
+	back := *BaseConnection()
+	back.Stroke, back.BorderRadius = "black", 0
+	front := back
+	front.StrokeWidth = 4
+	front.Route = geo.Points{{X: 50, Y: -50}, {X: 50, Y: 50}}
+	for _, tc := range []struct {
+		name     string
+		route    geo.Points
+		min, max float64
+	}{
+		{"sharp corner", geo.Points{{}, {X: 55}, {X: 55, Y: 40}}, 2, 4},
+		{"corner just beyond gap", geo.Points{{}, {X: 61}, {X: 61, Y: 40}}, 5, 7},
+		{"corner past waypoint", geo.Points{{}, {X: 51}, {X: 55}, {X: 55, Y: 40}}, 2, 4},
+		{"no room", geo.Points{{}, {X: 51}, {X: 51, Y: 40}}, 0, 0},
+		{"hidden by front stroke", geo.Points{{}, {X: 53}, {X: 53, Y: 40}}, 0, 0},
+		{"collinear", geo.Points{{}, {X: 50}, {X: 51}, {X: 100}}, 10, 10},
+		{"slight change of direction", geo.Points{{}, {X: 51}, {X: 100, Y: 1}}, 10, 10},
+		{"distant bend", geo.Points{{}, {X: 80}, {X: 80, Y: 40}}, 10, 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			back.Route = tc.route
+			gaps := ConnectionCrossings([]Connection{back, front}, nil, false, nil)[0]
+			if tc.max == 0 {
+				if len(gaps) != 0 {
+					t.Fatalf("want no opening, got %v", gaps)
+				}
+				return
+			}
+			if len(gaps) != 1 || gaps[0].Radius < tc.min || gaps[0].Radius > tc.max {
+				t.Fatalf("got %v, want radius in [%g, %g]", gaps, tc.min, tc.max)
+			}
+		})
+	}
+}
+
 func TestCrossingGapDoesNotCutFoldedRouteTwice(t *testing.T) {
 	lower := *BaseConnection()
 	lower.Stroke = "black"

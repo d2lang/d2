@@ -46,6 +46,7 @@ const (
 	maxCrossingSegments    = 128 * 1024
 	maxCrossingComparisons = 4 * 1024 * 1024
 	maxCrossingGaps        = 64 * 1024
+	crossingFlatness       = 0.125 // Maximum deviation of cubic controls from the chord.
 )
 
 // ConnectionCrossings returns one list for each input connection in original
@@ -136,12 +137,13 @@ func ConnectionCrossings(connections []Connection, shapes map[string]Shape, sket
 			if connections[lower].ZIndex > connections[upper].ZIndex || (connections[lower].ZIndex == connections[upper].ZIndex && lower > upper) {
 				lower, upper = upper, lower
 			}
-			ra, rb := routes[a.edge], routes[b.edge]
+			ra, rb := &routes[a.edge], &routes[b.edge]
 			p := properCrossing(ra.points, a.start, rb.points, b.start)
 			if p == nil {
 				continue
 			}
-			radius := 2 + 2*max(connections[lower].StrokeWidth, connections[upper].StrokeWidth)
+			backWidth, frontWidth := connections[lower].StrokeWidth, connections[upper].StrokeWidth
+			radius := 2 + 2*max(backWidth, frontWidth)
 			if ra.touchesEndpoint(*p, radius) || rb.touchesEndpoint(*p, radius) {
 				continue
 			}
@@ -149,16 +151,15 @@ func ConnectionCrossings(connections []Connection, shapes map[string]Shape, sket
 			if lower == b.edge {
 				underSegment, overSegment = b, a
 			}
-			if route := routes[lower]; route.folds {
-				// A mask applies to this entire edge, including any nearby,
-				// unrelated fold. Account for the bounded route scan.
-				comparisons += len(route.points)
+			if route := &routes[lower]; len(route.points) > 2 {
+				var inspected int
+				radius, inspected = route.gapRadius(underSegment.start, *p, radius, backWidth, frontWidth)
+				comparisons += inspected
 				if comparisons > maxCrossingComparisons {
 					clear(gaps)
 					return gaps
 				}
-				radius = route.clearOfOtherLegs(underSegment.start, *p, radius, connections[lower].StrokeWidth)
-				if radius <= connections[lower].StrokeWidth/2 {
+				if radius <= max(backWidth, frontWidth)/2 {
 					continue
 				}
 			}
@@ -169,7 +170,7 @@ func ConnectionCrossings(connections []Connection, shapes map[string]Shape, sket
 					continue
 				}
 			}
-			if dash := routes[upper].dash; dash.unknownPhase || dash.period != 0 && dash.emptyAtCrossing(overSegment, underSegment, *p, routes, connections[lower].StrokeWidth, radius) {
+			if dash := routes[upper].dash; dash.unknownPhase || dash.period != 0 && dash.emptyAtCrossing(overSegment, underSegment, *p, routes, backWidth, radius) {
 				continue
 			}
 			locations[lower] = append(locations[lower], locatedGap{index: len(gaps[lower]), distance: underSegment.distanceTo(*p, routes), maxRadius: radius, minRadius: minRadius})
@@ -226,19 +227,48 @@ func spaceCrossingGaps(gaps []ConnectionGap, locations []locatedGap, strokeWidth
 	return slices.DeleteFunc(gaps, func(g ConnectionGap) bool { return g.Radius <= strokeWidth/2 })
 }
 
-// A route monotone in both coordinates passes through a centered disk only
-// once. For a folding route, limit the radius against any separate visits
-// after following the crossing's own passage to the boundary on each side.
-func (r crossingRoute) clearOfOtherLegs(segment int, center geo.Point, radius, width float64) float64 {
-	const flatness = 0.125
-	margin := width/2 + flatness
-	inside := func(p geo.Point) bool { return math.Hypot(p.X-center.X, p.Y-center.Y) <= radius+margin }
-	lo, hi := segment, segment+1
-	for lo > 0 && inside(r.points[lo]) {
-		lo--
+// Follow the back stroke in both directions so its visible ends still point
+// at each other across the gap. Charge the extra segments to the sweep.
+func (r *crossingRoute) gapRadius(segment int, center geo.Point, radius, backWidth, frontWidth float64) (float64, int) {
+	margin := backWidth/2 + crossingFlatness
+	front := frontWidth / 2
+	a, b := r.points[segment], r.points[segment+1]
+	dx, dy := b.X-a.X, b.Y-a.Y
+	ends := [2]int{segment, segment + 1}
+	for side, step := range [...]int{-1, 1} {
+		for i := ends[side] + step; i >= 0 && i < len(r.points); i += step {
+			p := r.points[i-step]
+			dist := math.Hypot(p.X-center.X, p.Y-center.Y)
+			// Split the space between the front stroke and the bend
+			// evenly between the opening and the visible back stroke.
+			limit := (dist - margin + front) / 2
+			if limit >= radius {
+				break
+			}
+			// Preserve a turn unless the change in direction fits within
+			// the stroke at the edge of the opening. Collinear waypoints
+			// and the short chords of a gentle curve can stay inside.
+			q := r.points[i]
+			x, y := q.X-p.X, q.Y-p.Y
+			dot := (dx*x + dy*y) * float64(step)
+			cross := math.Abs(dx*y - dy*x)
+			if dot <= 0 {
+				radius = limit
+				break
+			}
+			if cross > 0 {
+				// Over the clear part of the gap the headings diverge
+				// by (radius-front)*tan(angle), where tan = cross/dot.
+				radius = min(radius, max(limit, front+margin*dot/cross))
+			}
+			ends[side] = i
+		}
 	}
-	for hi < len(r.points)-1 && inside(r.points[hi]) {
-		hi++
+	lo, hi := ends[0], ends[1]
+	// A monotone route cannot revisit the disk. On a folding route the
+	// same mask applies to every visit, so also protect unrelated legs.
+	if !r.folds {
+		return radius, hi - lo - 1
 	}
 	for i := 1; i < len(r.points); i++ {
 		if i > lo && i <= hi {
@@ -246,10 +276,10 @@ func (r crossingRoute) clearOfOtherLegs(segment int, center geo.Point, radius, w
 		}
 		radius = min(radius, center.DistanceToLine(&r.points[i-1], &r.points[i])-margin)
 	}
-	return radius
+	return radius, len(r.points)
 }
 
-func (r crossingRoute) touchesEndpoint(p geo.Point, radius float64) bool {
+func (r *crossingRoute) touchesEndpoint(p geo.Point, radius float64) bool {
 	src, dst := r.points[0], r.points[len(r.points)-1]
 	return math.Hypot(src.X-p.X, src.Y-p.Y) <= radius+r.srcMarker || math.Hypot(dst.X-p.X, dst.Y-p.Y) <= radius+r.dstMarker
 }
@@ -259,7 +289,7 @@ func (r crossingRoute) touchesEndpoint(p geo.Point, radius float64) bool {
 // sufficient for positioning a gap. Check the finite segment so collinear
 // cubics that double back retain their extrema.
 func flattenCrossingCubic(points []geo.Point, a, b, c, d geo.Point, depth int, dashSlack *float64) []geo.Point {
-	if depth >= 8 || (b.DistanceToLine(&a, &d) <= 0.125 && c.DistanceToLine(&a, &d) <= 0.125) {
+	if depth >= 8 || (b.DistanceToLine(&a, &d) <= crossingFlatness && c.DistanceToLine(&a, &d) <= crossingFlatness) {
 		if dashSlack != nil {
 			// Chord and control-polygon lengths bound the true arc length.
 			// Charge the full uncertainty before comparing a crossing's dash phase.
