@@ -27,6 +27,9 @@ type markdownRenderer struct {
 	inlineTheme    *d2themes.Theme
 	corpus         strings.Builder
 	defined        map[string]struct{}
+	// tooltipArea is the diagram's viewport. Focus tooltips stay inside it
+	// so they are not clipped. Nil means no limit.
+	tooltipArea *tooltipArea
 }
 
 func newMarkdownRenderer(fontFamily, monoFontFamily *d2fonts.FontFamily, inlineTheme *d2themes.Theme) *markdownRenderer {

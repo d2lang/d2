@@ -29,7 +29,6 @@ var rawSVGFormatAllowlist = map[string]int{
 	"d2renderers/d2svg/d2svg.go:\"%s%s<%s class=\\\"%s\\\" width=\\\"%d\\\" height=\\\"%d\\\" viewBox=\\\"%d %d %d %d\\\">%s%s%s%s</%s>%s\"":                            1,
 	"d2renderers/d2svg/d2svg.go:\"<g class=\\\"positioned-tooltip\\\">%s%s%s</g>\"":                                                                                     1,
 	"d2renderers/d2svg/d2svg.go:\"<g transform=\\\"translate(%d %d)\\\" class=\\\"appendix-icon\\\">%s</g>\"":                                                           1,
-	"d2renderers/d2svg/d2svg.go:\"<g transform=\\\"translate(%d %d)\\\" class=\\\"appendix-icon\\\"><title>%s</title>%s</g>\"":                                          1,
 	"d2renderers/d2svg/d2svg.go:\"<g transform=\\\"translate(%d, %d) scale(%s)\\\">\"":                                                                                  2,
 	"d2renderers/d2svg/d2svg.go:\"<g transform=\\\"translate(%s %s)\\\" class=\\\"%s\\\"%s>\"":                                                                          1,
 	"d2renderers/d2svg/d2svg.go:\"<g transform=\\\"translate(%s %s)\\\">\"":                                                                                             1,

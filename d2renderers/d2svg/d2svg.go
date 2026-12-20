@@ -2358,12 +2358,25 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape *d2targe
 			x := int(math.Ceil(p1.X))
 			y := int(math.Ceil(p1.Y))
 
-			fmt.Fprintf(writer, `<g transform="translate(%d %d)" class="appendix-icon"><title>%s</title>%s</g>`,
-				x-appendixIconRadius,
-				y-appendixIconRadius,
-				svg.EscapeText(targetShape.Tooltip),
-				fmt.Sprintf(svgassets.TooltipIcon, diagramHash, svg.SVGID(targetShape.ID)),
-			)
+			// The icon takes focus from a tap or the keyboard, and CSS then
+			// shows the box that follows it. <title> still handles hover. The
+			// focus attributes come first, so the icon's transform, class and
+			// content stay as the appendix expects them.
+			fmt.Fprint(writer, svg.OpenElement("g",
+				svg.Attr("tabindex", "0"),
+				svg.Attr("role", "button"),
+				svg.Attr("aria-label", targetShape.Tooltip),
+				svg.Attr("transform", fmt.Sprintf("translate(%d %d)", x-appendixIconRadius, y-appendixIconRadius)),
+				svg.Attr("class", "appendix-icon"),
+			))
+			fmt.Fprint(writer, "<title>"+svg.EscapeText(targetShape.Tooltip)+"</title>")
+			fmt.Fprint(writer, fmt.Sprintf(svgassets.TooltipIcon, diagramHash, svg.SVGID(targetShape.ID)))
+			fmt.Fprint(writer, svg.CloseElement("g"))
+			tt, err := renderFocusTooltip(targetShape, x, y, markdown)
+			if err != nil {
+				return err
+			}
+			fmt.Fprint(writer, tt)
 		}
 	}
 	if targetShape.Link != "" {
@@ -2472,6 +2485,114 @@ func renderTooltipTail(tailDirection string, tailX, tailY float64, inlineTheme *
 	tail.Stroke = color.N5
 	tail.AddAttributes(svg.IntAttr("stroke-width", 1))
 	return tail.Render()
+}
+
+// tooltipArea is a rectangle in diagram coordinates.
+type tooltipArea struct {
+	left, top, right, bottom float64
+}
+
+// focusTooltipGap separates a focus tooltip from its icon.
+const focusTooltipGap = 6
+
+// renderFocusTooltip renders the box shown while a tooltip icon has focus. It
+// sits below the icon, or above it if there is no room below, and is kept
+// inside the diagram's viewport. Like the hover <title>, it shows the tooltip
+// as plain text in the system font, one line per line of the tooltip. Each
+// line is fitted to its measured width, so the box fits without embedding
+// another font face.
+func renderFocusTooltip(targetShape *d2target.Shape, iconX, iconY int, markdown *markdownRenderer) (string, error) {
+	if err := markdown.ensureRuler(); err != nil {
+		return "", err
+	}
+	fontSize := d2fonts.FONT_SIZE_M
+	family := d2fonts.SourceSansPro
+	if markdown.fontFamily != nil {
+		family = *markdown.fontFamily
+	}
+	font := family.Font(fontSize, d2fonts.FONT_STYLE_REGULAR)
+	lines := strings.Split(targetShape.Tooltip, "\n")
+	if area := markdown.tooltipArea; area != nil {
+		lines = wrapTooltipLines(lines, int(area.right-area.left)-20, func(s string) int {
+			width, _ := markdown.ruler.Measure(font, s)
+			return width
+		})
+	}
+	textWidth, lineHeight := 0, fontSize
+	for _, line := range lines {
+		width, height := markdown.ruler.Measure(font, line)
+		textWidth = max(textWidth, width)
+		lineHeight = max(lineHeight, height)
+	}
+	tooltipWidth := float64(textWidth + 20)
+	tooltipHeight := float64(lineHeight*len(lines) + 20)
+	x := float64(iconX) - tooltipWidth/2
+	y := float64(iconY + appendixIconRadius + focusTooltipGap)
+	if area := markdown.tooltipArea; area != nil {
+		if y+tooltipHeight > area.bottom {
+			y = float64(iconY-appendixIconRadius-focusTooltipGap) - tooltipHeight
+		}
+		// Prefer the top-left corner when the box is larger than the area.
+		x = math.Max(area.left, math.Min(x, area.right-tooltipWidth))
+		y = math.Max(area.top, math.Min(y, area.bottom-tooltipHeight))
+	}
+
+	tooltipBox := svgtheme.NewThemableElement("rect", markdown.inlineTheme)
+	tooltipBox.X = x
+	tooltipBox.Y = y
+	tooltipBox.Width = tooltipWidth
+	tooltipBox.Height = tooltipHeight
+	tooltipBox.Rx = 4
+	tooltipBox.Ry = 4
+	tooltipBox.Fill = color.N7
+	tooltipBox.Stroke = color.N5
+	tooltipBox.AddAttributes(svg.IntAttr("stroke-width", 1))
+
+	var out strings.Builder
+	out.WriteString(svg.OpenElement("g", svg.Attr("class", "focus-tooltip"), svg.Attr("aria-hidden", "true")))
+	out.WriteString(tooltipBox.Render())
+	for i, line := range lines {
+		text := svgtheme.NewThemableElement("text", markdown.inlineTheme)
+		text.X = x + 10
+		// Text is positioned at its baseline.
+		text.Y = y + 10 + float64(i*lineHeight+fontSize)
+		text.Fill = color.N1
+		text.Style = "font-family:system-ui,sans-serif;font-size:" + strconv.Itoa(fontSize) + "px"
+		if width, _ := markdown.ruler.Measure(font, line); width > 0 {
+			text.AddAttributes(svg.IntAttr("textLength", width), svg.Attr("lengthAdjust", "spacingAndGlyphs"))
+		}
+		text.SetText(line)
+		out.WriteString(text.Render())
+	}
+	out.WriteString(svg.CloseElement("g"))
+	return out.String(), nil
+}
+
+// wrapTooltipLines breaks lines at spaces so each fits in maxWidth. A word
+// wider than maxWidth keeps a line of its own.
+func wrapTooltipLines(lines []string, maxWidth int, measure func(string) int) []string {
+	var wrapped []string
+	for _, line := range lines {
+		if measure(line) <= maxWidth {
+			wrapped = append(wrapped, line)
+			continue
+		}
+		current := ""
+		for _, word := range strings.Split(line, " ") {
+			candidate := word
+			if current != "" {
+				candidate = current + " " + word
+			}
+			if current != "" && measure(candidate) > maxWidth {
+				wrapped = append(wrapped, current)
+				current = word
+			} else {
+				current = candidate
+			}
+		}
+		wrapped = append(wrapped, current)
+	}
+	return wrapped
 }
 
 func renderPositionedTooltip(targetShape *d2target.Shape, tooltipPosition string, markdown *markdownRenderer) (string, error) {
@@ -2640,6 +2761,19 @@ func writeFontCSS(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2f
 .appendix-icon {
 	filter: drop-shadow(0px 0px 32px rgba(31, 36, 58, 0.1));
 }`)
+
+	// Tooltips are otherwise hover-only. Focusing the icon by tapping it or
+	// with the keyboard shows its box, and moving focus away hides it.
+	appendRule("focus-tooltip", fmt.Sprintf(`
+.%[1]s .appendix-icon[tabindex] {
+	cursor: pointer;
+}
+.%[1]s .focus-tooltip {
+	display: none;
+}
+.%[1]s .appendix-icon[tabindex]:focus + .focus-tooltip {
+	display: inline;
+}`, diagramHash))
 
 	appendFace("text-bold", "bold", fontFamily, d2fonts.FONT_STYLE_BOLD, `text-bold`, `<b>`, `<strong>`)
 
@@ -2948,6 +3082,12 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	var movingMasks []d2target.Shape
 	markdown := newMarkdownRenderer(diagram.FontFamily, diagram.MonoFontFamily, inlineTheme)
 	markdown.defined = defined
+	markdown.tooltipArea = &tooltipArea{
+		left:   float64(left),
+		top:    float64(top),
+		right:  float64(left + w),
+		bottom: float64(top + h),
+	}
 	for _, obj := range allObjects {
 		if err := ctx.Err(); err != nil {
 			return nil, err
