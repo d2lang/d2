@@ -68,7 +68,8 @@ func TestBuildSketchConnectionPreservesNormalStructureMaskAndLabels(t *testing.T
 		t.Fatalf("sketch/normal masks = %+v/%+v", sketchGeometry.Mask, normalGeometry.Mask)
 	}
 	wantGeometryIDs := []string{connection.ID + ":path", connection.ID + ":src-arrowhead", connection.ID + ":dst-arrowhead"}
-	assertChildIDs(t, normalGeometry, wantGeometryIDs)
+	// Outside sketch mode, a hollow arrowhead adds the connection's own mask.
+	assertChildIDs(t, connectionGeometry(normalGroup), wantGeometryIDs)
 	assertChildIDs(t, sketchGeometry, wantGeometryIDs)
 
 	normalRoute := findSceneNode(t, normalGeometry, connection.ID+":path").Primitive.(d2scene.Path)

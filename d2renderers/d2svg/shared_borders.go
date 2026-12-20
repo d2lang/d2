@@ -25,7 +25,8 @@ func sharedShapeBorders(diagram *d2target.Diagram, effects map[int]crossingEffec
 		return s.Type != d2target.ShapeSquare && s.Type != d2target.ShapeCircle && shareableSVGStroke(stroke, s.Classes, themes)
 	}
 	covering, borderOwned := borderplan.SharedBorderConnections(diagram.Connections, diagram.Shapes, func(i int) bool {
-		return effects[i].id == "" && shareableSVGStroke(diagram.Connections[i].Stroke, diagram.Connections[i].Classes, themes)
+		c := &diagram.Connections[i]
+		return effects[i].id == "" && !hollowArrowhead(c.SrcArrow) && !hollowArrowhead(c.DstArrow) && shareableSVGStroke(c.Stroke, c.Classes, themes)
 	}, eligibleShape)
 	return borderplan.SharedShapeBorders(diagram.Shapes, eligibleShape, covering), borderOwned
 }
