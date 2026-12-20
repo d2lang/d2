@@ -52,6 +52,12 @@ func TestAPNGExport(t *testing.T) {
 		{"still board holds one interval", "a -> b", nil, 1, 1},
 		{"steps play once per interval", steps, []string{"--animate-interval=500"}, 1.5, 3},
 		{"explicit duration", steps, []string{"--video-duration=4s"}, 4, 3},
+		// At 3,000 ticks/s, the largest single fcTL delay is 21,845 ms.
+		// The final 60 Hz sample straddles that boundary in all three cases.
+		{"before hold split", "a -> b", []string{"--video-duration=21844ms"}, 21.844, 1},
+		{"exact hold split", "a -> b", []string{"--video-duration=21845ms"}, 21.845, 1},
+		{"after hold split", "a -> b", []string{"--video-duration=21846ms"}, 21.846, 2},
+		{"sub-tick duration", "a -> b", []string{"--video-duration=1us"}, 1.0 / apngTickRate, 1},
 		{"animated connection", "a -> b: {style.animated: true}", nil, 0.37, 2},
 		// Automatic loops need not be whole numbers of 60fps samples.
 		{"exact icon loop period", "a -> b: {icon.style.animated: 200ms}", nil, 0.2, 2},

@@ -59,26 +59,27 @@ type frame struct {
 }
 
 // NewEncoder returns an encoder for width×height frames whose delays are
-// counted in 1/tickRate second units. maxBytes bounds the compressed output;
+// counted in 1/tickRate second units. maxBytes bounds the full file size;
 // zero means unbounded.
 func NewEncoder(ctx context.Context, width, height int, tickRate int, maxBytes int64) (*Encoder, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if width <= 0 || height <= 0 || width > math.MaxInt32/4 || height > math.MaxInt32 {
+	if width <= 0 || height <= 0 || width > math.MaxInt32/4 || height > math.MaxInt32 || width > math.MaxInt/4/height {
 		return nil, fmt.Errorf("APNG canvas %dx%d is invalid", width, height)
 	}
 	if tickRate <= 0 || tickRate > math.MaxUint16 {
 		return nil, fmt.Errorf("APNG tick rate %d is outside 1..%d", tickRate, math.MaxUint16)
 	}
 	e := &Encoder{
-		ctx:      ctx,
-		width:    width,
-		height:   height,
-		tickRate: uint16(tickRate),
-		maxBytes: maxBytes,
-		canvas:   image.NewRGBA(image.Rect(0, 0, width, height)),
-		next:     image.NewRGBA(image.Rect(0, 0, width, height)),
+		ctx:        ctx,
+		width:      width,
+		height:     height,
+		tickRate:   uint16(tickRate),
+		maxBytes:   maxBytes,
+		encodedLen: 8 + 25 + 20 + 12, // signature, IHDR, acTL and IEND
+		canvas:     image.NewRGBA(image.Rect(0, 0, width, height)),
+		next:       image.NewRGBA(image.Rect(0, 0, width, height)),
 	}
 	for i := range e.rows {
 		e.rows[i] = make([]byte, 4*width)
@@ -115,8 +116,7 @@ func (e *Encoder) WriteFrame(img image.Image, ticks int) error {
 		if err != nil {
 			return err
 		}
-		e.frames = append(e.frames, frame{rect: e.canvas.Rect, blend: blendSource, data: data})
-		return e.extend(ticks)
+		return e.startFrame(frame{rect: e.canvas.Rect, blend: blendSource, data: data}, ticks)
 	}
 	rect := changedRect(e.canvas, e.next)
 	if rect.Empty() {
@@ -131,8 +131,28 @@ func (e *Encoder) WriteFrame(img image.Image, ticks int) error {
 		i := y*e.canvas.Stride + 4*rect.Min.X
 		copy(e.canvas.Pix[i:i+4*rect.Dx()], e.next.Pix[i:])
 	}
-	e.frames = append(e.frames, frame{rect: rect, blend: blendOver, data: data})
+	return e.startFrame(frame{rect: rect, blend: blendOver, data: data}, ticks)
+}
+
+func (e *Encoder) startFrame(f frame, ticks int) error {
+	if err := e.recordFrame(f); err != nil {
+		return err
+	}
 	return e.extend(ticks)
+}
+
+// Count each emitted chunk, even when long holds reuse compressed data.
+func (e *Encoder) recordFrame(f frame) error {
+	n := int64(len(f.data)) + 38 + 12 // fcTL and IDAT framing
+	if len(e.frames) != 0 {
+		n += 4 // fdAT sequence number
+	}
+	if e.maxBytes > 0 && e.encodedLen+n > e.maxBytes {
+		return fmt.Errorf("APNG exceeds the %d byte output limit; reduce --scale, --video-size or the animation length", e.maxBytes)
+	}
+	e.encodedLen += n
+	e.frames = append(e.frames, f)
+	return nil
 }
 
 // extend lengthens the current picture. Each fcTL delay is a 16-bit count of
@@ -156,7 +176,9 @@ func (e *Encoder) extend(ticks int) error {
 			e.hold = data
 			copy(e.holdRGB[:], e.canvas.Pix[:3])
 		}
-		e.frames = append(e.frames, frame{rect: image.Rect(0, 0, 1, 1), blend: blendSource, data: e.hold})
+		if err := e.recordFrame(frame{rect: image.Rect(0, 0, 1, 1), blend: blendSource, data: e.hold}); err != nil {
+			return err
+		}
 	}
 }
 
@@ -238,10 +260,6 @@ func (e *Encoder) compress(rect image.Rectangle, transparent bool) ([]byte, erro
 	if err := e.zw.Close(); err != nil {
 		return nil, err
 	}
-	e.encodedLen += int64(e.zbuf.Len()) + 64
-	if e.maxBytes > 0 && e.encodedLen > e.maxBytes {
-		return nil, fmt.Errorf("APNG exceeds the %d MiB output limit; reduce --scale, --video-size or the animation length", e.maxBytes>>20)
-	}
 	return bytes.Clone(e.zbuf.Bytes()), nil
 }
 
@@ -311,28 +329,6 @@ func abs(v int) int {
 	return v
 }
 
-// Duration returns the total display time in ticks.
-func (e *Encoder) Duration() int {
-	total := 0
-	for _, f := range e.frames {
-		total += f.ticks
-	}
-	return total
-}
-
-// Trim shortens the final frame so the animation lasts at most total ticks.
-// A clip sampled on a coarser clock can then loop at its exact period. Trim
-// never removes a frame entirely.
-func (e *Encoder) Trim(total int) {
-	if len(e.frames) == 0 {
-		return
-	}
-	last := &e.frames[len(e.frames)-1]
-	if excess := e.Duration() - total; excess > 0 && excess < last.ticks {
-		last.ticks -= excess
-	}
-}
-
 // Finish returns the encoded APNG, which loops forever.
 func (e *Encoder) Finish() ([]byte, error) {
 	if err := e.ctx.Err(); err != nil {
@@ -345,7 +341,7 @@ func (e *Encoder) Finish() ([]byte, error) {
 		return nil, errors.New("APNG animation has too many frames")
 	}
 	var out bytes.Buffer
-	out.Grow(int(min(e.encodedLen+1024, 1<<30)))
+	out.Grow(int(min(e.encodedLen, 1<<30)))
 	out.Write(pngSignature)
 	ihdr := make([]byte, 13)
 	binary.BigEndian.PutUint32(ihdr[0:], uint32(e.width))

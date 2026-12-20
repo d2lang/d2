@@ -244,27 +244,6 @@ func TestLongHoldSplitsDelay(t *testing.T) {
 	}
 }
 
-func TestTrim(t *testing.T) {
-	e, err := NewEncoder(context.Background(), 2, 2, 3000, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.WriteFrame(solid(2, 2, color.RGBA{A: 255}), 50); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.WriteFrame(solid(2, 2, color.RGBA{R: 255, A: 255}), 50); err != nil {
-		t.Fatal(err)
-	}
-	e.Trim(90)
-	if got := e.Duration(); got != 90 {
-		t.Errorf("trimmed duration %d, want 90", got)
-	}
-	e.Trim(10) // Would remove whole frames.
-	if got := e.Duration(); got != 90 {
-		t.Errorf("over-trim changed duration to %d", got)
-	}
-}
-
 func TestRejectsMismatchedFrame(t *testing.T) {
 	e, err := NewEncoder(context.Background(), 4, 4, 60, 0)
 	if err != nil {
@@ -292,5 +271,29 @@ func TestOutputLimit(t *testing.T) {
 	}
 	if err := e.WriteFrame(noise, 1); err == nil {
 		t.Error("expected output limit error")
+	}
+}
+
+func TestOutputLimitCountsReusedHolds(t *testing.T) {
+	img := solid(2, 2, color.RGBA{A: 255})
+	encode := func(limit int64) ([]byte, error) {
+		e, err := NewEncoder(context.Background(), 2, 2, 3000, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.WriteFrame(img, math.MaxUint16*3+1); err != nil {
+			return nil, err
+		}
+		return e.Finish()
+	}
+	full, err := encode(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := encode(int64(len(full) - 1)); err == nil {
+		t.Error("cached hold frames escaped the output limit")
+	}
+	if _, err := encode(int64(len(full))); err != nil {
+		t.Fatal(err)
 	}
 }

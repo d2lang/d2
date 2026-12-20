@@ -40,6 +40,10 @@ func renderAPNG(ctx context.Context, inputPath string, cacheImages bool, diagram
 	if err != nil {
 		return nil, nil, err
 	}
+	// The last 60 Hz sample may be partial. Bound the hold before the
+	// encoder splits it across 16-bit APNG delays, including the case
+	// where the rounded-up sample alone would require a second delay.
+	remaining := max(1, int((plan.duration*apngTickRate+time.Second/2)/time.Second))
 	var encoder *xapng.Encoder
 	emit := func(frame image.Image, ticks int) error {
 		if encoder == nil {
@@ -49,7 +53,12 @@ func renderAPNG(ctx context.Context, inputPath string, cacheImages bool, diagram
 				return err
 			}
 		}
-		return encoder.WriteFrame(frame, ticks*apngTicksPerSample)
+		if remaining == 0 {
+			return nil
+		}
+		delay := min(remaining, ticks*apngTicksPerSample)
+		remaining -= delay
+		return encoder.WriteFrame(frame, delay)
 	}
 	if wantPreview {
 		emit = withVideoWatchPreview(ctx, opts.Scale, &previewSVG, emit)
@@ -60,9 +69,6 @@ func renderAPNG(ctx context.Context, inputPath string, cacheImages bool, diagram
 	if encoder == nil {
 		return nil, nil, fmt.Errorf("APNG animation has no frames")
 	}
-	// The sampled clip rounds its length up to a whole 60fps frame. Hold the
-	// last frame only until the exact period so the loop has no seam.
-	encoder.Trim(int((plan.duration*apngTickRate + time.Second/2) / time.Second))
 	encoded, err = encoder.Finish()
 	if err != nil {
 		return nil, nil, err
