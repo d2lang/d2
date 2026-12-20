@@ -265,5 +265,8 @@
 # on ecc277887 after the annotation and hollow marker fixes. Animated
 # crow's feet and imported near support bring b78455820 to 14,048,266 /
 # 4,759,750. Async disposal leaves the module byte-identical on ecc277887.
-raw 14050000
-brotli 4761500
+# Add keyboard and touch access to SVG tooltips without scripts. Paired
+# TinyGo d2.3 / Binaryen 133 builds with the same linked versions measure
+# 14,048,266 / 4,759,750 on aafc470e8 and 14,058,150 / 4,762,032 here.
+raw 14060500
+brotli 4765000

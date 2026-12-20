@@ -25,6 +25,7 @@ import (
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/rivo/uniseg"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
@@ -2364,6 +2365,9 @@ func addAppendixItems(writer io.Writer, diagramHash string, targetShape *d2targe
 				svg.EscapeText(targetShape.Tooltip),
 				fmt.Sprintf(svgassets.TooltipIcon, diagramHash, svg.SVGID(targetShape.ID)),
 			)
+			if err := addFocusTooltip(targetShape, x, y, markdown); err != nil {
+				return err
+			}
 		}
 	}
 	if targetShape.Link != "" {
@@ -2472,6 +2476,222 @@ func renderTooltipTail(tailDirection string, tailX, tailY float64, inlineTheme *
 	tail.Stroke = color.N5
 	tail.AddAttributes(svg.IntAttr("stroke-width", 1))
 	return tail.Render()
+}
+
+// Keep the overlay in the same viewport and at the same offset as the icon.
+func addFocusTooltip(targetShape *d2target.Shape, iconX, iconY int, markdown *markdownRenderer) error {
+	box, err := renderFocusTooltip(targetShape, iconX, iconY, markdown)
+	if err != nil {
+		return err
+	}
+	tip := focusTip{
+		label: targetShape.Tooltip,
+		box:   box,
+		iconX: iconX,
+		iconY: iconY,
+	}
+	var open strings.Builder
+	if c := targetShape.MotionClip; c != nil {
+		openMotionViewport(&open, c)
+		tip.close = "</svg>" + tip.close
+	}
+	if p := targetShape.MotionOffset; p != nil && (p.X != 0 || p.Y != 0) {
+		open.WriteString(svg.OpenElement("g", motionTranslation(p)))
+		tip.close = "</g>" + tip.close
+	}
+	if targetShape.Opacity != 1 {
+		open.WriteString(svg.OpenElement("g", svg.Attr("opacity", svg.FormatFloat(targetShape.Opacity))))
+		tip.close = "</g>" + tip.close
+	}
+	tip.open = open.String()
+	markdown.focusTips = append(markdown.focusTips, tip)
+	return nil
+}
+
+type focusTip struct {
+	label, box   string
+	open, close  string
+	iconX, iconY int
+}
+
+// Put all the transparent focus targets below all the boxes. A tap on
+// a visible box can never hit an icon underneath it, even if that icon
+// was drawn later. No pairwise hit testing is needed.
+func writeFocusTooltips(w io.Writer, tips []focusTip) {
+	if len(tips) == 0 {
+		return
+	}
+	fmt.Fprint(w, svg.OpenElement("g", svg.Attr("class", "focus-tooltips")))
+	for _, tip := range tips {
+		fmt.Fprint(w, svg.OpenElement("g",
+			svg.Attr("class", "tooltip-trigger"),
+			svg.Attr("tabindex", "0"),
+			svg.Attr("role", "button"),
+			svg.Attr("aria-label", tip.label),
+		))
+		fmt.Fprint(w, "<title>"+svg.EscapeText(tip.label)+"</title>")
+		fmt.Fprint(w, tip.open, svg.EmptyElement("circle",
+			svg.IntAttr("cx", tip.iconX),
+			svg.IntAttr("cy", tip.iconY),
+			svg.IntAttr("r", appendixIconRadius),
+			svg.Attr("fill", "transparent"),
+		), tip.close, svg.CloseElement("g"))
+	}
+	fmt.Fprint(w, svg.OpenElement("g", svg.Attr("class", "tooltip-boxes"), svg.Attr("aria-hidden", "true")))
+	for _, tip := range tips {
+		// Hide the box even when a host strips the stylesheet.
+		fmt.Fprint(w, svg.OpenElement("g", svg.Attr("class", "focus-tooltip"), svg.Attr("display", "none")),
+			tip.open, tip.box, tip.close, svg.CloseElement("g"))
+	}
+	fmt.Fprint(w, svg.CloseElement("g"), svg.CloseElement("g"))
+}
+
+// tooltipArea is a rectangle in diagram coordinates.
+type tooltipArea struct {
+	left, top, right, bottom float64
+}
+
+// focusTooltipGap separates a focus tooltip from its icon.
+const focusTooltipGap = 6
+
+// renderFocusTooltip renders the box shown while a tooltip icon has focus. It
+// sits below the icon, or above it if there is no room below, and is kept
+// inside the diagram's viewport. Like the hover <title>, it shows the tooltip
+// as plain text in the system font, one line per line of the tooltip. Each
+// line is fitted to its measured width, so the box fits without embedding
+// another font face.
+func renderFocusTooltip(targetShape *d2target.Shape, iconX, iconY int, markdown *markdownRenderer) (string, error) {
+	if err := markdown.ensureRuler(); err != nil {
+		return "", err
+	}
+	fontSize := d2fonts.FONT_SIZE_M
+	family := d2fonts.SourceSansPro
+	if markdown.fontFamily != nil {
+		family = *markdown.fontFamily
+	}
+	font := family.Font(fontSize, d2fonts.FONT_STYLE_REGULAR)
+	measure := func(s string) int {
+		width, _ := markdown.ruler.Measure(font, s)
+		return width
+	}
+	_, lineHeight := markdown.ruler.Measure(font, "Mg")
+	lineHeight = max(lineHeight, fontSize)
+	const padding = 10
+	maxWidth, maxLines := math.MaxInt, math.MaxInt
+	padY := padding
+	if area := markdown.tooltipArea; area != nil {
+		maxWidth = max(1, int(area.right-area.left)-2*padding)
+		height := int(area.bottom - area.top)
+		padY = min(padding, max(0, (height-lineHeight)/2))
+		maxLines = max(1, (height-2*padY)/lineHeight)
+	}
+	lines := wrapTooltipLines(targetShape.Tooltip, maxWidth, maxLines, measure)
+	textWidth := 0
+	for _, line := range lines {
+		textWidth = max(textWidth, min(maxWidth, measure(line)))
+	}
+	tooltipWidth := float64(textWidth + 2*padding)
+	tooltipHeight := float64(lineHeight*len(lines) + 2*padY)
+	x := float64(iconX) - tooltipWidth/2
+	y := float64(iconY + appendixIconRadius + focusTooltipGap)
+	if area := markdown.tooltipArea; area != nil {
+		if y+tooltipHeight > area.bottom {
+			y = float64(iconY-appendixIconRadius-focusTooltipGap) - tooltipHeight
+		}
+		// Prefer the top-left corner when the box is larger than the area.
+		x = math.Max(area.left, math.Min(x, area.right-tooltipWidth))
+		y = math.Max(area.top, math.Min(y, area.bottom-tooltipHeight))
+	}
+
+	tooltipBox := svgtheme.NewThemableElement("rect", markdown.inlineTheme)
+	tooltipBox.X = x
+	tooltipBox.Y = y
+	tooltipBox.Width = tooltipWidth
+	tooltipBox.Height = tooltipHeight
+	tooltipBox.Rx = 4
+	tooltipBox.Ry = 4
+	tooltipBox.Fill = color.N7
+	tooltipBox.Stroke = color.N5
+	tooltipBox.AddAttributes(svg.IntAttr("stroke-width", 1))
+
+	var out strings.Builder
+	out.WriteString(tooltipBox.Render())
+	for i, line := range lines {
+		text := svgtheme.NewThemableElement("text", markdown.inlineTheme)
+		text.X = x + padding
+		// Text is positioned at its baseline.
+		text.Y = y + float64(padY+i*lineHeight+fontSize)
+		text.Fill = color.N1
+		text.Style = "font-family:system-ui,sans-serif;font-size:" + strconv.Itoa(fontSize) + "px"
+		if width := min(maxWidth, measure(line)); width > 0 {
+			text.AddAttributes(svg.IntAttr("textLength", width), svg.Attr("lengthAdjust", "spacingAndGlyphs"))
+		}
+		text.SetText(line)
+		out.WriteString(text.Render())
+	}
+	return out.String(), nil
+}
+
+// Fit only the visible lines. The title and accessible label retain the
+// full text, even when there is no room for more than one line.
+func wrapTooltipLines(text string, maxWidth, maxLines int, measure func(string) int) []string {
+	var lines []string
+	var ends []int
+	// Probe longer prefixes until the first overflow, then search just
+	// those grapheme boundaries. Never measure the whole remaining URL
+	// again for each new line. One wide grapheme can be scaled to fit.
+	fit := func(s string, width int) int {
+		ends = ends[:0]
+		rest, state := s, -1
+		for probe := 1; rest != ""; probe *= 2 {
+			start := len(ends)
+			for len(ends) < probe && rest != "" {
+				_, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
+				ends = append(ends, len(s)-len(rest))
+			}
+			if measure(s[:ends[len(ends)-1]]) > width {
+				return start + sort.Search(len(ends)-start, func(i int) bool {
+					return measure(s[:ends[start+i]]) > width
+				})
+			}
+		}
+		return len(ends)
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		for {
+			if len(lines) == maxLines {
+				const suffix = "…"
+				last := lines[maxLines-1]
+				n := fit(last, maxWidth-measure(suffix))
+				if n > 0 {
+					lines[maxLines-1] = strings.TrimRight(last[:ends[n-1]], " ") + suffix
+				} else {
+					lines[maxLines-1] = suffix
+				}
+				return lines
+			}
+			if line == "" {
+				lines = append(lines, "")
+				break
+			}
+			n := fit(line, maxWidth)
+			end := ends[max(1, n)-1]
+			if end == len(line) {
+				lines = append(lines, line)
+				break
+			}
+			// Prefer a word boundary. Split long tokens only between clusters.
+			if space := strings.LastIndexByte(line[:end+1], ' '); space > 0 {
+				end = space
+			}
+			lines = append(lines, line[:end])
+			line = strings.TrimLeft(line[end:], " ")
+			if line == "" {
+				break
+			}
+		}
+	}
+	return lines
 }
 
 func renderPositionedTooltip(targetShape *d2target.Shape, tooltipPosition string, markdown *markdownRenderer) (string, error) {
@@ -2640,6 +2860,15 @@ func writeFontCSS(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2f
 .appendix-icon {
 	filter: drop-shadow(0px 0px 32px rgba(31, 36, 58, 0.1));
 }`)
+
+	// The targets and the boxes are in the same order. Keep this selector
+	// local to each layer, including when multiple boards share a stylesheet.
+	if n := strings.Count(source, `class="tooltip-trigger"`); n > 0 {
+		fmt.Fprintf(buf, ".%s .tooltip-trigger{cursor:pointer}", diagramHash)
+		for i := 1; i <= n; i++ {
+			fmt.Fprintf(buf, ".%s .tooltip-trigger:nth-child(%d):focus-within~.tooltip-boxes>.focus-tooltip:nth-child(%d){display:inline}", diagramHash, i, i)
+		}
+	}
 
 	appendFace("text-bold", "bold", fontFamily, d2fonts.FONT_STYLE_BOLD, `text-bold`, `<b>`, `<strong>`)
 
@@ -2948,6 +3177,12 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	var movingMasks []d2target.Shape
 	markdown := newMarkdownRenderer(diagram.FontFamily, diagram.MonoFontFamily, inlineTheme)
 	markdown.defined = defined
+	markdown.tooltipArea = &tooltipArea{
+		left:   float64(left),
+		top:    float64(top),
+		right:  float64(left + w),
+		bottom: float64(top + h),
+	}
 	for _, obj := range allObjects {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -3033,6 +3268,8 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		}
 		fmt.Fprint(writer, legendBuf)
 	}
+	// Focus tooltips go above everything, including later icons.
+	writeFocusTooltips(writer, markdown.focusTips)
 	writer.finish()
 
 	// Label masks contain only fixed-color geometry and contribute no font or palette classes.
@@ -3280,6 +3517,12 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 			desc = diagram.Description
 		}
 		a11yAttrs, a11yElements := svg.AccessibleFigure(diagramHash, opts.Title, desc, diagram.SequenceDescription)
+		if len(markdown.focusTips) > 0 {
+			// Touch browsers move focus only to focusable elements. A tap
+			// anywhere else in the diagram focuses the root instead, which
+			// closes an open focus tooltip. -1 adds no tab stop.
+			a11yAttrs = append(a11yAttrs, svg.Attr("tabindex", "-1"))
+		}
 		fitToScreenWrapperOpening = `<svg xmlns="http://www.w3.org/2000/svg"` + xlink + versionAttr +
 			svg.RenderAttributes(a11yAttrs...) +
 			` preserveAspectRatio="` + alignment + ` meet" viewBox="0 0 ` + strconv.Itoa(w) + " " + strconv.Itoa(h) + `"` + dimensions + ">" +

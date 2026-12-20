@@ -18,6 +18,7 @@ const sharedBorderFixtures = {
 };
 const fixtures = {
   ...sharedBorderFixtures,
+  "tooltip-focus": "tooltip-focus.d2",
   playback: "playback.d2",
   "fractional-motion": "fractional-motion.d2",
   "reduced-poster": "reduced-poster.d2",
@@ -745,6 +746,45 @@ async function checkSharedBorder(page, svg, fixture) {
   }
 }
 
+// The inline SVG has no script. Focus alone should open the right box,
+// and a tap inside the diagram must dismiss it even on mobile WebKit.
+async function checkTooltipFocus(browser, page, svg) {
+  await page.goto(origin);
+  await page.setContent("<button>Before</button>" + svg + "<button>After</button>");
+  await page.locator("button").first().focus();
+  for (const label of ["API contract", "Queue length"]) {
+    await page.keyboard.press("Tab");
+    assert.equal(await page.locator(".tooltip-trigger:focus").getAttribute("aria-label"), label);
+    assert.equal(await page.locator(".focus-tooltip:visible").textContent(), label);
+  }
+  await page.keyboard.press("Tab");
+  assert.equal(await page.locator(".focus-tooltip:visible").count(), 0);
+
+  const mobile = await browser.newPage({
+    isMobile: true,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    mobile.setDefaultTimeout(5000);
+    await mobile.setContent('<meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<style>body>svg { width: 320px }</style>' + svg);
+    const boxes = mobile.locator(".focus-tooltip");
+    const icons = mobile.locator(".tooltip-trigger circle");
+    for (let i = 0; i < 2; i++) {
+      await icons.nth(i).tap();
+      await boxes.nth(i).waitFor({ state: "visible" });
+      assert.equal(await mobile.locator(".focus-tooltip:visible").count(), 1);
+    }
+    const frame = await mobile.locator("body > svg").boundingBox();
+    await mobile.touchscreen.tap(frame.x + 5, frame.y + 5);
+    await boxes.nth(1).waitFor({ state: "hidden" });
+    assert.equal(await mobile.locator(".focus-tooltip:visible").count(), 0);
+  } finally {
+    await mobile.close();
+  }
+}
+
 for (const engine of [chromium, webkit]) {
   test(engine.name() + " " + mode + " board playback", { timeout: 120_000 }, async (t) => {
     const browser = await engine.launch();
@@ -774,7 +814,7 @@ for (const engine of [chromium, webkit]) {
       const sources = await Promise.all(
         Object.entries(fixtures).map(async ([name, file]) => ({
           source: await readFile(path.join(import.meta.dirname, file), "utf8"),
-          options: Object.hasOwn(sharedBorderFixtures, name) ? {} : { target: "*" },
+          options: Object.hasOwn(sharedBorderFixtures, name) || name === "tooltip-focus" ? {} : { target: "*" },
         }))
       );
       const tile = "data:image/svg+xml," + encodeURIComponent(
@@ -834,6 +874,7 @@ for (const engine of [chromium, webkit]) {
         });
       }
     }
+    await checkTooltipFocus(browser, page, assets.get("/tooltip-focus.svg").body.toString());
     const linkedCells = assets.get("/shared-border.svg").body.toString();
     for (const fixture of Object.keys(sharedBorderFixtures)) {
       await checkSharedBorder(page, assets.get("/" + fixture + ".svg").body.toString(), fixture);
