@@ -208,7 +208,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # The merged annotation, arrowhead and imported near fixes take macOS/amd64
 # from 50,368,496 bytes on 2cda92cb8 to 50,422,016 on b78455820.
 # Lossless APNG export adds 20,800 bytes with the same Go and version flags.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50446500}
+# Measuring glyphs outside the fixed set takes a paired macOS/amd64 build
+# from 50,442,816 bytes on a99b5cc15 to 50,446,944. The archive still fits.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50450500}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
