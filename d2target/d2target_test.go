@@ -255,3 +255,39 @@ func TestPackageMotionLabelBoxMatchesInsideLabelBox(t *testing.T) {
 		t.Fatalf("code package MotionLabelBox LabelTopLeft() = (%v, %v), want (90, 65)", gotCode.X, gotCode.Y)
 	}
 }
+
+func TestInkBoundsDiagonalMarker(t *testing.T) {
+	// A short final leg from (9,12) to (12,16) points along (0.6,0.8).
+	// The diamond extends back 36.6px plus half the target border.
+	// Its half-height of 13.5px projects 10.8px left and 8.1px up.
+	d := Diagram{
+		Shapes: []Shape{
+			{ID: "a", Pos: Point{9, 12}, Width: 8, Height: 8, StrokeWidth: 12},
+			{ID: "b", Pos: Point{12, 16}, Width: 8, Height: 8, StrokeWidth: 6},
+		},
+		Connections: []Connection{{
+			Src: "a", Dst: "b", StrokeWidth: 4, DstArrow: DiamondArrowhead,
+			Route: []*geo.Point{{X: 9, Y: 12}, {X: 12, Y: 16}},
+		}},
+	}
+	for _, reverse := range []bool{false, true} {
+		if reverse {
+			c := &d.Connections[0]
+			c.Src, c.Dst = c.Dst, c.Src
+			c.SrcArrow, c.DstArrow = c.DstArrow, c.SrcArrow
+			slices.Reverse(c.Route)
+		}
+		if lo, _ := d.InkBoundingBox(); lo != (Point{-23, -24}) {
+			t.Errorf("reversed %v: top left %v, want (-23,-24)", reverse, lo)
+		}
+	}
+}
+
+func TestFractionalMarkerHeight(t *testing.T) {
+	// Rounding the scaled stroke in the same place on every target
+	// keeps ten fractional markers at exactly 189px before padding.
+	_, h := DiamondArrowhead.Dimensions(2.2)
+	if h*10 != 189 {
+		t.Fatalf("ten markers need %.17gpx, want 189", h*10)
+	}
+}

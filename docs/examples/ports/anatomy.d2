@@ -21,7 +21,7 @@ classes: {
     style: {fill: "#FFFFFF"; stroke: "#94A8DB"; stroke-width: 1.5; border-radius: 11; font-color: "#122E6B"; font-size: 24; bold: true}
   }
   pin: {shape: port; style: {font-size: 17; font: mono; bold: true; border-radius: 2; fill: "#FFFFFF"}}
-  tab: {shape: port {marker: tab}; style: {font-size: 17; font: mono; bold: true; border-radius: 7; fill: "#254BD7"; font-color: white; stroke: "#254BD7"}}
+  tab: {shape: port {icon: tab}; style: {font-size: 17; font: mono; bold: true; border-radius: 7; fill: "#254BD7"; font-color: white; stroke: "#254BD7"}}
   flow: {style: {stroke: "#284FD6"; stroke-width: 3; font-color: "#2445B6"; font-size: 17; font: mono; italic: false; border-radius: 10}}
   aux: {style: {stroke: "#087D73"; stroke-width: 2.6; font-color: "#066861"; font-size: 17; font: mono; italic: false; border-radius: 10}}
   wire: {style: {stroke: "#C65115"; stroke-width: 3; font-color: "#B7430D"; font-size: 17; font: mono; italic: false; border-radius: 10}}
@@ -70,7 +70,7 @@ prepare: "Measure labels and shapes" {
   top: 1071
   g: objects {class: [pin; io]; shape.side: top}
   cfg: theme {class: [pin; extra]; shape.side: top}
-  size: "" {class: [pin; io]; shape.side: right; shape.marker: square}
+  size: "" {class: [pin; io]; shape.side: right; shape.icon: square}
 }
 input -> compiler.source: {class: flow}
 compiler.graph -> prepare.g: {class: flow}
@@ -91,8 +91,8 @@ compiler.config -> prepare.cfg: {class: aux}
     class: operation
     left: 0
     top: 738
-    graph: "" {class: [pin; io]; shape.side: left; shape.marker: square}
-    hosts: "" {class: [pin; io]; shape.side: top; shape.marker: square}
+    graph: "" {class: [pin; io]; shape.side: left; shape.icon: square}
+    hosts: "" {class: [pin; io]; shape.side: top; shape.icon: square}
     pins: pins {class: [pin; saved]; shape.side: right}
   }
   project: "Split into scopes" {
@@ -100,14 +100,14 @@ compiler.config -> prepare.cfg: {class: aux}
     left: 0
     top: 492
     owners: owners {class: [pin; io]; shape.side: bottom}
-    scopes: "" {class: [pin; io]; shape.side: top; shape.marker: square}
+    scopes: "" {class: [pin; io]; shape.side: top; shape.icon: square}
   }
   connect: "Connect owners" {
     class: operation
     left: 0
     top: 246
     scopes: scopes {class: [pin; io]; shape.side: bottom}
-    graph: "" {class: [pin; io]; shape.side: top; shape.marker: square}
+    graph: "" {class: [pin; io]; shape.side: top; shape.icon: square}
     wires: wires {class: [pin; saved]; shape.side: right}
   }
   tala: "TALA    /    Place inner scopes first" {
@@ -124,14 +124,14 @@ compiler.config -> prepare.cfg: {class: aux}
     class: operation
     left: 496
     top: 246
-    part: "" {class: [pin; io]; shape.side: top; shape.marker: square}
+    part: "" {class: [pin; io]; shape.side: top; shape.icon: square}
     world: bounds {class: [pin; io]; shape.side: bottom}
   }
   place: "Position pins" {
     class: operation
     left: 496
     top: 492
-    boxes: "" {class: [pin; io]; shape.side: top; shape.marker: square}
+    boxes: "" {class: [pin; io]; shape.side: top; shape.icon: square}
     pins: pins {class: [pin; saved]; shape.side: left}
     fixed: anchors {class: [pin; io]; shape.side: bottom}
   }
@@ -139,9 +139,9 @@ compiler.config -> prepare.cfg: {class: aux}
     class: operation
     left: 496
     top: 738
-    fixed: "" {class: [pin; io]; shape.side: top; shape.marker: square}
+    fixed: "" {class: [pin; io]; shape.side: top; shape.icon: square}
     wires: wires {class: [pin; saved]; shape.side: left}
-    g: "" {class: [pin; io]; shape.side: right; shape.marker: square}
+    g: "" {class: [pin; io]; shape.side: right; shape.icon: square}
   }
   # Original symbols for the six operations. Each one is a local D2 image.
   collectSymbol: "" {shape: image; icon: ${collectIcon}; left: 127; top: 757; width: 78; height: 42}
@@ -188,8 +188,8 @@ target: d2target.Diagram {
   left: 1860
   top: 722
   style: {font: mono; font-size: 22}
-  shapes: "" {class: [pin; io]; shape.side: bottom; shape.marker: square}
-  lines: "" {class: [pin; saved]; shape.side: bottom; shape.marker: square}
+  shapes: "" {class: [pin; io]; shape.side: bottom; shape.icon: square}
+  lines: "" {class: [pin; saved]; shape.side: bottom; shape.icon: square}
   nodes: "[]Shape" {class: [pin; io]; shape.side: top}
   links: "[]Connection" {class: [pin; saved]; shape.side: top}
 }
@@ -200,8 +200,8 @@ render: "" {
   left: 1860
   top: 331
   style: {font: mono; font-size: 22}
-  nodes: "" {class: [pin; io]; shape.side: bottom; shape.marker: square}
-  links: "" {class: [pin; saved]; shape.side: bottom; shape.marker: square}
+  nodes: "" {class: [pin; io]; shape.side: bottom; shape.icon: square}
+  links: "" {class: [pin; saved]; shape.side: bottom; shape.icon: square}
   svg: SVG {class: tab; shape.side: top}
   name: d2svg.Render {class: caption; top: 0; left: 135; style: {font-color: "#203451"; font-size: 23}}
   shapeFn: drawShape {class: proc; width: 182; left: 0; top: 85}

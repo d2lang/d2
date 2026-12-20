@@ -26,42 +26,40 @@ func shallowGridArrow(e *layoutgraph.Edge, head layoutgraph.Arrowhead, n *layout
 // only if it would otherwise win. The far corners of its marker may
 // cross a neighboring service even with a clear approach to its face.
 func gridLineMarkersClear(e *layoutgraph.Edge, a, b *geo.Point, nodes layoutgraph.Nodes, guard workBudget) (bool, error) {
-	return gridMarkersClear(e, a, b, b, a, nodes, nil, guard)
-}
-
-func gridMarkerBounds(e *layoutgraph.Edge, arrow layoutgraph.Arrowhead, tip, next *geo.Point) layoutgraph.RouteBounds {
-	box := layoutgraph.NewRouteBounds()
-	length, height := e.MarkerSize(arrow)
-	if length == 0 {
-		return box
-	}
-	dx, dy := next.X-tip.X, next.Y-tip.Y
-	span := math.Hypot(dx, dy)
-	if span == 0 {
-		return box
-	}
-	dx, dy = dx/span, dy/span
-	x, y := tip.X+dx*(length+1), tip.Y+dy*(length+1)
-	box.Include(tip)
-	box.Include(&geo.Point{X: x - dy*height/2, Y: y + dx*height/2})
-	box.Include(&geo.Point{X: x + dy*height/2, Y: y - dx*height/2})
-	return box
+	return gridMarkersClear(e, a, b, b, a, nodes, nil, nil, guard)
 }
 
 func gridBoundsMeet(a, b layoutgraph.RouteBounds) bool {
 	return a.Left <= b.Right && b.Left <= a.Right && a.Top <= b.Bottom && b.Top <= a.Bottom
 }
 
+// Stretching a panel can flatten a diagonal. Include the wings
+// perpendicular to its cell face as well as the original approach.
+func gridApproachBounds(e *layoutgraph.Edge, n *layoutgraph.Node, head layoutgraph.Arrowhead, tip, next *geo.Point) layoutgraph.RouteBounds {
+	b := e.MarkerBounds(n, head, tip, next)
+	if !n.GridStretch || n.TopLeft == nil || b.Left > b.Right || tip.X == next.X || tip.Y == next.Y {
+		return b
+	}
+	_, h := e.MarkerSize(head)
+	if tip.X == n.TopLeft.X || tip.X == n.TopLeft.X+n.Width {
+		b.Top, b.Bottom = min(b.Top, tip.Y-h/2), max(b.Bottom, tip.Y+h/2)
+	} else if tip.Y == n.TopLeft.Y || tip.Y == n.TopLeft.Y+n.Height {
+		b.Left, b.Right = min(b.Left, tip.X-h/2), max(b.Right, tip.X+h/2)
+	}
+	return b
+}
+
 // A centerline can fit in the seam between two cells even when the
 // arrowhead cannot. Test the terminal segments independently.
-func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgraph.Nodes, blocks []layoutgraph.RouteBounds, guard workBudget) (bool, error) {
+func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgraph.Nodes, blocks []layoutgraph.RouteBounds, labels *routeLabelBoxes, guard workBudget) (bool, error) {
 	if !e.HasSourceArrow() && !e.HasTargetArrow() {
 		return true, nil
 	}
 	if e.HasSourceArrow() && shallowGridArrow(e, e.SourceArrowhead, e.From, a, b) || e.HasTargetArrow() && shallowGridArrow(e, e.TargetArrowhead, e.To, c, d) {
 		return false, nil
 	}
-	src, dst := gridMarkerBounds(e, e.SourceArrowhead, a, b), gridMarkerBounds(e, e.TargetArrowhead, c, d)
+	src := gridApproachBounds(e, e.From, e.SourceArrowhead, a, b)
+	dst := gridApproachBounds(e, e.To, e.TargetArrowhead, c, d)
 	for i := 0; i < len(nodes); i++ {
 		if err := guard.step(); err != nil {
 			return false, err
@@ -79,6 +77,25 @@ func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgr
 		}
 		if src.Intersects(n.Box) || dst.Intersects(n.Box) {
 			return false, nil
+		}
+	}
+	// A loop or another fixed connection may already have a caption
+	// before this route is chosen. Its mask must clear both arrowheads.
+	if labels != nil {
+		for i := labels.edgeBoxStart; i < len(labels.boxes); i++ {
+			if err := guard.step(); err != nil {
+				return false, err
+			}
+			if len(labels.blocks) > 0 && i%gridBlockSize == 0 {
+				block := labels.blocks[i/gridBlockSize]
+				if !gridBoundsMeet(src, block) && !gridBoundsMeet(dst, block) {
+					i += gridBlockSize - 1
+					continue
+				}
+			}
+			if labels.appliesTo(i, e) && (src.Intersects(labels.boxes[i]) || dst.Intersects(labels.boxes[i])) {
+				return false, nil
+			}
 		}
 	}
 	return true, nil
@@ -99,10 +116,10 @@ func tightGridEnd(e *layoutgraph.Edge, head layoutgraph.Arrowhead, n *layoutgrap
 	for j := i + step; j > 1 && j < len(nodes)-2; j += step {
 		a, b := nodes[j], nodes[j+step]
 		if port.Y == next.Y {
-			if a.X == b.X && math.Abs(a.X-port.X) < length+1 && min(a.Y, b.Y) <= port.Y && port.Y <= max(a.Y, b.Y) {
+			if a.X == b.X && math.Abs(a.X-port.X) < length+max(1, n.GridBorder) && min(a.Y, b.Y) <= port.Y && port.Y <= max(a.Y, b.Y) {
 				return true
 			}
-		} else if a.Y == b.Y && math.Abs(a.Y-port.Y) < length+1 && min(a.X, b.X) <= port.X && port.X <= max(a.X, b.X) {
+		} else if a.Y == b.Y && math.Abs(a.Y-port.Y) < length+max(1, n.GridBorder) && min(a.X, b.X) <= port.X && port.X <= max(a.X, b.X) {
 			return true
 		}
 	}
@@ -112,12 +129,11 @@ func tightGridEnd(e *layoutgraph.Edge, head layoutgraph.Arrowhead, n *layoutgrap
 // The candidate is orthogonal. Keep the turn beyond the tip and
 // the body of each marker, including custom arrowhead styles.
 func gridEndsFit(e *layoutgraph.Edge, points []*geo.Point) bool {
-	source, _ := e.MarkerSize(e.SourceArrowhead)
-	target, _ := e.MarkerSize(e.TargetArrowhead)
+	source, target, _ := e.GridLinkSize()
 	if len(points) == 2 {
-		return shortcutLength(points) >= source+target+2
+		return shortcutLength(points) >= source+target
 	}
-	return shortcutLength(points[:2]) >= source+1 && shortcutLength(points[len(points)-2:]) >= target+1
+	return shortcutLength(points[:2]) >= source && shortcutLength(points[len(points)-2:]) >= target
 }
 
 func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Route, selected map[*layoutgraph.Edge]struct{}) error {
@@ -145,14 +161,16 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 			return err
 		}
 		// The normal route validator diagnoses incomplete candidates.
-		if r == nil || r.GEdge == nil || len(r.OVGNodes) < 4 {
+		if r == nil || r.GEdge == nil || len(r.OVGNodes) < 3 {
 			continue
 		}
 		e := r.GEdge
 		if _, ok := selected[e]; !ok || e.From == nil || e.To == nil || !e.From.GridCell || !e.To.GridCell {
 			continue
 		}
-		path, err := router.gridDetour(e, r.OVGNodes, r.blind, blocks)
+		// Touching faces can have a single common port between the
+		// two centers. There is no visible shaft to keep in that case.
+		path, err := router.gridDetour(e, r.OVGNodes, r.blind || len(r.OVGNodes) == 3, blocks)
 		if err != nil {
 			return err
 		}
@@ -202,7 +220,7 @@ func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, b
 			return nil, err
 		}
 		last := len(nodes) - 2
-		clear, err := gridMarkersClear(e, nodes[1].Point, nodes[2].Point, nodes[last].Point, nodes[last-1].Point, router.graph.Nodes, blocks, guard)
+		clear, err := gridMarkersClear(e, nodes[1].Point, nodes[2].Point, nodes[last].Point, nodes[last-1].Point, router.graph.Nodes, blocks, router.labelBoxes, guard)
 		if err != nil {
 			return nil, err
 		}
@@ -271,7 +289,14 @@ func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGr
 
 func (grid *detourGrid) routeLane(e *layoutgraph.Edge, ovg *OVG, turn float64, guard *routeSearchWorkGuard) ([]*OVGNode, error) {
 	a, b := e.From, e.To
-	from, to := ovg.Centers[a], ovg.Centers[b]
+	var from, to *OVGNode
+	if ovg == nil {
+		// Routes between immediate neighbors bypass graph construction.
+		// A caption retry needs only their centers.
+		from, to = NewOVGNode(a.Center()), NewOVGNode(b.Center())
+	} else {
+		from, to = ovg.Centers[a], ovg.Centers[b]
+	}
 	if len(grid.xs) == 0 || from == nil || to == nil {
 		return nil, nil
 	}
@@ -280,6 +305,18 @@ func (grid *detourGrid) routeLane(e *layoutgraph.Edge, ovg *OVG, turn float64, g
 	}
 	grid.xs = detourLanes(grid.xs, from.X, to.X, grid.busyX)
 	grid.ys = detourLanes(grid.ys, from.Y, to.Y, grid.busyY)
+	// A perimeter retry must clear the painted caption as well as its
+	// wire. The outer lanes already include the ordinary port clearance.
+	if grid.cramped && a.Container == b.Container && e.Label != nil {
+		expand := func(lanes []float64, half float64) {
+			if d := half + 2*detourClearance - layoutgraph.MinPortClearance; d > 0 {
+				lanes[0] -= d
+				lanes[len(lanes)-1] += d
+			}
+		}
+		expand(grid.xs, e.Label.Width/2+float64(e.Label.PadX))
+		expand(grid.ys, e.Label.Height/2+float64(e.Label.PadY))
+	}
 	// Bound the Cartesian product even for 10,000 distinct cells. On
 	// larger grids preserve the perimeter and the lanes local to each
 	// endpoint. A long step still tests every intervening wall.
@@ -494,7 +531,7 @@ func (g *detourGrid) protectMarker(e *layoutgraph.Edge, n *layoutgraph.Node, cen
 			continue
 		}
 		a, b := center.X, center.Y
-		face, extent := n.Width/2, length+1
+		face, extent := n.Width/2, length+max(1, n.GridBorder)
 		if dir >= 2 {
 			a, b = b, a
 			face = n.Height / 2
@@ -635,9 +672,9 @@ func shortGridApproach(p geo.Point, center *OVGNode, n *layoutgraph.Node, horizo
 		return false
 	}
 	if horizontal {
-		return p.Y == center.Y && math.Abs(p.X-center.X) < n.Width/2+length+1
+		return p.Y == center.Y && math.Abs(p.X-center.X) < n.Width/2+length+max(1, n.GridBorder)
 	}
-	return p.X == center.X && math.Abs(p.Y-center.Y) < n.Height/2+length+1
+	return p.X == center.X && math.Abs(p.Y-center.Y) < n.Height/2+length+max(1, n.GridBorder)
 }
 
 func detourPort(n *layoutgraph.Node, center, turn *OVGNode) *OVGNode {

@@ -14,7 +14,7 @@ import (
 // bounded by the number of slots in the map.
 type blockedRun struct{ first, last int }
 
-func (t axisTracks) blocked(line, start, end int) bool {
+func (t *axisTracks) blocked(line, start, end int) bool {
 	if t.spans == nil {
 		return false
 	}
@@ -29,7 +29,7 @@ func (t axisTracks) blocked(line, start, end int) bool {
 // pair can use the gutter on either side. A bar can also meet the wire
 // midway along its face. Probe a fixed number of candidates even when
 // a single cell covers thousands of tracks.
-func (along axisTracks) skipLane(start, end int, a, b cellSlot) int {
+func (along *axisTracks) skipLane(start, end int, a, b cellSlot) int {
 	lo, hi := max(a.track, b.track), min(a.last, b.last)
 	mid := (lo + hi + 1) / 2
 	best, score := -1, math.MaxInt
@@ -53,25 +53,58 @@ func (along axisTracks) skipLane(start, end int, a, b cellSlot) int {
 	return best
 }
 
-func (t axisTracks) makeRoom(i, gap int, need float64) {
+// Share the bounds check and gutter update across the different turn cases.
+//
+//go:noinline
+func (t *axisTracks) makeRoom(i, gap int, need float64) {
 	if i > 0 && i < len(t.extra) {
 		t.extra[i] = max(t.extra[i], need-float64(gap))
 	}
 }
 
+func sameTrack(left, right cellSlot) bool {
+	return left.track == left.last && left.track == right.track && left.last == right.last
+}
+
+func (t *axisTracks) flanked(track int) bool {
+	return t.spans != nil && (len(t.spans[track]) >= 2 || len(t.spans[track+1]) >= 2)
+}
+
 // When an endpoint is wider than the skipped cell, a usable lane may
 // end halfway along the endpoint's face. Give the router room for the
 // last turn. If every local lane is blocked, it needs turns at both ends.
-func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, along, across axisTracks, horizontal bool) {
+func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, along, across *axisTracks, horizontal bool) {
 	gap, crossGap := gd.horizontalGap, gd.verticalGap
 	extent, thickness := e.LabelDimensions.Width, e.LabelDimensions.Height
 	if !horizontal {
 		gap, crossGap = crossGap, gap
 		extent, thickness = thickness, extent
 	}
-	left, right := across.slots[a], across.slots[b]
-	start, end := along.slots[a].last+1, along.slots[b].track
+	left, right := across.pair(a, b)
+	l, r := along.pair(a, b)
+	start, end := l.last+1, r.track
+	if sameTrack(left, right) && !along.blocked(left.track, start, end) && !along.blocked(left.track+1, start, end) {
+		if group := gd.links[linkPair(a, b)]; group.count >= 2 && group.count <= 4 {
+			group.spaceBypass(a, b, along, across, horizontal, crossGap)
+			return
+		}
+	}
 	lane := along.skipLane(start, end, left, right)
+	if horizontal && e.Label.Value != "" && gd.mapped != nil &&
+		(left.track != left.last || right.track != right.last || lane > 0 && lane < len(across.extra) && along.spans != nil && len(along.spans[lane]) > 1) {
+		// A turn can land halfway along a spanning service. Allow a
+		// caption between the facing side and the other cell's center.
+		i, cols := start, gd.mapped.x
+		lo, hi := cols[l.last].end, cols[r.track].start
+		if left.track == left.last {
+			lo, i = (lo+cols[l.track].start)/2, end
+		}
+		if right.track == right.last {
+			hi = (hi + cols[r.last].end) / 2
+		}
+		missing := captionSpace(e.LabelDimensions.Width) + 24 - (hi - lo)
+		along.extra[i] = max(along.extra[i], math.Ceil(missing))
+	}
 	need := minimumTurnGap(e)
 	if lane < 0 {
 		along.reserveTurn(start, gap, extent, e)
@@ -83,7 +116,22 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 	}
 	if lane > 0 && lane < len(across.extra) {
 		across.reserveTurn(lane, crossGap, thickness, e)
+		// A bar can seal one side of a stack. When every link must
+		// turn on the same side, each lane needs half a caption plus
+		// room to turn. Allow an extra pitch for the two outer margins.
+		if !horizontal && sameTrack(left, right) {
+			group := gd.links[linkPair(a, b)]
+			if group.count >= 2 && group.count <= 4 && group.labels > 0 {
+				pitch := group.labelWidth/2 + 12
+				need = max(need, float64(group.count+1)*pitch)
+			}
+		}
 		across.makeRoom(lane, crossGap, need)
+	}
+	// The short leg ending at a spanning row can put a vertical
+	// caption right against its marker.
+	if !horizontal && e.Label.Value != "" {
+		need = max(need, minimumLinkGap(e, extent, false))
 	}
 	if left.track < lane && lane <= left.last {
 		along.makeRoom(start, gap, need)
@@ -93,16 +141,16 @@ func (gd *gridDiagram) spaceSkippedCells(a, b *d2graph.Object, e *d2graph.Edge, 
 	}
 }
 
-func (t axisTracks) facingGap(a, b *d2graph.Object) int {
-	s := t.slots[a]
-	if s.track > t.slots[b].last {
+func (t *axisTracks) facingGap(a, b *d2graph.Object) int {
+	s, other := t.pair(a, b)
+	if s.track > other.last {
 		return s.track
 	}
 	return s.last + 1
 }
 
-func (t axisTracks) openBetween(line int, a, b *d2graph.Object) bool {
-	l, r := t.slots[a], t.slots[b]
+func (t *axisTracks) openBetween(line int, a, b *d2graph.Object) bool {
+	l, r := t.pair(a, b)
 	return !t.blocked(line, min(l.last, r.last)+1, max(l.track, r.track))
 }
 
@@ -110,7 +158,7 @@ func (t axisTracks) openBetween(line int, a, b *d2graph.Object) bool {
 // spans it. For a longer diagonal, reserve an exit on one axis and
 // an entrance on the other. Keep the opposite sides joined if the
 // resulting path is clear.
-func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y axisTracks) bool {
+func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Edge, x, y *axisTracks, col, row int) bool {
 	if e.Src != a && e.Dst != b {
 		return false // both endpoints have separate panel exits
 	}
@@ -119,26 +167,25 @@ func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Ed
 	if gap >= need {
 		return false
 	}
-	c, cols := x.adjacent(a, b)
-	r, rows := y.adjacent(a, b)
+
 	interior := func(n *d2graph.Object) bool {
 		col, row := x.slots[n], y.slots[n]
 		return col.track > 0 && row.track > 0 && col.last+1 < len(x.extra) && row.last+1 < len(y.extra)
 	}
 	flush := gd.horizontalGap == 0 && gd.verticalGap == 0
 	sealed := gd.mapped != nil && gap < need/2
-	if !rows && !cols || sealed && (!rows || !cols) {
+	if row == 0 && col == 0 || sealed && (row == 0 || col == 0) {
 		if !interior(a) && !interior(b) && e.Label.Value == "" && !(gd.mapped != nil && flush) {
 			return true
 		}
-		if rows && x.openBetween(r, a, b) {
-			y.makeRoom(r, gd.verticalGap, need)
-			y.reserveTurn(r, gd.verticalGap, e.LabelDimensions.Height, e)
+		if row != 0 && x.openBetween(row, a, b) {
+			y.makeRoom(row, gd.verticalGap, need)
+			y.reserveTurn(row, gd.verticalGap, e.LabelDimensions.Height, e)
 			return true
 		}
-		if cols && y.openBetween(c, a, b) {
-			x.makeRoom(c, gd.horizontalGap, need)
-			x.reserveTurn(c, gd.horizontalGap, e.LabelDimensions.Width, e)
+		if col != 0 && y.openBetween(col, a, b) {
+			x.makeRoom(col, gd.horizontalGap, need)
+			x.reserveTurn(col, gd.horizontalGap, e.LabelDimensions.Width, e)
 			return true
 		}
 		alongRow := gd.mapped != nil || gd.rowDirected
@@ -164,11 +211,11 @@ func (gd *gridDiagram) spaceEnclosedDiagonal(a, b *d2graph.Object, e *d2graph.Ed
 	// An interior endpoint cannot use the perimeter detour normally
 	// available to the outermost touching cells.
 	if flush && e.Label.Value == "" && (interior(a) || interior(b)) {
-		if rows {
-			y.makeRoom(r, 0, need)
+		if row != 0 {
+			y.makeRoom(row, 0, need)
 		}
-		if cols {
-			x.makeRoom(c, 0, need)
+		if col != 0 {
+			x.makeRoom(col, 0, need)
 		}
 	}
 	return false

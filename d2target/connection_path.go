@@ -35,6 +35,13 @@ func (c *Connection) EndpointInsets(srcWidth, dstWidth float64) [2]float64 {
 	if c.DstArrow != NoArrowhead {
 		dst += width
 	}
+	if c.SequenceReplyInset > 0 && c.SequenceRole == "message" {
+		if c.SrcArrow == NoArrowhead && c.DstArrow != NoArrowhead {
+			src = max(src, c.SequenceReplyInset)
+		} else if c.DstArrow == NoArrowhead && c.SrcArrow != NoArrowhead {
+			dst = max(dst, c.SequenceReplyInset)
+		}
+	}
 	if c.SrcIsConnection && c.CenteredJunction(false) {
 		src = 0
 	}
@@ -52,6 +59,19 @@ func (c *Connection) CenteredJunction(target bool) bool {
 		attached, arrow, tip = c.DstIsConnection, c.DstArrow, TraceDestination
 	}
 	return attached && c.MotionTip != tip && (arrow == NoArrowhead || arrow == CircleArrowhead || arrow == FilledCircleArrowhead)
+}
+
+// JunctionRadius is the outer radius of the dot or circle painted at a
+// centered connection endpoint. Directional markers return zero.
+func (head Arrowhead) JunctionRadius(stroke float64) float64 {
+	switch head {
+	case NoArrowhead:
+		return max(3.5, stroke*1.65)
+	case CircleArrowhead, FilledCircleArrowhead:
+		width, _ := head.Dimensions(stroke)
+		return (width - stroke) / 2 // includes the outline of an open circle
+	}
+	return 0
 }
 
 func (c *Connection) arrowheadAdjustments(insets [2]float64) (src, dst *geo.Point) {

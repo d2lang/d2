@@ -56,7 +56,7 @@ type ovgEdgeRouter struct {
 	ovg              *OVG
 	edges            []*layoutgraph.Edge
 	routes           []*Route
-	routedEdges      []*layoutgraph.Edge
+	lineEdges        []*layoutgraph.Edge // Read-only copies of the routes used by straight-line searches.
 	positionedLabels []labeling.PositionedArrowheadLabel
 	// Routes through each point: by point class (classSlot holds 1+ the
 	// index into classRoutes, 0 for none) for points of OVG nodes, else in
@@ -218,7 +218,6 @@ func newSharingOVGEdgeRouter(
 		graph:              g,
 		ovg:                ovg,
 		routes:             make([]*Route, 0),
-		routedEdges:        make([]*layoutgraph.Edge, 0),
 		positionedLabels:   make([]labeling.PositionedArrowheadLabel, 0),
 		edges:              orderedEdges,
 		turnCost:           g.TurnCost(),
@@ -528,9 +527,11 @@ func sortEdgesWithFlow(flavor RouteGenerationFlavor, edges []*layoutgraph.Edge, 
 	})
 }
 
+// During a search, addRoute only appends. A straight-line candidate
+// needs the paths chosen so far, which are not yet on the graph edges.
+// Copy each path once per worker, only when a candidate needs it.
 func (router *ovgEdgeRouter) materializedRoutedEdges() ([]*layoutgraph.Edge, error) {
-	edges := make([]*layoutgraph.Edge, 0, len(router.routes))
-	for _, route := range router.routes {
+	for _, route := range router.routes[len(router.lineEdges):] {
 		if err := router.work.add(uint64(len(route.OVGNodes)) + 1); err != nil {
 			return nil, err
 		}
@@ -544,9 +545,9 @@ func (router *ovgEdgeRouter) materializedRoutedEdges() ([]*layoutgraph.Edge, err
 		edge.SourceArrowheadLabel = route.GEdge.SourceArrowheadLabel
 		edge.TargetArrowheadLabel = route.GEdge.TargetArrowheadLabel
 		edge.Label = route.GEdge.Label
-		edges = append(edges, edge)
+		router.lineEdges = append(router.lineEdges, edge)
 	}
-	return edges, nil
+	return router.lineEdges, nil
 }
 
 func (router *ovgEdgeRouter) routeLine(ctx context.Context, edge *layoutgraph.Edge) ([]*OVGNode, float64, bool, error) {
@@ -612,6 +613,7 @@ func (router *ovgEdgeRouter) generateRoutes(ctx context.Context, straightLineFal
 	}
 	resp.work = router.work
 	defer func() {
+		router.lineEdges = nil
 		if err := router.work.finish(); err != nil {
 			resp.Err = err
 			resp.Routes = nil
@@ -1649,9 +1651,11 @@ func (router *ovgEdgeRouter) searchWithOptions(ctx context.Context, gEdge *layou
 		}
 		return nextDistance
 	}
-	turnFloor := router.turnCost * idealHitMultiplier
+	// Round the turn cost before adding it to the path length. A fused
+	// multiply-add on arm64 can break a tie that holds on amd64 and Wasm.
+	turnFloor := float64(router.turnCost * idealHitMultiplier)
 	if nestedTurn.active {
-		turnFloor = router.turnCost * 0.75
+		turnFloor = float64(router.turnCost * 0.75)
 	}
 	center := &sgNodes[targetIdx]
 	bounds := portBounds{left: center.x, right: center.x, top: center.y, bottom: center.y, limit: sharedRouteCost}
@@ -2431,9 +2435,9 @@ retry:
 						nextDistance += router.crossingCost
 					}
 					// Knock off a few points for turning at an ideal axis
-					multiplier := 1.0
+					penalty := router.turnCost
 					if nestedTurn.active {
-						multiplier = nestedTurn.turnMultiplierCoords(leastX, leastY)
+						penalty = float64(router.turnCost * nestedTurn.turnMultiplierCoords(leastX, leastY))
 					} else if numIdealAxes > 0 {
 						adjSN := &sgNodes[adjIdx]
 						adjX, adjY := adjSN.x, adjSN.y
@@ -2450,7 +2454,7 @@ retry:
 							axis0Coord = adjX
 						}
 						if math.Abs(axis0Coord-idealAxis0Val) <= idealTurnAxisTolerance {
-							multiplier = idealHitMultiplier
+							penalty = turnFloor
 						} else if numIdealAxes > 1 {
 							if work.used < workFastLimit {
 								work.used++
@@ -2465,11 +2469,11 @@ retry:
 								axis1Coord = adjX
 							}
 							if math.Abs(axis1Coord-idealAxis1Val) <= idealTurnAxisTolerance {
-								multiplier = idealHitMultiplier
+								penalty = turnFloor
 							}
 						}
 					}
-					nextDistance += router.turnCost * multiplier
+					nextDistance += penalty
 					// Not allowed to turn too close to the target, looks ugly
 					// but you gotta do what you gotta do for weird situations like child routing to container
 					if !sourceOrTargetAncestor {
@@ -2892,13 +2896,14 @@ func (router *ovgEdgeRouter) bestRoute(
 						}
 					}
 				}
-				// And the margin is only by turn distance ...
-				if isHorizontal && (geo.PrecisionCompare(horizontalDistance+router.turnCost*multiplier, verticalDistance, geo.PRECISION) > 0) {
+				// Charge the same separately rounded penalty as the forward search.
+				penalty := float64(router.turnCost * multiplier)
+				if isHorizontal && geo.PrecisionCompare(horizontalDistance+penalty, verticalDistance, geo.PRECISION) > 0 {
 					// Then we should use the other direction
 					alternativeDistance = verticalDistance
 					alternative = vHop
 				}
-				if !isHorizontal && (geo.PrecisionCompare(verticalDistance+router.turnCost*multiplier, horizontalDistance, geo.PRECISION) > 0) {
+				if !isHorizontal && geo.PrecisionCompare(verticalDistance+penalty, horizontalDistance, geo.PRECISION) > 0 {
 					alternativeDistance = horizontalDistance
 					alternative = hHop
 				}
@@ -3043,7 +3048,6 @@ func (router *ovgEdgeRouter) addRoute(route *Route) error {
 	// A transparent stroke can still have visible endpoint labels. Keep
 	// those and the exported route, but don't occupy ports or crossing tracks.
 	router.routes = append(router.routes, route)
-	router.routedEdges = append(router.routedEdges, route.GEdge)
 	if route.GEdge.IsInvisible {
 		return router.work.check()
 	}

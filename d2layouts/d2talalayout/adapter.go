@@ -205,6 +205,10 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		bindings.objectIDs[obj] = intID
 		n := layoutgraph.NewNode(intID, obj.Width, obj.Height)
 		n.GridCell = loadExistingLayout && obj.Parent.IsGridDiagram()
+		if n.GridCell {
+			n.GridBorder = obj.StrokeWidth() / 2
+			n.GridStretch = obj.Parent == g.Root && g.RootLevel > 0 && obj.Parent.Layout != nil && obj.Parent.Layout.Value == d2target.LayoutGrid
+		}
 		n.GridFrame = loadExistingLayout && obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid
 		if obj.Top != nil && obj.Left != nil {
 			top, _ := parseD2IntegerAttribute(obj.ID, "top", obj.Top, -maxResultCoordinate, maxResultCoordinate)
@@ -369,14 +373,20 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		talaEdge := talaGraph.Connect(toNode[edgeSrc], toNode[edgeDst])
 		talaEdge.ReversedForLayout = reversed
 		hasIcon := e.HasIcon()
-		talaEdge.KeepExplicit = e.Tooltip != nil || e.Link != nil || hasIcon || len(e.Classes) > 0 ||
-			e.SrcArrowhead != nil || e.DstArrowhead != nil || e.ZIndex != 0
+		talaEdge.KeepExplicit = e.Tooltip != nil || e.Link != nil || hasIcon || e.ZIndex != 0
 		if talaEdge.From.IsSequenceStep() && talaEdge.To.IsSequenceStep() && (unpaintedSteps[edgeSrc] || unpaintedSteps[edgeDst]) {
 			// The text or icon may be visible even when the connecting wedge is not.
 			talaEdge.KeepExplicit = true
 		}
 		talaEdge.SourceArrowhead, talaEdge.SourceArrowheadLabel = translateArrowhead(srcArrow, srcAttrs)
 		talaEdge.TargetArrowhead, talaEdge.TargetArrowheadLabel = translateArrowhead(dstArrow, dstAttrs)
+		if len(e.Classes) > 0 || e.SrcArrowhead != nil || e.DstArrowhead != nil {
+			// Keep decorated links distinct. Straight lanes can still
+			// accommodate classes and measured markers without text.
+			talaEdge.GridStyleOnly = !talaEdge.KeepExplicit && talaEdge.From.GridCell && talaEdge.To.GridCell &&
+				talaEdge.SourceArrowheadLabel == nil && talaEdge.TargetArrowheadLabel == nil
+			talaEdge.KeepExplicit = true
+		}
 		if loadExistingLayout {
 			for _, point := range e.Route {
 				talaEdge.Points = append(talaEdge.Points, point.Copy())
@@ -391,6 +401,10 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		bindings.edgeIDs[e] = talaEdge.ID
 		talaEdge.D2ID = new(edgeID)
 		talaEdge.Style = cloneStyle(e.Style)
+		if talaEdge.From.GridCell && talaEdge.To.GridCell && e.Style.StrokeWidth != nil && e.Style.StrokeWidth.TweenOffset != 0 {
+			// Sample the same fractional width as the grid and SVG.
+			talaEdge.Style.StrokeWidth.Value = strconv.FormatFloat(e.StrokeWidth(), 'f', -1, 64)
+		}
 		width, height := e.LabelDimensions.Width, e.LabelDimensions.Height
 		var icon layoutgraph.StaticIcon
 		var fixedIconSpan int64
@@ -682,9 +696,9 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		if !bound || !found {
 			return fmt.Errorf("could not find edge %#v in graph", e.AbsID())
 		}
-		// Keep the grid's straight bar attachments in the graph as fixed
-		// routes, so the remaining edges can route around them.
-		if path := d2grid.BarRoute(ctx, e); path != nil {
+		// Keep paths reserved by the grid in the graph so the
+		// remaining connections can route around them.
+		if path := d2grid.FixedRoute(ctx, e); path != nil {
 			talaEdge.Points = path
 			if talaEdge.ReversedForLayout {
 				slices.Reverse(talaEdge.Points)

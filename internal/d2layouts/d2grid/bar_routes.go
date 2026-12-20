@@ -9,9 +9,17 @@ import (
 
 type barRoutesKey struct{}
 
-// BarRoute returns a grid's direct route between a shared bar and a facing
-// cell. Hints are scoped to the current call, so custom routers can ignore them.
-func BarRoute(ctx context.Context, e *d2graph.Edge) []*geo.Point {
+// FixedRoute returns a path reserved by the grid for an outside turn
+// or a shared bar. Hints are scoped to the current call.
+func FixedRoute(ctx context.Context, e *d2graph.Edge) []*geo.Point {
+	if lanes, _ := ctx.Value(clearanceKey{}).(map[*d2graph.Edge]clearanceLane); lanes[e].outside {
+		path, _ := clearancePath(e, lanes[e])
+		return path
+	}
+	return barRoute(ctx, e)
+}
+
+func barRoute(ctx context.Context, e *d2graph.Edge) []*geo.Point {
 	paths, _ := ctx.Value(barRoutesKey{}).(map[*d2graph.Edge][2]geo.Point)
 	if p, ok := paths[e]; ok {
 		return []*geo.Point{&p[0], &p[1]}

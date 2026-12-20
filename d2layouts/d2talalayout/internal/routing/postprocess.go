@@ -455,6 +455,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					}
 					return seg.Start.Y
 				}
+				splitLanes := false
 				slotGroups := make([][]int, 0, len(balanceBatch))
 				for runStart := 0; runStart < len(balanceBatch); {
 					if err := guard.step(); err != nil {
@@ -468,7 +469,8 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 						}
 						runEnd++
 					}
-					groups, _, err := splitUnrelatedCollinearRun(balanceBatch, runStart, runEnd, isHorizontal, guard)
+					groups, split, err := splitUnrelatedCollinearRun(balanceBatch, runStart, runEnd, isHorizontal, guard)
+					splitLanes = splitLanes || split
 					if err != nil {
 						return err
 					}
@@ -505,7 +507,14 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 					for valIndex := 0; valIndex < len(distributionVals) && valIndex < len(slotGroups); valIndex++ {
 						val := distributionVals[valIndex]
 						for _, segIndex := range slotGroups[valIndex] {
-							if portMin, portMax, bounded := balancePortSideBounds(balanceBatch[segIndex], isHorizontal); bounded {
+							seg := balanceBatch[segIndex]
+							if portMin, portMax, bounded := balancePortSideBounds(seg, isHorizontal); bounded {
+								if span, ok := segmentRangeBySeg[seg]; ok {
+									portMin, portMax, err = balanceGridMarkerBounds(seg, isHorizontal, span, portMin, portMax, rawNodeSegments, blocks, guard)
+									if err != nil {
+										return nil, err
+									}
+								}
 								effLo = math.Max(effLo, portMin)
 								effHi = math.Min(effHi, portMax)
 								if val < portMin-1e-6 || val > portMax+1e-6 {
@@ -519,6 +528,12 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 						if err != nil {
 							return nil, err
 						}
+					}
+					if len(distributionVals) > 1 && len(distributionVals) == len(slotGroups) && gridLaneEdge(balanceBatch[0].Owner()) {
+						if err := guard.add(uint64(len(balanceBatch))); err != nil {
+							return nil, err
+						}
+						fitGridLanes(balanceBatch, slotGroups, distributionVals, isHorizontal && splitLanes, rangeLo, rangeHi, effLo, effHi)
 					}
 					candidate := make([]float64, len(balanceBatch))
 					for i, segment := range balanceBatch {

@@ -24,6 +24,10 @@ func validateTracks(name string, tracks d2graph.GridTracks, count int) error {
 	return nil
 }
 
+// Keep the mapped and count placement cases out of each caller.
+// Inlining this lookup duplicates the row and column divisions.
+//
+//go:noinline
 func (gd *gridDiagram) area(i int) d2graph.GridArea {
 	if gd.mapped != nil {
 		return gd.mapped.areas[i]

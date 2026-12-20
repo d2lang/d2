@@ -8,10 +8,12 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 type gridDiagram struct {
 	fitted          bool
+	hasInsetCells   bool // At least one cell can leave part of its slot unoccupied.
 	titleGap        float64
 	slots           []slotBounds
 	frame           *gridFrame
@@ -21,7 +23,9 @@ type gridDiagram struct {
 	sharedWidth, sharedHeight float64
 	sharedGaps                SharedTracks // Set only if a matching panel needs a larger gap.
 
+	links   map[cellPair]parallelLinks
 	objects []*d2graph.Object
+	names   map[*d2graph.Object]label.Position // Automatic exterior labels, before routing.
 	edges   []*d2graph.Edge
 	mapped  *mappedGrid
 	// Dynamic rows or columns have different numbers of cells. Keep their

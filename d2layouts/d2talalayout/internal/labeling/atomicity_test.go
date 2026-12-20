@@ -404,7 +404,7 @@ func TestGridLabelDetour(t *testing.T) {
 				e.Label.FixPosition()
 			}
 			calls := 0
-			err := PlaceNewEdgesWithDetour(ctx, g, g.Edges, func(edge *layoutgraph.Edge, _ layoutgraph.Nodes) ([]*geo.Point, error) {
+			err := PlaceNewEdgesWithDetour(ctx, g, g.Edges, func(edge *layoutgraph.Edge, _ layoutgraph.Nodes, _ bool) ([]*geo.Point, error) {
 				calls++
 				if mode == "still blocked" {
 					return []*geo.Point{geo.NewPoint(80, 42), geo.NewPoint(90, 42)}, nil

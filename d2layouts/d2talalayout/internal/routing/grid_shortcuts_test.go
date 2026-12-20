@@ -129,7 +129,7 @@ func TestGridCaptionRouteWork(t *testing.T) {
 				cancel()
 			}
 			retry := gridCaptionRoute(g, ovg, guard)
-			path, err := retry(e, nil)
+			path, err := retry(e, nil, false)
 			if mode == "canceled" {
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("expected cancellation, got %v", err)

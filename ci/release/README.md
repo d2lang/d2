@@ -90,6 +90,11 @@ gh workflow run pypi-publish.yml --repo d2lang/d2 --ref master -f version=v0.9.0
 After the upload, verify the public package with `uvx d2lang@0.9.0 --version`, substituting
 the published version.
 
+Once `uvx` can install the new release, update both `version` and the
+`d2lang==` pin in [the Claude Code plugin](../../skills/.claude-plugin/plugin.json)
+and the command in [its README](../../skills/README.md). Check the pinned
+command before merging so plugin users can start the MCP server.
+
 For stable releases starting with `v0.10.0`, the same workflow publishes
 `io.github.d2lang/d2` to the [official MCP Registry](https://registry.modelcontextprotocol.io/).
 The wheel builder sets both versions in [server.json](../../server.json) from the release tag
@@ -239,8 +244,9 @@ acceptance before the draft can be uploaded.
 
 ## build.sh
 
-Release verification limits each binary to 48,245,000 bytes and each archive to
-19,990,000 bytes across all six release targets.
+Release verification enforces the same size limits on all six targets. See
+`MAX_RELEASE_BINARY_BYTES` and `MAX_RELEASE_ARCHIVE_BYTES` in
+[`_build.sh`](_build.sh) for the current limits in bytes.
 
 The build host compresses each tar archive with `libdeflate-gzip` 1.26 at level 12.
 Official builds verify the SHA-256 of the upstream source archive and compile the

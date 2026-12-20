@@ -323,6 +323,7 @@ type HierarchyOptions struct {
 }
 
 // PortOptions places a named connection endpoint on its parent's boundary.
+// Marker holds shape.icon, distinct from an object's image icon.
 type PortOptions struct {
 	Side   string `json:"side,omitempty"`
 	Marker string `json:"marker,omitempty"`
@@ -966,10 +967,16 @@ func (obj *Object) Level() ContainerLevel {
 	return 1 + obj.Parent.Level()
 }
 
+// IsContainer reports whether the object has children other than ports.
 func (obj *Object) IsContainer() bool {
-	if len(obj.Children) == 0 {
-		return false
-	}
+	return len(obj.Children) != 0 && obj.hasNonPortChild()
+}
+
+// Share the map iteration across layout and rendering. Keep the
+// common empty case in the caller.
+//
+//go:noinline
+func (obj *Object) hasNonPortChild() bool {
 	// A shape with only ports keeps the appearance of a leaf.
 	for _, child := range obj.Children {
 		if child == nil || child.Shape.Value != d2target.ShapePort {
@@ -1813,6 +1820,8 @@ type Edge struct {
 
 	// SequenceEndpointSide keeps arrowhead captions outside an immediate turn.
 	SequenceEndpointSide string `json:"sequenceEndpointSide,omitempty"`
+	// SequenceReplyInset trims the bare tail of a reply at a shared receipt.
+	SequenceReplyInset float64 `json:"sequenceReplyInset,omitempty"`
 	// SequenceLabelOffsetY clears neighboring captions and wires on shallow turns.
 	SequenceLabelOffsetY float64 `json:"sequenceLabelOffsetY,omitempty"`
 

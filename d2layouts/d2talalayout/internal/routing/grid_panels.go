@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/geomath"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -22,7 +23,7 @@ func tryGridPanelRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *
 	}
 	p.cells = make(map[*layoutgraph.Node]layoutgraph.Nodes)
 	for _, n := range g.Nodes {
-		if !p.check(1) || n.Icon != nil || n.Shape == nil || !ordinaryRectangle(n) || n.Width <= 0 || n.Height <= 0 {
+		if !p.check(1) || !plainPanelBox(n) {
 			return false, p.err
 		}
 		p.add(n.Box, n)
@@ -35,7 +36,7 @@ func tryGridPanelRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *
 			}
 		} else {
 			p.cells[n.Container] = append(p.cells[n.Container], n)
-			if n.Label != nil && (n.Label.Position.IsOutside() || n.Label.Position.IsBorder() || n.Label.Width > n.Width || n.Label.Height > n.Height) {
+			if !interiorGridLabel(n) {
 				return false, nil
 			}
 		}
@@ -85,16 +86,41 @@ func tryGridPanelRoutes(g *layoutgraph.Graph, edges []*layoutgraph.Edge, guard *
 	return true, nil
 }
 
+func plainPanelBox(n *layoutgraph.Node) bool {
+	return n.Icon == nil && n.Shape != nil && ordinaryRectangle(n) && n.Width > 0 && n.Height > 0
+}
+
+func interiorGridLabel(n *layoutgraph.Node) bool {
+	l := n.Label
+	return l == nil || !l.Position.IsOutside() && !l.Position.IsBorder() && l.Width <= n.Width && l.Height <= n.Height
+}
+
 func panelLink(e *layoutgraph.Edge) bool {
 	a, b := e.From.Container, e.To.Container
 	return a != nil && b != nil && a != b && a.GridCell && b.GridCell && a.GridFrame && b.GridFrame &&
-		e.From.GridCell && e.To.GridCell && !e.From.IsContainer() && !e.To.IsContainer() &&
-		!e.IsInvisible && !e.IsCurve && !e.HasTableColumn() && !e.IsNestedProxy && !e.HasNestedAnchor() && !e.KeepExplicit &&
+		automaticGridLink(e)
+}
+
+func automaticGridLink(e *layoutgraph.Edge) bool {
+	return !e.KeepExplicit && movableGridLink(e) && standardConnectionStroke(e.Style.StrokeWidth) &&
+		movableFanMarker(e.SourceArrowhead) && movableFanMarker(e.TargetArrowhead)
+}
+
+// A straight line between facing ports can accommodate custom paint.
+// Turns and fan transitions still need the standard marker geometry.
+func straightGridLink(e *layoutgraph.Edge) bool {
+	a, b := e.From, e.To
+	return a != b && !a.IsInvisible && !b.IsInvisible && a.Hierarchy == nil && b.Hierarchy == nil &&
+		(!e.KeepExplicit || e.GridStyleOnly) && movableGridLink(e)
+}
+
+func movableGridLink(e *layoutgraph.Edge) bool {
+	return e.From.GridCell && e.To.GridCell && !e.From.IsContainer() && !e.To.IsContainer() &&
+		!e.IsInvisible && !e.IsCurve && !e.HasTableColumn() && !e.IsNestedProxy && !e.HasNestedAnchor() &&
 		e.MovingIcon.Footprint == 0 && e.JunctionSpan == 0 &&
 		e.SourceArrowheadLabel == nil && e.TargetArrowheadLabel == nil &&
 		(e.Label == nil || !e.Label.PositionFixed() && e.LabelPercentage == 0 && e.Label.StaticIcon.Left == 0) &&
-		standardConnectionStroke(e.Style.StrokeWidth) && standardConnectionRadius(e.Style.BorderRadius) &&
-		movableFanMarker(e.SourceArrowhead) && movableFanMarker(e.TargetArrowhead)
+		standardConnectionRadius(e.Style.BorderRadius)
 }
 
 type panelPlan struct {
@@ -138,18 +164,25 @@ func (p *panelPlan) add(box geo.Box, n *layoutgraph.Node) {
 }
 
 func panelStrip(a, b *geo.Point) geo.Box {
-	const pad = fanMarkerPitch / 2
-	return geo.Box{TopLeft: geo.NewPoint(min(a.X, b.X)-pad, min(a.Y, b.Y)-pad),
-		Width: math.Abs(a.X-b.X) + 2*pad, Height: math.Abs(a.Y-b.Y) + 2*pad}
+	return gridStrip(a, b, fanMarkerPitch)
+}
+
+func gridStrip(a, b *geo.Point, pitch float64) geo.Box {
+	x, y, w, h := geomath.SegmentBounds(a, b, pitch/2)
+	return geo.Box{TopLeft: geo.NewPoint(x, y), Width: w, Height: h}
 }
 
 func (p *panelPlan) clear(e *layoutgraph.Edge, path []*geo.Point) bool {
+	return p.clearLanes(e, path, fanMarkerPitch)
+}
+
+func (p *panelPlan) clearLanes(e *layoutgraph.Edge, path []*geo.Point, pitch float64) bool {
 	for i := 1; i < len(path); i++ {
 		a, b := path[i-1], path[i]
-		if math.Abs(a.X-b.X)+math.Abs(a.Y-b.Y) < fanMarkerPitch || !p.check(len(p.blocks)) {
+		if math.Abs(a.X-b.X)+math.Abs(a.Y-b.Y) < min(fanMarkerPitch, pitch) || !p.check(len(p.blocks)) {
 			return false
 		}
-		box := panelStrip(a, b)
+		box := gridStrip(a, b, pitch)
 		for j, r := range p.blocks {
 			if !r.Intersects(box) {
 				continue
@@ -161,10 +194,11 @@ func (p *panelPlan) clear(e *layoutgraph.Edge, path []*geo.Point) bool {
 			}
 			for _, ob := range obstacles {
 				n := ob.body
-				if n == e.From.Container || n == e.To.Container || i == 1 && n == e.From || i == len(path)-1 && n == e.To {
+				if n != nil && (n == e.From.Container || n == e.To.Container || i == 1 && n == e.From || i == len(path)-1 && n == e.To) {
 					continue
 				}
-				if box.Overlaps(ob.box) {
+				// A diagonal can pass a box inside its bounding rectangle.
+				if box.Overlaps(ob.box) && (a.X == b.X || a.Y == b.Y || layoutgraph.BoxOverlapsLine(ob.box, a, b, pitch/2)) {
 					return false
 				}
 			}
@@ -244,7 +278,7 @@ func (p *panelPlan) link(e *layoutgraph.Edge, dx, dy float64) []*geo.Point {
 			return nil
 		}
 		start, end := panelFaces(a, b, horizontal, u < v)
-		path := []*geo.Point{xy(start, m), xy(end, n)}
+		path := gridStraight(start, end, m, horizontal, false)
 		if math.Abs(end-start) >= 2*fanMarkerPitch && p.clear(e, path) {
 			return path
 		}
@@ -262,7 +296,7 @@ func (p *panelPlan) link(e *layoutgraph.Edge, dx, dy float64) []*geo.Point {
 			if exit != entry || lane != peer {
 				continue
 			}
-			path := []*geo.Point{xy(x, exit), xy(x, lane), xy(y, lane), xy(y, entry)}
+			path := gridTurn(a, e, horizontal, x, exit, y, entry, lane)
 			if p.clear(e, path) {
 				return path
 			}
@@ -279,7 +313,7 @@ func (p *panelPlan) link(e *layoutgraph.Edge, dx, dy float64) []*geo.Point {
 	lo, hi := panelFaces(left, right, !horizontal, m < n)
 	lane := (lo + hi) / 2
 	start, end := panelFaces(a, b, !horizontal, m < n)
-	path := []*geo.Point{xy(u, start), xy(u, lane), xy(v, lane), xy(v, end)}
+	path := gridTurn(a, e, horizontal, u, start, v, end, lane)
 	if p.clear(e, path) {
 		return path
 	}
@@ -299,7 +333,7 @@ func (p *panelPlan) link(e *layoutgraph.Edge, dx, dy float64) []*geo.Point {
 		var legs [][]*geo.Point
 		if hi-lo >= 2*fanMarkerPitch {
 			port := panelPort(along, outer)
-			legs = append(legs, []*geo.Point{xy(port, face), xy(port, lane)})
+			legs = append(legs, gridStraight(face, lane, port, !horizontal, false))
 		}
 		if math.Abs(face-across) >= fanMarkerPitch {
 			across = panelPort(across, face)

@@ -158,7 +158,54 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # takes macOS/amd64 from 49,901,472 on 1d77f97 to 49,922,080 bytes.
 # Shorter panel links, collision retries and stable crossing gaps
 # take macOS/amd64 from 49,922,080 on 3c42085 to 49,938,480 bytes.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49945000}
+# Separate lanes and staggered captions for parallel grid links take
+# paired macOS/amd64 builds from 49,942,576 on 9e8d6c7 to 49,967,904 bytes.
+# Coordinated turns and caption clearance around spanning cells take
+# macOS/amd64 from 49,967,904 on a7f552a to 49,992,480 bytes.
+# Direct grid routes and spatial caption lookup take macOS/amd64
+# from 49,992,480 on 00dfe44 to 50,013,584 bytes.
+# Reusing measured routes and checking final captions in nested grids
+# takes paired macOS/amd64 builds from 50,017,696 bytes on 6c84f4e to 50,050,944.
+# Space automatic grid captions and retain short approaches during reflow.
+# Paired macOS/amd64 builds go from 50,059,136 on 5e8503c to 50,071,488 bytes.
+# Grid marker clearance at narrow seams, panel corners and balanced ports
+# takes paired macOS/amd64 builds from 50,071,488 on efde8e6 to 50,083,792.
+# Reserving space around Markdown arrows measures 50,083,792 bytes
+# on 37ab184 and 50,096,176 here on macOS/amd64.
+# Shared sizing and routing for parallel links on shaped grid cells.
+# The paired macOS/amd64 builds are 50,096,176 bytes on 511be5c
+# and 50,104,416 here. The archive fits the existing limit.
+# Projecting routes onto resized cells and separating their arrivals
+# takes macOS/amd64 from 50,104,416 bytes on 72c51f5 to 50,145,536 here.
+# Check the final positions of grid arrows and captions, including
+# parallel calls and resized panels. Paired macOS/amd64 builds measure
+# 50,142,096 bytes on 44dfc6e and 50,166,736 here.
+# Rerouting grid links behind captions takes paired macOS/amd64 builds
+# from 50,170,752 bytes on ab86232 to 50,174,848 here.
+# Stopping at the first grid cell outline takes paired macOS/amd64
+# builds from 50,174,848 bytes on 60336bb to 50,191,232 here.
+# Placing parallel grid labels together takes matching macOS/amd64
+# builds from 50,191,232 bytes on 8aa1d7f to 50,207,616 here.
+# Reusing parallel grid lanes and trial label positions takes paired
+# macOS/amd64 builds from 50,207,616 bytes on 0bf2982 to 50,215,888 here.
+# Centering labels on parallel calls takes paired macOS/amd64 builds
+# from 50,215,888 bytes on cf1eb3a to 50,232,304 here.
+# Exchanging routes between parallel grid calls takes paired macOS/amd64
+# builds from 50,232,304 bytes on 10a8525 to 50,248,688 here.
+# Routing a blocked grid call between facing sides takes paired macOS/amd64
+# builds from 50,252,784 bytes on 80a77c8 to 50,265,184 here.
+# Clearing parallel branch crossings takes paired macOS/amd64 builds
+# from 50,265,200 bytes on b7a38e4 to 50,269,296 here.
+# Both compressed archives fit the existing limit.
+# Reserving marker clearance for connection branches takes paired macOS/amd64
+# builds from 50,269,296 bytes on 1ade343 to 50,335,360 here.
+# Clearing immediate reply markers takes paired macOS/amd64 builds from
+# 50,335,392 bytes on fad28b7e to 50,339,504 here.
+# Fitting hierarchy arrowheads takes paired macOS/amd64 builds from
+# 50,339,504 bytes on 66b495af to 50,347,696 here.
+# Temporary grid lanes take paired macOS/amd64 builds from
+# 50,347,696 bytes on 0e9333d7 to 50,368,496 here.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50372000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -238,7 +285,46 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-49945000}
 # bytes with libdeflate-gzip 1.26.
 # The same builds for grid routing and captions measure 20,691,306
 # and 20,704,218 bytes with libdeflate-gzip 1.26.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20711000}
+# The same parallel link builds measure 20,703,956 and 20,712,849
+# bytes with libdeflate-gzip 1.26.
+# The same grid turn builds measure 20,712,849 and 20,723,473 bytes
+# with libdeflate-gzip 1.26.
+# The same builds produce archives of 20,723,473 and 20,732,133
+# bytes with libdeflate-gzip 1.26.
+# Separate loop arrivals and protect their captions. Paired macOS/amd64
+# archives with libdeflate-gzip 1.26 measure 20,736,781 bytes on d3534b9
+# and 20,744,145 here. The binary still fits its existing limit.
+# The same nested-grid builds compress to 20,747,536 and 20,761,454
+# bytes with libdeflate-gzip 1.26.
+# The same two builds compress to 20,762,838 and 20,770,238 bytes
+# with libdeflate-gzip 1.26.
+# With libdeflate-gzip 1.26 the same marker clearance builds measure
+# 20,770,238 and 20,774,894 bytes. Keep room for the release metadata.
+# The same builds compress to 20,774,894 and 20,779,900 bytes
+# with libdeflate-gzip 1.26.
+# The resized grid builds compress to 20,783,658 and 20,802,205 bytes
+# with libdeflate-gzip 1.26. Keep room for the release metadata.
+# The final grid routing builds compress to 20,804,582 and 20,814,563
+# bytes with libdeflate-gzip 1.26.
+# The caption changes take the matching archives from 20,816,554 to
+# 20,821,013 bytes with libdeflate-gzip 1.26.
+# The endpoint changes take the matching archives from 20,821,013 to
+# 20,826,614 bytes with libdeflate-gzip 1.26.
+# The parallel placement changes take the matching archives from
+# 20,826,614 to 20,834,751 bytes with libdeflate-gzip 1.26.
+# The matching archives grow from 20,836,096 to 20,844,448 bytes
+# with libdeflate-gzip 1.26.
+# Exchanging routes takes the matching archives from 20,844,448 to
+# 20,851,817 bytes with libdeflate-gzip 1.26.
+# The matching archives grow from 20,853,536 to 20,860,539 bytes
+# with libdeflate-gzip 1.26.
+# The matching archives grow from 20,861,720 to 20,894,879 bytes
+# with libdeflate-gzip 1.26.
+# The matching archives grow from 20,895,305 to 20,898,795 bytes
+# with libdeflate-gzip 1.26.
+# The matching archives grow from 20,898,798 to 20,905,152 bytes
+# with libdeflate-gzip 1.26.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20909000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

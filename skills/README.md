@@ -7,7 +7,7 @@ It bundles two parts:
 
 - **The D2 skill** in [`d2/`](./d2/SKILL.md). It teaches the agent D2 syntax, house style, and a
   validate, render, and inspect loop, with deeper references for common patterns and animation.
-- **The D2 MCP server**, started locally with `uvx d2lang==0.11.0 mcp`. It provides the `guide`,
+- **The D2 MCP server**, started locally with `uvx d2lang==0.12.0 mcp`. It provides the `guide`,
   `check`, `render`, `storyboard`, and `lint_motion` tools.
 
 ## Install in Claude Code

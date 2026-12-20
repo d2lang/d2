@@ -81,3 +81,26 @@ func (b RouteBounds) Edges(edges Edges, step func() error) (Edges, error) {
 	}
 	return near, nil
 }
+
+// MarkerBounds covers the tip and both wings along the terminal segment.
+// The marker starts at the outside of the cell stroke. Keep at least
+// a pixel of clearance for the final rounding of the path.
+func (e *Edge) MarkerBounds(node *Node, arrow Arrowhead, tip, next *geo.Point) RouteBounds {
+	box := NewRouteBounds()
+	length, height := e.MarkerSize(arrow)
+	if length == 0 {
+		return box
+	}
+	dx, dy := next.X-tip.X, next.Y-tip.Y
+	span := math.Hypot(dx, dy)
+	if span == 0 {
+		return box
+	}
+	dx, dy = dx/span, dy/span
+	length += max(1, node.GridBorder)
+	x, y := tip.X+dx*length, tip.Y+dy*length
+	box.Include(tip)
+	box.Include(&geo.Point{X: x - dy*height/2, Y: y + dx*height/2})
+	box.Include(&geo.Point{X: x + dy*height/2, Y: y - dx*height/2})
+	return box
+}

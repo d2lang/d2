@@ -38,6 +38,8 @@ type Placement struct {
 	direct, cross []*d2graph.Edge
 	router        d2graph.RouteEdges
 	children      map[*d2graph.Object]nestedCell
+	hiddenWire    bool // A caption could not find room on its current path.
+	moveTips      bool // Only the original automatic routes may change ports during fill.
 }
 
 // PlaceCells positions the cells and routes their direct edges. Call Fit
@@ -65,13 +67,45 @@ func PlaceCells(ctx context.Context, g *d2graph.Graph, shared SharedTracks, link
 		return nil, err
 	}
 	if len(p.direct) != 0 {
+		// The first route reveals which face a turn uses and which
+		// openings a straight wire takes. Share one retry between
+		// crowded arrows and captions that need a wider gap.
+		flexible := len(links.links) == 0 && len(shared) == 0 && portLayout(ctx) == nil && gd.canSpaceArrows(p.direct)
+		p.moveTips = len(links.links) == 0 && len(shared) == 0 && gd.canMoveTips(ctx, g, p.direct)
 		if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
 			return nil, err
 		}
+		if flexible && gd.spaceArrows(p.direct) || p.openCaptions(obj) {
+			for _, e := range p.direct {
+				e.Route, e.LabelPosition, e.LabelPercentage = nil, nil, nil
+			}
+			if err := gd.routeCells(ctx, g, p.direct, router); err != nil {
+				return nil, err
+			}
+		}
+		// Once the tracks are final, a turn may use a narrower slot at
+		// the end of a face without changing any of the measured gaps.
+		if p.moveTips && len(p.direct) > 1 {
+			plan := loopPlan{objects: gd.objects, edges: p.direct, final: true}
+			if plan.bounded() {
+				plan.separateTips(p.direct)
+				// Try the existing lanes before asking for extra space.
+				if gd.frame == nil {
+					// Nested panels check their captions after stretching.
+					p.checkCaptions(nil)
+				}
+				p.spaceCaptions()
+			}
+		} else if p.moveTips && gd.frame == nil && gd.mapped != nil && gd.hasInsetCells {
+			// Even a single call can pass beside an inset cell.
+			p.checkCaptions(nil)
+		}
+		p.finishRoutes(nil)
 		if err := checkExtent(gd.width, gd.height); err != nil {
 			return nil, err
 		}
 	}
+	gd.links = nil
 	return p, nil
 }
 
@@ -282,7 +316,6 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 	}
 
 	// Position labels and icons before checking the outside margins.
-	needsFit := false
 	for _, o := range gd.objects {
 		positionedLabel := false
 		if o.Icon != nil && o.IconPosition == nil {
@@ -301,25 +334,37 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 			if len(o.ChildrenArray) > 0 {
 				o.LabelPosition = go2.Pointer(label.OutsideTopCenter.String())
 			} else if o.HasOutsideBottomLabel() {
-				o.LabelPosition = go2.Pointer(label.OutsideBottomCenter.String())
+				if gd.names == nil && gd.rows > 0 && gd.columns > 0 && len(g.Edges) != 0 {
+					gd.planNames(g.Edges)
+				}
+				pos, ok := gd.names[o]
+				if !ok {
+					pos = label.OutsideBottomCenter
+				}
+				// A side label fits in the gutter. Measure it there, once,
+				// instead of widening every cell in this column.
+				if !sideName(pos) || float64(o.LabelDimensions.Height)+2*label.PADDING > o.Height {
+					o.LabelPosition = new(pos.String())
+				}
 			} else if o.Icon != nil {
 				o.LabelPosition = go2.Pointer(label.InsideTopCenter.String())
 			} else {
 				o.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
 			}
 		}
-		if o.GridSizing != nil && (o.GridSizing.FitWidth || o.GridSizing.FitHeight) {
+		if fittedCell(o) {
 			gd.fitted = true
 		}
-		needsFit = needsFit || gd.fitted || !plainCell(o)
+		gd.hasInsetCells = gd.hasInsetCells || gd.fitted || !plainCell(o)
 	}
 
 	// In a plain rectangular grid the object already is its slot.
 	placeWithinCells := func() {}
-	if needsFit {
+	if gd.hasInsetCells {
 		placeWithinCells = gd.reserveCellMargins()
 	}
 
+	gd.measureLinks(g)
 	// Apply shared minima after capturing each cell's natural fit dimensions.
 	if len(shared) != 0 {
 		for _, o := range gd.objects {
@@ -350,7 +395,11 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 		return nil, err
 	}
 	placeWithinCells()
-
+	for o, pos := range gd.names {
+		if o.LabelPosition == nil {
+			o.LabelPosition = new(pos.String())
+		}
+	}
 	return gd, nil
 }
 
@@ -1043,6 +1092,7 @@ func getDistToTarget(layout [][]*d2graph.Object, targetSize float64, horizontalG
 type measuredCell struct {
 	margin        geo.Spacing
 	width, height float64
+	labelPosition *string
 }
 
 func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
@@ -1055,7 +1105,7 @@ func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
 	}
 	for i, o := range gd.objects {
 		margin := o.GetMargin()
-		cells[i] = measuredCell{margin, o.Width, o.Height}
+		cells[i] = measuredCell{margin, o.Width, o.Height, o.LabelPosition}
 
 		o.Height += margin.Top + margin.Bottom
 		o.Width += margin.Left + margin.Right
@@ -1144,6 +1194,13 @@ func (gd *gridDiagram) reserveCellMargins() (placeWithinCells func()) {
 // slot. A fitted dimension still participates in measuring the whole track.
 func (cell measuredCell) place(o *d2graph.Object, w, h float64) (float64, float64) {
 	m := cell.margin
+	// A route can move an automatic label to a different side. Use
+	// its measured position when reclaiming space inside this slot.
+	if cell.labelPosition != o.LabelPosition {
+		current := o.LabelPosition
+		o.LabelPosition = cell.labelPosition
+		defer func() { o.LabelPosition = current }()
+	}
 	dx, dy := m.Left+m.Right, m.Top+m.Bottom
 	fitX := o.GridSizing != nil && o.GridSizing.FitWidth
 	fitY := o.GridSizing != nil && o.GridSizing.FitHeight
@@ -1175,17 +1232,26 @@ func (cell measuredCell) place(o *d2graph.Object, w, h float64) (float64, float6
 	return margin.Left, margin.Top
 }
 
+func fittedCell(o *d2graph.Object) bool {
+	return o.GridSizing != nil && (o.GridSizing.FitWidth || o.GridSizing.FitHeight)
+}
+
+func gridAspectLimit(kind string) float64 {
+	switch kind {
+	case d2target.ShapeCircle, d2target.ShapeSquare:
+		return 1
+	case d2target.ShapePerson:
+		return shape.PERSON_AR_LIMIT
+	case d2target.ShapeOval:
+		return shape.OVAL_AR_LIMIT
+	}
+	return 0
+}
+
 // fitGridAspectRatio leaves the track intact and fits the painted shape inside it.
 func fitGridAspectRatio(o *d2graph.Object, measuredWidth, measuredHeight float64) bool {
-	var ratio float64
-	switch strings.ToLower(o.Shape.Value) {
-	case d2target.ShapeCircle, d2target.ShapeSquare:
-		ratio = 1
-	case d2target.ShapePerson:
-		ratio = shape.PERSON_AR_LIMIT
-	case d2target.ShapeOval:
-		ratio = shape.OVAL_AR_LIMIT
-	case d2target.ShapeC4Person:
+	kind := strings.ToLower(o.Shape.Value)
+	if kind == d2target.ShapeC4Person {
 		// The head radius is proportional to the outer width. Preserve the
 		// measured proportions so the body retains room for its contents.
 		if measuredWidth <= 0 || measuredHeight <= 0 {
@@ -1194,7 +1260,9 @@ func fitGridAspectRatio(o *d2graph.Object, measuredWidth, measuredHeight float64
 		scale := min(o.Width/measuredWidth, o.Height/measuredHeight)
 		o.Width, o.Height = measuredWidth*scale, measuredHeight*scale
 		return true
-	default:
+	}
+	ratio := gridAspectLimit(kind)
+	if ratio == 0 {
 		return false
 	}
 	o.Width = min(o.Width, max(measuredWidth, ratio*o.Height))

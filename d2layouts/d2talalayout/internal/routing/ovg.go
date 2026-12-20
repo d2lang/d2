@@ -1428,7 +1428,7 @@ func (ovg *OVG) addCorridorLanePoints(g *layoutgraph.Graph, hierarchies map[*lay
 	if err := guard.reserveSortWork(len(keys)); err != nil {
 		return err
 	}
-	xsort.Func(keys, func(a, b corridorBandKey) int {
+	xsort.SharedFunc(keys, func(a, b corridorBandKey) int {
 		if a.horizontal != b.horizontal {
 			if a.horizontal {
 				return -1

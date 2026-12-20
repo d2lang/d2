@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/nodeshape"
 
+	"github.com/d2lang/d2/internal/geomath"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -675,8 +676,10 @@ type Node struct {
 	// ranks on a clone changes ForceHierarchy alone.
 	HierarchyKeyword bool
 	// GridFrame identifies a placed grid while routing across its boundary.
-	GridFrame bool
-	GridCell  bool // External labels can use the space between sibling cells.
+	GridBorder  float64 // Half the painted stroke outside a grid cell.
+	GridFrame   bool
+	GridStretch bool // Its parent grid can still grow to fill a panel.
+	GridCell    bool // External labels can use the space between sibling cells.
 	// KeepsDirection marks a container whose source writes `shape: hierarchy`
 	// (HierarchyKeyword) or a direction: its ranks run along its direction
 	// whatever it holds.
@@ -1608,78 +1611,11 @@ func (node *Node) passesThroughCoords(x1, y1, x2, y2 float64) bool {
 	return SegmentIntersectsBoxBounds(x1, y1, x2, y2, left, top, right, bottom)
 }
 
-// SegmentIntersectsBoxBounds reports whether segment (x1,y1)-(x2,y2) intersects
-// the closed axis-aligned box [left, right] x [top, bottom] (with left <= right,
-// top <= bottom), matching segmentIntersectsBox bit-for-bit without pointer
-// indirections or closure allocations.
+// SegmentIntersectsBoxBounds shares the same clipping rules as grid routing.
 func SegmentIntersectsBoxBounds(x1, y1, x2, y2, left, top, right, bottom float64) bool {
-	if left != left || right != right || top != top || bottom != bottom {
-		return false
-	}
-	if (x1 < left && x2 < left) || (x1 > right && x2 > right) ||
-		(y1 < top && y2 < top) || (y1 > bottom && y2 > bottom) {
-		return false
-	}
-	if (left <= x1 && x1 <= right && top <= y1 && y1 <= bottom) ||
-		(left <= x2 && x2 <= right && top <= y2 && y2 <= bottom) {
-		return true
-	}
-
-	// Clip the segment against the closed box. Both endpoints are outside here,
-	// so a zero-length clipped interval is a single-point tangency rather than a
-	// crossover. We allow that case, while a positive-length interval means the
-	// segment crosses the box or overlaps one of its boundaries.
-	tEnter, tExit := 0.0, 1.0
-	if dx := x2 - x1; dx == 0 {
-		if !(left <= x1 && x1 <= right) {
-			return false
-		}
-	} else {
-		t1 := (left - x1) / dx
-		t2 := (right - x1) / dx
-		if t1 > t2 {
-			t1, t2 = t2, t1
-		}
-		if t1 != t1 || t2 != t2 {
-			return false
-		}
-		if t1 > tEnter {
-			tEnter = t1
-		}
-		if t2 < tExit {
-			tExit = t2
-		}
-		if !(tEnter <= tExit) {
-			return false
-		}
-	}
-	if dy := y2 - y1; dy == 0 {
-		if !(top <= y1 && y1 <= bottom) {
-			return false
-		}
-	} else {
-		t1 := (top - y1) / dy
-		t2 := (bottom - y1) / dy
-		if t1 > t2 {
-			t1, t2 = t2, t1
-		}
-		if t1 != t1 || t2 != t2 {
-			return false
-		}
-		if t1 > tEnter {
-			tEnter = t1
-		}
-		if t2 < tExit {
-			tExit = t2
-		}
-		if !(tEnter <= tExit) {
-			return false
-		}
-	}
-	return tEnter < tExit
+	return geomath.SegmentIntersectsBoxBounds(x1, y1, x2, y2, left, top, right, bottom)
 }
 
-// TODO: extract to `geo` package
 func segmentIntersectsBox(p1, p2 *geo.Point, box *geo.Box) bool {
 	if p1 == nil || p2 == nil || box == nil || box.TopLeft == nil {
 		return false
@@ -2761,6 +2697,11 @@ func (n *Node) rdfsWalk(applyFunc func(*Node)) {
 	applyFunc(n)
 }
 
+// Share the vessel lookup across the many container walks in routing
+// and placement. Expanding it at every call site costs about 24 KiB
+// in the amd64 release build.
+//
+//go:noinline
 func (n *Node) container() *Node {
 	if n.Cluster.isActive() {
 		return n.Cluster.Vessel.Container

@@ -119,6 +119,8 @@ const (
 // faceCornerMargin returns the corner setback for a face of length span,
 // enforcing at least minMargin and at least SidePortMarginFraction of span
 // (never exceeding half the face).
+//
+//go:noinline
 func faceCornerMargin(span, minMargin float64) float64 {
 	if span <= 0 {
 		return 0
@@ -144,10 +146,69 @@ func openBalanceSideBounds(lo, hi float64) (float64, float64) {
 	return openLo, openHi
 }
 
+// The space available to a segment is measured at its centerline.
+// When sliding a port past a neighboring cell, also keep the full
+// width of the arrowhead clear for the length of its approach.
+func balanceGridMarkerBounds(s *layoutgraph.EdgeSegment, x bool, span Range, lo, hi float64, sides []*geo.Segment, blocks []layoutgraph.RouteBounds, guard *routeWorkGuard) (float64, float64, error) {
+	e := s.Owner()
+	if !gridLaneEdge(e) || len(e.Points) < 2 {
+		return lo, hi, nil
+	}
+	last := len(e.Points) - 1
+	for _, i := range [...]int{0, last} {
+		p := e.Points[i]
+		if p != s.Start && p != s.End {
+			continue
+		}
+		n, head, next := e.From, e.SourceArrowhead, e.Points[1]
+		if i == last {
+			n, head, next = e.To, e.TargetArrowhead, e.Points[last-1]
+		}
+		_, height := e.MarkerSize(head)
+		r := height/2 + 2 // Include the cell border and rounding of the port.
+		if height == 0 || span.start+r <= lo && span.end-r >= hi {
+			continue
+		}
+		b := e.MarkerBounds(n, head, p, next)
+		at := channelCoordinate(p, x)
+		// The fixed cell sides are the first entries in the existing
+		// obstacle index. Sweep only the part the marker can reach.
+		if x {
+			b.Left, b.Right = lo-r, hi+r
+		} else {
+			b.Top, b.Bottom = lo-r, hi+r
+		}
+		for j := 0; j < len(sides); j++ {
+			if err := guard.step(); err != nil {
+				return 0, 0, err
+			}
+			if j%gridBlockSize == 0 && j/gridBlockSize < len(blocks) && !gridBoundsMeet(b, blocks[j/gridBlockSize]) {
+				j += gridBlockSize - 1
+				continue
+			}
+			w := sides[j]
+			if x {
+				if w.Start.Y >= b.Bottom || w.End.Y <= b.Top {
+					continue
+				}
+			} else if w.Start.X >= b.Right || w.End.X <= b.Left {
+				continue
+			}
+			edge := channelCoordinate(w.Start, x)
+			if edge <= at {
+				lo = max(lo, edge+r)
+			} else {
+				hi = min(hi, edge-r)
+			}
+		}
+	}
+	return lo, hi, nil
+}
+
 // balancePortSideBounds returns the open-side clamping bounds along the balance
 // axis for any port endpoint of es that slides along its owner node's face.
-// Returns bounded=false for interior corridor segments, table-row ports, and
-// diamond ports.
+// Interior segments are free except for the turn immediately behind
+// a grid arrowhead. Table rows and diamonds have fixed ports.
 func balancePortSideBounds(es *layoutgraph.EdgeSegment, isHorizontal bool) (minBound, maxBound float64, bounded bool) {
 	owner := es.Owner()
 	if owner == nil || len(owner.Points) < 2 {
@@ -200,6 +261,32 @@ func balancePortSideBounds(es *layoutgraph.EdgeSegment, isHorizontal bool) (minB
 	p0, pLast := owner.Points[0], owner.Points[len(owner.Points)-1]
 	apply(owner.From, p0, owner.FromTableColumnIndex != nil)
 	apply(owner.To, pLast, owner.ToTableColumnIndex != nil)
+	if len(owner.Points) > 2 && owner.From != nil && owner.To != nil && owner.From.GridCell && owner.To.GridCell {
+		// Sliding the next segment toward a marker shortens the approach.
+		// Measure from the box face because tracing a curved shape can
+		// move its port outward. Preserve a previously tighter bound.
+		limit := func(n *layoutgraph.Node, tip, bend *geo.Point, head layoutgraph.Arrowhead) {
+			if n.TopLeft == nil || es.Start != bend && es.End != bend || es.Start == tip || es.End == tip {
+				return
+			}
+			length, _ := owner.MarkerSize(head)
+			if length == 0 || channelCoordinate(tip, !isHorizontal) != channelCoordinate(bend, !isHorizontal) {
+				return
+			}
+			port, at := channelCoordinate(tip, isHorizontal), channelCoordinate(bend, isHorizontal)
+			lo, hi := corridorSideRange(n, isHorizontal)
+			if at > port {
+				minBound = max(minBound, min(at, hi+length+1))
+			} else if at < port {
+				maxBound = min(maxBound, max(at, lo-length-1))
+			} else {
+				return
+			}
+			bounded = true
+		}
+		limit(owner.From, p0, owner.Points[1], owner.SourceArrowhead)
+		limit(owner.To, pLast, owner.Points[len(owner.Points)-2], owner.TargetArrowhead)
+	}
 	return minBound, maxBound, bounded
 }
 
@@ -650,16 +737,16 @@ func balanceOrderSafeRange(
 
 // balanceSegmentsCanShareTrack reports whether two parallel segments belonging
 // to different edges may legitimately occupy the same coordinate when their
-// run spans overlap. Shared trunks belong to edges that share an endpoint or
-// a cluster; unrelated edges must be placed on separate tracks so opposing or
-// independent arrows do not merge collinearly.
+// run spans overlap. Clusters and ordinary graph connections can have
+// shared trunks. Automatic links in a grid should stay distinguishable
+// all the way to the cell, even when they have a common endpoint.
 func balanceSegmentsCanShareTrack(a, b *layoutgraph.EdgeSegment) bool {
 	ea, eb := a.Owner(), b.Owner()
 	if ea == nil || eb == nil || ea == eb {
 		return true
 	}
 	if ea.From == eb.From || ea.To == eb.To || ea.From == eb.To || ea.To == eb.From {
-		return true
+		return !gridLaneEdge(ea) || !gridLaneEdge(eb)
 	}
 	if ea.From != nil && ea.From.Cluster != nil &&
 		((eb.From != nil && ea.From.Cluster == eb.From.Cluster) || (eb.To != nil && ea.From.Cluster == eb.To.Cluster)) {
@@ -735,9 +822,8 @@ func balanceSegmentElbowDir(seg *layoutgraph.EdgeSegment, isHorizontal bool) int
 
 // splitUnrelatedCollinearRun partitions indices [runStart, runEnd) of batch
 // (all occupying the same coordinate) into slot groups so no single slot group
-// holds two strictly overlapping segments from unrelated edges. When no
-// unrelated overlap exists, it returns a single group preserving existing
-// behavior byte-for-byte.
+// holds two overlapping segments that require separate tracks. Other
+// runs keep their original slot.
 func splitUnrelatedCollinearRun(batch []*layoutgraph.EdgeSegment, runStart, runEnd int, isHorizontal bool, guard *routeWorkGuard) ([][]int, bool, error) {
 	if runEnd-runStart <= 1 {
 		return [][]int{{runStart}}, false, nil
@@ -765,12 +851,26 @@ func splitUnrelatedCollinearRun(batch []*layoutgraph.EdgeSegment, runStart, runE
 	// Order the conflicting run by elbow pull direction first so segments
 	// turning toward smaller coordinates take earlier slots and segments
 	// turning toward larger coordinates take later slots.
+	grid := true
 	ordered := make([]int, 0, runEnd-runStart)
 	for i := runStart; i < runEnd; i++ {
 		ordered = append(ordered, i)
+		grid = grid && gridLaneEdge(batch[i].Owner())
 	}
 	if err := stableSortRouteValues(ordered, func(a, b int) bool {
-		return balanceSegmentElbowDir(batch[a], isHorizontal) < balanceSegmentElbowDir(batch[b], isHorizontal)
+		x, y := batch[a], batch[b]
+		dx, dy := balanceSegmentElbowDir(x, isHorizontal), balanceSegmentElbowDir(y, isHorizontal)
+		if !grid || dx != dy || dx == 0 {
+			return dx < dy
+		}
+		// For turns in the same direction put the shorter run on the inside.
+		// A returning path also needs the inside lane when both lengths tie.
+		lx, backX := gridLaneReach(x, isHorizontal)
+		ly, backY := gridLaneReach(y, isHorizontal)
+		if lx == ly {
+			return backX != backY && backX == (dx < 0)
+		}
+		return (lx < ly) == (dx < 0)
 	}, guard); err != nil {
 		return nil, false, err
 	}

@@ -53,12 +53,23 @@ func (p *Placement) Fill(ctx context.Context, g *d2graph.Graph, container *d2gra
 		ports.placement = p
 		return nil
 	}
-	return p.fillFrame(ctx, g, container, 0, 0)
+	return p.fillFrame(ctx, g, g.Root, container)
 }
 
-func (p *Placement) fillFrame(ctx context.Context, g *d2graph.Graph, container *d2graph.Object, dx, dy float64) error {
+// The parent's placeholder may sit anywhere on the board and still
+// have a centered label. Check local captions against the nested root,
+// which has the actual title position. Only its final size comes from
+// the parent. PositionNested will later translate the entire panel.
+func (p *Placement) fillFrame(ctx context.Context, g *d2graph.Graph, root, owner *d2graph.Object) error {
+	var dx, dy float64
+	if root.Width != owner.Width || root.Height != owner.Height {
+		before := root.LayoutInnerBox()
+		root.Width, root.Height = owner.Width, owner.Height
+		after := root.LayoutInnerBox()
+		dx, dy = after.TopLeft.X-before.TopLeft.X, after.TopLeft.Y-before.TopLeft.Y
+	}
 	var changed changedRoutes
-	p.fill(container, dx, dy, &changed)
+	p.fill(root, dx, dy, &changed)
 	if len(changed.edges) == 0 {
 		return nil
 	}
@@ -68,13 +79,26 @@ func (p *Placement) fillFrame(ctx context.Context, g *d2graph.Graph, container *
 	if changed.bars != nil {
 		ctx = context.WithValue(ctx, barRoutesKey{}, changed.bars)
 	}
-	return p.router(ctx, g, changed.edges)
+	if err := p.router(ctx, g, changed.edges); err != nil {
+		return err
+	}
+	for _, panel := range changed.panels {
+		panel.grid.checkCaptions(panel.box)
+		panel.grid.finishRoutes(panel.box)
+	}
+	return nil
+}
+
+type routedPanel struct {
+	grid *Placement
+	box  *d2graph.Object
 }
 
 type changedRoutes struct {
-	edges []*d2graph.Edge
-	lanes map[*d2graph.Edge]clearanceLane
-	bars  map[*d2graph.Edge][2]geo.Point
+	panels []routedPanel
+	edges  []*d2graph.Edge
+	lanes  map[*d2graph.Edge]clearanceLane
+	bars   map[*d2graph.Edge][2]geo.Point
 }
 
 func (r *changedRoutes) add(gd *gridDiagram, edges []*d2graph.Edge) {
@@ -119,14 +143,24 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 	dx, dy = dx+shiftX, dy+shiftY
 	resized := x != nil || y != nil
 	if !resized && dx == 0 && dy == 0 && len(p.children) == 0 {
+		p.checkCaptions(container)
+		p.finishRoutes(container)
 		return false
+	}
+	// The track boundaries must be sampled before the cells move.
+	adjust := resized && len(p.direct) != 0 && !p.shiftStripLinks(x, y, dx, dy)
+	var stretch *routeStretch
+	if adjust {
+		stretch = p.measureRoutes(x, y, dx, dy)
 	}
 	nestedChanged := false
 	for i, o := range gd.objects {
 		child, nested := p.children[o]
-		var old *geo.Box
+		var old geo.Point
 		if nested && resized {
-			old = o.LayoutInnerBox()
+			// Rectangles share their top-left point with the inner box.
+			// Save its coordinates before moving the enclosing cell.
+			old = *o.LayoutInnerBox().TopLeft
 		}
 		mx, my := dx, dy
 		if resized {
@@ -145,7 +179,15 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 				o.Height += dh
 			} else {
 				slot := gd.slots[i]
+				before := *o.Box
 				left, top := f.cells[i].place(o, slot.width+dw, slot.height+dh)
+				if stretch != nil && f.cells[i].margin == (geo.Spacing{}) && (slot.insetX > 0 || slot.insetY > 0) {
+					tx, ty := mx+left-slot.insetX, my+top-slot.insetY
+					w, h := o.Width, o.Height
+					stretch.keepLanes(o, before, slot, tx, ty, p.direct)
+					left += (w - o.Width) / 2
+					top += (h - o.Height) / 2
+				}
 				mx += left - slot.insetX
 				my += top - slot.insetY
 				gd.slots[i] = slotBounds{slot.width + dw, slot.height + dh, left, top}
@@ -156,9 +198,9 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 		if !nested {
 			continue
 		}
-		if old != nil {
+		if resized {
 			inner := o.LayoutInnerBox()
-			mx, my = inner.TopLeft.X-old.TopLeft.X, inner.TopLeft.Y-old.TopLeft.Y
+			mx, my = inner.TopLeft.X-old.X, inner.TopLeft.Y-old.Y
 		}
 		if child.placement != nil {
 			if child.placement.fill(o, mx, my, changed) {
@@ -171,10 +213,44 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 			moveEdges(child.edges, mx, my)
 		}
 	}
+	prior := len(changed.edges)
 	if !resized {
 		moveEdges(p.direct, dx, dy)
-	} else if len(p.direct) != 0 && !p.shiftStripLinks(x, y, dx, dy) {
-		changed.add(gd, p.direct)
+	} else if adjust {
+		if stretch == nil {
+			// The router needs the final bar positions, after moving all cells.
+			changed.add(gd, p.direct)
+		} else {
+			if p.moveTips && len(gd.names) > 0 {
+				stretch.orderTurns(p.direct)
+			}
+			for _, e := range p.direct {
+				if !stretch.apply(e) {
+					changed.edges = append(changed.edges, e)
+				}
+			}
+		}
+	}
+	// Only inspect the final routes. If one has to be routed again,
+	// the previous panel coordinates are no longer comparable.
+	if stretch != nil && p.moveTips && len(p.direct) > 1 && len(changed.edges) == prior {
+		plan := loopPlan{frame: container, objects: gd.objects, edges: p.direct, final: true, inner: container.LayoutInnerBox()}
+		if plan.bounded() {
+			plan.freeStraight(p.direct)
+			// A moved turn or crossing can free a lane for an earlier tip.
+			moved := plan.separateTips(p.direct)
+			if plan.separateCrossings() || moved {
+				plan.separateTips(p.direct)
+			}
+		}
+	}
+	if len(changed.edges) == prior {
+		p.checkCaptions(container)
+		p.finishRoutes(container)
+	} else if p.canCheckCaptions() {
+		// A stretched loop can be replaced by the router. Check captions
+		// in small, self-contained panels only once the new path exists.
+		changed.panels = append(changed.panels, routedPanel{p, container})
 	}
 	if resized || nestedChanged {
 		changed.edges = append(changed.edges, p.cross...)

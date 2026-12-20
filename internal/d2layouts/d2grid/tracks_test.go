@@ -178,3 +178,19 @@ func TestGridHugeSparseShares(t *testing.T) {
 		t.Fatalf("largest legal sparse matrix: %v, %v", gd, err)
 	}
 }
+
+func TestGridAdjacentGap(t *testing.T) {
+	a, b := &d2graph.Object{}, &d2graph.Object{}
+	for _, test := range []struct{ first, last, next, want int }{
+		{0, 0, 1, 1}, {0, 2, 3, 3}, {2, 4, 5, 5},
+		{0, 1, 3, 0}, {1, 3, 2, 0}, {0, 0, 0, 0},
+	} {
+		axis := axisTracks{slots: map[*d2graph.Object]cellSlot{
+			a: {track: test.first, last: test.last},
+			b: {track: test.next, last: test.next},
+		}}
+		if got, back := axis.adjacentGap(a, b), axis.adjacentGap(b, a); got != test.want || back != test.want {
+			t.Errorf("tracks %d..%d and %d gave gaps %d and %d, want %d in both directions", test.first, test.last, test.next, got, back, test.want)
+		}
+	}
+}

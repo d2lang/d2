@@ -105,6 +105,7 @@ configured.then((response) => {
     | SequenceNumberStyle
     | undefined;
   response.graph.edges[0]?.sequenceNumberStyle satisfies SequenceNumberStyle | undefined;
+  response.graph.edges[0]?.sequenceReplyInset satisfies number | undefined;
   const captionFill: string | undefined = response.graph.objects[0]?.labelFill?.value;
 
   const renderOptions: RenderOptions = response.renderOptions;
@@ -218,6 +219,7 @@ configured.then((response) => {
       | "tinted"
       | undefined;
     edge.sequenceNumberWidth satisfies number | undefined;
+    edge.sequenceReplyInset satisfies number | undefined;
     edge.motionTip satisfies "source" | "destination" | undefined;
     edge.codeFontColor satisfies boolean | undefined;
     edge.iconShape satisfies "circle" | "square" | "triangle" | "diamond" | undefined;
@@ -283,10 +285,26 @@ configured.then((response) => {
     obj.attributes.imageFit satisfies ImageFit | undefined;
     obj.attributes.imagePosition satisfies ImagePosition | undefined;
     obj.attributes.gridRowsFirst satisfies boolean | undefined;
+    const sizing = obj.attributes.gridSizing;
+    sizing?.widths satisfies number[] | undefined;
+    sizing?.heights satisfies number[] | undefined;
+    sizing?.padding satisfies number | undefined;
+    sizing?.fitWidth satisfies boolean | undefined;
+    sizing?.fitHeight satisfies boolean | undefined;
+    obj.wrappedLabel satisfies string | undefined;
+    obj.sequenceNoteContinuation satisfies boolean | undefined;
+    obj.sequencePath satisfies string[] | undefined;
     obj.attributes.tooltipPosition?.value satisfies string | undefined;
     // @ts-expect-error imageFit is a string union on Attributes, not a Scalar.
     obj.attributes.imageFit?.value;
   }
+  const branch = response.graph.edges[0];
+  branch?.wrappedLabel satisfies string | undefined;
+  branch?.srcEdgePosition satisfies number | undefined;
+  branch?.dstEdgePosition satisfies number | undefined;
+  branch?.memberAddress?.Src satisfies string | undefined;
+  branch?.memberAddress?.Dst satisfies string | undefined;
+  branch?.memberAddress?.Index satisfies number | undefined;
   response.graph.edges[0]?.iconShape?.value satisfies string | undefined;
   response.graph.edges[0]?.attributes?.iconStyle?.animated?.value satisfies
     | string

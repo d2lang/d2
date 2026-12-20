@@ -549,7 +549,8 @@ func PlaceNewEdges(ctx context.Context, graph *layoutgraph.Graph, edges []*layou
 
 // GridLabelDetour proposes a replacement if all positions for a movable
 // caption obscure content. The callback leaves the original route untouched.
-type GridLabelDetour func(*layoutgraph.Edge, layoutgraph.Nodes) ([]*geo.Point, error)
+// wireOnly indicates a wire behind the text with no marker or cell hidden.
+type GridLabelDetour func(e *layoutgraph.Edge, obstacles layoutgraph.Nodes, wireOnly bool) ([]*geo.Point, error)
 
 // PlaceNewEdgesWithDetour can try one alternate route per obstructed
 // grid caption. A failed request restores both placement and routes.
@@ -1186,15 +1187,43 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 		) + ahExtraScore
 
 		conflicts := ancestorOverlaps.exact + nodeOverlaps.exact + overlaps.exact + edgeExactConflicts + ahExactConflicts
-		// A wire or frame can pass behind a caption. Covering a cell
-		// or another label is worse than any combination of those.
+		// Prefer a wire behind text to an unreadable arrow. Solid cells
+		// and other captions take priority over every softer conflict.
+		markerHit := 0
 		if edge.From.GridCell && edge.To.GridCell {
+			if err := guard.add(int64(len(obstacles.markers))); err != nil {
+				return err
+			}
+			for _, b := range obstacles.markers {
+				if b.Intersects(paint) {
+					markerHit = gridMarkerConflict
+					break
+				}
+			}
 			solid := nodeOverlaps.exact - nodeOverlaps.frames
 			conflicts = gridContentConflict*(solid+overlaps.exact+ahExactConflicts) +
-				4*min(1, nodeOverlaps.frames) + 2*min(1, ancestorOverlaps.exact) + min(1, edgeExactConflicts)
+				gridFrameConflict*min(1, nodeOverlaps.frames) + gridAncestorConflict*min(1, ancestorOverlaps.exact) +
+				markerHit + min(gridWireConflict, edgeExactConflicts)
+			// A fractional translation can round touching captions
+			// onto the same pixel. Favor a gap between close alternatives.
+			if overlaps.touches {
+				score += 0.25
+			}
+			// Prefer a full pixel at the border, then space for the
+			// stroke. Neither can outweigh an actual intersection.
+			if nodeOverlaps.touches {
+				score += 30
+			}
+			if edgeStats.brushesText {
+				score += 20
+			}
 		}
 		beatsBest := conflicts < best.conflicts || (conflicts == best.conflicts && score < best.score)
-		wantAlt := alternatives != nil && ancestorOverlaps.exact+nodeOverlaps.exact+edgeExactConflicts+ahExactConflicts == 0 && overlaps.exact == alternatives.conflicts
+		// A grid wire can run behind the caption as a last resort.
+		// Never allow this exception for a marker or fixed content.
+		wantAlt := alternatives != nil && markerHit == 0 && ancestorOverlaps.exact+nodeOverlaps.exact+ahExactConflicts == 0 &&
+			overlaps.exact == alternatives.conflicts && (edgeExactConflicts == 0 ||
+			edge.From.GridCell && edge.To.GridCell && edgeExactConflicts == edgeStats.exactConflicts)
 		if beatsBest || wantAlt {
 			var ahCopies [2]*layoutgraph.Node
 			if candAH[0] != nil {
@@ -1217,12 +1246,26 @@ func findBestEdgeLabelPosition(edge *layoutgraph.Edge, g *layoutgraph.Graph, pla
 			}
 			if wantAlt {
 				candidate.blocker = blocker
+				// For a pair, compare the conflicts that would remain
+				// after moving its one permitted blocker out of the way.
+				candidate.conflicts = min(1, edgeExactConflicts)
 				alternatives.choices = append(alternatives.choices, candidate)
 			}
 		}
 		return nil
 	}
 
+	if pos, at, err := parallelCaption(edge, guard); err != nil {
+		return edgeLabelPlacement{}, err
+	} else if pos != label.Unset {
+		prev := edge.LabelPercentage
+		edge.LabelPercentage = at
+		err := checkPosition(pos)
+		edge.LabelPercentage = prev
+		if err != nil {
+			return edgeLabelPlacement{}, err
+		}
+	}
 	if fraction := gridGapFraction(edge, fromCell, toCell); fraction > 0 && fraction < 1 && fraction != .5 {
 		edge.LabelPercentage = fraction
 		for _, pos := range []label.Position{label.UnlockedTop, label.UnlockedBottom, label.UnlockedMiddle} {

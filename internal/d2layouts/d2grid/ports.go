@@ -27,11 +27,7 @@ func (p *PortLayout) Fill(ctx context.Context, g *d2graph.Graph, owner *d2graph.
 	if p == nil || p.placement == nil {
 		return nil
 	}
-	root := p.Frame
-	before := root.LayoutInnerBox()
-	root.Width, root.Height = owner.Width, owner.Height
-	after := root.LayoutInnerBox()
-	return p.placement.fillFrame(ctx, g, root, after.TopLeft.X-before.TopLeft.X, after.TopLeft.Y-before.TopLeft.Y)
+	return p.placement.fillFrame(ctx, g, p.Frame, owner)
 }
 
 type portKey struct{}
@@ -86,11 +82,11 @@ func (p *PortLayout) spaceStaggered(gd *gridDiagram) {
 
 // Collect protrusions at each track boundary. Spanning cells have ports
 // only on their outer faces. A different column can keep its authored gap.
-func (p *PortLayout) spaceTabs(gd *gridDiagram, x, y axisTracks) {
+func (p *PortLayout) spaceTabs(gd *gridDiagram, x, y *axisTracks) {
 	if p == nil || len(p.tabs) == 0 {
 		return
 	}
-	reserve := func(axis axisTracks, gap int, horizontal bool) {
+	reserve := func(axis *axisTracks, gap int, horizontal bool) {
 		type faces struct{ before, after float64 }
 		var boundary []faces
 		for _, o := range gd.objects {

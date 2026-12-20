@@ -1218,6 +1218,13 @@ func routeCompoundDenseEdges(
 		}
 	}
 
+	// Fit both intra-scope and cross-container arrows before placing labels.
+	if g.RootHierarchyKeyword && style == DenseRouteSpline {
+		for _, ch := range allRoutedChains {
+			clearSplineMarkers(ch.edge, g.Nodes)
+		}
+	}
+
 	// 5. Deconflict edge labels globally avoiding both leaves and container titles.
 	for _, ch := range allRoutedChains {
 		if ch.edge.Label != nil {

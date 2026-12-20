@@ -6,18 +6,35 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/internal/gridmap"
-	"github.com/d2lang/d2/lib/label"
 )
 
 type mappedGrid struct {
 	areas []d2graph.GridArea // parallel to gridDiagram.objects
 	x, y  []mapTrack
-	fit   func() // refit decorations and constrained shapes if loops widen a gutter
+	fit   func() // refit decorations and constrained shapes after shifting tracks
+	gaps  []spanGap
 }
 
 type mapTrack struct {
 	start, end    float64
 	before, after float64 // self-loop overhang on each side
+}
+
+// A facing connection can borrow space inside either track. For example,
+// an oval spanning two rows may leave room on its right, then grow wider
+// when a loop in another column opens the gap between those rows.
+type spanGap struct {
+	a, b          *d2graph.Object
+	before, after int // last track of a and first track of b, possibly across a hole
+	horizontal    bool
+	minimum       float64
+}
+
+func faceDistance(a, b *d2graph.Object, horizontal bool) float64 {
+	if horizontal {
+		return b.TopLeft.X - a.TopLeft.X - a.Width
+	}
+	return b.TopLeft.Y - a.TopLeft.Y - a.Height
 }
 
 // Serialized graphs can bypass source validation. Check bounds before adding
@@ -61,7 +78,7 @@ func (gd *gridDiagram) readMap(areas map[string]d2graph.GridArea) (*mappedGrid, 
 
 // Reserve space only at the outer boundaries of each loop's area. A bar that
 // crosses an expanded gutter must still cover the entire run of tracks.
-func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []*d2graph.Edge) bool {
+func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []*d2graph.Edge, padding float64) bool {
 	m := gd.mapped
 	for _, e := range loops {
 		a, ok := areas[gridmap.Fold(e.Src.IDVal)]
@@ -80,7 +97,7 @@ func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []
 		for i := 1; i < len(tracks); i++ {
 			prev, next := tracks[i-1], &tracks[i]
 			if prev.after > 0 || next.before > 0 {
-				shift = max(shift, math.Ceil(prev.end+prev.after+label.PADDING+next.before-next.start))
+				shift = max(shift, math.Ceil(prev.end+prev.after+padding+next.before-next.start))
 			}
 			next.start += shift
 			next.end += shift
@@ -88,8 +105,83 @@ func (gd *gridDiagram) spaceMapLoops(areas map[string]d2graph.GridArea, loops []
 		changed = changed || shift > 0
 	}
 	if changed {
-		gd.placeTracks(m.x, m.y)
-		m.fit()
+		gd.refitMap()
 	}
 	return changed
+}
+
+// Keep every span and its loop gutters aligned with the moving tracks.
+// A wider gutter moves both ends of the next track together. A wider
+// track moves its far edge with the start of the following track.
+func (gd *gridDiagram) shiftMap(x, y []float64, grow bool) {
+	gd.mapped.shiftTracks(x, y, grow)
+	gd.refitMap()
+}
+
+func (m *mappedGrid) shiftTracks(x, y []float64, grow bool) {
+	end := 0
+	if grow {
+		end = 1
+	}
+	for i := range m.x {
+		m.x[i].start += x[i]
+		m.x[i].end += x[i+end]
+	}
+	for i := range m.y {
+		m.y[i].start += y[i]
+		m.y[i].end += y[i+end]
+	}
+}
+
+// Restoring space beside a span can grow another span on the opposite
+// axis. Measure both directions twice. For longer chains, reserve enough
+// room between the tracks themselves, independent of the final fit.
+func (gd *gridDiagram) refitMap() {
+	const measured = 2
+	m := gd.mapped
+	for pass := 0; ; pass++ {
+		gd.placeTracks(m.x, m.y)
+		m.fit()
+		if pass > measured || !m.restoreGaps(pass == measured) {
+			return
+		}
+	}
+}
+
+func (m *mappedGrid) restoreGaps(useTracks bool) bool {
+	var x, y []float64
+	for _, g := range m.gaps {
+		gap := faceDistance(g.a, g.b, g.horizontal)
+		if gap >= g.minimum {
+			continue
+		}
+		if x == nil {
+			x, y = make([]float64, len(m.x)), make([]float64, len(m.y))
+		}
+		axis := x
+		if !g.horizontal {
+			axis = y
+		}
+		axis[g.after] = max(axis[g.after], g.minimum-gap)
+	}
+	if x == nil {
+		return false
+	}
+	if useTracks {
+		for _, g := range m.gaps {
+			axis, tracks := x, m.x
+			if !g.horizontal {
+				axis, tracks = y, m.y
+			}
+			gap := tracks[g.after].start - tracks[g.before].end
+			axis[g.after] = max(axis[g.after], g.minimum-gap)
+		}
+	}
+	for _, shifts := range [][]float64{x, y} {
+		for i := 1; i < len(shifts); i++ {
+			shifts[i] += shifts[i-1]
+		}
+	}
+	m.shiftTracks(x, y, false)
+	return true
 }

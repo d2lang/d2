@@ -119,10 +119,16 @@ func (index *ovgCrossingIndex) isCrossed(edge *OVGEdge) bool {
 	return index.crossingsFor(edge) > 0
 }
 
-// One backing slice per axis belongs to the entire set of flavors.
-// An individual router can retire while another still reads its intervals.
+// Each axis owns its line and interval storage until all routing
+// searches have joined. Only the coordinate scratch is reused across axes.
 type gridBuffers struct {
-	horizontal, vertical []gridInterval
+	horizontal, vertical gridAxisBuffer
+	coordinates          []float64
+}
+
+type gridAxisBuffer struct {
+	lines     gridLines
+	intervals []gridInterval
 }
 
 var gridBufferPool = typedpool.New(func() *gridBuffers { return new(gridBuffers) })
@@ -131,33 +137,50 @@ func (shared *ovgRouterShared) releaseLines() {
 	b := shared.buffers
 	*shared = ovgRouterShared{}
 	const limit = min(maxPooledRouteSearchNodes, 32768)
-	if b == nil || cap(b.horizontal) > limit || cap(b.vertical) > limit {
+	if b == nil || cap(b.coordinates) > limit {
 		return
 	}
-	clear(b.horizontal)
-	clear(b.vertical)
-	b.horizontal = b.horizontal[:0]
-	b.vertical = b.vertical[:0]
+	for _, axis := range []*gridAxisBuffer{&b.horizontal, &b.vertical} {
+		if cap(axis.intervals) > limit || cap(axis.lines) > limit {
+			return
+		}
+		clear(axis.intervals)
+		clear(axis.lines)
+		axis.intervals = axis.intervals[:0]
+		axis.lines = axis.lines[:0]
+	}
 	gridBufferPool.Put(b)
 }
 
-func indexGridLines(lines map[float64][]*OVGEdge, vertical bool, guard *routeSearchWorkGuard, store *[]gridInterval) (gridLines, error) {
+func (buffers *gridBuffers) indexGridLines(lines map[float64][]*OVGEdge, vertical bool, guard *routeSearchWorkGuard) (gridLines, error) {
 	if err := guard.reserveSort(len(lines)); err != nil {
 		return nil, err
 	}
+	if len(lines) == 0 {
+		return gridLines{}, guard.check()
+	}
+	// Sort the scalar keys and fill the backing array in traversal
+	// order. This also keeps a sorter for large records out of the binary.
+	buffers.coordinates = slices.Grow(buffers.coordinates[:0], len(lines))
 	totalEdges := 0
-	for _, edges := range lines {
+	for coordinate, edges := range lines {
+		buffers.coordinates = append(buffers.coordinates, coordinate)
 		totalEdges += len(edges)
 	}
-	backing := slices.Grow(*store, totalEdges)[:totalEdges]
-	*store = backing
+	xsort.Ordered(buffers.coordinates)
+	axis := &buffers.horizontal
+	if vertical {
+		axis = &buffers.vertical
+	}
+	axis.intervals = slices.Grow(axis.intervals[:0], totalEdges)[:totalEdges]
+	axis.lines = slices.Grow(axis.lines[:0], len(lines))[:len(lines)]
 	cursor := 0
-	index := make(gridLines, 0, len(lines))
-	for coordinate, edges := range lines {
+	for j, coordinate := range buffers.coordinates {
+		edges := lines[coordinate]
 		if err := guard.reserveSort(len(edges)); err != nil {
 			return nil, err
 		}
-		intervals := backing[cursor : cursor+len(edges) : cursor+len(edges)]
+		intervals := axis.intervals[cursor : cursor+len(edges) : cursor+len(edges)]
 		cursor += len(edges)
 		for i, edge := range edges {
 			if err := guard.step(); err != nil {
@@ -178,10 +201,9 @@ func indexGridLines(lines map[float64][]*OVGEdge, vertical bool, guard *routeSea
 			maxEnd = max(maxEnd, intervals[i].end)
 			intervals[i].maxEnd = maxEnd
 		}
-		index = append(index, gridLine{coordinate, intervals})
+		axis.lines[j] = gridLine{coordinate, intervals}
 	}
-	xsort.Func(index, func(a, b gridLine) int { return cmp.Compare(a.coordinate, b.coordinate) })
-	return index, guard.check()
+	return axis.lines, guard.check()
 }
 
 // ovgRouterShared carries what the flavor routers of one OVG can share. The
@@ -256,11 +278,11 @@ func newOVGCrossingIndex(ovg *OVG, guard *routeSearchWorkGuard) (*ovgCrossingInd
 }
 
 func newOVGCrossingIndexWithScratch(ovg *OVG, scratch *routeSearchScratch, guard *routeSearchWorkGuard, buffers *gridBuffers) (*ovgCrossingIndex, error) {
-	h, err := indexGridLines(ovg.HorizontalEdges, false, guard, &buffers.horizontal)
+	h, err := buffers.indexGridLines(ovg.HorizontalEdges, false, guard)
 	if err != nil {
 		return nil, err
 	}
-	v, err := indexGridLines(ovg.VerticalEdges, true, guard, &buffers.vertical)
+	v, err := buffers.indexGridLines(ovg.VerticalEdges, true, guard)
 	if err != nil {
 		return nil, err
 	}
