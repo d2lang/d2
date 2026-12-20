@@ -723,14 +723,15 @@ func symmetryScoreInto(p *scoringPoll, node *layoutgraph.Node, neigh []*layoutgr
 
 			ms := math.Inf(-1)
 			// The two nodes can be symmetrical across the x or y axis
-			if isMirrored(n1, n2, true, axisX) {
+			mirrorX, mirrorY := mirroredAxes(n1, n2, axisX, axisY)
+			if mirrorX {
 				if node.OverlapsAlongDimension(n1, true, true) &&
 					node.OverlapsAlongDimension(n2, true, true) {
 					ms = 2
 				} else {
 					ms = 0.5
 				}
-			} else if isMirrored(n1, n2, false, axisY) {
+			} else if mirrorY {
 				if node.OverlapsAlongDimension(n1, false, true) &&
 					node.OverlapsAlongDimension(n2, false, true) {
 					ms = 2
@@ -821,6 +822,7 @@ type obstructedCenters struct {
 }
 
 func obstructedBySiblings(p *scoringPoll, center, a, b *layoutgraph.Node, boundsUsable bool, boundsLeft, boundsTop, boundsRight, boundsBottom float64, state *obstructedCenters, sibs []*layoutgraph.Node) (bool, error) {
+	nested := center.AncestryParent() != nil || a.AncestryParent() != nil || b.AncestryParent() != nil
 	for i, s := range sibs {
 		// p.at(i) for i >= 0.
 		if i&(scoringCancellationCheckInterval-1) == 0 {
@@ -828,7 +830,7 @@ func obstructedBySiblings(p *scoringPoll, center, a, b *layoutgraph.Node, bounds
 				return false, err
 			}
 		}
-		if s == nil || s.TopLeft == nil {
+		if s == nil || s.TopLeft == nil || s == center || s == a || s == b {
 			continue
 		}
 		x, y := s.TopLeft.X, s.TopLeft.Y
@@ -843,13 +845,13 @@ func obstructedBySiblings(p *scoringPoll, center, a, b *layoutgraph.Node, bounds
 				continue
 			}
 		}
-		if s.Graph != center.Graph || s == center || s == a || s == b {
+		if s.Graph != center.Graph {
 			continue
 		}
-		if center.IsDescendantOf(s) || a.IsDescendantOf(s) || b.IsDescendantOf(s) {
+		if nested && (center.IsDescendantOf(s) || a.IsDescendantOf(s) || b.IsDescendantOf(s)) {
 			continue
 		}
-		if s.IsDescendantOf(center) || s.IsDescendantOf(a) || s.IsDescendantOf(b) {
+		if s.AncestryParent() != nil && (s.IsDescendantOf(center) || s.IsDescendantOf(a) || s.IsDescendantOf(b)) {
 			continue
 		}
 		left, r := x, right
@@ -1060,66 +1062,29 @@ func countVerticalTableColumnCrossings(p *scoringPoll, node *layoutgraph.Node, e
 	return forced, nil
 }
 
-// isMirrored checks if nodeA is mirrored to nodeB along the given axis line
-// isXAxis = true means they are mirrored along a vertical line
-func isMirrored(nodeA, nodeB *layoutgraph.Node, isXAxis bool, axisVal float64) bool {
-	nodeAtlX := nodeA.TopLeft.X
-	nodeAtlY := nodeA.TopLeft.Y
-	nodeAbrX := nodeA.TopLeft.X + nodeA.Width
-	nodeAbrY := nodeA.TopLeft.Y + nodeA.Height
-
-	nodeBtlX := nodeB.TopLeft.X
-	nodeBtlY := nodeB.TopLeft.Y
-	nodeBbrX := nodeB.TopLeft.X + nodeB.Width
-	nodeBbrY := nodeB.TopLeft.Y + nodeB.Height
-
-	symmetryTolerance := symmetryToleranceBand * nodeA.Graph.CellSize
-	if isXAxis {
-		if nodeA.TopLeft.X == nodeB.TopLeft.X {
-			return false
-		}
-
-		// The left edge of node A should be on other side of axisVal from right edge of node B
-		if nodeA.TopLeft.X > nodeB.TopLeft.X {
-			// Axis val must be in between
-			if !((axisVal > nodeBbrX) && (axisVal < nodeAtlX)) {
-				return false
-			}
-			// Their distances from the axis line should be roughly equal
-			if math.Abs((nodeAtlX-axisVal)-(axisVal-nodeBbrX)) > symmetryTolerance {
-				return false
-			}
-		} else if nodeA.TopLeft.X < nodeB.TopLeft.X {
-			if !((axisVal > nodeAbrX) && (axisVal < nodeBtlX)) {
-				return false
-			}
-			if math.Abs((nodeBtlX-axisVal)-(axisVal-nodeAbrX)) > symmetryTolerance {
-				return false
-			}
-		}
-
-		// Centers match
-		return math.Abs(((nodeAtlY+nodeAbrY)/2.0)-((nodeBtlY+nodeBbrY)/2.0)) <= symmetryTolerance
+// mirroredAxes first checks that the centers align perpendicular to the
+// reflection axis. A match across the vertical line takes precedence.
+func mirroredAxes(a, b *layoutgraph.Node, axisX, axisY float64) (x, y bool) {
+	ax, ay := a.TopLeft.X, a.TopLeft.Y
+	bx, by := b.TopLeft.X, b.TopLeft.Y
+	ar, ab := ax+a.Width, ay+a.Height
+	br, bb := bx+b.Width, by+b.Height
+	tolerance := symmetryToleranceBand * a.Graph.CellSize
+	if math.Abs((ay+ab)/2-(by+bb)/2) <= tolerance && mirroredSpan(ax, ar, bx, br, axisX, tolerance) {
+		return true, false
 	}
-	if nodeA.TopLeft.Y == nodeB.TopLeft.Y {
+	return false, math.Abs((ax+ar)/2-(bx+br)/2) <= tolerance && mirroredSpan(ay, ab, by, bb, axisY, tolerance)
+}
+
+func mirroredSpan(a, aEnd, b, bEnd, axis, tolerance float64) bool {
+	if a == b {
 		return false
 	}
-	if nodeA.TopLeft.Y > nodeB.TopLeft.Y {
-		if !((axisVal > nodeBbrY) && (axisVal < nodeAtlY)) {
-			return false
-		}
-		if math.Abs((nodeAtlY-axisVal)-(axisVal-nodeBbrY)) > symmetryTolerance {
-			return false
-		}
-	} else if nodeA.TopLeft.Y < nodeB.TopLeft.Y {
-		if !((axisVal > nodeAbrY) && (axisVal < nodeBtlY)) {
-			return false
-		}
-		if math.Abs((nodeBtlY-axisVal)-(axisVal-nodeAbrY)) > symmetryTolerance {
-			return false
-		}
+	if a > b {
+		aEnd, b = bEnd, a
+	} else if !(a < b) {
+		// Unordered positions have no gap check in the legacy score.
+		return true
 	}
-
-	// Centers match
-	return math.Abs(((nodeAtlX+nodeAbrX)/2.0)-((nodeBtlX+nodeBbrX)/2.0)) <= symmetryTolerance
+	return axis > aEnd && axis < b && !(math.Abs((b-axis)-(axis-aEnd)) > tolerance)
 }

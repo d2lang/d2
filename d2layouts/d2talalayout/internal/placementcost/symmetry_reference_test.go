@@ -462,7 +462,7 @@ func refComputeSymmetryScoreInto(ctx context.Context, node *layoutgraph.Node, ne
 				if !isX {
 					axis = node.TopLeft.Y + node.Height/2
 				}
-				if isMirrored(n1, n2, isX, axis) {
+				if refIsMirrored(n1, n2, isX, axis) {
 					if node.OverlapsAlongDimension(n1, isX, true) &&
 						node.OverlapsAlongDimension(n2, isX, true) {
 						ms = 2
@@ -551,3 +551,65 @@ func refObstructed(ctx context.Context, center, a, b *layoutgraph.Node, sib1, si
 }
 
 var _ = geo.NewPoint
+
+func refIsMirrored(nodeA, nodeB *layoutgraph.Node, isXAxis bool, axisVal float64) bool {
+	nodeAtlX := nodeA.TopLeft.X
+	nodeAtlY := nodeA.TopLeft.Y
+	nodeAbrX := nodeA.TopLeft.X + nodeA.Width
+	nodeAbrY := nodeA.TopLeft.Y + nodeA.Height
+
+	nodeBtlX := nodeB.TopLeft.X
+	nodeBtlY := nodeB.TopLeft.Y
+	nodeBbrX := nodeB.TopLeft.X + nodeB.Width
+	nodeBbrY := nodeB.TopLeft.Y + nodeB.Height
+
+	symmetryTolerance := symmetryToleranceBand * nodeA.Graph.CellSize
+	if isXAxis {
+		if nodeA.TopLeft.X == nodeB.TopLeft.X {
+			return false
+		}
+
+		// The left edge of node A should be on other side of axisVal from right edge of node B
+		if nodeA.TopLeft.X > nodeB.TopLeft.X {
+			// Axis val must be in between
+			if !((axisVal > nodeBbrX) && (axisVal < nodeAtlX)) {
+				return false
+			}
+			// Their distances from the axis line should be roughly equal
+			if math.Abs((nodeAtlX-axisVal)-(axisVal-nodeBbrX)) > symmetryTolerance {
+				return false
+			}
+		} else if nodeA.TopLeft.X < nodeB.TopLeft.X {
+			if !((axisVal > nodeAbrX) && (axisVal < nodeBtlX)) {
+				return false
+			}
+			if math.Abs((nodeBtlX-axisVal)-(axisVal-nodeAbrX)) > symmetryTolerance {
+				return false
+			}
+		}
+
+		// Centers match
+		return math.Abs(((nodeAtlY+nodeAbrY)/2.0)-((nodeBtlY+nodeBbrY)/2.0)) <= symmetryTolerance
+	}
+	if nodeA.TopLeft.Y == nodeB.TopLeft.Y {
+		return false
+	}
+	if nodeA.TopLeft.Y > nodeB.TopLeft.Y {
+		if !((axisVal > nodeBbrY) && (axisVal < nodeAtlY)) {
+			return false
+		}
+		if math.Abs((nodeAtlY-axisVal)-(axisVal-nodeBbrY)) > symmetryTolerance {
+			return false
+		}
+	} else if nodeA.TopLeft.Y < nodeB.TopLeft.Y {
+		if !((axisVal > nodeAbrY) && (axisVal < nodeBtlY)) {
+			return false
+		}
+		if math.Abs((nodeBtlY-axisVal)-(axisVal-nodeAbrY)) > symmetryTolerance {
+			return false
+		}
+	}
+
+	// Centers match
+	return math.Abs(((nodeAtlX+nodeAbrX)/2.0)-((nodeBtlX+nodeBbrX)/2.0)) <= symmetryTolerance
+}

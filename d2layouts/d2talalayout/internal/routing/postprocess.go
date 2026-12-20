@@ -239,13 +239,17 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 		lockedSegments = append(lockedSegments, specialEdgeSegments...)
 		var previousLocks [][2]geo.Point
 		bounds := make([]balanceSegmentBounds, len(edgeSegments))
+		// Each round overwrites the range of every unlocked segment.
+		// Later batches can pull in neighbors outside the narrowest range,
+		// but never a locked segment. Reuse their bounds across rounds.
+		segmentRangeBySeg := make(map[*layoutgraph.EdgeSegment]Range, len(edgeSegments))
+		var narrowest []*layoutgraph.EdgeSegment
 		for len(lockedEdgeSegments) != len(edgeSegments) {
 			if err := guard.step(); err != nil {
 				return err
 			}
 			minRange := Range{start: math.Inf(-1), end: math.Inf(1)}
-			segmentRanges := map[Range][]*layoutgraph.EdgeSegment{}
-			segmentRangeBySeg := make(map[*layoutgraph.EdgeSegment]Range, len(edgeSegments))
+			narrowest = narrowest[:0]
 
 			// Each round only adds locked segments. If a shared endpoint has
 			// moved, its previous contribution to the bounds must be recomputed.
@@ -293,17 +297,22 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				}
 				movementRange := Range{start: floor, end: ceil}
 
-				segmentRanges[movementRange] = append(segmentRanges[movementRange], es)
 				segmentRangeBySeg[es] = movementRange
+				// Only the first shortest interval is processed. Keep its
+				// segments in input order, including exact matches only.
 				if movementRange.length() < minRange.length() {
 					minRange = movementRange
+					narrowest = narrowest[:0]
+				}
+				if movementRange == minRange {
+					narrowest = append(narrowest, es)
 				}
 			}
 
 			// For all the segments which share the same min range, we want to further split them up by overlap
 			// E.g. if two segments don't overlap, they can both take the 50% point between its range
 			// But if they overlap, they share the same space, so have to evenly distribute at 33% and 66% points
-			for _, s := range segmentRanges[minRange] {
+			for _, s := range narrowest {
 				if err := guard.step(); err != nil {
 					return err
 				}
@@ -313,7 +322,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 				sBound := makeBalanceBoundSegment(s, isHorizontal)
 				balanceBatch := []*layoutgraph.EdgeSegment{s}
 				balanceBatchSet := map[*layoutgraph.EdgeSegment]bool{s: true}
-				for _, otherS := range segmentRanges[minRange] {
+				for _, otherS := range narrowest {
 					if err := guard.step(); err != nil {
 						return err
 					}

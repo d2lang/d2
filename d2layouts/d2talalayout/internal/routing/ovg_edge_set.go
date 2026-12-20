@@ -5,23 +5,33 @@ import (
 	"sort"
 )
 
+// Routes store directed endpoint pairs. Visibility-graph edge costs and
+// indices never participate in sharing or crossing decisions.
+type directedOVGSegment struct {
+	From, To *OVGNode
+}
+
+func (s directedOVGSegment) edge() OVGEdge {
+	return OVGEdge{From: s.From, To: s.To}
+}
+
 // Keeps OVG edges as one set for vertical edges and other set of horizontal ones.
 // Can quickly check for intersections/overlaps
 type ovgEdgeSet struct {
-	horizontalEdges map[float64][]OVGEdge
-	verticalEdges   map[float64][]OVGEdge
+	horizontalEdges map[float64][]directedOVGSegment
+	verticalEdges   map[float64][]directedOVGSegment
 	horizontals     []float64
 	verticals       []float64
-	edges           map[OVGEdge]struct{}
+	edges           map[directedOVGSegment]struct{}
 }
 
 func newOvgEdgeSet() *ovgEdgeSet {
 	return &ovgEdgeSet{
-		horizontalEdges: make(map[float64][]OVGEdge, 16),
-		verticalEdges:   make(map[float64][]OVGEdge, 16),
+		horizontalEdges: make(map[float64][]directedOVGSegment, 16),
+		verticalEdges:   make(map[float64][]directedOVGSegment, 16),
 		horizontals:     make([]float64, 0, 16),
 		verticals:       make([]float64, 0, 16),
-		edges:           make(map[OVGEdge]struct{}, 16),
+		edges:           make(map[directedOVGSegment]struct{}, 16),
 	}
 }
 
@@ -39,8 +49,8 @@ func (set *ovgEdgeSet) insertSortedFloat64(slice *[]float64, val float64) {
 
 // insertSortedEdge inserts an edge into a sorted edge slice while maintaining order
 // Edges are sorted by their minimum coordinate (Y for vertical, X for horizontal)
-func (set *ovgEdgeSet) insertSortedEdge(edges *[]OVGEdge, edge OVGEdge, isVertical bool) {
-	getMinCoord := func(e OVGEdge) float64 {
+func (set *ovgEdgeSet) insertSortedEdge(edges *[]directedOVGSegment, edge directedOVGSegment, isVertical bool) {
+	getMinCoord := func(e directedOVGSegment) float64 {
 		if isVertical {
 			if e.From.Y < e.To.Y {
 				return e.From.Y
@@ -61,66 +71,52 @@ func (set *ovgEdgeSet) insertSortedEdge(edges *[]OVGEdge, edge OVGEdge, isVertic
 		return getMinCoord((*edges)[j]) >= edgeMinCoord
 	})
 
-	*edges = append(*edges, OVGEdge{})
+	*edges = append(*edges, directedOVGSegment{})
 	copy((*edges)[i+1:], (*edges)[i:])
 	(*edges)[i] = edge
 }
 
-func (set *ovgEdgeSet) add(edge *OVGEdge) {
-	if _, exists := set.edges[*edge]; exists {
-		return
-	}
-	set.edges[*edge] = struct{}{}
-
-	if edge.isVertical() {
-		if _, exists := set.verticalEdges[edge.From.X]; !exists {
-			set.verticalEdges[edge.From.X] = make([]OVGEdge, 0, 2)
-			set.insertSortedFloat64(&set.verticals, edge.From.X)
-		}
-		edges := set.verticalEdges[edge.From.X]
-		set.insertSortedEdge(&edges, *edge, true)
-		set.verticalEdges[edge.From.X] = edges
-	} else if edge.isHorizontal() {
-		if _, exists := set.horizontalEdges[edge.From.Y]; !exists {
-			set.horizontalEdges[edge.From.Y] = make([]OVGEdge, 0, 2)
-			set.insertSortedFloat64(&set.horizontals, edge.From.Y)
-		}
-		edges := set.horizontalEdges[edge.From.Y]
-		set.insertSortedEdge(&edges, *edge, false)
-		set.horizontalEdges[edge.From.Y] = edges
-	}
-}
-
-// addGuarded reserves every sorted-slice shift before mutating the set. The
-// duplicate lookup itself is also accounted, and a guard failure leaves the set
-// unchanged.
+// addGuarded reserves the duplicate lookup and sorted-slice shifts before
+// mutating either index. The direction matters even on the same line.
 func (set *ovgEdgeSet) addGuarded(edge *OVGEdge, guard workBudget) error {
-	if err := guard.step(); err != nil {
-		return err
+	if guard != nil {
+		if err := guard.step(); err != nil {
+			return err
+		}
 	}
-	if _, exists := set.edges[*edge]; exists {
+	segment := directedOVGSegment{edge.From, edge.To}
+	if _, exists := set.edges[segment]; exists {
 		return nil
 	}
-	if edge.isVertical() {
-		if _, exists := set.verticalEdges[edge.From.X]; !exists {
-			if err := guard.add(uint64(len(set.verticals)) + 1); err != nil {
-				return err
-			}
-		}
-		if err := guard.add(uint64(len(set.verticalEdges[edge.From.X])) + 1); err != nil {
-			return err
-		}
-	} else if edge.isHorizontal() {
-		if _, exists := set.horizontalEdges[edge.From.Y]; !exists {
-			if err := guard.add(uint64(len(set.horizontals)) + 1); err != nil {
-				return err
-			}
-		}
-		if err := guard.add(uint64(len(set.horizontalEdges[edge.From.Y])) + 1); err != nil {
-			return err
-		}
+
+	vertical := edge.isVertical()
+	lines, axes, axis := set.horizontalEdges, &set.horizontals, edge.From.Y
+	if vertical {
+		lines, axes, axis = set.verticalEdges, &set.verticals, edge.From.X
 	}
-	set.add(edge)
+	if vertical || edge.isHorizontal() {
+		line, exists := lines[axis]
+		if guard != nil {
+			if !exists {
+				if err := guard.add(uint64(len(*axes)) + 1); err != nil {
+					return err
+				}
+			}
+			if err := guard.add(uint64(len(line)) + 1); err != nil {
+				return err
+			}
+		}
+		if !exists {
+			line = make([]directedOVGSegment, 0, 2)
+			set.insertSortedFloat64(axes, axis)
+		}
+		set.insertSortedEdge(&line, segment, vertical)
+		lines[axis] = line
+	}
+	set.edges[segment] = struct{}{}
+	if guard == nil {
+		return nil
+	}
 	return guard.check()
 }
 
@@ -176,7 +172,7 @@ func (set *ovgEdgeSet) countIntersectionsChecked(edge *OVGEdge, guard workBudget
 					continue
 				}
 			}
-			if !edge.sharePoints(e) {
+			if !edge.sharePoints(e.edge()) {
 				count++
 				if count >= limit {
 					return count, nil
@@ -225,7 +221,7 @@ func (set *ovgEdgeSet) countIntersectionsChecked(edge *OVGEdge, guard workBudget
 						continue
 					}
 				}
-				if !edge.sharePoints(e) {
+				if !edge.sharePoints(e.edge()) {
 					count++
 					if count >= limit {
 						return count, nil
@@ -260,7 +256,7 @@ func (set *ovgEdgeSet) countIntersectionsChecked(edge *OVGEdge, guard workBudget
 					continue
 				}
 			}
-			if !edge.sharePoints(e) {
+			if !edge.sharePoints(e.edge()) {
 				count++
 				if count >= limit {
 					return count, nil
@@ -303,7 +299,7 @@ func (set *ovgEdgeSet) countIntersectionsChecked(edge *OVGEdge, guard workBudget
 						continue
 					}
 				}
-				if !edge.sharePoints(e) {
+				if !edge.sharePoints(e.edge()) {
 					count++
 					if count >= limit {
 						return count, nil
@@ -321,7 +317,7 @@ func (set *ovgEdgeSet) overlappingEdgesChecked(edge *OVGEdge, guard workBudget) 
 }
 
 func (set *ovgEdgeSet) appendOverlaps(overlapping []OVGEdge, edge *OVGEdge, guard workBudget) ([]OVGEdge, error) {
-	var maybeOverlap []OVGEdge
+	var maybeOverlap []directedOVGSegment
 	if edge.isVertical() {
 		maybeOverlap = set.verticalEdges[edge.From.X]
 	} else if edge.isHorizontal() {
@@ -331,7 +327,7 @@ func (set *ovgEdgeSet) appendOverlaps(overlapping []OVGEdge, edge *OVGEdge, guar
 	if len(maybeOverlap) == 0 {
 		return overlapping, nil
 	}
-	// add stores collinear edges by increasing low coordinate. Slingshots
+	// addGuarded stores collinear edges by increasing low coordinate. Slingshots
 	// count a shared endpoint as overlap, so use closed intervals here.
 	// Charge the whole line, including the suffix beyond the query.
 	if g, ok := guard.(*routeSearchWorkGuard); ok && g.done != nil && (g.aggregate == nil || g.deferAggregate) && uint64(len(maybeOverlap)) <= routeSearchContextCheckStride {
@@ -358,7 +354,7 @@ func (set *ovgEdgeSet) appendOverlaps(overlapping []OVGEdge, edge *OVGEdge, guar
 				break
 			}
 			if b >= lo {
-				overlapping = append(overlapping, e)
+				overlapping = append(overlapping, e.edge())
 			}
 		}
 		return overlapping, nil
@@ -371,7 +367,7 @@ func (set *ovgEdgeSet) appendOverlaps(overlapping []OVGEdge, edge *OVGEdge, guar
 			}
 		}
 		if intersects(edge.From.Point, edge.To.Point, e.From.Point, e.To.Point) {
-			overlapping = append(overlapping, e)
+			overlapping = append(overlapping, e.edge())
 		}
 	}
 

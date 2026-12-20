@@ -74,57 +74,78 @@ func (scan *flightScan) launch(source, anchor, target *OVGNode) (float64, error)
 	return d, nil
 }
 
-func (router *ovgEdgeRouter) findLaunchings(isVerticalLaunch bool, orientation geo.Orientation, gSource *layoutgraph.Node) []*OVGNode {
-	ovg := router.ovg
+// An edge router tries both orientations for each connection in turn.
+// Keep the temporary lists on that worker. Returned paths have their own
+// storage and never refer to these slices.
+type slingshotScratch struct {
+	leg, candidate           []*OVGNode
+	launch, land             []*OVGNode
+	seen                     map[*OVGNode]struct{}
+	source, target           map[*OVGNode]*OVGNode
+	sourceOrder, targetOrder []*OVGNode
+	byAxis                   map[float64]axisGroup
+	next                     []int32
+}
 
-	direction := geo.NONE
-	switch orientation {
-	case geo.TopLeft:
-		if isVerticalLaunch {
-			direction = geo.Bottom
-		} else {
-			direction = geo.Right
-		}
-	case geo.TopRight:
-		if isVerticalLaunch {
-			direction = geo.Bottom
-		} else {
-			direction = geo.Left
-		}
-	case geo.BottomLeft:
-		if isVerticalLaunch {
-			direction = geo.Top
-		} else {
-			direction = geo.Right
-		}
-	case geo.BottomRight:
-		if isVerticalLaunch {
-			direction = geo.Top
-		} else {
-			direction = geo.Left
-		}
-	}
+type axisGroup struct{ first, last int32 }
+
+func (router *ovgEdgeRouter) facingPorts(out []*OVGNode, owner *layoutgraph.Node, direction geo.Orientation) []*OVGNode {
+	out = out[:0]
 	if direction == geo.NONE {
-		return nil
+		return out
 	}
-
-	var out []*OVGNode
-	seen := make(map[*OVGNode]struct{}, len(ovg.Ports[gSource]))
-	for _, port := range ovg.Ports[gSource] {
-		if _, ok := seen[port]; ok {
+	ports := router.ovg.Ports[owner]
+	scratch := &router.flight
+	if scratch.seen == nil || len(scratch.seen) > maxRetainedSegments {
+		scratch.seen = make(map[*OVGNode]struct{}, len(ports))
+	} else {
+		clear(scratch.seen)
+	}
+	for _, port := range ports {
+		if _, ok := scratch.seen[port]; ok {
 			continue
 		}
-		seen[port] = struct{}{}
-		if port.hasPortDirection(gSource, direction) {
+		scratch.seen[port] = struct{}{}
+		if port.hasPortDirection(owner, direction) {
 			out = append(out, port)
 		}
 	}
 	return out
 }
 
-func (router *ovgEdgeRouter) findLandings(isVerticalLaunch bool, orientation geo.Orientation, gTarget *layoutgraph.Node) []*OVGNode {
-	ovg := router.ovg
+func (router *ovgEdgeRouter) findLaunchings(isVerticalLaunch bool, orientation geo.Orientation, gSource *layoutgraph.Node) []*OVGNode {
+	direction := geo.NONE
+	switch orientation {
+	case geo.TopLeft:
+		if isVerticalLaunch {
+			direction = geo.Bottom
+		} else {
+			direction = geo.Right
+		}
+	case geo.TopRight:
+		if isVerticalLaunch {
+			direction = geo.Bottom
+		} else {
+			direction = geo.Left
+		}
+	case geo.BottomLeft:
+		if isVerticalLaunch {
+			direction = geo.Top
+		} else {
+			direction = geo.Right
+		}
+	case geo.BottomRight:
+		if isVerticalLaunch {
+			direction = geo.Top
+		} else {
+			direction = geo.Left
+		}
+	}
+	router.flight.launch = router.facingPorts(router.flight.launch, gSource, direction)
+	return router.flight.launch
+}
 
+func (router *ovgEdgeRouter) findLandings(isVerticalLaunch bool, orientation geo.Orientation, gTarget *layoutgraph.Node) []*OVGNode {
 	direction := geo.NONE
 	switch orientation {
 	case geo.TopLeft:
@@ -152,22 +173,8 @@ func (router *ovgEdgeRouter) findLandings(isVerticalLaunch bool, orientation geo
 			direction = geo.Bottom
 		}
 	}
-	if direction == geo.NONE {
-		return nil
-	}
-
-	var out []*OVGNode
-	seen := make(map[*OVGNode]struct{}, len(ovg.Ports[gTarget]))
-	for _, port := range ovg.Ports[gTarget] {
-		if _, ok := seen[port]; ok {
-			continue
-		}
-		seen[port] = struct{}{}
-		if port.hasPortDirection(gTarget, direction) {
-			out = append(out, port)
-		}
-	}
-	return out
+	router.flight.land = router.facingPorts(router.flight.land, gTarget, direction)
+	return router.flight.land
 }
 
 func undershot(n *OVGNode, target *layoutgraph.Node, orientation geo.Orientation, isVerticalLaunch bool) bool {
@@ -407,8 +414,9 @@ func preferLaunchingVertically(gSource, gTarget *layoutgraph.Node, orientation g
 	return numInVerticalLaunchSpace < numInHorizontalLaunchSpace, true
 }
 
+// fillPathGuarded returns a borrowed leg, valid until the next call on this router.
 func (router *ovgEdgeRouter) fillPathGuarded(from, to *OVGNode) (filled []*OVGNode, success bool, err error) {
-	out := []*OVGNode{from}
+	out := append(router.flight.leg[:0], from)
 	curr := from
 	for {
 		if err := router.work.step(); err != nil {
@@ -439,13 +447,8 @@ func (router *ovgEdgeRouter) fillPathGuarded(from, to *OVGNode) (filled []*OVGNo
 		}
 		out = append(out, curr)
 	}
+	router.flight.leg = out
 	return out, true, nil
-}
-
-// A segment can be traversed in either direction. Keep the direction in the
-// cache key because sharing and crossing decisions depend on it.
-type directedOVGSegment struct {
-	from, to *OVGNode
 }
 
 // Avoid clearing one unusually long route's storage on every later edge.
@@ -914,7 +917,7 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 					tPenalty := router.slingshotNonCenterPortPenalty(tPort, gTarget, gEdge)
 					d += sPenalty + tPenalty
 					if d < axisBestFlight {
-						path := []*OVGNode{source}
+						path := append(router.flight.candidate[:0], source)
 						p, ok, err := router.fillPathGuarded(sPort, next)
 						if err != nil {
 							return nil, 0, err
@@ -952,6 +955,7 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 						}
 						path = append(path, p...)
 						path = append(path, target)
+						router.flight.candidate = path
 
 						// even if it is ok to share with a route, we don't want the exact same route
 						duplicateRoute := false
@@ -992,7 +996,7 @@ func (router *ovgEdgeRouter) findLShapedRoute(
 						d += labelPenalty + containerLabelPenalty
 						if d < axisBestFlight {
 							axisBestFlight = d
-							axisBestPath = path
+							axisBestPath = append(axisBestPath[:0], path...)
 							contestedOffset := 0.0
 							if sPenalty == 0 && !sPort.isCenterPortOf(gSource) {
 								contestedOffset += portOffsetFromFaceCenter(sPort, gSource)
@@ -1082,10 +1086,18 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 			}
 		}
 
-		sourceAnchors := make(map[*OVGNode]*OVGNode)
-		targetAnchors := make(map[*OVGNode]*OVGNode)
-		var sAnchorOrder []*OVGNode
-		var tAnchorOrder []*OVGNode
+		scratch := &router.flight
+		if scratch.source == nil || max(len(scratch.source), len(scratch.target)) > maxRetainedSegments {
+			scratch.source = make(map[*OVGNode]*OVGNode)
+			scratch.target = make(map[*OVGNode]*OVGNode)
+			scratch.byAxis = make(map[float64]axisGroup)
+		} else {
+			clear(scratch.source)
+			clear(scratch.target)
+			clear(scratch.byAxis)
+		}
+		sourceAnchors, targetAnchors := scratch.source, scratch.target
+		sAnchorOrder, tAnchorOrder := scratch.sourceOrder[:0], scratch.targetOrder[:0]
 
 		for _, sPort := range sourcePorts {
 			if err := router.work.step(); err != nil {
@@ -1169,6 +1181,7 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 			}
 		}
 
+		scratch.sourceOrder, scratch.targetOrder = sAnchorOrder, tAnchorOrder
 		idealTurnAxes := idealTurnAxes(gSource, gTarget)
 		// Prefer anchors closer to the midpoint
 		if err := router.work.reserveSort(len(sAnchorOrder)); err != nil {
@@ -1195,11 +1208,9 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 
 		// Only aligned anchors can form the middle segment. Keep the target
 		// order on each line so equal-cost routes get the same tie break.
-		type axisGroup struct {
-			first, last int32
-		}
-		targetByAxis := make(map[float64]axisGroup, min(len(tAnchorOrder), 16))
-		targetNext := make([]int32, len(tAnchorOrder))
+		targetByAxis := scratch.byAxis
+		scratch.next = slices.Grow(scratch.next[:0], len(tAnchorOrder))[:len(tAnchorOrder)]
+		targetNext := scratch.next
 		for idx, n := range tAnchorOrder {
 			if err := router.work.step(); err != nil {
 				return nil, 0, err
@@ -1288,7 +1299,7 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 				tPenalty := router.slingshotNonCenterPortPenalty(tPort, gTarget, gEdge)
 				d += sPenalty + tPenalty
 				if d < axisBestFlight {
-					path := []*OVGNode{source}
+					path := append(router.flight.candidate[:0], source)
 					p, ok, err := router.fillPathGuarded(sPort, sAnchor)
 					if err != nil {
 						return nil, 0, err
@@ -1336,6 +1347,7 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 					path = append(path, p...)
 					path = append(path, tPort)
 					path = append(path, target)
+					router.flight.candidate = path
 
 					labelPenalty, err := router.arrowheadLabelOverlapPenalty(gEdge, path)
 					if err != nil {
@@ -1348,7 +1360,7 @@ func (router *ovgEdgeRouter) findSShapedRoute(
 					d += labelPenalty + containerLabelPenalty
 					if d < axisBestFlight {
 						axisBestFlight = d
-						axisBestPath = path
+						axisBestPath = append(axisBestPath[:0], path...)
 						contestedOffset := 0.0
 						if sPenalty == 0 && !sPort.isCenterPortOf(gSource) {
 							contestedOffset += portOffsetFromFaceCenter(sPort, gSource)
