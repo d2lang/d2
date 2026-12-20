@@ -11,7 +11,6 @@ func TestCompileRejectsGradientStopMarkup(t *testing.T) {
 	t.Parallel()
 
 	for _, gradientType := range []string{"linear", "radial"} {
-		gradientType := gradientType
 		t.Run(gradientType, func(t *testing.T) {
 			t.Parallel()
 			dsl := `x.style.fill: '` + gradientType + `-gradient(red 0%"/><script>document.documentElement.dataset.pwned=1</script><!--, blue --><stop/>)'`

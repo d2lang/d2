@@ -1,11 +1,9 @@
-// bezier.go is a manual translation of the code from (including some amendments in the comments section)
+// The curve/line intersection follows the approach described at
 // https://www.particleincell.com/2013/cubic-line-intersection/
 
 package geo
 
-import (
-	"math"
-)
+import "math"
 
 // How precise should comparisons be, avoid being too precise due to floating point issues
 const PRECISION = 0.0001
@@ -127,190 +125,143 @@ func (bc BezierCurve) At(point float64) *Point {
 	return NewPoint(curvePoint.X, curvePoint.Y)
 }
 
-// nolint
+// ComputeIntersections returns intersections of a cubic Bézier with a
+// segment, in parameter order along the curve. Keep the three candidate
+// roots on the stack. Most outline sections have no hit on this segment.
 func ComputeIntersections(px, py, lx, ly []float64) []*Point {
-	out := make([]*Point, 0)
-
-	var A = ly[1] - ly[0]
-	var B = lx[0] - lx[1]
-	var C = lx[0]*(ly[0]-ly[1]) + ly[0]*(lx[1]-lx[0])
-
-	var bx = bezierCoeffs(px[0], px[1], px[2], px[3])
-	var by = bezierCoeffs(py[0], py[1], py[2], py[3])
-
-	P := make([]float64, 4)
-	P[0] = A*bx[0] + B*by[0]
-	P[1] = A*bx[1] + B*by[1]
-	P[2] = A*bx[2] + B*by[2]
-	P[3] = A*bx[3] + B*by[3] + C
-
-	var r = cubicRoots(P)
-
-	for i := 0; i < 3; i++ {
-		t := r[i]
-
-		point := &Point{
-			X: bx[0]*t*t*t + bx[1]*t*t + bx[2]*t + bx[3],
-			Y: by[0]*t*t*t + by[1]*t*t + by[2]*t + by[3],
-		}
-
-		var s float64
-		if (lx[1] - lx[0]) != 0 {
-			s = (point.X - lx[0]) / (lx[1] - lx[0])
-		} else {
-			s = (point.Y - ly[0]) / (ly[1] - ly[0])
-		}
-
-		tLT0 := PrecisionCompare(t, 0, PRECISION) < 0
-		tGT1 := PrecisionCompare(t, 1, PRECISION) > 0
-		sLT0 := PrecisionCompare(s, 0, PRECISION) < 0
-		sGT1 := PrecisionCompare(s, 1, PRECISION) > 0
-		if !(tLT0 || tGT1 || sLT0 || sGT1) {
-			out = append(out, point)
+	a := ly[1] - ly[0]
+	b := lx[0] - lx[1]
+	if a == 0 && b == 0 {
+		return []*Point{}
+	}
+	// The signed distances of the control points from the line, up
+	// to a common factor, form a scalar cubic. Take the differences
+	// first so translating a panel doesn't affect its coefficients.
+	// A cubic stays in the convex hull of its control points. Most
+	// pieces of an outline lie entirely on one side of this line.
+	var v [4]float64
+	for i := range v {
+		x, y := float64(a*(px[i]-lx[0])), float64(b*(py[i]-ly[0]))
+		v[i] = x + y
+		// Keep an exact vertex when the two products round apart.
+		if math.Abs(v[i]) <= 1e-15*(math.Abs(x)+math.Abs(y)) {
+			v[i] = 0
 		}
 	}
-
+	if min(v[0], v[1], v[2], v[3]) > 0 || max(v[0], v[1], v[2], v[3]) < 0 {
+		return []*Point{}
+	}
+	roots := cubicRoots(v)
+	out := make([]*Point, 0)
+	for _, t := range roots {
+		if t < 0 {
+			continue
+		}
+		x := cubicValue([4]float64(px), t)
+		y := cubicValue([4]float64(py), t)
+		// Clip on the dominant axis. A relative tolerance on the segment
+		// parameter would accept a miss of a whole pixel on a long link.
+		pos, lo, hi := x, lx[0], lx[1]
+		if math.Abs(a) > math.Abs(b) {
+			pos, lo, hi = y, ly[0], ly[1]
+		}
+		if pos >= min(lo, hi)-1e-7 && pos <= max(lo, hi)+1e-7 {
+			out = append(out, NewPoint(x, y))
+		}
+	}
 	return out
 }
 
-// nolint
-func cubicRoots(P []float64) []float64 {
-	if PrecisionCompare(P[0], 0, PRECISION) == 0 {
-		if PrecisionCompare(P[1], 0, PRECISION) == 0 {
-			t := make([]float64, 3)
-			t[0] = -1 * (P[3] / P[2])
-			t[1] = -1
-			t[2] = -1
-
-			for i := 0; i < 1; i++ {
-				tiLT0 := PrecisionCompare(t[i], 0, PRECISION) < 0
-				tiGT1 := PrecisionCompare(t[i], 1, PRECISION) > 0
-				if tiLT0 || tiGT1 {
-					t[i] = -1
-				}
+// A scalar cubic is monotone between its turning points. Bracket each
+// intersection on [0,1] instead of normalizing by the leading coefficient.
+// That coefficient can be tiny relative to the others for the shallow
+// curves on a wide document or the rounded end of a narrow queue.
+func cubicRoots(v [4]float64) [3]float64 {
+	roots := [3]float64{-1, -1, -1}
+	// The derivative divided by three is a*t² + 2*b*t + p.
+	p, q, r := v[1]-v[0], v[2]-v[1], v[3]-v[2]
+	a, b := p-2*q+r, q-p
+	var cuts [4]float64
+	n := 1
+	if a == 0 {
+		if b != 0 {
+			if t := -p / (2 * b); t >= 0 && t <= 1 {
+				cuts[n] = t
+				n++
 			}
-
-			t = sortSpecial(t)
-			return t
 		}
-
-		var DQ = math.Pow(P[2], 2) - 4*P[1]*P[3]
-		if PrecisionCompare(DQ, 0, PRECISION) >= 0 {
-			DQ = math.Sqrt(DQ)
-			t := make([]float64, 3)
-			t[0] = -1 * ((DQ + P[2]) / (2 * P[1]))
-			t[1] = ((DQ - P[2]) / (2 * P[1]))
-			t[2] = -1
-
-			//lint:ignore SA4008 TODO this returns before looping?
-			for i := 0; i < 2; i++ {
-				tiLT0 := PrecisionCompare(t[i], 0, PRECISION) < 0
-				tiGT1 := PrecisionCompare(t[i], 1, PRECISION) > 0
-				if tiLT0 || tiGT1 {
-					t[i] = -1
-				}
-
-				t = sortSpecial(t)
-
-				//lint:ignore SA4004 TODO this always returns on the first iteration
-				return t
+	} else if disc := float64(q*q) - float64(p*r); disc >= 0 {
+		// Use the larger numerator, then the product of the roots to
+		// avoid cancellation. At a double root the two cuts coincide.
+		x, y := -b/a, -b/a
+		if disc > 0 {
+			z := -b - math.Copysign(math.Sqrt(disc), b)
+			x, y = z/a, p/z
+			if x > y {
+				x, y = y, x
+			}
+		}
+		for _, t := range [...]float64{x, y} {
+			if t >= 0 && t <= 1 {
+				cuts[n] = t
+				n++
 			}
 		}
 	}
-
-	var a = P[0]
-	var b = P[1]
-	var c = P[2]
-	var d = P[3]
-
-	var A = b / a
-	var B = c / a
-	var C = d / a
-
-	var Q, R, D, Im float64
-
-	Q = (3*B - math.Pow(A, 2)) / 9
-	R = (9*A*B - 27*C - 2*math.Pow(A, 3)) / 54
-	D = math.Pow(Q, 3) + math.Pow(R, 2)
-
-	t := make([]float64, 3)
-
-	if PrecisionCompare(D, 0, PRECISION) >= 0 {
-		var S = sgn(R+math.Sqrt(D)) * math.Pow(math.Abs(R+math.Sqrt(D)), (1/3.0))
-		var T = sgn(R-math.Sqrt(D)) * math.Pow(math.Abs(R-math.Sqrt(D)), (1/3.0))
-
-		t[0] = -A/3 + (S + T)
-		t[1] = -A/3 - (S+T)/2
-		t[2] = -A/3 - (S+T)/2
-		Im = math.Abs(math.Sqrt(3) * (S - T) / 2)
-
-		if PrecisionCompare(Im, 0, PRECISION) != 0 {
-			t[1] = -1
-			t[2] = -1
-		}
-
-	} else {
-		var th = math.Acos(R / math.Sqrt(-math.Pow(Q, 3)))
-
-		t[0] = 2*math.Sqrt(-Q)*math.Cos(th/3) - A/3
-		t[1] = 2*math.Sqrt(-Q)*math.Cos((th+2*math.Pi)/3) - A/3
-		t[2] = 2*math.Sqrt(-Q)*math.Cos((th+4*math.Pi)/3) - A/3
-		Im = 0.0
+	cuts[n] = 1
+	// Adjacent intervals both contribute a hit at a tangent. If the
+	// whole curve lies on the line, keep its two boundary points.
+	eps := 1e-15 * (math.Abs(v[0]) + math.Abs(v[1]) + math.Abs(v[2]) + math.Abs(v[3]))
+	if eps == 0 {
+		return [3]float64{0, 1, -1}
 	}
-
-	for i := 0; i < 3; i++ {
-		tiLT0 := PrecisionCompare(t[i], 0, PRECISION) < 0
-		tiGT1 := PrecisionCompare(t[i], 1, PRECISION) > 0
-		if tiLT0 || tiGT1 {
-			t[i] = -1
+	f := v[0]
+	for j := 1; j <= n; j++ {
+		lo, hi := cuts[j-1], cuts[j]
+		g := cubicValue(v, hi)
+		switch {
+		case math.Abs(f) <= eps:
+			roots[j-1] = lo
+		case math.Abs(g) <= eps:
+			roots[j-1] = hi
+		case (f < 0) != (g < 0):
+			roots[j-1] = bracketedRoot(v, lo, hi, f, g, a, b, p)
 		}
+		f = g
 	}
+	return roots
+}
 
-	t = sortSpecial(t)
-
+// Newton steps accelerate the usual case. Maintain the bracket
+// and bisect when the tangent is too flat or the step leaves it.
+func bracketedRoot(v [4]float64, lo, hi, f, g, a, b, p float64) float64 {
+	t := lo + (hi-lo)*f/(f-g)
+	for k := 0; k < 56; k++ {
+		y := cubicValue(v, t)
+		if y == 0 {
+			break
+		}
+		if (y < 0) == (f < 0) {
+			lo = t
+		} else {
+			hi = t
+		}
+		if slope := 3 * ((a*t+2*b)*t + p); k < 8 && slope != 0 {
+			next := t - y/slope
+			if math.Abs(next-t) < 1e-15 {
+				break
+			}
+			if lo < next && next < hi {
+				t = next
+				continue
+			}
+		}
+		t = (lo + hi) / 2
+	}
 	return t
 }
 
-// nolint
-func sortSpecial(a []float64) []float64 {
-	var flip bool
-	var temp float64
-
-	for {
-		flip = false
-		for i := 0; i < len(a)-1; i++ {
-			ai1GTEQ0 := PrecisionCompare(a[i+1], 0, PRECISION) >= 0
-			aiGTai1 := PrecisionCompare(a[i], a[i+1], PRECISION) > 0
-			aiLT0 := PrecisionCompare(a[i], 0, PRECISION) < 0
-			if (ai1GTEQ0 && aiGTai1) || (aiLT0 && ai1GTEQ0) {
-				flip = true
-				temp = a[i]
-				a[i] = a[i+1]
-				a[i+1] = temp
-
-			}
-		}
-		if !flip {
-			break
-		}
-	}
-	return a
-}
-
-// nolint
-func sgn(x float64) float64 {
-	if x < 0.0 {
-		return -1
-	}
-	return 1
-}
-
-// nolint
-func bezierCoeffs(P0, P1, P2, P3 float64) []float64 {
-	Z := make([]float64, 4)
-	Z[0] = -P0 + 3*P1 + -3*P2 + P3
-	Z[1] = 3*P0 - 6*P1 + 3*P2
-	Z[2] = -3*P0 + 3*P1
-	Z[3] = P0
-	return Z
+func cubicValue(v [4]float64, t float64) float64 {
+	u := 1 - t
+	return float64(u*u*(u*v[0]+3*t*v[1])) + float64(t*t*(3*u*v[2]+t*v[3]))
 }

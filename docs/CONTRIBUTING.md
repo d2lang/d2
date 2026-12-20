@@ -15,7 +15,7 @@
 D2's [long-term mission](https://d2lang.com/tour/future/) is to significantly reduce the
 amount of time and effort it takes to create and maintain high-quality diagrams for every
 software team. We started this because we love the idea of creating diagrams with text --
-but it was clear the existing solutions were inadequete in their state and speed of
+but it was clear the existing solutions were inadequate in their state and speed of
 execution for this idea to be widely usable.
 
 We've tried our best to avoid the mistakes of the past and take inspiration from the most
@@ -90,7 +90,7 @@ git submodule update --recursive
 
 - Use the Go version specified in `go.mod`.
 - Please sign your commits
-  ([https://github.com/terrastruct/d2/pull/557#issuecomment-1367468730](https://github.com/terrastruct/d2/pull/557#issuecomment-1367468730)).
+  ([https://github.com/d2lang/d2/pull/557#issuecomment-1367468730](https://github.com/d2lang/d2/pull/557#issuecomment-1367468730)).
 - D2 uses Issues as TODOs. No auto-closing on staleness.
 - Branch off `master`.
 - If there's an Issue related, include it by adding "[one-word] #[issue]", e.g. "Fixes

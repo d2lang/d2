@@ -8,16 +8,34 @@ import (
 	"runtime/debug"
 	"sync"
 	"syscall/js"
+
+	"github.com/d2lang/d2/d2lib"
 )
 
 type D2API struct {
-	exports map[string]js.Func
+	exports   map[string]js.Func
+	layoutsMu sync.Mutex
+	layouts   *d2lib.LayoutCache
 }
 
 func NewD2API() *D2API {
 	return &D2API{
 		exports: make(map[string]js.Func),
 	}
+}
+
+// Each D2 worker owns one API. Keep editor history local to that API and
+// drop it on the next compile without layoutCache. Only the pointer needs
+// the lock. LayoutCache itself supports concurrent compilations.
+func (api *D2API) layoutCache(enabled bool) *d2lib.LayoutCache {
+	api.layoutsMu.Lock()
+	defer api.layoutsMu.Unlock()
+	if !enabled {
+		api.layouts = nil
+	} else if api.layouts == nil {
+		api.layouts = new(d2lib.LayoutCache)
+	}
+	return api.layouts
 }
 
 func (api *D2API) Register(name string, fn func(args []js.Value) (interface{}, error)) {

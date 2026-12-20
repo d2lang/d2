@@ -17,7 +17,6 @@ func TestRenderUsesUniqueResolvableIDsForUntrustedShapeIDs(t *testing.T) {
 	t.Parallel()
 
 	for _, shapeType := range []string{d2target.ShapeRectangle, d2target.ShapeHexagon} {
-		shapeType := shapeType
 		t.Run(shapeType, func(t *testing.T) {
 			t.Parallel()
 			shape := *d2target.BaseShape()
@@ -48,6 +47,11 @@ func assertUniqueResolvableLocalIRIs(t *testing.T, source []byte) {
 
 	ids := make(map[string]int)
 	var references []string
+	collectURLs := func(value string) {
+		for _, match := range localIRIRegexp.FindAllStringSubmatch(value, -1) {
+			references = append(references, match[1])
+		}
+	}
 	decoder := xml.NewDecoder(strings.NewReader(string(source)))
 	decoder.Strict = true
 	for {
@@ -62,13 +66,20 @@ func assertUniqueResolvableLocalIRIs(t *testing.T, source []byte) {
 		if !ok {
 			continue
 		}
+		// Pattern fills can be the only local references in a linked shape.
+		// Resolve stylesheet URLs too, without treating labels as CSS.
+		if start.Name.Local == "style" {
+			var css string
+			if err := decoder.DecodeElement(&css, &start); err != nil {
+				t.Fatal(err)
+			}
+			collectURLs(css)
+		}
 		for _, attribute := range start.Attr {
 			if attribute.Name.Local == "id" {
 				ids[attribute.Value]++
 			}
-			for _, match := range localIRIRegexp.FindAllStringSubmatch(attribute.Value, -1) {
-				references = append(references, match[1])
-			}
+			collectURLs(attribute.Value)
 			if (attribute.Name.Local == "href" || attribute.Name.Local == "xlink:href") && strings.HasPrefix(attribute.Value, "#") {
 				references = append(references, strings.TrimPrefix(attribute.Value, "#"))
 			}

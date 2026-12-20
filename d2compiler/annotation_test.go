@@ -450,3 +450,76 @@ annotation: |md See [the box](a), [box*1](a), ![badge](https://example.invalid/b
 		}
 	})
 }
+
+func markdownLineCount(t *testing.T, ruler *textmeasure.Ruler, markdown string) int {
+	t.Helper()
+	layout, err := textmeasure.LayoutMarkdown(markdown, ruler, nil, nil, 16)
+	assert.Success(t, err)
+	lines := make(map[float64]struct{})
+	for _, primitive := range layout.Primitives {
+		if primitive.Kind == textmeasure.MarkdownTextPrimitive {
+			lines[primitive.Y] = struct{}{}
+		}
+	}
+	return len(lines)
+}
+
+func TestAnnotationNewlineEscape(t *testing.T) {
+	t.Parallel()
+
+	g := compileAnnotated(t, `vars: { note: "foo\nbar" }
+classes: { marked: { annotation: "foo\nbar" } }
+a.annotation: "foo\nbar" {shape: circle}
+b.annotation: "foo<br/>bar" {shape: circle}
+c.annotation: "foo\\nbar"
+d.annotation: |md
+  foo
+  bar
+|
+e.annotation: "one\ntwo\nthree"
+f.annotation: "keep  \nhard"
+g.annotation: `+"\"```\\ncode\\n```\""+`
+h.annotation: "**foo**\n*bar*"
+i -> j: {annotation: "foo\nbar"}
+k.annotation: ${note}
+m.class: marked
+n.annotation: 'foo\nbar'
+p.annotation: "foo\n\nbar"
+annotation: "cap\ntion"
+`)
+
+	assert.String(t, "foo  \nbar", object(t, g, "a").Annotation.Label.Value)
+	assert.String(t, "foo<br/>bar", object(t, g, "b").Annotation.Label.Value)
+	assert.String(t, `foo\nbar`, object(t, g, "c").Annotation.Label.Value)
+	if strings.Contains(object(t, g, "d").Annotation.Label.Value, "<br") {
+		t.Fatalf("block string newline was rewritten: %q", object(t, g, "d").Annotation.Label.Value)
+	}
+	assert.String(t, "one  \ntwo  \nthree", object(t, g, "e").Annotation.Label.Value)
+	if strings.Contains(object(t, g, "f").Annotation.Label.Value, "<br") {
+		t.Fatalf("markdown hard break was rewritten: %q", object(t, g, "f").Annotation.Label.Value)
+	}
+	assert.String(t, "```\ncode\n```", object(t, g, "g").Annotation.Label.Value)
+	assert.String(t, "**foo**  \n*bar*", object(t, g, "h").Annotation.Label.Value)
+	assert.String(t, "foo  \nbar", g.Edges[0].Annotation.Label.Value)
+	assert.String(t, "foo  \nbar", object(t, g, "k").Annotation.Label.Value)
+	assert.String(t, "foo  \nbar", object(t, g, "m").Annotation.Label.Value)
+	assert.String(t, `foo\nbar`, object(t, g, "n").Annotation.Label.Value)
+	if strings.Contains(object(t, g, "p").Annotation.Label.Value, "<br") {
+		t.Fatalf("paragraph break was rewritten: %q", object(t, g, "p").Annotation.Label.Value)
+	}
+	assert.String(t, "cap  \ntion", g.Root.Annotation.Label.Value)
+
+	ruler, err := textmeasure.NewRuler()
+	assert.Success(t, err)
+	broken := object(t, g, "a").Annotation.Markdown()
+	explicit := object(t, g, "b").Annotation.Markdown()
+	if got, want := markdownLineCount(t, ruler, broken), markdownLineCount(t, ruler, explicit); got != 2 || got != want {
+		t.Fatalf(`\n laid out on %d lines, <br/> on %d`, got, want)
+	}
+	if got := markdownLineCount(t, ruler, object(t, g, "d").Annotation.Markdown()); got != 1 {
+		t.Fatalf("block string laid out on %d lines, want 1", got)
+	}
+	if got := markdownLineCount(t, ruler, object(t, g, "e").Annotation.Markdown()); got != 3 {
+		t.Fatalf("three escapes laid out on %d lines, want 3", got)
+	}
+}

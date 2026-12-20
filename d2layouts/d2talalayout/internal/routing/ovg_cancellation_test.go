@@ -161,13 +161,12 @@ func TestOVGNearPortSearchCanceledDuringBFS(t *testing.T) {
 	ctx := &cancelWhenOVGChanges{
 		Context: context.Background(),
 		shouldCancel: func() bool {
-			_, flagged := adjacent.IsNearPort[owner]
-			return flagged
+			return adjacent.isNearPortOf(owner)
 		},
 	}
 
 	err := ovg.flagNodesNearPorts(newOVGBuildGuardForTest(ctx, t))
-	if _, flagged := adjacent.IsNearPort[owner]; !flagged {
+	if !adjacent.isNearPortOf(owner) {
 		t.Fatal("near-port BFS did no work before cancellation")
 	}
 	requireCanceledAt(t, err, "EdgeRouting")

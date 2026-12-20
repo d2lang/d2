@@ -48,7 +48,7 @@ type dslGenState struct {
 // so random diagrams exercise participant hoisting, source order and layout.
 func (gs *dslGenState) sequence(maxi int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "shape: sequence-diagram {numbered: %t; mirrored: %t}\n", gs.randBool(), gs.randBool())
+	fmt.Fprintf(&b, "layout: sequence {numbered: %t; mirrored: %t}\n", gs.randBool(), gs.randBool())
 	b.WriteString("team: {shape: actor-group; api; db}\n")
 	actors := []string{"client", "team.api", "team.db", "worker"}
 	for row, n := 0, 1+gs.rand.Intn(maxi); row < n; row++ {
@@ -300,6 +300,8 @@ func (gs *dslGenState) randShape() string {
 		switch s {
 		case d2target.ShapeImage, d2target.ShapeText:
 			// These shapes require additional attributes.
+		case d2target.ShapePort:
+			// Ports require a supported parent and cannot be standalone nodes.
 		case d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup,
 			d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeSequenceDiagramCheckpoint:
 			// The generic graph generator does not construct v2 timeline roles.

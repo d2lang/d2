@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/lazyrand"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -28,7 +29,7 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 	if err != nil {
 		return false, false, err
 	}
-	p := nestedPlacement{g: g, guard: guard, random: rand.New(rand.NewSource(0)), order: order, headers: headers, align: align}
+	p := nestedPlacement{g: g, guard: guard, random: lazyrand.New(0), order: order, headers: headers, align: align}
 	// Rebuild an outer hierarchy when all its siblings already belong to it,
 	// or when the scope is forced. A separately forced nested scope can be
 	// laid out in place if its revised contents fit the established frame.
@@ -54,21 +55,12 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 		if hasFrame && parent == nil && !g.ForcesHierarchy(parent) && !inferred {
 			entries = staggeredEntries(g)
 		}
-		if hasFrame && (g.ForcesHierarchy(parent) || inferred || entries != nil) {
+		if hasFrame && !g.ForcesOrthogonal(parent) && (g.ForcesHierarchy(parent) || inferred || entries != nil) {
 			var w, h float64
 			if parent != nil {
 				w, h = parent.Width, parent.Height
 			}
-			for _, child := range children {
-				for _, member := range append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...) {
-					if prev := member.Hierarchy; prev != nil {
-						delete(prev.Levels(), member)
-						member.Hierarchy = nil
-					}
-					forgetDerivedNearsAndCluster(g, member)
-				}
-			}
-			ok, err := p.scope(ctx, parent, dir)
+			ok, err := p.rebuild(ctx, parent, dir)
 			if !ok || err != nil {
 				return false, err
 			}
@@ -127,6 +119,36 @@ func PlaceNested(ctx context.Context, g *layoutgraph.Graph, order map[layoutgrap
 	}
 	ok, err := visit(nil, geo.Bottom)
 	return changed && ok, changed && ok && p.aligned, err
+}
+
+// A rank may move an entire orthogonal frame, but never takes ownership
+// of its interior. The same boundary applies when rebuilding nested ranks.
+func insideOrthogonalScope(n, scope *layoutgraph.Node) bool {
+	for p := n.Container; p != nil && p != scope; p = p.Container {
+		if p.ForceOrthogonal {
+			return true
+		}
+	}
+	return false
+}
+
+// rebuild removes placement hints from the previous layout before rebuilding
+// a scope. Call only on a private trial without authored nears.
+func (p *nestedPlacement) rebuild(ctx context.Context, parent *layoutgraph.Node, dir geo.Orientation) (bool, error) {
+	g := p.g
+	for _, child := range g.Containers[parent] {
+		for _, member := range append([]*layoutgraph.Node{child}, g.AllDescendantNodes(child, false)...) {
+			if insideOrthogonalScope(member, parent) {
+				continue
+			}
+			if prev := member.Hierarchy; prev != nil {
+				delete(prev.Levels(), member)
+				member.Hierarchy = nil
+			}
+			forgetDerivedNearsAndCluster(g, member)
+		}
+	}
+	return p.scope(ctx, parent, dir)
 }
 
 // forgetDerivedNearsAndCluster drops every near of n, on both sides, and n's
@@ -403,17 +425,21 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 	proxy := layoutgraph.NewGraph()
 	proxy.Directions[nil] = dir
 
+	keepIDs := len(junctionSpans(ctx)) > 0
 	for _, child := range children {
 		if err := p.guard.Step(); err != nil {
 			return false, err
 		}
-		if child.IsContainer() {
+		if child.IsContainer() && !child.ForceOrthogonal {
 			ok, err := p.scope(ctx, child, dir)
 			if err != nil || !ok {
 				return false, err
 			}
 		}
 		n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+		if keepIDs {
+			n.D2ID = child.D2ID
+		}
 		// The proxy keeps the room of the child's own loops, so the ranks and
 		// the frame keep clear of them.
 		n.LoopOffsets = maps.Clone(child.LoopOffsets)
@@ -537,7 +563,7 @@ func (p *nestedPlacement) scope(ctx context.Context, parent *layoutgraph.Node, d
 		ranked := ranks[block.proxy.Hierarchy]
 		for _, member := range block.members {
 			member.Translate(dx, dy)
-			if ranked != nil && member.Hierarchy == nil {
+			if ranked != nil && member.Hierarchy == nil && !insideOrthogonalScope(member, parent) {
 				member.Hierarchy = ranked
 				ranked.Levels()[member] = block.proxy.HierarchyLevel()
 			}

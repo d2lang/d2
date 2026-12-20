@@ -909,15 +909,13 @@ func TestMemoryCacheConcurrentUse(t *testing.T) {
 	var wait sync.WaitGroup
 	errorsChannel := make(chan error, goroutines)
 	for range goroutines {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			resource, err := resolver.Resolve(context.Background(), source)
 			if err == nil && !bytes.Equal(resource.cloneBytes(), raw) {
 				err = errors.New("cached bytes changed")
 			}
 			errorsChannel <- err
-		}()
+		})
 	}
 	wait.Wait()
 	close(errorsChannel)

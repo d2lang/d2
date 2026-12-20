@@ -95,7 +95,7 @@ func Validate(path string, r io.Reader, opts *CompileOptions) (ValidationReport,
 		}
 		report.ErrorCount = len(report.Diagnostics) - report.WarningCount
 	}
-	xsort.StableFunc(report.Diagnostics, func(a, b ValidationDiagnostic) int {
+	xsort.SharedStableFunc(report.Diagnostics, func(a, b ValidationDiagnostic) int {
 		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column), cmp.Compare(a.Code, b.Code))
 	})
 	return report, nil

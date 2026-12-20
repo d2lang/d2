@@ -16,7 +16,6 @@ func TestGraphMaterializationBoundsUnusedAliasesAcrossBoards(t *testing.T) {
 	t.Parallel()
 
 	for _, boardKind := range []string{"layers", "scenarios", "steps"} {
-		boardKind := boardKind
 		t.Run(boardKind, func(t *testing.T) {
 			t.Parallel()
 			var source strings.Builder

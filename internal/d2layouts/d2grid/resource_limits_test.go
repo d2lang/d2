@@ -44,7 +44,6 @@ func TestNewGridDiagramRejectsUnsafeCapacity(t *testing.T) {
 			columns: "20000000",
 		},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gd, err := newGridDiagram(dimensionedGridRoot(tc.rows, tc.columns, 1))

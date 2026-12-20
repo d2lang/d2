@@ -129,7 +129,7 @@ def verify(needs):
     if selection["result"] != "success":
         raise ValueError(f"Job selection ended with {selection['result']}")
     jobs = json.loads(selection["outputs"]["jobs"])
-    expected = dict.fromkeys(("select", "native", "signed", "windows-imports"), "success")
+    expected = dict.fromkeys(("select", "native", "native-extras", "signed", "windows-imports"), "success")
     expected.update((job, "success" if mode else "skipped") for job, mode in jobs.items())
     if set(expected) != set(needs):
         raise ValueError(f"CI dependency list differs from plan: {sorted(set(expected) ^ set(needs))}")

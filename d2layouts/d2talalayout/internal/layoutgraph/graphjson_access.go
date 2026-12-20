@@ -83,6 +83,9 @@ func BuildNodeToTreeForDeserialization(trees map[*Node][]*Tree, guard *limits.Wo
 // retaining the destination graph's mutex identity.
 func PublishDeserializedGraph(destination, staged *Graph, crossing, turn, nonCenterPort float64) {
 	destination.IsRootHierarchy = staged.IsRootHierarchy
+	destination.IsRootOrthogonal = staged.IsRootOrthogonal
+	destination.RootHierarchyKeyword = staged.RootHierarchyKeyword
+	destination.RootKeepsDirection = staged.RootKeepsDirection
 	destination.Nodes = staged.Nodes
 	destination.Edges = staged.Edges
 	destination.CellSize = staged.CellSize

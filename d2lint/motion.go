@@ -13,6 +13,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 // Diagnostic is an advisory motion finding with a one-based source position.
@@ -134,7 +135,7 @@ func Motion(ctx context.Context, diagram *d2target.Diagram, graph *d2graph.Graph
 	labels.finish(elapsed, &findings)
 
 	// Several labels can disappear on the same frame.
-	slices.SortFunc(findings, func(a, b Diagnostic) int {
+	xsort.SharedFunc(findings, func(a, b Diagnostic) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column),
 			cmp.Compare(a.Board, b.Board), cmp.Compare(a.Code, b.Code), cmp.Compare(a.Object, b.Object), cmp.Compare(a.Message, b.Message))
 	})

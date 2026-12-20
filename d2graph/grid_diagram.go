@@ -1,17 +1,22 @@
 package d2graph
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/gridmap"
+)
 
 const (
 	// MaxGridDimension bounds each axis of an explicitly dimensioned grid. In
 	// addition to layout work, this limits the coordinate span contributed by
 	// empty cells before output-specific resource limits run.
-	MaxGridDimension = 10_000
+	MaxGridDimension = gridmap.MaxDimension
 	// MaxGridCells bounds the capacity of an explicitly dimensioned grid. Grid
 	// layout retains empty cells so that diagrams can add objects in later boards,
 	// which makes rows*columns the relevant amount of user-controlled work even
 	// when the current board contains few objects.
-	MaxGridCells = 1_000_000
+	MaxGridCells = gridmap.MaxCells
 )
 
 // GridCapacity returns rows*columns when both axes and their product are
@@ -29,9 +34,33 @@ func GridCapacity(rows, columns int) (int, error) {
 	return rows * columns, nil
 }
 
+// GridSizing keeps track policies on the frame and fit flags on its cells.
+// A nested grid may have both. Ordinary objects need no sizing data.
+type GridSizing struct {
+	Widths    GridTracks `json:"widths,omitempty"`
+	Heights   GridTracks `json:"heights,omitempty"`
+	Padding   *int       `json:"padding,omitempty"`
+	FitWidth  bool       `json:"fitWidth,omitempty"`
+	FitHeight bool       `json:"fitHeight,omitempty"`
+}
+
+// GridTracks is empty for auto. A single value applies to the whole axis
+// (0 for fit, 1 for equal). Longer lists give one entry per track, with
+// 0 for a fitted track and positive integers for proportional shares.
+type GridTracks []int
+
+// GridArea is a rectangular region of a grid-map. Row and Column are
+// zero-based. Rows and Columns include the starting cell.
+type GridArea struct {
+	Row     int `json:"row"`
+	Column  int `json:"column"`
+	Rows    int `json:"rows"`
+	Columns int `json:"columns"`
+}
+
 func (obj *Object) IsGridDiagram() bool {
 	return obj != nil &&
-		(obj.GridRows != nil || obj.GridColumns != nil)
+		(obj.GridRows != nil || obj.GridColumns != nil || obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid)
 }
 
 func (obj *Object) ClosestGridDiagram() *Object {

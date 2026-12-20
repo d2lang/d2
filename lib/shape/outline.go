@@ -28,37 +28,37 @@ type borderOutline interface {
 }
 
 // borderTracer is the loop of TraceToShapeBorder over Perimeter() as a
-// pathBuilder: it intersects each piece of the outline with the segment
-// (seg0, seg1) as the outline is drawn and keeps the intersection closest to
-// ref, without building the path. Its points are the ones svg.SvgPathContext
-// computes (it calls the same Relative and Absolute), each piece is
-// intersected with the arithmetic its Intersections method uses (Segment:
+// pathBuilder. It intersects each piece as the outline is drawn, keeping
+// the hit closest to ref, or to seg0 for an incoming grid connection.
+// This avoids building the path. Its points are the ones svg.SvgPathContext
+// computes with svg.PathPoint. For each piece it uses the same arithmetic
+// as that piece's Intersections method (Segment:
 // geo.IntersectionPoint's, i.e. geomath.SegmentIntersection; BezierCurve:
 // geo.ComputeIntersections) and the pieces come in the order of Perimeter(),
 // so the closest point and its distance are the same. Points are kept as
 // values.
 type borderTracer struct {
-	ctx     svg.SvgPathContext // TopLeft, ScaleX and ScaleY
+	sx, sy  float64
 	topLeft geo.Point
 	start   geo.Point
 	current geo.Point
 
-	seg0, seg1 geo.Point
-	ref        geo.Point
-	closestD   float64
-	closest    geo.Point
-	found      bool
+	seg0, seg1   geo.Point
+	ref          geo.Point
+	closestD     float64
+	closest      geo.Point
+	found, first bool
 }
 
 // newPath starts an outline, as svg.NewSVGPathContext does.
 func (t *borderTracer) newPath(tl *geo.Point, sx, sy float64) *borderTracer {
 	t.topLeft = *tl
-	t.ctx = svg.SvgPathContext{TopLeft: &t.topLeft, ScaleX: sx, ScaleY: sy}
+	t.sx, t.sy = sx, sy
 	return t
 }
 
 func (t *borderTracer) Absolute(x, y float64) *geo.Point {
-	return t.ctx.Absolute(x, y)
+	return new(t.point(false, x, y))
 }
 
 func (t *borderTracer) StartAt(p *geo.Point) {
@@ -67,23 +67,56 @@ func (t *borderTracer) StartAt(p *geo.Point) {
 }
 
 func (t *borderTracer) point(isLowerCase bool, x, y float64) geo.Point {
+	base := t.topLeft
 	if isLowerCase {
-		return *t.ctx.Relative(&t.current, x, y)
+		base = t.current
 	}
-	return *t.ctx.Absolute(x, y)
+	return svg.PathPoint(base, t.sx, t.sy, x, y)
 }
 
 // lineTo intersects the segment from the current point to end.
 func (t *borderTracer) lineTo(end geo.Point) {
 	start := t.current
+	// The intended ray goes through ref. Extending it in floating point
+	// can miss both lines at a shared vertex, leaving only the far side.
+	t.current = end
+	if t.vertex(start, end) {
+		return
+	}
 	if x, y, ok := geomath.SegmentIntersection(start.X, start.Y, end.X, end.Y, t.seg0.X, t.seg0.Y, t.seg1.X, t.seg1.Y); ok {
 		t.consider(x, y)
 	}
-	t.current = end
+}
+
+func (t *borderTracer) vertex(a, b geo.Point) bool {
+	// Rounding a short edge can put both its vertices past the
+	// reference point. A collinear approach hits the nearer end.
+	if t.first && (a.X == b.X && a.X == t.seg0.X && a.X == t.ref.X || a.Y == b.Y && a.Y == t.seg0.Y && a.Y == t.ref.Y) {
+		if onRay(a, t.seg0, t.seg1) {
+			t.consider(a.X, a.Y)
+		}
+		if onRay(b, t.seg0, t.seg1) {
+			t.consider(b.X, b.Y)
+		}
+		return true
+	}
+	if t.ref != a && t.ref != b {
+		return false
+	}
+	t.consider(t.ref.X, t.ref.Y)
+	return true
+}
+
+func onRay(p, a, b geo.Point) bool {
+	return (p.X-a.X)*(p.X-b.X)+(p.Y-a.Y)*(p.Y-b.Y) <= 0
 }
 
 func (t *borderTracer) consider(x, y float64) {
-	d := geo.EuclideanDistance(t.ref.X, t.ref.Y, x, y)
+	near := t.ref
+	if t.first {
+		near = t.seg0
+	}
+	d := geo.EuclideanDistance(near.X, near.Y, x, y)
 	if d < t.closestD {
 		t.closestD = d
 		t.closest = geo.Point{X: x, Y: y}
@@ -112,22 +145,16 @@ func (t *borderTracer) C(isLowerCase bool, x1, y1, x2, y2, x3, y3 float64) {
 }
 
 func (t *borderTracer) H(isLowerCase bool, x float64) {
-	var end geo.Point
-	if isLowerCase {
-		end = *t.ctx.Relative(&t.current, x, 0)
-	} else {
-		end = *t.ctx.Absolute(x, 0)
+	end := t.point(isLowerCase, x, 0)
+	if !isLowerCase {
 		end.Y = t.current.Y
 	}
 	t.lineTo(end)
 }
 
 func (t *borderTracer) V(isLowerCase bool, y float64) {
-	var end geo.Point
-	if isLowerCase {
-		end = *t.ctx.Relative(&t.current, 0, y)
-	} else {
-		end = *t.ctx.Absolute(0, y)
+	end := t.point(isLowerCase, 0, y)
+	if !isLowerCase {
 		end.X = t.current.X
 	}
 	t.lineTo(end)

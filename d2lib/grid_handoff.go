@@ -160,23 +160,17 @@ func (h *gridHandoffs) apply(shapes []d2target.Shape, elapsedMS float64, duratio
 }
 
 func (p *gridHandoff) sample(shapes []d2target.Shape, t float64) []d2target.Shape {
-	if t <= 0 {
-		return append(shapes, *p.from)
+	shell := p.from
+	if t >= .5 {
+		shell = p.to
 	}
-	if t >= 1 {
-		return append(shapes, *p.to)
+	shapes = append(shapes, *shell)
+	if t <= 0 || t >= 1 || p.from.Label == p.to.Label {
+		return shapes
 	}
-	shell := *p.to
-	if t < .5 {
-		shell = *p.from
-	}
-	if p.from.Label == p.to.Label {
-		return append(shapes, shell)
-	}
-	shell.Label = ""
-	shapes = append(shapes, shell)
+	shapes[len(shapes)-1].Label = ""
 	if p.prefix > 0 {
-		shapes = append(shapes, handoffText(p.from, p.textIDs[0], 0, p.prefix, 0, 1))
+		shapes = appendHandoffText(shapes, p.from, p.textIDs[0], 0, p.prefix, 0, 1)
 	}
 	// The suffixes pass one another vertically. Keep the travel within the
 	// authored slot, including the glyphs' ascenders and descenders.
@@ -185,15 +179,15 @@ func (p *gridHandoff) sample(shapes []d2target.Shape, t float64) []d2target.Shap
 	out := 1 - animation.EaseInOut(gridPhase(t, .18, .70))
 	in := animation.EaseInOut(gridPhase(t, .30, .82))
 	if out > 0 {
-		shapes = append(shapes, handoffText(p.from, p.textIDs[1], p.prefix, len(p.from.Label), -travel*position, out))
+		shapes = appendHandoffText(shapes, p.from, p.textIDs[1], p.prefix, len(p.from.Label), -travel*position, out)
 	}
 	if in > 0 {
-		shapes = append(shapes, handoffText(p.to, p.textIDs[2], p.prefix, len(p.to.Label), travel*(1-position), in))
+		shapes = appendHandoffText(shapes, p.to, p.textIDs[2], p.prefix, len(p.to.Label), travel*(1-position), in)
 	}
 	return shapes
 }
 
-func handoffText(s *d2target.Shape, id string, start, end int, dy, opacity float64) d2target.Shape {
+func appendHandoffText(shapes []d2target.Shape, s *d2target.Shape, id string, start, end int, dy, opacity float64) []d2target.Shape {
 	// Use the original measured bounds for a whole label. For a fixed-width
 	// font each glyph occupies an equal fraction of those bounds.
 	advance := float64(s.LabelWidth) / float64(len(s.Label))
@@ -207,22 +201,23 @@ func handoffText(s *d2target.Shape, id string, start, end int, dy, opacity float
 	y := s.Pos.Y + (s.Height-boxHeight)/2 + int(math.Round(dy))
 	text := s.Text
 	text.Label, text.LabelWidth = s.Label[start:end], width
-	return d2target.Shape{
+	return append(shapes, d2target.Shape{
 		ID: id, Type: d2target.ShapeText, Pos: d2target.Point{X: x, Y: y},
 		Width: boxWidth, Height: boxHeight, Text: text, LabelPosition: s.LabelPosition,
 		Opacity: s.Opacity * opacity, Level: s.Level, ZIndex: s.ZIndex,
-	}
+	})
 }
 
 // Both IDs identify this stationary box while incident connections crossfade.
 // Supply both to the route sampler without adding an invisible shape to the SVG.
-func (h *gridHandoffs) edgeShapes(shapes []d2target.Shape) []d2target.Shape {
+func (h *gridHandoffs) edgeShapes(shapes []d2target.Shape) map[string]*d2target.Shape {
+	current := gridEdgeShapeMap(shapes)
 	if h != nil {
 		for _, p := range h.pairs {
-			shapes = append(shapes, *p.from, *p.to)
+			current[p.from.ID], current[p.to.ID] = p.from, p.to
 		}
 	}
-	return shapes
+	return current
 }
 
 // Keep each exported route attached to the painted slot. Both native renderers
@@ -241,13 +236,19 @@ func (h *gridHandoffs) bindEdges(edges []d2target.Connection, elapsedMS float64,
 		}
 		return id
 	}
-	result := make([]d2target.Connection, 0, len(edges))
-	for _, e := range edges {
+	// The sampler owns this slice. Compact it in place after rebinding.
+	n := 0
+	for i := range edges {
+		e := &edges[i]
 		if e.Opacity == 0 && (h.byID[e.Src] != nil || h.byID[e.Dst] != nil) {
 			continue
 		}
 		e.Src, e.Dst = rebind(e.Src), rebind(e.Dst)
-		result = append(result, e)
+		if i != n {
+			edges[n] = *e
+		}
+		n++
 	}
-	return result
+	clear(edges[n:])
+	return edges[:n]
 }

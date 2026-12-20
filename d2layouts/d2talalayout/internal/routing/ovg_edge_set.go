@@ -74,7 +74,7 @@ func (set *ovgEdgeSet) add(edge *OVGEdge) {
 
 	if edge.isVertical() {
 		if _, exists := set.verticalEdges[edge.From.X]; !exists {
-			set.verticalEdges[edge.From.X] = make([]OVGEdge, 0, 16)
+			set.verticalEdges[edge.From.X] = make([]OVGEdge, 0, 2)
 			set.insertSortedFloat64(&set.verticals, edge.From.X)
 		}
 		edges := set.verticalEdges[edge.From.X]
@@ -82,7 +82,7 @@ func (set *ovgEdgeSet) add(edge *OVGEdge) {
 		set.verticalEdges[edge.From.X] = edges
 	} else if edge.isHorizontal() {
 		if _, exists := set.horizontalEdges[edge.From.Y]; !exists {
-			set.horizontalEdges[edge.From.Y] = make([]OVGEdge, 0, 16)
+			set.horizontalEdges[edge.From.Y] = make([]OVGEdge, 0, 2)
 			set.insertSortedFloat64(&set.horizontals, edge.From.Y)
 		}
 		edges := set.horizontalEdges[edge.From.Y]
@@ -316,17 +316,52 @@ func (set *ovgEdgeSet) countIntersectionsChecked(edge *OVGEdge, guard workBudget
 	return count, nil
 }
 
-func (set *ovgEdgeSet) overlappingEdgesGuarded(edge *OVGEdge, guard workBudget) ([]OVGEdge, error) {
-	return set.overlappingEdgesChecked(edge, guard)
+func (set *ovgEdgeSet) overlappingEdgesChecked(edge *OVGEdge, guard workBudget) ([]OVGEdge, error) {
+	return set.appendOverlaps(nil, edge, guard)
 }
 
-func (set *ovgEdgeSet) overlappingEdgesChecked(edge *OVGEdge, guard workBudget) ([]OVGEdge, error) {
-	var overlapping []OVGEdge
+func (set *ovgEdgeSet) appendOverlaps(overlapping []OVGEdge, edge *OVGEdge, guard workBudget) ([]OVGEdge, error) {
 	var maybeOverlap []OVGEdge
 	if edge.isVertical() {
 		maybeOverlap = set.verticalEdges[edge.From.X]
 	} else if edge.isHorizontal() {
 		maybeOverlap = set.horizontalEdges[edge.From.Y]
+	}
+
+	if len(maybeOverlap) == 0 {
+		return overlapping, nil
+	}
+	// add stores collinear edges by increasing low coordinate. Slingshots
+	// count a shared endpoint as overlap, so use closed intervals here.
+	// Charge the whole line, including the suffix beyond the query.
+	if g, ok := guard.(*routeSearchWorkGuard); ok && g.done != nil && (g.aggregate == nil || g.deferAggregate) && uint64(len(maybeOverlap)) <= routeSearchContextCheckStride {
+		if err := g.stepN(len(maybeOverlap)); err != nil {
+			return nil, err
+		}
+		vertical := edge.isVertical()
+		lo, hi := edge.From.X, edge.To.X
+		if vertical {
+			lo, hi = edge.From.Y, edge.To.Y
+		}
+		if hi < lo {
+			lo, hi = hi, lo
+		}
+		for _, e := range maybeOverlap {
+			a, b := e.From.X, e.To.X
+			if vertical {
+				a, b = e.From.Y, e.To.Y
+			}
+			if b < a {
+				a, b = b, a
+			}
+			if a > hi {
+				break
+			}
+			if b >= lo {
+				overlapping = append(overlapping, e)
+			}
+		}
+		return overlapping, nil
 	}
 
 	for _, e := range maybeOverlap {

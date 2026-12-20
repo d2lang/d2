@@ -114,12 +114,20 @@ func getConnectionBoundaries(rd RouteDrawer, srcID, dstID string) (frmShapeBound
 	diagram := rd.GetDiagram()
 	if diagram != nil {
 		for _, shape := range diagram.Shapes {
+			// A deletion cross occupies a single cell. Let the ordinary
+			// occupied-cell check place the arrow immediately beside it.
+			if shape.SequenceRole == "delete" {
+				continue
+			}
 			if shape.ID == srcID {
 				tl, br := rd.GetBoundaryForShape(shape)
 				frmShapeBoundary = *NewBoundary(tl, br)
-			} else if shape.ID == dstID {
+				frmShapeBoundary.port = shape.PortMarker != ""
+			}
+			if shape.ID == dstID && (srcID != dstID || shape.PortMarker != "") {
 				tl, br := rd.GetBoundaryForShape(shape)
 				toShapeBoundary = *NewBoundary(tl, br)
+				toShapeBoundary.port = shape.PortMarker != ""
 			}
 		}
 	}

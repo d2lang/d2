@@ -35,10 +35,56 @@ func (c *Connection) EndpointInsets(srcWidth, dstWidth float64) [2]float64 {
 	if c.DstArrow != NoArrowhead {
 		dst += width
 	}
+	if c.SequenceReplyInset > 0 && c.SequenceRole == "message" {
+		if c.SrcArrow == NoArrowhead && c.DstArrow != NoArrowhead {
+			src = max(src, c.SequenceReplyInset)
+		} else if c.DstArrow == NoArrowhead && c.SrcArrow != NoArrowhead {
+			dst = max(dst, c.SequenceReplyInset)
+		}
+	}
+	if c.SrcIsConnection && c.CenteredJunction(false) {
+		src = 0
+	}
+	if c.DstIsConnection && c.CenteredJunction(true) {
+		dst = 0
+	}
 	return [2]float64{src, dst}
 }
 
+// CenteredJunction distinguishes a join painted on the wire from a
+// directional marker aimed at it. Don't put a dot on a moving trace tip.
+func (c *Connection) CenteredJunction(target bool) bool {
+	attached, arrow, tip := c.SrcIsConnection, c.SrcArrow, TraceSource
+	if target {
+		attached, arrow, tip = c.DstIsConnection, c.DstArrow, TraceDestination
+	}
+	return attached && c.MotionTip != tip && (arrow == NoArrowhead || arrow == CircleArrowhead || arrow == FilledCircleArrowhead)
+}
+
+// JunctionRadius is the outer radius of the dot or circle painted at a
+// centered connection endpoint. Directional markers return zero.
+func (head Arrowhead) JunctionRadius(stroke float64) float64 {
+	switch head {
+	case NoArrowhead:
+		return max(3.5, stroke*1.65)
+	case CircleArrowhead, FilledCircleArrowhead:
+		width, _ := head.Dimensions(stroke)
+		return (width - stroke) / 2 // includes the outline of an open circle
+	}
+	return 0
+}
+
 func (c *Connection) arrowheadAdjustments(insets [2]float64) (src, dst *geo.Point) {
+	// Both ends of a straight route share the same segment. If their
+	// insets meet or cross, keep a forward tangent for the markers.
+	if len(c.Route) == 2 && (c.SrcArrow != NoArrowhead || c.DstArrow != NoArrowhead) {
+		length := c.Route[0].VectorTo(c.Route[1]).Length()
+		if total := insets[0] + insets[1]; total > 0 && total >= length {
+			scale := length / (2 * total)
+			insets[0] *= scale
+			insets[1] *= scale
+		}
+	}
 	inset := func(start, end *geo.Point, distance float64, tip TraceEndpoint) *geo.Point {
 		v := start.VectorTo(end)
 		if v.Length() == 0 {
@@ -54,6 +100,19 @@ func (c *Connection) arrowheadAdjustments(insets [2]float64) (src, dst *geo.Poin
 	last := len(c.Route) - 1
 	return inset(c.Route[1], c.Route[0], insets[0], TraceSource),
 		inset(c.Route[last-1], c.Route[last], insets[1], TraceDestination)
+}
+
+// NeedsMotionCorners reports whether rounding can consume a terminal
+// segment once the shaft has been inset for the stroke and markers.
+// During a tween the tested route may differ from the stored route.
+func (c *Connection) NeedsMotionCorners(route []*geo.Point, srcWidth, dstWidth float64) bool {
+	if c.IsCurve || len(route) < 3 {
+		return false
+	}
+	insets := c.EndpointInsets(srcWidth, dstWidth)
+	last := len(route) - 1
+	return route[0].VectorTo(route[1]).Length() <= c.BorderRadius+insets[0] ||
+		route[last].VectorTo(route[last-1]).Length() <= c.BorderRadius+insets[1]
 }
 
 // PathCommands walks the final routed path, including arrowhead insets and

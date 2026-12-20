@@ -8,27 +8,25 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-// SequenceShapeCache resolves the same class-provided shape and branch options
+// SequenceShapeCache resolves the same layout, shape and branch options
 // for glob matching and for the subsequent graph normalization.
 type SequenceShapeCache map[*Map]sequenceClassState
 
 type sequenceClassState struct {
+	layout   string
 	shape    string
 	branched string
 }
 
 func (cache *SequenceShapeCache) Value(m *Map, branched bool, lookup func(*Map, string) *Map) string {
-	if m == nil {
-		return ""
-	}
-	if !branched {
-		if f := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); f != nil && f.Primary() != nil && !f.Primary().FromGlob() {
-			return d2target.CanonicalShape(f.Primary().Value.ScalarString())
-		}
-	}
 	state := cache.state(m, lookup)
 	if branched {
 		return state.branched
+	}
+	// Sequence normalization uses the legacy discriminator independently of
+	// the visual shape. An enclosing package can still contain a timeline.
+	if state.layout == d2target.LayoutSequence {
+		return d2target.ShapeSequenceDiagramV2
 	}
 	return state.shape
 }
@@ -38,43 +36,38 @@ func (cache *SequenceShapeCache) state(m *Map, lookup func(*Map, string) *Map) s
 		return sequenceClassState{}
 	}
 	var res sequenceClassState
-	if class := m.getFieldIndexed(d2ast.FlatUnquotedString("class")); class != nil {
-		var names []string
-		if class.Primary() != nil {
-			names = append(names, class.Primary().String())
-		} else if array, ok := class.Composite.(*Array); ok {
-			for _, value := range array.Values {
-				if scalar, ok := value.(*Scalar); ok {
-					names = append(names, scalar.Value.ScalarString())
-				}
-			}
+	class := m.getFieldIndexed(d2ast.FlatUnquotedString("class"))
+	class.eachClassName(func(name string) {
+		classMap := lookup(m, name)
+		if classMap == nil {
+			return
 		}
-		for _, name := range names {
-			classMap := lookup(m, name)
-			if classMap == nil {
-				continue
-			}
-			if *cache == nil {
-				*cache = make(map[*Map]sequenceClassState)
-			}
-			inherited, known := (*cache)[classMap]
-			if !known {
-				// A temporary empty value also terminates cyclic lookups. The
-				// normal class compiler reports cycles at their source keys.
-				(*cache)[classMap] = sequenceClassState{}
-				inherited = cache.state(classMap, lookup)
-				(*cache)[classMap] = inherited
-			}
-			if inherited.shape != "" {
-				if res.shape != "" && res.shape != inherited.shape {
-					res.branched = ""
-				}
-				res.shape = inherited.shape
-			}
-			if inherited.branched != "" {
-				res.branched = inherited.branched
-			}
+		if *cache == nil {
+			*cache = make(map[*Map]sequenceClassState)
 		}
+		inherited, known := (*cache)[classMap]
+		if !known {
+			// A temporary empty value also terminates cyclic lookups. The
+			// normal class compiler reports cycles at their source keys.
+			(*cache)[classMap] = sequenceClassState{}
+			inherited = cache.state(classMap, lookup)
+			(*cache)[classMap] = inherited
+		}
+		if inherited.layout != "" {
+			res.layout = inherited.layout
+		}
+		if inherited.shape != "" {
+			if res.shape != "" && res.shape != inherited.shape {
+				res.branched = ""
+			}
+			res.shape = inherited.shape
+		}
+		if inherited.branched != "" {
+			res.branched = inherited.branched
+		}
+	})
+	if layout := m.getFieldIndexed(d2ast.FlatUnquotedString("layout")); layout != nil && layout.Primary() != nil && (res.layout == "" || !layout.Primary().FromGlob()) {
+		res.layout = strings.ToLower(layout.Primary().Value.ScalarString())
 	}
 	if shape := m.getFieldIndexed(d2ast.FlatUnquotedString("shape")); shape != nil {
 		optField := shape
@@ -160,8 +153,15 @@ func (c *compiler) sequenceTargets(m *Map, source *d2ast.Key) *sequenceGlobTarge
 				if f.Map() != nil {
 					collect(f.Map(), true)
 				}
-			} else if frame {
-				t.participants = append(t.participants, f)
+			} else {
+				if frame {
+					t.participants = append(t.participants, f)
+				}
+				// Self-calls between activations can live in their actor's
+				// map instead of the containing frame.
+				if child := f.Map(); child.mayHaveEdges() {
+					collect(child, false)
+				}
 			}
 		}
 		if !c.reserveGlobWork(source, int64(len(scope.Edges))) {
@@ -185,20 +185,43 @@ func (t *sequenceGlobTargets) endpoint(f *Field) []d2ast.String {
 	return path
 }
 
-func sequenceEndpointMatches(pattern []d2ast.String, path []d2ast.String) bool {
-	if len(pattern) != len(path) {
-		return false
-	}
-	for i, part := range pattern {
-		if us, ok := part.(*d2ast.UnquotedString); ok && us.Pattern != nil {
-			if !matchPattern(path[i].ScalarString(), us.Pattern) {
-				return false
+// If a suffix fails, extend only the most recent glob and retry that suffix.
+// This avoids recursively enumerating partitions of a deeply nested path.
+func (c *compiler) sequenceEndpointMatches(pattern, path []d2ast.String) bool {
+	i, suffix, start := 0, 0, 0
+	for j := 0; j < len(path); j++ {
+		if i < len(pattern) {
+			part := pattern[i]
+			if us, ok := part.(*d2ast.UnquotedString); ok && us.Pattern != nil {
+				double := d2ast.IsDoubleGlob(us.Pattern)
+				if double || d2ast.IsTripleGlob(us.Pattern) {
+					i++
+					if i == len(pattern) {
+						return true
+					}
+					if double && d2ast.Keyword(pattern[i]) == "" {
+						// Try the participant after ** at the current level first.
+						j--
+					}
+					suffix, start = i, j
+					continue
+				}
+				if matchPattern(path[j].ScalarString(), us.Pattern) {
+					i++
+					continue
+				}
+			} else if strings.EqualFold(part.ScalarString(), path[j].ScalarString()) {
+				i++
+				continue
 			}
-		} else if !strings.EqualFold(part.ScalarString(), path[i].ScalarString()) {
+		}
+		if suffix == 0 || !c.reserveGlobWork(pattern[suffix-1], int64(i-suffix+1)) {
 			return false
 		}
+		start++
+		i, j = suffix, start
 	}
-	return true
+	return i == len(pattern)
 }
 
 func (t *sequenceGlobTargets) selectMessages(selector *EdgeID, ref *RefContext, glob *globContext, c *compiler) []*Edge {
@@ -218,9 +241,9 @@ func (t *sequenceGlobTargets) selectMessages(selector *EdgeID, ref *RefContext, 
 		}
 		srcPath, dstPath := t.endpoint(src), t.endpoint(dst)
 		direct := selector.SrcArrow == id.SrcArrow && selector.DstArrow == id.DstArrow &&
-			sequenceEndpointMatches(selector.SrcPath, srcPath) && sequenceEndpointMatches(selector.DstPath, dstPath)
+			c.sequenceEndpointMatches(selector.SrcPath, srcPath) && c.sequenceEndpointMatches(selector.DstPath, dstPath)
 		reverse := selector.SrcArrow == id.DstArrow && selector.DstArrow == id.SrcArrow &&
-			sequenceEndpointMatches(selector.SrcPath, dstPath) && sequenceEndpointMatches(selector.DstPath, srcPath)
+			c.sequenceEndpointMatches(selector.SrcPath, dstPath) && c.sequenceEndpointMatches(selector.DstPath, srcPath)
 		if !direct && !reverse {
 			continue
 		}
@@ -236,7 +259,7 @@ func (t *sequenceGlobTargets) selectMessages(selector *EdgeID, ref *RefContext, 
 func sequenceStyleRule(key *d2ast.Key) bool {
 	if len(key.Edges) != 0 {
 		return key.Key == nil && key.EdgeIndex != nil && key.EdgeIndex.Glob && replaysEdgeProperties(key) &&
-			!slices.ContainsFunc(key.Edges, func(e *d2ast.Edge) bool { return e.Src.HasMultiGlob() || e.Dst.HasMultiGlob() })
+			!slices.ContainsFunc(key.Edges, sameRecursiveEndpoints)
 	}
 	return key.Key != nil && key.Key.Path[0].UnquotedString != nil && key.Key.Path[0].UnquotedString.Pattern != nil &&
 		!key.Key.HasMultiGlob() && sequenceObjectStyle(key.Key, key.Value.Map)

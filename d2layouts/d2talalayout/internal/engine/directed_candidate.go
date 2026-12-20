@@ -18,12 +18,20 @@ type DirectedCandidateOptions struct {
 	AlignEndpoints        bool
 	SplitCyclicContainers bool
 	FixedSize             map[layoutgraph.EntityID]bool
+	// SkipDuplicate omits a latest-rank or split trial that did not differ
+	// from a previous trial with otherwise identical options.
+	SkipDuplicate bool
 	// NormalizeRootGaps normalizes gaps once the scopes are layered, when the
 	// top level has no direction. Such a scope keeps its children at their
 	// corners, so a container that layering made smaller leaves the rest of
 	// its old extent empty. Gap normalization skips shapes in trees and
 	// layers, so set this only when the top level holds nothing else.
 	NormalizeRootGaps bool
+	// SidewaysTables routes the tables of a scope that runs up or down
+	// because its source writes that direction, but not `shape: hierarchy`,
+	// from left to right, as hierarchy routing did before such a scope kept
+	// its direction with tables (see TablesTurnSideways).
+	SidewaysTables bool
 }
 
 // DirectedScopeCandidate builds a scoped layered layout proposal for diagrams
@@ -51,6 +59,10 @@ func DirectedScopeCandidate(
 	if err != nil {
 		return nil, err
 	}
+	if opts.SidewaysTables {
+		restore := routeTablesSideways(candidate)
+		defer restore()
+	}
 
 	var measuredByID map[layoutgraph.EntityID]*layoutgraph.Node
 	if measured != nil {
@@ -62,19 +74,24 @@ func DirectedScopeCandidate(
 		}
 	}
 
+	var alternativeUsed *bool
+	if opts.SkipDuplicate && (opts.LatestRanks || opts.SplitCyclicContainers) && !layoutgraph.HasTransactionWorkGuard(ctx) {
+		alternativeUsed = new(bool)
+	}
 	changed, err := hierarchy.PlaceDirectedScopes(ctx, candidate, declOrder, authoredNears, hierarchy.DirectedScopeOptions{
 		Compact:               opts.Compact,
 		LatestRanks:           opts.LatestRanks,
 		AlignEndpoints:        opts.AlignEndpoints,
 		EnableFacePorts:       enableDirectedFacePorts(candidate),
 		SplitCyclicContainers: opts.SplitCyclicContainers,
+		AlternativeUsed:       alternativeUsed,
 		Measured:              measuredByID,
 		FixedSize:             opts.FixedSize,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if !changed {
+	if !changed || alternativeUsed != nil && !*alternativeUsed {
 		return graph, nil
 	}
 
@@ -94,6 +111,49 @@ func DirectedScopeCandidate(
 		return graph, nil
 	}
 	return candidate, nil
+}
+
+// TablesTurnSideways reports whether DirectedCandidateOptions.SidewaysTables
+// changes how g routes a table: whether a table sits in a scope that runs up
+// or down because its source writes that direction but not
+// `shape: hierarchy`. Ranks that a layout trial tries on such a scope do not
+// count as the keyword.
+func TablesTurnSideways(g *layoutgraph.Graph) bool {
+	for _, n := range g.Nodes {
+		if n.IsTable() && n.ContainerKeepsDirection() && !n.ContainerHasHierarchyKeyword() &&
+			!n.ContainerDirection().IsHorizontal() {
+			return true
+		}
+	}
+	return false
+}
+
+// WithSidewaysTables temporarily drops KeepsDirection on scopes where a written
+// direction alone set it (so hierarchy routing/tracks run those scopes' tables
+// sideways) and returns a restore function that puts the authored flags back.
+func WithSidewaysTables(g *layoutgraph.Graph) func() {
+	return routeTablesSideways(g)
+}
+
+// routeTablesSideways drops KeepsDirection where a written direction alone set
+// it, returning a closure that restores the original metadata so immutable
+// authored flags are never leaked out of a speculative candidate.
+func routeTablesSideways(g *layoutgraph.Graph) func() {
+	origRoot := g.RootKeepsDirection
+	var changed []*layoutgraph.Node
+	g.RootKeepsDirection = g.RootKeepsDirection && g.RootHierarchyKeyword
+	for _, n := range g.Nodes {
+		if n.KeepsDirection && !n.HierarchyKeyword {
+			n.KeepsDirection = false
+			changed = append(changed, n)
+		}
+	}
+	return func() {
+		g.RootKeepsDirection = origRoot
+		for _, n := range changed {
+			n.KeepsDirection = true
+		}
+	}
 }
 
 func enableDirectedFacePorts(g *layoutgraph.Graph) bool {

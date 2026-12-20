@@ -116,6 +116,9 @@ func atCorridorCoordinate(p *geo.Point, xAxis bool, coordinate float64) *geo.Poi
 	return geo.NewPoint(p.X, coordinate)
 }
 
+// Share the same face calculation across fan and corridor routing.
+//
+//go:noinline
 func corridorSideRange(n *layoutgraph.Node, xAxis bool) (float64, float64) {
 	if xAxis {
 		return n.TopLeft.X, n.TopLeft.X + n.Width

@@ -20,18 +20,51 @@ type ShapeOptionValues struct {
 
 var boolShapeOption = ShapeOptionValues{Type: "boolean", Allowed: []string{"true", "false"}, Default: "false"}
 var defaultTrueBoolShapeOption = ShapeOptionValues{Type: "boolean", Allowed: []string{"true", "false"}, Default: "true"}
+var sequenceNumberOption = ShapeOptionValues{
+	Type:    "message numbering",
+	Allowed: []string{SequenceNumberPaired, SequenceNumberInline, SequenceNumberFilled, SequenceNumberTinted, "true", "false"},
+	Default: SequenceNumberPaired,
+}
+
+// CanonicalSequenceNumbering resolves the boolean shorthand for the default
+// style. Keep false as a distinct value for shape option filters.
+func CanonicalSequenceNumbering(value string) string {
+	if value == "true" {
+		return sequenceNumberOption.Default
+	}
+	return value
+}
 
 var shapeOptionSchemas = map[string][]ShapeOption{
+	ShapePort: {
+		{Name: "side", Detail: "Attach the port to this side of its owner", Values: &ShapeOptionValues{
+			Type: "port side", Allowed: []string{"auto", "left", "right", "top", "bottom"}, Default: "auto",
+		}},
+		{Name: "icon", Detail: "Choose the icon where connections meet the port", Values: &ShapeOptionValues{
+			Type: "port icon", Allowed: []string{"square", "tab", "none"}, Default: "square",
+		}},
+	},
 	ShapeSequenceDiagramV2: {
-		{Name: "numbered", Detail: "Number sequence messages", Values: &boolShapeOption},
+		{Name: "numbered", Detail: "Number sequence messages (default paired)", Values: &sequenceNumberOption},
 		{Name: "mirrored", Detail: "Repeat actors at the bottom of the sequence", Values: &boolShapeOption},
 	},
 	ShapeSequenceDiagramEdgeGroup: {
 		{Name: "branched", Detail: "Divide an edge-group into named branches", Values: &boolShapeOption},
+		{Name: "numbered", Detail: "Number alternatives from the same step in a branched edge-group", Values: &boolShapeOption},
 	},
 	ShapeHierarchy: {
 		{Name: "orthogonal", Detail: "Route hierarchy connections orthogonally", Values: &defaultTrueBoolShapeOption},
 	},
+}
+
+// CanHavePorts reports whether a shape supports named ports on its boundary.
+// The compiler separately checks the enclosing scope (board, sequence, etc.).
+func CanHavePorts(shape string) bool {
+	switch CanonicalShape(shape) {
+	case "", ShapeRectangle, ShapeSquare, ShapeDiamond, ShapeHierarchy:
+		return true
+	}
+	return false
 }
 
 // ShapeOptions returns the registered scalar options in completion order.
@@ -53,6 +86,11 @@ func FindShapeOption(shape, name string) *ShapeOption {
 // UnqualifiedShapeOptionValues lets editors complete an option while the
 // author is still typing the shape. Ambiguous value types require a shape.
 func UnqualifiedShapeOptionValues(name string) *ShapeOptionValues {
+	// Both numbered options accept booleans. Only a known diagram
+	// should offer the additional numbering styles.
+	if strings.EqualFold(name, "numbered") {
+		return &boolShapeOption
+	}
 	var values *ShapeOptionValues
 	for _, options := range shapeOptionSchemas {
 		for _, option := range options {

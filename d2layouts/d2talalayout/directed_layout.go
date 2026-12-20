@@ -288,6 +288,17 @@ func countRouteDiagonals(g *layoutgraph.Graph) int {
 	return n
 }
 
+// muchTighter reports whether a directed candidate, tried only because
+// connections rank in written order, is kept although it does not score
+// better: it adds no crossing, cuts both the area and the wire length by a
+// fifth, and adds at most one bend per connection.
+func muchTighter(before, after layoutScore, beforeInsp, afterInsp quality.Metrics, edgeCount int) bool {
+	return afterInsp.Crossings <= beforeInsp.Crossings &&
+		after.area <= before.area*0.8 &&
+		afterInsp.RouteLength <= beforeInsp.RouteLength*0.8 &&
+		after.penalty <= before.penalty+0.5*float64(edgeCount)
+}
+
 func graphAspect(g *layoutgraph.Graph) float64 {
 	tl, br := g.BoundingBox()
 	if tl == nil || br == nil {
@@ -312,15 +323,73 @@ func graphMaxDim(g *layoutgraph.Graph) float64 {
 type evaluatedDirectedCandidate struct {
 	res   seedResult
 	dir   scopedDirectionMetrics
-	insp  quality.Metrics
 	diags int
+}
+
+// Directed variants clone the same graph and can route independently.
+// Compare them in order so ties always favor the first variant.
+func bestDirectedVariant(
+	ctx context.Context,
+	input seedInput,
+	base *layoutgraph.Graph,
+	declOrder map[layoutgraph.EntityID]int,
+	authoredNears map[layoutgraph.EntityID]bool,
+	variants []engine.DirectedCandidateOptions,
+	temporary map[layoutgraph.EntityID]geo.Orientation,
+) (evaluatedDirectedCandidate, error) {
+	type outcome struct {
+		candidate evaluatedDirectedCandidate
+		err       error
+	}
+	outcomes := make([]outcome, len(variants))
+	run := func(i int) {
+		out := &outcomes[i]
+		defer recoverAsError("directed variant", &out.err)
+		g, err := engine.DirectedScopeCandidate(ctx, base, input.graph, declOrder, authoredNears, variants[i])
+		if err != nil || g == base {
+			out.err = err
+			return
+		}
+		// Score direction compliance only against authored scopes.
+		clearTempDirections(g, temporary)
+		res, err := evaluateSeedResult(ctx, input, g)
+		if err != nil {
+			out.err = err
+			return
+		}
+		dir, err := measureScopedDirection(ctx, g)
+		if err != nil {
+			out.err = err
+			return
+		}
+		out.candidate = evaluatedDirectedCandidate{res: res, dir: dir, diags: countRouteDiagonals(g)}
+	}
+	if !runParallelTrials(ctx, len(variants), base, run) {
+		for i := range variants {
+			run(i)
+			if outcomes[i].err != nil {
+				break
+			}
+		}
+	}
+	var best evaluatedDirectedCandidate
+	for i := range outcomes {
+		if outcomes[i].err != nil {
+			return evaluatedDirectedCandidate{}, outcomes[i].err
+		}
+		c := &outcomes[i].candidate
+		if c.res.graph != nil && (best.res.graph == nil || directedCandidateBetter(*c, best)) {
+			best = *c
+		}
+	}
+	return best, nil
 }
 
 // directedCandidateBetter defines a strict weak ordering over directed trials.
 func directedCandidateBetter(a, b evaluatedDirectedCandidate) bool {
 	// 1. Minimize hard geometric defects first.
-	aHard := a.insp.NodeOverlaps + a.insp.RouteObstructions + a.insp.TextOcclusions
-	bHard := b.insp.NodeOverlaps + b.insp.RouteObstructions + b.insp.TextOcclusions
+	aHard := a.res.metrics.NodeOverlaps + a.res.metrics.RouteObstructions + a.res.metrics.TextOcclusions
+	bHard := b.res.metrics.NodeOverlaps + b.res.metrics.RouteObstructions + b.res.metrics.TextOcclusions
 	if aHard != bHard {
 		return aHard < bHard
 	}
@@ -333,15 +402,15 @@ func directedCandidateBetter(a, b evaluatedDirectedCandidate) bool {
 		return a.dir.directedLeafBackward < b.dir.directedLeafBackward
 	}
 	// 3. Fewer real interior crossings, then fewer total scored crossings.
-	if a.insp.InteriorCrossings != b.insp.InteriorCrossings {
-		return a.insp.InteriorCrossings < b.insp.InteriorCrossings
+	if a.res.metrics.InteriorCrossings != b.res.metrics.InteriorCrossings {
+		return a.res.metrics.InteriorCrossings < b.res.metrics.InteriorCrossings
 	}
-	if a.insp.Crossings != b.insp.Crossings {
-		return a.insp.Crossings < b.insp.Crossings
+	if a.res.metrics.Crossings != b.res.metrics.Crossings {
+		return a.res.metrics.Crossings < b.res.metrics.Crossings
 	}
 	// 4. Fewer hidden terminals and diagonals.
-	if a.insp.HiddenTerminals != b.insp.HiddenTerminals {
-		return a.insp.HiddenTerminals < b.insp.HiddenTerminals
+	if a.res.metrics.HiddenTerminals != b.res.metrics.HiddenTerminals {
+		return a.res.metrics.HiddenTerminals < b.res.metrics.HiddenTerminals
 	}
 	if a.diags != b.diags {
 		return a.diags < b.diags
@@ -349,15 +418,15 @@ func directedCandidateBetter(a, b evaluatedDirectedCandidate) bool {
 	// 5. Combine bend/label penalty, wire length, and scale-invariant log-area
 	// compactness so a wide, sparse layout does not beat a compact, well-aligned
 	// candidate over one or two minor orthogonal bends.
-	aScore := a.res.score.penalty + 0.12*a.insp.RouteLength + 10.0*math.Log(math.Max(1, a.res.score.area))
-	bScore := b.res.score.penalty + 0.12*b.insp.RouteLength + 10.0*math.Log(math.Max(1, b.res.score.area))
+	aScore := a.res.score.penalty + 0.12*a.res.metrics.RouteLength + 10.0*math.Log(math.Max(1, a.res.score.area))
+	bScore := b.res.score.penalty + 0.12*b.res.metrics.RouteLength + 10.0*math.Log(math.Max(1, b.res.score.area))
 	if aScore != bScore {
 		return aScore < bScore
 	}
 	if cmpScore := a.res.score.compare(b.res.score); cmpScore != 0 {
 		return cmpScore < 0
 	}
-	return a.insp.RouteLength < b.insp.RouteLength
+	return a.res.metrics.RouteLength < b.res.metrics.RouteLength
 }
 
 // countCrowdedDirectedHubs counts stretch-eligible rectangular leaves in
@@ -478,7 +547,7 @@ func considerDirectedScopes(ctx context.Context, source *d2graph.Graph, input se
 	}
 
 	declOrder, authoredNears, fixedSize := directedScopeInputs(source, input)
-	base, err := selectDirectedScopes(ctx, source, input, incumbent, declOrder, authoredNears, fixedSize, refineRoutes)
+	base, err := selectDirectedScopes(ctx, source, input, incumbent, declOrder, authoredNears, fixedSize, refineRoutes, false)
 	if err != nil {
 		return incumbent, err
 	}
@@ -492,7 +561,7 @@ func selectDirectedScopes(
 	incumbent seedResult,
 	declOrder map[layoutgraph.EntityID]int,
 	authoredNears, fixedSize map[layoutgraph.EntityID]bool,
-	refineRoutes bool,
+	refineRoutes, sidewaysTables bool,
 ) (seedResult, error) {
 	nodeCount := len(incumbent.graph.Nodes)
 	edgeCount := len(incumbent.graph.Edges)
@@ -507,6 +576,10 @@ func selectDirectedScopes(
 		beforeCrowded := 0
 		beforeCrowdedComputed := false
 		requireBloated := edgeCount > 60
+		// forWrittenOrder is set when the layout is already forward and the
+		// directed placement is tried only because connections rank in written
+		// order.
+		forWrittenOrder := false
 		if beforeDir.badness <= 0 && beforeDiags == 0 {
 			// When the layout is already 100% forward with zero diagonals, only
 			// consider hub stretching on graphs eligible for dynamic face ports;
@@ -517,20 +590,22 @@ func selectDirectedScopes(
 				beforeCrowdedComputed = true
 			}
 			if beforeCrowded == 0 {
-				return incumbent, nil
+				// The written order can make the flat ranking forward where the
+				// directed placement, which keeps the same order, lays the
+				// scopes out much tighter.
+				if !hierarchy.HasWrittenOrder(ctx) {
+					return incumbent, nil
+				}
+				forWrittenOrder = true
 			}
 		}
 
-		beforeInsp, err := quality.Inspect(ctx, incumbent.graph)
-		if err != nil {
-			return incumbent, err
-		}
 		beforeLoops := countLoopCollisions(incumbent.graph)
 		beforeEval, err := evaluateSeedResult(ctx, input, incumbent.graph)
 		if err != nil {
 			return incumbent, err
 		}
-		beforeScore := beforeEval.score
+		beforeScore, beforeInsp := beforeEval.score, beforeEval.metrics
 
 		hasContainers := false
 		for _, n := range incumbent.graph.Nodes {
@@ -572,72 +647,52 @@ func selectDirectedScopes(
 		}
 		tryLatest := maxTrials >= 2 && nodeCount <= 40 && edgeCount <= 55
 
-		var bestCand evaluatedDirectedCandidate
-		hasBest := false
-
-		evalOne := func(opts engine.DirectedCandidateOptions) (evaluatedDirectedCandidate, bool, error) {
-			candGraph, err := engine.DirectedScopeCandidate(ctx, incumbent.graph, input.graph, declOrder, authoredNears, opts)
-			if err != nil || candGraph == incumbent.graph {
-				return evaluatedDirectedCandidate{}, false, err
-			}
-			candRes, err := evaluateSeedResult(ctx, input, candGraph)
-			if err != nil {
-				return evaluatedDirectedCandidate{}, false, err
-			}
-			candDir, err := measureScopedDirection(ctx, candGraph)
-			if err != nil {
-				return evaluatedDirectedCandidate{}, false, err
-			}
-			candInsp, err := quality.Inspect(ctx, candGraph)
-			if err != nil {
-				return evaluatedDirectedCandidate{}, false, err
-			}
-			return evaluatedDirectedCandidate{
-				res:   candRes,
-				dir:   candDir,
-				insp:  candInsp,
-				diags: countRouteDiagonals(candGraph),
-			}, true, nil
+		for i := range variants {
+			variants[i].SidewaysTables = sidewaysTables
 		}
-
-		evalVariant := func(opts engine.DirectedCandidateOptions) error {
-			ec, ok, err := evalOne(opts)
-			if err != nil || !ok {
-				return err
-			}
-			if !hasBest || directedCandidateBetter(ec, bestCand) {
-				bestCand = ec
-				hasBest = true
-			}
-			return nil
+		bestCand, err := bestDirectedVariant(ctx, input, incumbent.graph, declOrder, authoredNears, variants, nil)
+		if err != nil || bestCand.res.graph == nil {
+			return incumbent, err
 		}
-
-		for _, v := range variants {
-			if err := evalVariant(v); err != nil {
+		if tryLatest && (bestCand.res.metrics.InteriorCrossings > 0 || bestCand.res.metrics.Crossings > 0) {
+			latest, err := bestDirectedVariant(ctx, input, incumbent.graph, declOrder, authoredNears, []engine.DirectedCandidateOptions{{
+				LatestRanks: true, FixedSize: fixedSize, SidewaysTables: sidewaysTables, SkipDuplicate: true,
+			}}, nil)
+			if err != nil {
 				return incumbent, err
 			}
-		}
-		if tryLatest && hasBest && (bestCand.insp.InteriorCrossings > 0 || bestCand.insp.Crossings > 0) {
-			if err := evalVariant(engine.DirectedCandidateOptions{
-				Compact:     false,
-				LatestRanks: true,
-				FixedSize:   fixedSize,
-			}); err != nil {
-				return incumbent, err
+			if latest.res.graph != nil && directedCandidateBetter(latest, bestCand) {
+				bestCand = latest
 			}
-		}
-
-		if !hasBest {
-			return incumbent, nil
 		}
 
 		finishAndAccept := func(pick evaluatedDirectedCandidate) (seedResult, bool, error) {
 			// Finish the winning candidate through the exact same
 			// finishSelectedLayout pipeline already applied to incumbent so every
 			// comparison is apples-to-apples and sibling-fan refinement runs once.
+			if sidewaysTables {
+				restore := engine.WithSidewaysTables(pick.res.graph)
+				defer restore()
+			}
 			finishedCand, err := finishSelectedLayout(ctx, source, input, pick.res, refineRoutes)
 			if err != nil {
 				return incumbent, false, err
+			}
+			if sidewaysTables {
+				// Restore authored KeepsDirection on the returned graph (which may be a clone)
+				// so subsequent passes and metadata validation see immutable metadata.
+				finishedCand.graph.RootKeepsDirection = input.graph.RootKeepsDirection
+				origKeeps := make(map[layoutgraph.EntityID]bool, len(input.graph.Nodes))
+				for _, n := range input.graph.Nodes {
+					if n != nil && n.KeepsDirection {
+						origKeeps[n.ID] = true
+					}
+				}
+				for _, n := range finishedCand.graph.Nodes {
+					if n != nil {
+						n.KeepsDirection = origKeeps[n.ID]
+					}
+				}
 			}
 			candRes, err := evaluateSeedResult(ctx, input, finishedCand.graph)
 			if err != nil {
@@ -647,10 +702,7 @@ func selectDirectedScopes(
 			if err != nil {
 				return incumbent, false, err
 			}
-			afterInsp, err := quality.Inspect(ctx, candRes.graph)
-			if err != nil {
-				return incumbent, false, err
-			}
+			afterInsp := candRes.metrics
 
 			candidate := candRes
 			afterDiags := countRouteDiagonals(candidate.graph)
@@ -713,7 +765,8 @@ func selectDirectedScopes(
 					afterInsp.HiddenTerminals <= beforeInsp.HiddenTerminals &&
 					afterDir.directedLeafBackward < beforeDir.directedLeafBackward &&
 					candidate.score.area <= beforeScore.area*1.25 && lenRatio <= 1.25
-				if betterCross || betterDiag || betterHub || betterScore || betterLeafDir {
+				betterCompact := forWrittenOrder && muchTighter(beforeScore, candidate.score, beforeInsp, afterInsp, edgeCount)
+				if betterCross || betterDiag || betterHub || betterScore || betterLeafDir || betterCompact {
 					candidate.seed = incumbent.seed
 					return candidate, true, nil
 				}
@@ -807,19 +860,21 @@ func selectDirectedScopes(
 					Compact: false, AlignEndpoints: true, SplitCyclicContainers: true, FixedSize: fixedSize,
 				})
 			}
-			var bestSplit evaluatedDirectedCandidate
-			hasSplit := false
-			for _, so := range splitOpts {
-				ec, ok, err := evalOne(so)
-				if err != nil {
-					return incumbent, err
-				}
-				if ok && (!hasSplit || directedCandidateBetter(ec, bestSplit)) {
-					bestSplit = ec
-					hasSplit = true
+			// The trial budget may have excluded one or both aligned placements.
+			// Only suppress a duplicate when we actually tried its rigid variant.
+			for i := range splitOpts {
+				splitOpts[i].SidewaysTables = sidewaysTables
+				for _, tried := range variants {
+					if tried.AlignEndpoints && tried.Compact == splitOpts[i].Compact {
+						splitOpts[i].SkipDuplicate = true
+					}
 				}
 			}
-			if hasSplit && directedCandidateBetter(bestSplit, bestCand) {
+			bestSplit, err := bestDirectedVariant(ctx, input, incumbent.graph, declOrder, authoredNears, splitOpts, nil)
+			if err != nil {
+				return incumbent, err
+			}
+			if bestSplit.res.graph != nil && directedCandidateBetter(bestSplit, bestCand) {
 				res, accepted, err := finishAndAccept(bestSplit)
 				if err != nil {
 					return incumbent, err
@@ -830,7 +885,15 @@ func selectDirectedScopes(
 			}
 		}
 
-		res, _, err := finishAndAccept(bestCand)
-		return res, err
+		res, accepted, err := finishAndAccept(bestCand)
+		if err != nil || accepted || sidewaysTables || !engine.TablesTurnSideways(incumbent.graph) {
+			return res, err
+		}
+		// A table's side row ports can cost a candidate routed along the
+		// table's scope a crossing that sideways routing, used before such a
+		// scope kept its direction with tables, avoids. Choose and judge the
+		// candidates once more with those tables routed sideways, so the
+		// rescue still takes what it took before.
+		return selectDirectedScopes(ctx, source, input, incumbent, declOrder, authoredNears, fixedSize, refineRoutes, true)
 	})
 }

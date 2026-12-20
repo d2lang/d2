@@ -18,6 +18,7 @@ func TestGlobWarnings(t *testing.T) {
 		unmatched, partial, wantErr         bool
 	}{
 		{name: "unmatched is opt in", source: miss},
+		{name: "recursive glob matches root", source: "Question1\n**.Question*.style.fill: gold", unmatched: true},
 		{name: "missing shape", source: miss, unmatched: true, code: "unmatched-glob", anchor: "api*", message: `"api*" did not match any shapes`},
 		{name: "contradiction is default", source: contradictory, code: "contradictory-glob-filters", anchor: "!&shape", message: "main.d2:3:3"},
 		{name: "one warning for both", source: contradictory, unmatched: true, code: "contradictory-glob-filters", anchor: "!&shape"},
@@ -45,7 +46,8 @@ func TestGlobWarnings(t *testing.T) {
 		{name: "library alone", source: "vars.color: gold\napi*.style.fill: ${color}", unmatched: true},
 		{name: "variable template", source: "worker\nvars.template: {api*.style.fill: gold}", unmatched: true},
 		{name: "nested glob", source: "worker\n*: {api*.style.fill: gold}", unmatched: true},
-		{name: "shape creation", source: "worker\napi*.child.style.fill: gold", unmatched: true},
+		{name: "literal child missed", source: "api1\napi*.child.style.fill: gold", unmatched: true, code: "unmatched-glob", anchor: "api*.child", message: `"api*.child" did not match any shapes`},
+		{name: "literal child matched later", source: "api*.child.style.fill: gold\napi1.child", unmatched: true},
 		{name: "edge creation", source: "worker\napi* -> worker: {style.stroke: gold}", unmatched: true},
 		{name: "edge selector hit", source: "worker -> api1\n(* -> api*)[*].style.stroke: gold", unmatched: true},
 		{name: "edge selector missed", source: "worker -> db\n(* -> api*)[*].style.stroke: gold", unmatched: true, code: "unmatched-glob", anchor: "(* -> api*)", message: `did not match any connections`},

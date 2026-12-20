@@ -1,0 +1,17 @@
+layout: sequence
+Shop
+Bank
+Buyer
+Shop -> Bank: Pay
+result: Payment {
+  shape: edge-group {branched: true; numbered: true}
+  accepted: Accepted {
+    Bank -> Shop: Charge
+    Shop -> Buyer: Receipt
+  }
+  failed: Declined {
+    Bank -> Shop: Decline
+    Shop -> Buyer: Try another card
+  }
+}
+Shop -> Bank: Disconnect

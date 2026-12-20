@@ -227,6 +227,7 @@ func TestCopyEntitiesFrom(t *testing.T) {
 	g1.Clusters[NewNode(2, 1, 1)] = &Cluster{}
 	g1.Trees[NewNode(4, 1, 1)] = []*Tree{}
 	g1.Sequences[NewNode(5, 1, 1)] = &Sequence{}
+	g1.RootHierarchyKeyword = true
 
 	g2 := NewGraph()
 	g2.CopyEntitiesFrom(g1)
@@ -235,4 +236,5 @@ func TestCopyEntitiesFrom(t *testing.T) {
 	assert.Equal(t, g1.Clusters, g2.Clusters)
 	assert.Equal(t, g1.Trees, g2.Trees)
 	assert.Equal(t, g1.Sequences, g2.Sequences)
+	assert.Equal(t, g1.RootHierarchyKeyword, g2.RootHierarchyKeyword)
 }

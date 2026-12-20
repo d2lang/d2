@@ -1346,3 +1346,68 @@ func TestRouteEdgesDoesNotHideLinkAtCrossing(t *testing.T) {
 	}
 	t.Fatal("A→X is entirely hidden behind A→Y and B→X")
 }
+
+func TestParallelTrialsRespectWorkerBudget(t *testing.T) {
+	for _, workers := range []int{1, 2, 3} {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := context.WithValue(t.Context(), trialWorkersKey{}, workers)
+			var calls [5]int
+			var active, peak atomic.Int32
+			ran := runParallelTrials(ctx, len(calls), nil, func(i int) {
+				current := active.Add(1)
+				for old := peak.Load(); current > old && !peak.CompareAndSwap(old, current); old = peak.Load() {
+				}
+				time.Sleep(time.Millisecond)
+				calls[i]++
+				active.Add(-1)
+			})
+			if !seedsRunConcurrently || workers == 1 {
+				if ran || peak.Load() != 0 {
+					t.Fatal("expected the caller to run trials serially")
+				}
+				return
+			}
+			if !ran || peak.Load() != int32(workers) || active.Load() != 0 || calls != [5]int{1, 1, 1, 1, 1} {
+				t.Fatalf("workers=%d peak=%d active=%d calls=%v", workers, peak.Load(), active.Load(), calls)
+			}
+		})
+	}
+}
+
+func TestParallelTrialsShareIdleWorkers(t *testing.T) {
+	if !seedsRunConcurrently {
+		t.Skip("requires concurrent trials")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		var spare, active, peak atomic.Int32
+		spare.Store(2)
+		// Three anchors each own one worker. Their nested batches must
+		// share the remaining two and return them after all jobs join.
+		ctx := context.WithValue(t.Context(), trialWorkersKey{}, 1)
+		ctx = context.WithValue(ctx, anchorSpareKey{}, &spare)
+		var calls [3][6]int
+		runParallelTasks(len(calls), func(i int) {
+			run := func(j int) {
+				current := active.Add(1)
+				for old := peak.Load(); current > old && !peak.CompareAndSwap(old, current); old = peak.Load() {
+				}
+				time.Sleep(time.Millisecond)
+				calls[i][j]++
+				active.Add(-1)
+			}
+			if !runParallelTrials(ctx, len(calls[i]), nil, run) {
+				for j := range calls[i] {
+					run(j)
+				}
+			}
+		})
+		if peak.Load() != 5 || spare.Load() != 2 || active.Load() != 0 {
+			t.Fatalf("peak=%d idle=%d active=%d", peak.Load(), spare.Load(), active.Load())
+		}
+		for i, got := range calls {
+			if got != [6]int{1, 1, 1, 1, 1, 1} {
+				t.Fatalf("anchor %d calls=%v", i, got)
+			}
+		}
+	})
+}

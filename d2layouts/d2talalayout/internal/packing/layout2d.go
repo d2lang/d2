@@ -3,6 +3,7 @@ package packing
 import (
 	"cmp"
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/internal/xsort"
@@ -759,7 +760,9 @@ func packSkyline(items []packItem, capSpan float64, transpose bool, guard *limit
 	baseGapXCeil := math.Ceil(baseGapX)
 	baseGapYCeil := math.Ceil(baseGapY)
 	skyLimit := stripCap + baseGapXCeil
-	skyline := []skylineSegment{{x: 0, width: skyLimit, y: 0}}
+	var initial [16]skylineSegment
+	skyline := initial[:1]
+	skyline[0].width = skyLimit
 	rawPos := make([]geo.Point, n)
 
 	for _, slot := range slots {
@@ -858,22 +861,21 @@ func insertSkylineSegment(skyline []skylineSegment, startIdx int, startX, endX, 
 		return nil, err
 	}
 	inserted := skylineSegment{x: startX, width: endX - startX, y: newY}
-	out := make([]skylineSegment, 0, len(skyline)+2)
-	out = append(out, skyline[:startIdx]...)
-	out = append(out, inserted)
-	for j := startIdx; j < len(skyline); j++ {
-		seg := skyline[j]
+	// Make room for one segment. From here on, each old segment
+	// contributes at most one survivor, so neither pass can overwrite
+	// an unread segment.
+	skyline = slices.Insert(skyline, startIdx, inserted)
+	out := skyline[:startIdx+1]
+	for _, seg := range skyline[startIdx+1:] {
 		segEnd := seg.x + seg.width
 		if segEnd <= endX+1e-9 {
 			continue
 		}
 		if seg.x < endX-1e-9 {
-			out = append(out, skylineSegment{x: endX, width: segEnd - endX, y: seg.y})
-		} else {
-			out = append(out, seg)
+			seg.x, seg.width = endX, segEnd-endX
 		}
+		out = append(out, seg)
 	}
-	// Merge adjacent equal-height segments.
 	merged := out[:0]
 	for _, seg := range out {
 		if seg.width <= 1e-9 {
@@ -934,7 +936,13 @@ func packMaxRectsBSSF(items []packItem, capWidth float64, guard *limits.WorkGuar
 
 	binW := effCap + baseGapXCeil
 	binH := totalH + baseGapYCeil
-	freeRects := []freeRect{{x: 0, y: 0, w: binW, h: binH}}
+	// Splitting reads the current list. Once complete, pruning can
+	// write the survivors back into that storage in the original order.
+	var initial [16]freeRect
+	var work [16]freeRect
+	freeRects := initial[:1]
+	freeRects[0] = freeRect{w: binW, h: binH}
+	scratch := work[:0]
 	rawPos := make([]geo.Point, n)
 
 	for _, slot := range slots {
@@ -989,7 +997,7 @@ func packMaxRectsBSSF(items []packItem, capWidth float64, guard *limits.WorkGuar
 		if err := guard.Add(int64(len(freeRects))); err != nil {
 			return nil, 0, 0, false, err
 		}
-		nextFree := make([]freeRect, 0, len(freeRects)+4)
+		nextFree := scratch[:0]
 		for _, fr := range freeRects {
 			if !rectsOverlap(fr, placed) {
 				nextFree = append(nextFree, fr)
@@ -1009,7 +1017,8 @@ func packMaxRectsBSSF(items []packItem, capWidth float64, guard *limits.WorkGuar
 			}
 		}
 		var err error
-		freeRects, err = pruneContainedRects(nextFree, guard)
+		scratch = nextFree
+		freeRects, err = pruneContainedRects(freeRects[:0], nextFree, guard)
 		if err != nil {
 			return nil, 0, 0, false, err
 		}
@@ -1065,8 +1074,7 @@ func rectContains(outer, inner freeRect) bool {
 		outer.y+outer.h >= inner.y+inner.h-1e-9
 }
 
-func pruneContainedRects(rects []freeRect, guard *limits.WorkGuard) ([]freeRect, error) {
-	kept := make([]freeRect, 0, len(rects))
+func pruneContainedRects(kept, rects []freeRect, guard *limits.WorkGuard) ([]freeRect, error) {
 	for i := range rects {
 		if err := guard.Add(int64(len(rects))); err != nil {
 			return nil, err
@@ -1106,15 +1114,16 @@ func uniformOrBaseGaps(items []packItem) (float64, float64) {
 	return minX, minY
 }
 
-func normalizePositions(items []packItem, rawPos []geo.Point, transpose bool, guard *limits.WorkGuard) ([]geo.Point, float64, float64, bool, error) {
-	pos := make([]geo.Point, len(items))
+// Skyline and MaxRects pass their private positions in index order.
+// The items are a permutation, so each slot is read and written once.
+func normalizePositions(items []packItem, pos []geo.Point, transpose bool, guard *limits.WorkGuard) ([]geo.Point, float64, float64, bool, error) {
 	minX, minY := math.Inf(1), math.Inf(1)
 	maxX, maxY := math.Inf(-1), math.Inf(-1)
 	for _, it := range items {
 		if err := guard.Step(); err != nil {
 			return nil, 0, 0, false, err
 		}
-		p := rawPos[it.index]
+		p := pos[it.index]
 		if transpose {
 			p.X, p.Y = p.Y, p.X
 		}

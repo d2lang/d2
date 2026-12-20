@@ -15,6 +15,11 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
+func candidateMoves(ctx context.Context, g *layoutgraph.Graph, node *layoutgraph.Node, factor float64, isHorizontal, includeSizes bool, floorDecrease int, vEdges layoutgraph.Edges) ([]*geo.Point, error) {
+	var buffer compactionCandidateBuffer
+	return buffer.moves(ctx, g, node, factor, isHorizontal, includeSizes, floorDecrease, vEdges)
+}
+
 // moveNodeToBestBaseline is moveNodeToBest as it was before it reused the
 // scores of a candidate that moves nothing.
 func moveNodeToBestBaseline(ctx context.Context, graph *layoutgraph.Graph, node *layoutgraph.Node, points []*geo.Point, edgeAbductions []*layoutgraph.EdgeAbduction, includeSizes bool, guard *limits.OptimizationWorkGuard) (bool, error) {

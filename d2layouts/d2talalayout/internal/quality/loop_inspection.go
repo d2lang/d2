@@ -106,10 +106,23 @@ func (s *LoopInspection) Improves(before *LoopInspection) bool {
 
 // Preserves checks every contact between two distinct pieces of painted geometry.
 func (s *LoopInspection) Preserves(before *LoopInspection) bool {
+	return s.preserves(before, false)
+}
+
+// PreservesExceptCrossings allows a rerouting trial to exchange wire crossings
+// while still checking every contact with a shape, caption or icon by identity.
+func (s *LoopInspection) PreservesExceptCrossings(before *LoopInspection) bool {
+	return s.preserves(before, true)
+}
+
+func (s *LoopInspection) preserves(before *LoopInspection, allowCrossings bool) bool {
 	if s.incomplete || before.incomplete {
 		return false
 	}
 	for pair, count := range s.pairs {
+		if allowCrossings && pair[0].part == pair[1].part && (pair[0].part == edgeRoute || pair[0].part == interiorRoute) {
+			continue
+		}
 		if count > before.pairs[pair] {
 			return false
 		}

@@ -41,7 +41,7 @@ func PlaceCompound(ctx context.Context, g *layoutgraph.Graph, random *rand.Rand)
 	if err := layoutgraph.Validate(ctx, "PlaceCompound", g); err != nil {
 		return false, err
 	}
-	if len(g.Containers[nil]) < 3 || len(g.Containers[nil]) > maxCompoundBlocks {
+	if g.IsRootOrthogonal || len(g.Containers[nil]) < 3 || len(g.Containers[nil]) > maxCompoundBlocks {
 		return false, nil
 	}
 	ctx, guard, err := layoutgraph.EnsureTransactionWorkGuard(ctx, "PlaceCompoundTransactions")
@@ -52,11 +52,15 @@ func PlaceCompound(ctx context.Context, g *layoutgraph.Graph, random *rand.Rand)
 	proxy.Directions[nil] = g.Direction(nil)
 	blocks := make([]*compoundBlock, 0, len(g.Containers[nil]))
 	byRoot := make(map[*layoutgraph.Node]*compoundBlock)
+	keepIDs := len(junctionSpans(ctx)) > 0
 	for _, root := range g.Containers[nil] {
 		if err := guard.Step(); err != nil {
 			return false, err
 		}
 		n := layoutgraph.NewNode(root.ID, root.Width, root.Height)
+		if keepIDs {
+			n.D2ID = root.D2ID
+		}
 		n.LoopOffsets = maps.Clone(root.LoopOffsets)
 		n.TopLeft = root.TopLeft.Copy()
 		proxy.AddNewNodeToContainer(nil, n)
@@ -277,6 +281,38 @@ func orderCompoundSlots(blocks []*compoundBlock, interfaces []compoundInterface,
 	if order != nil {
 		sweeps = len(blocks)
 	}
+	loSide, hiSide := geo.Left, geo.Right
+	if horizontal {
+		loSide, hiSide = geo.Top, geo.Bottom
+	}
+	loopClearance := func(left, right *compoundBlock) float64 {
+		return math.Ceil(left.proxy.LoopOffsets[hiSide]) + math.Ceil(right.proxy.LoopOffsets[loSide])
+	}
+	swapViolatesLoops := func(row []*compoundBlock, i int, newB, bw, newA, aw float64) bool {
+		a, b := row[i], row[i+1]
+		if len(a.proxy.LoopOffsets) == 0 && len(b.proxy.LoopOffsets) == 0 {
+			return false
+		}
+		// After swapping (a, b) -> (b, a), b sits at newB and a sits at newA.
+		if need := loopClearance(b, a); need > 0 && newA-(newB+bw) < siblingSpacing+need-1e-6 {
+			return true
+		}
+		if i > 0 {
+			prev := row[i-1]
+			px, pw := coordinates(prev)
+			if need := loopClearance(prev, b); need > 0 && newB-(*px+pw) < siblingSpacing+need-1e-6 {
+				return true
+			}
+		}
+		if i+2 < len(row) {
+			next := row[i+2]
+			nx, _ := coordinates(next)
+			if need := loopClearance(a, next); need > 0 && *nx-(newA+aw) < siblingSpacing+need-1e-6 {
+				return true
+			}
+		}
+		return false
+	}
 	for pass := 0; pass < sweeps; pass++ {
 		improved := false
 		for level := 0; level < blocks[0].proxy.Hierarchy.LevelCount; level++ {
@@ -289,7 +325,11 @@ func orderCompoundSlots(blocks []*compoundBlock, interfaces []compoundInterface,
 				ax, aw := coordinates(a)
 				bx, bw := coordinates(b)
 				oldA, oldB := *ax, *bx
-				*ax, *bx = oldB+bw-aw, oldA
+				newA, newB := oldB+bw-aw, oldA
+				if swapViolatesLoops(row, i, newB, bw, newA, aw) {
+					continue
+				}
+				*ax, *bx = newA, newB
 				candidate, err := compoundInterfaceScore(interfaces, horizontal, guard)
 				if err != nil {
 					return err

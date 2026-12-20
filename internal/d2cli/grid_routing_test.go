@@ -42,7 +42,7 @@ func TestGridEdgeRouting(t *testing.T) {
 						crosses = true
 					}
 				}
-				if crosses == (engine == "tala") || (engine != "tala" && len(route) != 2) {
+				if crosses || len(route) < 3 {
 					t.Fatalf("route %v crosses middle cell: %v", route, crosses)
 				}
 			})
@@ -344,5 +344,89 @@ b.fk -> a.id: stop`,
 				seen = append(seen, box)
 			}
 		}
+	}
+}
+
+func TestGridSharedBarRoutes(t *testing.T) {
+	const three = `
+web -> api -> orders -> stream -> metrics
+app <- api <- inventory <- stream <- audit
+pos -> api -> billing -> stream -> alerts`
+	const four = three + "\nsdk -> api -> tax -> stream -> reports"
+	for _, engine := range builtinLayoutNames() {
+		for _, tc := range []struct {
+			name, source string
+			horizontal   bool
+			links        int
+		}{
+			{"mapped rows", `grid-map: |
+  web     app       pos     sdk
+  api     api       api     api
+  orders  inventory billing tax
+  stream  stream    stream  stream
+  metrics audit     alerts  reports
+|` + four, false, 16},
+			{"mapped columns", `grid-map: |
+  web api orders    stream metrics
+  app api inventory stream audit
+  pos api billing   stream alerts
+  sdk api tax       stream reports
+|` + four, true, 16},
+			{"automatic rows", `grid-rows: 5
+horizontal-gap: 16
+*.width: 116
+web; app; pos
+api.width: 380
+orders; inventory; billing
+stream.width: 380
+metrics; audit; alerts` + three, false, 12},
+		} {
+			t.Run(engine+"/"+tc.name, func(t *testing.T) {
+				g := compileGridRoutes(t, engine, tc.source)
+				if len(g.Edges) != tc.links {
+					t.Fatalf("got %d links, want %d", len(g.Edges), tc.links)
+				}
+				for _, e := range g.Edges {
+					src, dst := e.Src, e.Dst
+					cell := src
+					if src.ID == "api" || src.ID == "stream" {
+						cell = dst
+					}
+					r := e.Route
+					if e.IsCurve || len(r) != 2 {
+						t.Fatalf("%s: expected a single straight segment", e.AbsID())
+					}
+					p, q := r[0], r[1]
+					center, a, b := cell.Center().X, p.X, q.X
+					start, end := p.Y-(src.TopLeft.Y+src.Height), q.Y-dst.TopLeft.Y
+					if tc.horizontal {
+						center, a, b = cell.Center().Y, p.Y, q.Y
+						start, end = p.X-(src.TopLeft.X+src.Width), q.X-dst.TopLeft.X
+					}
+					// Odd dimensions can round by half a pixel along a route when clipped.
+					if a != center || b != center || math.Abs(start) > .5 || math.Abs(end) > .5 {
+						t.Errorf("%s: route %v to %v should meet the facing edges on axis %g", e.AbsID(), *p, *q, center)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestGridSharedBarReciprocalLinks(t *testing.T) {
+	const source = "grid-map: |\n a b c\n hub hub hub\n|\na -> hub\nb -> hub\nhub -> b: ack\nc -> hub"
+	for _, engine := range builtinLayoutNames() {
+		t.Run(engine, func(t *testing.T) {
+			g := compileGridRoutes(t, engine, source)
+			for _, e := range []*d2graph.Edge{g.Edges[0], g.Edges[3]} {
+				if r := e.Route; len(r) != 2 || r[0].X != e.Src.Center().X || r[1].X != r[0].X {
+					t.Fatalf("%s: lost fixed route", e.AbsID())
+				}
+			}
+			fwd, back := g.Edges[1].Route, g.Edges[2].Route
+			if fwd[0].Equals(back[len(back)-1]) && fwd[len(fwd)-1].Equals(back[0]) {
+				t.Fatalf("reciprocal connections share ports %v and %v", fwd, back)
+			}
+		})
 	}
 }

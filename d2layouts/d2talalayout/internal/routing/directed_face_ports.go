@@ -348,9 +348,16 @@ func (t directedNestedTurn) turnMultiplier(corner *geo.Point) float64 {
 	if !t.active || corner == nil {
 		return 1.0
 	}
-	coord := corner.Y
+	return t.turnMultiplierCoords(corner.X, corner.Y)
+}
+
+func (t directedNestedTurn) turnMultiplierCoords(x, y float64) float64 {
+	if !t.active {
+		return 1.0
+	}
+	coord := y
 	if t.isX {
-		coord = corner.X
+		coord = x
 	}
 	ratio := math.Min(1.0, math.Abs(coord-t.target)/math.Max(t.span, 100.0))
 	return 0.75 + 0.25*ratio
@@ -430,7 +437,9 @@ func (router *ovgEdgeRouter) directedHubPeersAndPorts(
 		}
 		return cmp.Compare(a.X, b.X)
 	})
-	xsort.Func(peers, func(a, b directedEdgePeer) int {
+	// This sort is confined to the peers that fit on one stretched
+	// face. Share the sorter instead of specializing it for this record.
+	xsort.SharedFunc(peers, func(a, b directedEdgePeer) int {
 		if d := cmp.Compare(a.peerCross, b.peerCross); d != 0 {
 			return d
 		}

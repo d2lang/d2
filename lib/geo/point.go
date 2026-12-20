@@ -223,8 +223,15 @@ func (endpoint *Point) ToVector() Vector {
 	return []float64{endpoint.X, endpoint.Y}
 }
 
-// get the point of intersection between line segments u and v (or nil if they do not intersect)
+// IntersectionPoint returns the intersection of two line segments, or nil.
 func IntersectionPoint(u0, u1, v0, v1 *Point) *Point {
+	p, _ := segmentHit(u0, u1, v0, v1, true)
+	return p
+}
+
+// A caller testing for a hit only needs the boolean. In particular,
+// checking the four sides of an obstacle needs no allocated points.
+func segmentHit(u0, u1, v0, v1 *Point, locate bool) (*Point, bool) {
 	// https://en.wikipedia.org/wiki/Intersection_(Euclidean_geometry)
 	//
 	// Example ('-' = 1, '|' = 1):
@@ -259,26 +266,32 @@ func IntersectionPoint(u0, u1, v0, v1 *Point) *Point {
 	vdy := v1.Y - v0.Y
 	uvdy := v0.Y - u0.Y
 
-	denom := (udy*vdx - udx*vdy)
+	// Round each product before subtraction, as in geomath.SegmentIntersection.
+	// Fusing one product can move a hit across a segment end or a
+	// half-pixel boundary on arm64 but not on WebAssembly.
+	denom := float64(udy*vdx) - float64(udx*vdy)
 	if denom == 0 {
 		// lines are parallel
-		return nil
+		return nil, false
 	}
 	// Cramer's rule
-	s := (vdx*uvdy - vdy*uvdx) / denom
-	t := (udx*uvdy - udy*uvdx) / denom
+	s := (float64(vdx*uvdy) - float64(vdy*uvdx)) / denom
+	t := (float64(udx*uvdy) - float64(udy*uvdx)) / denom
 
 	// lines don't intersect within segments
 	if s < 0 || s > 1 || t < 0 || t > 1 {
 		// if s or t is outside [0, 1], the intersection of the lines are not on the segments
-		return nil
+		return nil, false
 	}
 
+	if !locate {
+		return nil, true
+	}
 	// use s parameter to get point along u
 	intersection := new(Point)
 	intersection.X = u0.X + math.Round(s*udx)
 	intersection.Y = u0.Y + math.Round(s*udy)
-	return intersection
+	return intersection, true
 }
 
 func (p *Point) Transpose() {
@@ -290,15 +303,29 @@ func (p *Point) Transpose() {
 
 // point t% of the way between a and b
 func (a *Point) Interpolate(b *Point, t float64) *Point {
-	return NewPoint(
-		a.X*(1.0-t)+b.X*t,
-		a.Y*(1.0-t)+b.Y*t,
-	)
+	// Preserve the fixed coordinate of an axis-aligned segment exactly.
+	// Round the two products separately on the moving axes. A fused
+	// multiply-add can otherwise put the same track crossing on different
+	// sides of an integer boundary on arm64 and WebAssembly.
+	x, y := a.X, a.Y
+	if a.X != b.X {
+		x = float64(a.X*(1-t)) + float64(b.X*t)
+	}
+	if a.Y != b.Y {
+		y = float64(a.Y*(1-t)) + float64(b.Y*t)
+	}
+	return NewPoint(x, y)
 }
 
+// TruncateFloat32 normalizes drawing coordinates where a float32 can
+// still distinguish adjacent thousandths. Treat each axis independently.
 func (p *Point) TruncateFloat32() {
-	p.X = float64(float32(p.X))
-	p.Y = float64(float32(p.Y))
+	if math.Abs(p.X) < singlePrecisionLimit {
+		p.X = float64(float32(p.X))
+	}
+	if math.Abs(p.Y) < singlePrecisionLimit {
+		p.Y = float64(float32(p.Y))
+	}
 }
 
 func (p *Point) TruncateDecimals() {

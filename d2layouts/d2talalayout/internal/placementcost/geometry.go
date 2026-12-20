@@ -66,12 +66,24 @@ func compassAxisDelta(first, second compassReading) compassReading {
 }
 
 func distanceToPoint(node *layoutgraph.Node, point *geo.Point, includeSizes bool) float64 {
-	box := geo.Box{TopLeft: node.TopLeft}
+	return distanceToCoords(node, point.X, point.Y, includeSizes)
+}
+
+func distanceToCoords(node *layoutgraph.Node, px, py float64, includeSizes bool) float64 {
+	ax, ay := node.TopLeft.X, node.TopLeft.Y
+	var aw, ah float64
 	if includeSizes {
-		box.Width, box.Height = node.Width, node.Height
+		aw, ah = node.Width, node.Height
 	}
-	pointBox := geo.Box{TopLeft: point}
-	return distanceBetweenBoxes(box, pointBox)
+	dx := intervalGap(ax, ax+aw, px, px)
+	dy := intervalGap(ay, ay+ah, py, py)
+	if dx == 0 {
+		return dy
+	}
+	if dy == 0 {
+		return dx
+	}
+	return math.Sqrt(dx*dx + dy*dy)
 }
 
 func placementDistance(first, second *layoutgraph.Node, includeSizes bool) float64 {

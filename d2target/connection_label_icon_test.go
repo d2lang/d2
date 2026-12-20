@@ -172,3 +172,32 @@ func TestOutsideCaptionClearsPaintedEndpoints(t *testing.T) {
 		})
 	}
 }
+
+func TestSlantedCaptionAnchors(t *testing.T) {
+	c := BaseConnection()
+	c.SequenceRole, c.Label = "message", "request"
+	for _, route := range []geo.Route{
+		{{X: 40, Y: 30}, {X: 360, Y: 90}},
+		{{X: 360, Y: 30}, {X: 40, Y: 90}},
+	} {
+		c.Route = route
+		for _, tc := range []struct {
+			pos      label.Position
+			fraction float64
+		}{
+			{label.OutsideTopLeft, label.LEFT_LABEL_POSITION},
+			{label.OutsideBottomCenter, label.CENTER_LABEL_POSITION},
+			{label.OutsideTopRight, label.RIGHT_LABEL_POSITION},
+			{label.UnlockedBottom, .39},
+		} {
+			p := c.MovingIconFootprint().LabelTopLeft(c, tc.pos, .39, 64, 18, nil)
+			want := route[0].X + tc.fraction*(route[1].X-route[0].X)
+			if p == nil || math.Abs(p.X+32-want) > 1e-9 {
+				t.Fatalf("%s at %v, want caption center x=%v", tc.pos, p, want)
+			}
+		}
+		if p := c.MovingIconFootprint().LabelTopLeft(c, label.InsideTopLeft, .5, 64, 18, nil); p != nil {
+			t.Fatalf("a shape-only position produced a route label at %v", p)
+		}
+	}
+}

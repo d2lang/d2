@@ -63,6 +63,22 @@ func TestValidateConnectionIconShapes(t *testing.T) {
 	}
 }
 
+func TestValidateSerializedPortMarker(t *testing.T) {
+	var target Diagram
+	if err := json.Unmarshal([]byte(`{"shapes":[{"id":"orders.submit","type":"rectangle","portMarker":"dot"}]}`), &target); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateRenderTarget(&target); err == nil || !strings.Contains(err.Error(), "shapes[0].portMarker") {
+		t.Fatalf("unsupported port marker: %v", err)
+	}
+	for _, marker := range []string{"", "square", "tab", "none"} {
+		target.Shapes[0].PortMarker = marker
+		if err := ValidateRenderTarget(&target); err != nil {
+			t.Errorf("port marker %q: %v", marker, err)
+		}
+	}
+}
+
 func TestAnimatedStrokeBounds(t *testing.T) {
 	d := NewDiagram()
 	s := BaseShape()
@@ -79,6 +95,18 @@ func TestAnimatedStrokeBounds(t *testing.T) {
 		d.Shapes[0].StrokeWidth = width
 		if err := ValidateRenderTarget(d); err == nil || !strings.Contains(err.Error(), "strokeWidth") {
 			t.Errorf("width %g: got %v", width, err)
+		}
+	}
+}
+
+func TestValidateSequenceReplyInset(t *testing.T) {
+	c := *BaseConnection()
+	c.SequenceRole = "message"
+	for _, v := range []float64{0, 13.5, -1, math.NaN(), math.Inf(1)} {
+		c.SequenceReplyInset = v
+		err := validateRenderConnectionNumbers(c, "edge")
+		if (err == nil) != (v == 0 || v == 13.5) {
+			t.Errorf("inset %v: %v", v, err)
 		}
 	}
 }

@@ -99,7 +99,7 @@ y: {shape: square}
 `,
 			assertions: func(t *testing.T, d *d2target.Diagram) {
 				tassert.Equal(t, "hey.group", d.Shapes[3].ID)
-				tassert.Equal(t, "INSIDE_TOP_LEFT", d.Shapes[3].LabelPosition)
+				tassert.Equal(t, "BORDER_TOP_CENTER", d.Shapes[3].LabelPosition)
 			},
 		},
 	}
@@ -379,6 +379,44 @@ rounded_cls: {
 	tassert.Equal(t, 6, byID["rounded_tbl"].BorderRadius)
 	tassert.Equal(t, 0, byID["cls"].BorderRadius)
 	tassert.Equal(t, 4, byID["rounded_cls"].BorderRadius)
+}
+
+// shape: hierarchy only switches on layered layout, so a container or shape
+// with it exports exactly as the same one written as a rectangle.
+func TestHierarchyExportsAsRectangle(t *testing.T) {
+	ctx := context.Background()
+	ctx = log.With(ctx, testlog.New(t))
+	ctx = log.Leveled(ctx, slog.LevelDebug)
+
+	for _, style := range []string{"", "style.3d: true", "style.double-border: true", "style.multiple: true", "style.shadow: true", "style.border-radius: 3"} {
+		name := style
+		if name == "" {
+			name = "plain"
+		}
+		t.Run(name, func(t *testing.T) {
+			export := func(shape string) []d2target.Shape {
+				diagram, err := compile(ctx, `
+group: {
+  shape: `+shape+`
+  `+style+`
+  x -> y
+}
+single: {
+  shape: `+shape+`
+  `+style+`
+}
+`)
+				assert.Success(t, err)
+				return diagram.Shapes
+			}
+			want := export(d2target.ShapeRectangle)
+			got := export(d2target.ShapeHierarchy)
+			tassert.Equal(t, want, got)
+			for _, s := range got {
+				tassert.Equal(t, d2target.ShapeRectangle, s.Type, s.ID)
+			}
+		})
+	}
 }
 
 func layoutResolver(engine string) (d2graph.LayoutGraph, error) {

@@ -125,6 +125,21 @@ func TestGapTargets(t *testing.T) {
 				}
 			}
 			assert.Equal(t, test.want, gapTargets(test.ctx, g, a, b, moved, test.gap, true))
+
+			// The unmodified placement keeps its fixed target while predicting
+			// exactly whether the real tight-gap trial would offer another.
+			probe := TightGapProbe{}
+			watched := WithTightGapProbe(context.Background(), &probe)
+			actual := gapTargets(trial, g, a, b, moved, test.gap, true)
+			assert.Equal(t, fixed, gapTargets(watched, g, a, b, moved, test.gap, true))
+			assert.Equal(t, len(actual) > 1, probe.CanDiffer)
+			if probe.CanDiffer {
+				gapTargets(watched, g, a, b, moved, 0, true)
+				assert.True(t, probe.CanDiffer)
+			}
+			nested := TightGapProbe{}
+			assert.Equal(t, actual, gapTargets(WithTightGapProbe(trial, &nested), g, a, b, moved, test.gap, true))
+			assert.True(t, nested.CanDiffer)
 		})
 	}
 }

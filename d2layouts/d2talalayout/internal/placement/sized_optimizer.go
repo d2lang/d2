@@ -22,6 +22,7 @@ type sizedOptimizer struct {
 
 	g                *layoutgraph.Graph
 	edgeAbductions   []*layoutgraph.EdgeAbduction
+	symmetryEdges    placementcost.SymmetryEdges
 	randGenerator    *rand.Rand
 	fixedOrigin      *geo.Point
 	symmetryCost     float64
@@ -29,6 +30,7 @@ type sizedOptimizer struct {
 	obstacles        []geo.Box
 	checkedPositions optimizerCheckedSet
 	placementScratch placementPointsScratch
+	patterns         *patternTable
 	spatialIndex     optimizerSpatialIndex
 	unoccupied       optimizerUnoccupiedSearch
 	current          optimizerCurrentScore
@@ -52,6 +54,8 @@ type sizedOptimizer struct {
 	// quiet holds, per graph node, the states in which its swap search
 	// found nothing and its transpose failed (optimizerQuietNode).
 	quiet []optimizerQuietNode
+	// branches caches the topology of a transpose, never its geometry.
+	branches map[*layoutgraph.Node]*transposeBranch
 }
 
 // enableScoreMemo lets the optimizer reuse scores across optimize calls. The
@@ -65,7 +69,16 @@ func (optim *sizedOptimizer) enableScoreMemo(ctx context.Context) {
 // scoring after that without enableScoreMemo again.
 func (optim *sizedOptimizer) release() {
 	optim.scores.release()
+	if t := &optim.unoccupied.table; t.bands != nil {
+		scanBandPool.Put(t.bands)
+		t.bands = nil
+		t.bandsReady = false
+	}
 	optim.releaseQuiet()
+	if optim.patterns != nil {
+		optim.patterns.release()
+		optim.patterns = nil
+	}
 }
 
 // beginExternalChanges records the graph's state before its owner runs stages
@@ -198,7 +211,12 @@ func newSizedOptimizer(ctx context.Context, g *layoutgraph.Graph, root *layoutgr
 			return nil, fmt.Errorf("cell size mismatch for node %s", node.DebugID())
 		}
 	}
+	symmetryEdges, err := placementcost.IndexSymmetryEdges(ctx, abductions)
+	if err != nil {
+		return nil, err
+	}
 	optim := &sizedOptimizer{
+		symmetryEdges:  symmetryEdges,
 		g:              g,
 		edgeAbductions: abductions,
 		randGenerator:  randGenerator,
@@ -214,7 +232,7 @@ func newSizedOptimizer(ctx context.Context, g *layoutgraph.Graph, root *layoutgr
 
 		// Pre-process all edge abductions that affect this node
 		abductedEdges := make(map[*layoutgraph.Edge]struct{}, len(optim.edgeAbductions))
-		adjReplacements := make(map[*layoutgraph.Node]*layoutgraph.Node, len(n.Edges))
+		adjReplacements := make(map[*layoutgraph.Edge]*layoutgraph.Node, len(n.Edges))
 		for _, ea := range optim.edgeAbductions {
 			if err := guard.Step(); err != nil {
 				return nil, err
@@ -223,15 +241,14 @@ func newSizedOptimizer(ctx context.Context, g *layoutgraph.Graph, root *layoutgr
 				return nil, fmt.Errorf("TALA LocalOptimize found a nil edge abduction")
 			}
 			if ea.CurrentFrom == n || ea.CurrentTo == n {
-				if ea.OriginallyFrom != nil || ea.OriginallyTo != nil {
+				if (ea.CurrentFrom == n && ea.OriginallyFrom != nil) || (ea.CurrentTo == n && ea.OriginallyTo != nil) {
 					abductedEdges[ea.Edge] = struct{}{}
 					continue
 				}
-				adj := n.Adjacent(ea.Edge)
 				if ea.CurrentFrom == n && ea.OriginallyTo != nil {
-					adjReplacements[adj] = ea.OriginallyTo
+					adjReplacements[ea.Edge] = ea.OriginallyTo
 				} else if ea.CurrentTo == n && ea.OriginallyFrom != nil {
-					adjReplacements[adj] = ea.OriginallyFrom
+					adjReplacements[ea.Edge] = ea.OriginallyFrom
 				}
 			}
 		}
@@ -251,7 +268,7 @@ func newSizedOptimizer(ctx context.Context, g *layoutgraph.Graph, root *layoutgr
 			}
 
 			adj := n.Adjacent(edge)
-			if replacement, exists := adjReplacements[adj]; exists {
+			if replacement, exists := adjReplacements[edge]; exists {
 				adj = replacement
 			}
 
@@ -366,6 +383,11 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 		return false, err
 	}
 
+	// Moves, swaps and rotations in this pass only change positions.
+	// MaxSafeDelta depends on margins, loop offsets and edge sizes. A
+	// hub trial temporarily removes edges and computes its own bound in
+	// prepare, then restores the original edges before the next node.
+	var passGap float64
 	for _, nodeIndex := range nodeIndices {
 		if err := guard.Step(); err != nil {
 			return false, err
@@ -421,17 +443,15 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 		// All candidate placements for this node see the same boxes for every
 		// other graph node. Build one ordered broad-phase index and reuse it until
 		// the optimizer commits this node's final position.
-		if err := optim.rebuildSpatialIndex(guard); err != nil {
+		if passGap == 0 {
+			passGap = optim.g.MaxSafeDelta()
+		}
+		if err := optim.spatialIndex.rebuildWithGap(optim.g, guard, passGap); err != nil {
 			return false, err
 		}
 
-		var checkedPositionsCache *optimizerCheckedSet
-		// Making and using a cache takes many allocs. Only worth it when this node has to search through many siblings for overlap
-		if len(nodeIndices) > 10 {
-			optim.checkedPositions.reset()
-			checkedPositionsCache = &optim.checkedPositions
-		}
-		d, err := optim.findClosestUnoccupiedDistanceGuarded(node, medianPoint, minimizingSelf, checkedPositionsCache, guard)
+		probe, hubProbe := optim.searchOffsets(node, len(nodeIndices), minimizingSelf)
+		d, err := optim.findClosestUnoccupiedDistanceGuarded(node, medianPoint, minimizingSelf, probe, guard)
 		if err != nil {
 			return false, err
 		}
@@ -474,7 +494,7 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 				} else {
 					// The spokes don't need to move because in the next iteration they'll move
 					if spokes, ok := optim.g.Hubs[node]; ok && temp != 0 {
-						if err := optim.reSearchHub(ctx, node, spokes, temp, protrudingChildren, minimizingSelf, checkedPositionsCache, guard); err != nil {
+						if err := optim.reSearchHub(ctx, node, spokes, temp, protrudingChildren, minimizingSelf, hubProbe, guard); err != nil {
 							return false, err
 						}
 					}
@@ -488,6 +508,29 @@ func (optim *sizedOptimizer) optimizeGuarded(ctx context.Context, temp float64, 
 		}
 	}
 	return changed, guard.Finish()
+}
+
+// searchOffsets returns the offset sets for the initial search and a possible
+// second search of the same hub. Only crowded levels historically shared
+// offsets across medians. Extending that to smaller levels changes placement.
+func (optim *sizedOptimizer) searchOffsets(node *layoutgraph.Node, siblings int, minimizingSelf bool) (initial, hub *optimizerCheckedSet) {
+	if siblings > 10 {
+		optim.checkedPositions.reset()
+		return &optim.checkedPositions, &optim.checkedPositions
+	}
+	// When placing a box around its own median each point on a ring
+	// tests a whole rectangle of offsets. Large boxes revisit most of
+	// that rectangle on the next point, even with very few siblings.
+	const minAreaInCells = 32
+	if minimizingSelf && node.Width*node.Height >= minAreaInCells*optim.cellSize*optim.cellSize {
+		// Only enable this path for exact grid offsets. Its finite window
+		// cannot hit the checked-position limit, even on the last ring.
+		optim.checkedPositions.reset()
+		if optim.checkedPositions.enableGrid(node.Width, node.Height, optim.cellSize) {
+			return &optim.checkedPositions, nil
+		}
+	}
+	return nil, nil
 }
 
 // reSearchHub places a hub again with its spokes' edges suppressed. It scores
@@ -560,7 +603,7 @@ func (optim *sizedOptimizer) transposeTracked(ctx context.Context, node *layoutg
 		}
 		before = optim.txGuard.Used()
 	}
-	ok, err := transpose(ctx, optim.g, node, optim.edgeAbductions)
+	ok, err := transposeWithBranch(ctx, optim.g, node, optim.edgeAbductions, optim.transposeBranch(ctx, node))
 	switch {
 	case err != nil || ok || !tracked:
 		memo.invalidate()
@@ -929,6 +972,15 @@ type placementPointsScratch struct {
 	rows []placementRow
 }
 
+// The rounded diamond normally fits inside the bitset. Allocate a spill
+// map only for searches that actually extend beyond the window.
+func (s *placementPointsScratch) markOutside(key uint64) {
+	if s.seen == nil {
+		s.seen = make(map[uint64]struct{})
+	}
+	s.seen[key] = struct{}{}
+}
+
 // placementKeyWindow is a bitset over a rectangle of packed cell keys
 // (uint32(ix), uint32(iy)), with wrap-around offsets from its base.
 type placementKeyWindow struct {
@@ -1023,9 +1075,6 @@ func (optim *sizedOptimizer) fillPlacementPointsGuarded(
 	if optim.cellSize <= 0 || math.IsNaN(optim.cellSize) || math.IsInf(optim.cellSize, 0) {
 		return nil, fmt.Errorf("TALA %s placement generation requires a finite positive cell size", guard.Location())
 	}
-	if scratch.seen == nil {
-		scratch.seen = make(map[uint64]struct{}, 128)
-	}
 	if scratch.points == nil {
 		scratch.points = make([]geo.Point, 0, 128)
 	}
@@ -1056,17 +1105,14 @@ func (optim *sizedOptimizer) fillPlacementPointsGuarded(
 	// first and charge them at once; when the guard rejects them (or the count
 	// cannot be completed), generate again from the same cleared scratch with
 	// the guard stepping exactly as before.
-	resetGeneration := func() {
+	scratch.points = scratch.points[:0]
+	counted := placementCharge{}
+	countErr := optim.countPlacementPoints(node, median, dist, minimizingSelf, scratch, &counted)
+	stepped := func() error {
 		optim.resetPlacementWindow(node, median, dist, scratch)
 		clear(scratch.seen)
 		scratch.seenCount = 0
 		scratch.points = scratch.points[:0]
-	}
-	resetGeneration()
-	counted := placementCharge{}
-	countErr := optim.countPlacementPoints(node, median, dist, minimizingSelf, scratch, &counted)
-	stepped := func() error {
-		resetGeneration()
 		charge := placementCharge{guard: guard}
 		if err := optim.generatePlacementPoints(node, median, dist, minimizingSelf, scratch, &charge); err != nil {
 			return err
@@ -1212,7 +1258,7 @@ func (optim *sizedOptimizer) placementAdder(median *geo.Point, scratch *placemen
 				*addErr = fmt.Errorf("%w: TALA LocalOptimize placement candidates exceed limit %d", limits.ErrOptimizationResourceLimit, maxOptimizerPlacementCandidates)
 				return true
 			}
-			scratch.seen[key] = struct{}{}
+			scratch.markOutside(key)
 		}
 		scratch.seenCount++
 		scratch.points = append(scratch.points, geo.Point{X: pX, Y: pY})
@@ -1339,7 +1385,7 @@ func (optim *sizedOptimizer) bestSwapCandidate(ctx context.Context, node *layout
 		if columnCrossingCost, err = placementcost.ColumnCrossingCost(ctx, node, optim.edgeAbductions); err != nil {
 			return nil, err
 		}
-		if symmetry, err = placementcost.NodeSymmetry(ctx, node, optim.edgeAbductions); err != nil {
+		if symmetry, err = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
 			return nil, err
 		}
 	}
@@ -1406,11 +1452,11 @@ func (optim *sizedOptimizer) bestSwapCandidate(ctx context.Context, node *layout
 
 			// Have to check for overlap again, since swapping two of different sizes
 			// may cause one to overlap with the other -- so, no exceptions in this check
-			firstOverlap, err := optimizerDoesOverlap(swapCandidate, swapCandidate.TopLeft, nil, guard)
+			firstOverlap, err := optim.scanOverlap(swapCandidate, swapCandidate.TopLeft, nil, guard)
 			if err != nil {
 				return err
 			}
-			secondOverlap, err := optimizerDoesOverlap(node, node.TopLeft, nil, guard)
+			secondOverlap, err := optim.scanOverlap(node, node.TopLeft, nil, guard)
 			if err != nil {
 				return err
 			}
@@ -1431,7 +1477,7 @@ func (optim *sizedOptimizer) bestSwapCandidate(ctx context.Context, node *layout
 			if scoreErr != nil {
 				return scoreErr
 			}
-			symmetry, scoreErr = placementcost.NodeSymmetry(ctx, node, optim.edgeAbductions)
+			symmetry, scoreErr = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions)
 			if scoreErr != nil {
 				return scoreErr
 			}
@@ -1507,7 +1553,7 @@ func (optim *sizedOptimizer) scoreInPlace(ctx context.Context, node *layoutgraph
 	if columnCrossing, err = placementcost.ColumnCrossingCost(ctx, node, optim.edgeAbductions); err != nil {
 		return 0, 0, 0, err
 	}
-	if symmetry, err = placementcost.NodeSymmetry(ctx, node, optim.edgeAbductions); err != nil {
+	if symmetry, err = optim.symmetryEdges.Score(ctx, node, optim.edgeAbductions); err != nil {
 		return 0, 0, 0, err
 	}
 	if memoOn {

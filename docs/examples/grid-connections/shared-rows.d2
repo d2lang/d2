@@ -1,0 +1,30 @@
+layout: grid {rows: 1; horizontal-gap: 36}
+*.layout: grid {columns: 1; gap: 12}
+*.style.font-size: 18
+events: Events {
+  a: New order
+  b: Payment
+  c: Refund
+  d: Return
+}
+rules: Workers {
+  a: Verify stock\nCheck price\nReserve\nDispatch
+  b: Settle
+  c: Reverse
+  d: Restock
+}
+outputs: Outputs {
+  a: Warehouse
+  b: Ledger
+  c: Card issuer
+  d: Inventory
+}
+events.a -> rules.a -> outputs.a
+events.b -> rules.b -> outputs.b
+events.c -> rules.c -> outputs.c
+events.d -> rules.d -> outputs.d
+*.style: {fill: "#F8FAFD"; stroke: "#B7C4D8"; stroke-width: 1; border-radius: 9; font-color: "#203256"}
+*.*.style: {stroke-width: 1; border-radius: 5; bold: true; font-size: 16}
+events.*.style: {fill: "#E9EDFF"; stroke: "#6473DB"; font-color: "#283BA6"}
+rules.*.style: {fill: "#DDF6EF"; stroke: "#38A38E"; font-color: "#086658"}
+outputs.*.style: {fill: "#FFF0CF"; stroke: "#DCA34B"; font-color: "#865008"}

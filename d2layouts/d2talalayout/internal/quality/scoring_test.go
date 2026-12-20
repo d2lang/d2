@@ -346,3 +346,24 @@ func TestCrossContainerCrossingsRequireAnExternalWire(t *testing.T) {
 		})
 	}
 }
+
+func TestEdgeOverlapCountsClosedContactsPerSegment(t *testing.T) {
+	box := geo.Box{TopLeft: geo.NewPoint(2, 2), Width: 4, Height: 4}
+	edges := []*layoutgraph.Edge{{Points: []*geo.Point{
+		geo.NewPoint(-1, 3), geo.NewPoint(3, -1), // corner of the padded box
+		geo.NewPoint(7, -1), geo.NewPoint(7, 9), // runs along its right side
+		geo.NewPoint(8, 9),
+	}}}
+	for _, tc := range []struct {
+		padding float64
+		want    int
+	}{{0, 0}, {1, 2}} {
+		guard, err := limits.NewWorkGuard(t.Context(), "edge overlaps", 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := edgeOverlapCount(box, edges, tc.padding, guard); err != nil || got != tc.want {
+			t.Fatalf("padding %g: got %d, %v, want %d", tc.padding, got, err, tc.want)
+		}
+	}
+}

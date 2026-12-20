@@ -139,6 +139,7 @@ func shortcutRoutesGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 			if err != nil {
 				return err
 			}
+			defer snapshot.release()
 			closed, err := channelInventoryIsClosed(g, snapshot, guard)
 			if err != nil {
 				return err
@@ -184,6 +185,9 @@ func shortcutOrthogonal(points []*geo.Point) bool {
 	return len(points) >= 2
 }
 
+// Keep one copy of the length loop for the route comparisons.
+//
+//go:noinline
 func shortcutLength(points []*geo.Point) float64 {
 	length := 0.0
 	for i := 1; i < len(points); i++ {

@@ -120,3 +120,55 @@ func TestSymmetryFrameMembershipRepresentationsAgree(t *testing.T) {
 		}
 	}
 }
+
+func TestSymmetryEdgeIndexMatchesFullScan(t *testing.T) {
+	g := newWideSymmetryGraph()
+	var edges []*layoutgraph.EdgeAbduction
+	for _, e := range g.Edges {
+		a := &layoutgraph.EdgeAbduction{Edge: e, CurrentFrom: e.From, CurrentTo: e.To}
+		if e.From.Container != nil {
+			a.OriginallyFrom, a.CurrentFrom = e.From, e.From.Container
+		}
+		if e.To.Container != nil {
+			a.OriginallyTo, a.CurrentTo = e.To, e.To.Container
+		}
+		edges = append(edges, a)
+	}
+	ctx := t.Context()
+	index, err := IndexSymmetryEdges(ctx, edges)
+	if err != nil || index == nil {
+		t.Fatalf("build index: %v", err)
+	}
+	// Move the hub beyond the distance cutoff and back. A cached
+	// neighbor list must keep the nodes filtered out on the middle pass.
+	for pass, x := range []float64{1000, 1037, 5000, 1000} {
+		g.Nodes[0].TopLeft.X = x
+		for _, n := range g.Nodes {
+			want, err := refNodeSymmetry(ctx, n, edges, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := index.Score(ctx, n, edges)
+			if err != nil || math.Float64bits(got) != math.Float64bits(want) {
+				t.Fatalf("pass %d node %d: got %v, want %v, err %v", pass, n.ID, got, want, err)
+			}
+		}
+	}
+}
+
+func BenchmarkIndexedSymmetrySweep(b *testing.B) {
+	ctx := b.Context()
+	g := newWideSymmetryGraph()
+	index, err := IndexSymmetryEdges(ctx, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	hub := g.Nodes[0]
+	b.ReportAllocs()
+	for b.Loop() {
+		hub.TopLeft.X = 2001 - hub.TopLeft.X
+		if _, err := index.Score(ctx, hub, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

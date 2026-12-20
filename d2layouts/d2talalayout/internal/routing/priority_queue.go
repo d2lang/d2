@@ -67,8 +67,8 @@ func (q *priorityQueue) empty() bool {
 }
 
 func (q *priorityQueue) push(priority float64, node *OVGNode, isHorizontal bool, guard workBudget) (*priorityQueueEntry, error) {
+	target, steps := q.siftUpTarget(len(q.items), priorityQueueItem{priority: priority, order: q.nextOrder})
 	if guard != nil {
-		steps := q.siftUpWork(len(q.items), priorityQueueItem{priority: priority, order: q.nextOrder})
 		if err := guard.add(steps); err != nil {
 			return nil, err
 		}
@@ -81,7 +81,7 @@ func (q *priorityQueue) push(priority float64, node *OVGNode, isHorizontal bool,
 	entry.order = q.nextOrder
 	q.nextOrder++
 	q.items = append(q.items, priorityQueueItem{priority: priority, order: entry.order, entry: entry})
-	q.siftUp(len(q.items) - 1)
+	q.siftUpTo(len(q.items)-1, target)
 	return entry, nil
 }
 
@@ -89,25 +89,32 @@ func (q *priorityQueue) pop(guard workBudget) (*priorityQueueEntry, error) {
 	if q.empty() {
 		return nil, fmt.Errorf("cannot dequeue minimum of empty priority queue")
 	}
+	lastIndex := len(q.items) - 1
+	last := q.items[lastIndex]
+	target, steps := q.siftDownTarget(lastIndex, last)
 	if guard != nil {
-		lastIndex := len(q.items) - 1
-		steps := q.siftDownWork(lastIndex, q.items[lastIndex])
 		if err := guard.add(steps); err != nil {
 			return nil, err
 		}
 	}
 
 	min := q.items[0].entry
-	lastIndex := len(q.items) - 1
-	last := q.items[lastIndex]
 	q.items[lastIndex] = priorityQueueItem{}
 	q.items = q.items[:lastIndex]
 	min.index = -1
 
 	if lastIndex != 0 {
-		q.items[0] = last
-		last.entry.index = 0
-		q.siftDown(0)
+		// A one-based binary heap index encodes the path from its root.
+		// Lift each child on the selected path into the hole, then insert last.
+		index := 0
+		for level := int(steps) - 2; level >= 0; level-- {
+			child := ((target + 1) >> level) - 1
+			q.items[index] = q.items[child]
+			q.items[index].entry.index = int32(index)
+			index = child
+		}
+		q.items[target] = last
+		last.entry.index = int32(target)
 	}
 	return min, nil
 }
@@ -125,8 +132,8 @@ func (q *priorityQueue) decrease(entry *priorityQueueEntry, priority float64, gu
 	if priority >= entry.priority {
 		return fmt.Errorf("new priority %v is not less than old priority %v", priority, entry.priority)
 	}
+	target, steps := q.siftUpTarget(int(entry.index), priorityQueueItem{priority: priority, order: entry.order})
 	if guard != nil {
-		steps := q.siftUpWork(int(entry.index), priorityQueueItem{priority: priority, order: entry.order})
 		if err := guard.add(steps); err != nil {
 			return err
 		}
@@ -134,13 +141,13 @@ func (q *priorityQueue) decrease(entry *priorityQueueEntry, priority float64, gu
 
 	entry.priority = priority
 	q.items[entry.index].priority = priority
-	q.siftUp(int(entry.index))
+	q.siftUpTo(int(entry.index), target)
 	return nil
 }
 
-// siftUpWork counts the exact parent comparisons siftUp will perform for item
+// siftUpTarget finds the destination and counts the exact parent comparisons siftUp will perform for item
 // starting at index (minimum 1 for the operation itself), without mutating q.
-func (q *priorityQueue) siftUpWork(index int, item priorityQueueItem) uint64 {
+func (q *priorityQueue) siftUpTarget(index int, item priorityQueueItem) (int, uint64) {
 	var steps uint64 = 1
 	for index > 0 {
 		parent := (index - 1) / 2
@@ -150,13 +157,13 @@ func (q *priorityQueue) siftUpWork(index int, item priorityQueueItem) uint64 {
 		steps++
 		index = parent
 	}
-	return steps
+	return index, steps
 }
 
-// siftDownWork counts the exact sift-down loop iterations pop will perform for
+// siftDownTarget finds the destination and counts the exact sift-down loop iterations pop will perform for
 // item moving from index n to the root of the remaining n-element heap
 // (minimum 1 for the pop itself), without mutating q.
-func (q *priorityQueue) siftDownWork(n int, item priorityQueueItem) uint64 {
+func (q *priorityQueue) siftDownTarget(n int, item priorityQueueItem) (int, uint64) {
 	var steps uint64 = 1
 	index := 0
 	for {
@@ -175,7 +182,7 @@ func (q *priorityQueue) siftDownWork(n int, item priorityQueueItem) uint64 {
 		steps++
 		index = smallest
 	}
-	return steps
+	return index, steps
 }
 
 func (q *priorityQueue) allocateEntry(priority float64) *priorityQueueEntry {
@@ -191,48 +198,17 @@ func (q *priorityQueue) allocateEntry(priority float64) *priorityQueueEntry {
 	return entry
 }
 
-// siftUp moves the item at index up: the swap-based sift's comparisons (the
-// moving item against each parent), with the hole moved instead of swapping.
-func (q *priorityQueue) siftUp(index int) {
+// siftUpTo moves an item along its already-checked parent chain.
+func (q *priorityQueue) siftUpTo(index, target int) {
 	item := q.items[index]
-	for index > 0 {
+	for index > target {
 		parent := (index - 1) / 2
-		if !priorityQueueItemLess(&item, &q.items[parent]) {
-			break
-		}
 		q.items[index] = q.items[parent]
 		q.items[index].entry.index = int32(index)
 		index = parent
 	}
-	q.items[index] = item
-	item.entry.index = int32(index)
-}
-
-// siftDown moves the item at index down: the swap-based sift's comparisons
-// (right child against left child, then the smaller child against the moving
-// item), with the hole moved instead of swapping.
-func (q *priorityQueue) siftDown(index int) {
-	item := q.items[index]
-	n := len(q.items)
-	for {
-		left := index*2 + 1
-		if left >= n {
-			break
-		}
-		smallest := left
-		right := left + 1
-		if right < n && priorityQueueItemLess(&q.items[right], &q.items[left]) {
-			smallest = right
-		}
-		if !priorityQueueItemLess(&q.items[smallest], &item) {
-			break
-		}
-		q.items[index] = q.items[smallest]
-		q.items[index].entry.index = int32(index)
-		index = smallest
-	}
-	q.items[index] = item
-	item.entry.index = int32(index)
+	q.items[target] = item
+	item.entry.index = int32(target)
 }
 
 // priorityQueueItemLess orders heap items by priority, then insertion order

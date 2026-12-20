@@ -163,6 +163,12 @@ func (d *Discovery) assign(ctx context.Context, g *layoutgraph.Graph, root *layo
 		}
 	}
 
+	// A nested scope can request or discover ranks independently. Skip
+	// only this scope, after the recursive walk and before ranking.
+	if g.ForcesOrthogonal(root) {
+		return nil
+	}
+
 	// does not consider Nears when splitting the subgraph
 	subgraphs, splitOwnership, err := hierarchyGraph.SplitSubgraphsTracked(ctx, layoutgraph.SplitOptions{}, nil)
 	if err != nil {
@@ -576,12 +582,13 @@ type feedbackOrder struct {
 	criticalPath bool
 }
 
-// rank ranks the simple DAG of g. Neutral edges follow the ID order, a hash
-// of the names, which can point a two-way link at the start of a flow
-// (main <-> a beside main -> b, a -> c) from a to main: a then sits on top and
-// pushes main and everything after it a rank down. When g has neutral edges
-// they are also pointed along criticalPathOrder, and that ranking is kept
-// when its weighted span is strictly smaller.
+// rank ranks the simple DAG of g. Neutral edges, those without a one-way
+// arrow that do not rank in written order (WithWrittenOrder), follow the ID
+// order, a hash of the names, which can point a two-way link at the start of
+// a flow (main <-> a beside main -> b, a -> c) from a to main: a then sits on
+// top and pushes main and everything after it a rank down. When g has neutral
+// edges they are also pointed along criticalPathOrder, and that ranking is
+// kept when its weighted span is strictly smaller.
 func (order *feedbackOrder) rank(ctx context.Context, g *layoutgraph.Graph, latest bool) (rankResult, error) {
 	return order.rankWithAlternativeLimit(ctx, g, latest, limits.MaxOptimizationWorkUnits)
 }
@@ -598,7 +605,7 @@ func (order *feedbackOrder) rankWithAlternativeLimit(ctx context.Context, g *lay
 		return rankResult{}, err
 	}
 	ranks, err := rankDAGForPlacement(ctx, dag, latest)
-	if err != nil || !hasNeutralEdges(g) {
+	if err != nil || !hasNeutralEdges(g, writtenOrders(ctx)) {
 		return ranks, err
 	}
 	alternative := *order
@@ -620,9 +627,9 @@ func (order *feedbackOrder) rankWithAlternativeLimit(ctx context.Context, g *lay
 	return ranks, nil
 }
 
-func hasNeutralEdges(g *layoutgraph.Graph) bool {
+func hasNeutralEdges(g *layoutgraph.Graph, written map[layoutgraph.EntityID]int) bool {
 	for _, edge := range g.Edges {
-		if isHierarchyStructuralEdge(edge) && !edge.IsDirected() {
+		if _, inOrder := written[edge.ID]; isHierarchyStructuralEdge(edge) && !edge.IsDirected() && !inOrder {
 			return true
 		}
 	}
@@ -641,6 +648,8 @@ func weightedSpan(dag *layoutgraph.Graph, ranks rankResult) int {
 
 // makeSimpleDAG preserves the directed component order and gives every
 // non-loop authored edge one unit of rank weight, including neutral edges.
+// Edges in written order are added after the arrows' cycles are broken and
+// before the neutral edges, which then follow them too.
 func (order *feedbackOrder) makeSimpleDAG(ctx context.Context, g *layoutgraph.Graph) (*layoutgraph.Graph, error) {
 	guard, err := limits.NewWorkGuard(ctx, "MakeSimpleDAG", limits.MaxEngineWorkUnits)
 	if err != nil {
@@ -662,7 +671,8 @@ func (order *feedbackOrder) makeSimpleDAG(ctx context.Context, g *layoutgraph.Gr
 		e.SourceArrowhead = layoutgraph.NoArrowhead
 		e.TargetArrowhead = layoutgraph.TriangleArrowhead
 	}
-	var neutral []*layoutgraph.Edge
+	written := writtenOrders(ctx)
+	var neutral, inOrder []*layoutgraph.Edge
 	for _, edge := range g.Edges {
 		if err := guard.Step(); err != nil {
 			return nil, err
@@ -672,6 +682,8 @@ func (order *feedbackOrder) makeSimpleDAG(ctx context.Context, g *layoutgraph.Gr
 		}
 		if from, to, directed := edge.DirectedEndpoints(); directed {
 			connect(nodes[from], nodes[to])
+		} else if _, ok := written[edge.ID]; ok {
+			inOrder = append(inOrder, edge)
 		} else {
 			neutral = append(neutral, edge)
 		}
@@ -683,6 +695,11 @@ func (order *feedbackOrder) makeSimpleDAG(ctx context.Context, g *layoutgraph.Gr
 	}
 	if err := reverseEdges(ctx, cycleEdges); err != nil {
 		return nil, err
+	}
+	if len(inOrder) > 0 {
+		if err := orientWritten(dag, nodes, inOrder, written, guard); err != nil {
+			return nil, err
+		}
 	}
 	if len(neutral) > 0 {
 		topological := topologicalOrder

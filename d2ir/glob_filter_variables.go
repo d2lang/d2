@@ -188,14 +188,27 @@ func (c *compiler) filterVarScopes(scope *Map, scopes []*Map) []*Map {
 	return scopes
 }
 
+type filterScopeKey struct {
+	scope   *Map
+	classes bool
+}
+
 func (c *compiler) filterScope(m *Map) *Map {
-	if cached, ok := c.filterScopes[m]; ok {
+	return c.snapshotScope(m, false)
+}
+
+func (c *compiler) snapshotScope(m *Map, classes bool) *Map {
+	if m == nil {
+		return nil
+	}
+	key := filterScopeKey{m, classes}
+	if cached, ok := c.filterScopes[key]; ok {
 		return cached
 	}
 	var scope *Map
 	if m.Root() {
-		scope = c.collectVariableScopes(m)
-	} else if parent := c.filterScope(ParentMap(m)); parent != nil {
+		scope = c.collectFilterScopes(m, classes)
+	} else if parent := c.snapshotScope(ParentMap(m), classes); parent != nil {
 		switch owner := m.Parent().(type) {
 		case *Field:
 			scope = parent.getFieldIndexed(owner.Name).Map()
@@ -206,9 +219,9 @@ func (c *compiler) filterScope(m *Map) *Map {
 		}
 	}
 	if c.filterScopes == nil {
-		c.filterScopes = make(map[*Map]*Map)
+		c.filterScopes = make(map[filterScopeKey]*Map)
 	}
-	c.filterScopes[m] = scope
+	c.filterScopes[key] = scope
 	return scope
 }
 
@@ -231,12 +244,12 @@ func (c *compiler) updateFilterVariable(field *Field) {
 	c.filterOperands = nil
 }
 
-func (c *compiler) applyFilterWrites(root *Map) {
+func (c *compiler) applyFilterWrites(root *Map, classes bool) {
 	for field, primary := range c.filterWrites[root] {
 		if field.Primary() != primary {
 			continue
 		}
-		parent := c.filterScope(ParentMap(field))
+		parent := c.snapshotScope(ParentMap(field), classes)
 		if parent == nil {
 			continue
 		}
@@ -326,17 +339,22 @@ func (c *compiler) filterDeclarations(m *d2ast.Map, boardGroup bool) (*d2ast.Map
 	return selected, true
 }
 
-// Filter effects must occur at their declaration, but variable bindings can be
-// declared, imported, or overridden later. Materialize those lexical scopes
-// on demand using the ordinary compiler. The active compilation alone applies
-// rules depending on variables. Both walks share work limits and parsed files.
-func (c *compiler) collectVariableScopes(root *Map) *Map {
+// Filter effects occur at their declaration, but variables and classes can
+// be imported or overridden later. Collect their scopes on demand using the
+// ordinary compiler, sharing work limits and parsed files with the live walk.
+func (c *compiler) collectFilterScopes(root *Map, classes bool) *Map {
 	source := root.LastRef().Context().Scope
-	selected, simple := c.filterDeclarations(source, false)
-	if !simple {
-		selected = source
+	selected := source
+	reserve := c.variableExpansion.reserve
+	if classes {
+		reserve = c.variableExpansion.reserveImportAndClass
+		if !mayHaveFilterClasses(source) {
+			return nil
+		}
+	} else if declarations, simple := c.filterDeclarations(source, false); simple {
+		selected = declarations
 	}
-	if !c.reserveASTCopy(source, selected, c.variableExpansion.reserve) {
+	if !c.reserveASTCopy(source, selected, reserve) {
 		return nil
 	}
 	ast, err := cloneASTMapContext(c.ctx, selected)
@@ -356,7 +374,7 @@ func (c *compiler) collectVariableScopes(root *Map) *Map {
 		importStack:       append([]string(nil), stack...),
 		variableExpansion: c.variableExpansion, globExpansion: c.globExpansion,
 		edgeExpansion: c.edgeExpansion, edgeExpansionWork: c.edgeExpansionWork,
-		collectFilterVars: true,
+		collectFilterVars: true, collectFilterClasses: classes,
 	}
 	collector.initCompilation()
 	values := &Map{}
@@ -366,12 +384,18 @@ func (c *compiler) collectVariableScopes(root *Map) *Map {
 	collector.compileMap(values, ast, ast)
 	if len(c.filterWrites[root]) > 0 && !collector.stopped() {
 		if c.filterScopes == nil {
-			c.filterScopes = make(map[*Map]*Map)
+			c.filterScopes = make(map[filterScopeKey]*Map)
 		}
-		c.filterScopes[root] = values
-		c.applyFilterWrites(root)
+		c.filterScopes[filterScopeKey{root, classes}] = values
+		c.applyFilterWrites(root, classes)
 	}
 	collector.compileSubstitutions(values, nil)
+	if classes {
+		// Only invalidate the snapshot on a glob's variable write when
+		// it actually depends on variable bindings.
+		c.filterReads += collector.filterReads
+		collector.overlayClasses(values)
+	}
 	if collector.stopped() {
 		c.halted = true
 		c.contextErr, c.expansionErr, c.globExpansionErr = collector.contextErr, collector.expansionErr, collector.globExpansionErr

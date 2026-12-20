@@ -1,0 +1,19 @@
+layout: sequence
+Stock
+Checkout
+Risk
+Worker
+
+In parallel: {
+  shape: edge-group
+  Checkout -> Stock: Check stock {vertical-gap: 0}
+  Checkout -> Risk: Check risk
+  Stock -> Checkout: In stock {style.stroke-dash: 3; vertical-gap: 0}
+  Checkout -- Risk: Wait 2 seconds
+  Risk -> Checkout: Approved {style.stroke-dash: 3}
+}
+
+Checkout -> Worker.create: Start worker
+Checkout -> Worker.job: Confirm order
+Worker.job -> Checkout: Confirmed {style.stroke-dash: 3}
+Checkout -> Worker.delete: Retire

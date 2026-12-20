@@ -82,7 +82,7 @@ func TestRadialGradientIsSharedBySplitRouteAndCompoundMarkers(t *testing.T) {
 	dst := findSceneNode(t, group, conn.ID+":dst-arrowhead")
 	circle := dst.Primitive.(d2scene.Ellipse)
 	check("hollow circle outline", dst.Transform, circle.Stroke.Paint)
-	if _, ok := circle.Fill.(d2scene.SolidPaint); !ok {
-		t.Fatalf("hollow circle background = %T", circle.Fill)
+	if circle.Fill != nil {
+		t.Fatalf("hollow circle fill = %T, want none: it shows what is behind it", circle.Fill)
 	}
 }

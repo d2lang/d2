@@ -1,0 +1,11 @@
+layout: sequence
+App
+Shop
+Bank
+
+App -> Shop: Place order
+Shop -> Bank: Reserve $84
+Bank -> Shop: Hold H7 {style.stroke-dash: 3}
+Shop.expiry: "Hold H7 expires\nat noon" {shape: page}
+Bank.expiry: {shape: page}
+Shop -> App: Order reserved {style.stroke-dash: 3}

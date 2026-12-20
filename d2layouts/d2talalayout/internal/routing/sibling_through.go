@@ -74,17 +74,25 @@ func (env fanObstacles) alignThroughLane(middle *layoutgraph.Node, face geo.Orie
 			if other == e || len(other.Points) < 2 {
 				continue
 			}
-			op, oq := fanEndpoint(other, hub)
-			if fanFace(hub, op, oq) != side {
-				continue
-			}
-			pinned := channelCoordinate(op, side.IsVertical())
-			if pinned < lane {
-				lo = max(lo, pinned+fanMarkerPitch)
-			} else if pinned > lane {
-				hi = min(hi, pinned-fanMarkerPitch)
-			} else {
-				return nil
+			last := len(other.Points) - 1
+			for _, ep := range [2]struct {
+				match  bool
+				op, oq *geo.Point
+			}{
+				{other.From == hub, other.Points[0], other.Points[1]},
+				{other.To == hub, other.Points[last], other.Points[last-1]},
+			} {
+				if !ep.match || fanFace(hub, ep.op, ep.oq) != side {
+					continue
+				}
+				pinned := channelCoordinate(ep.op, side.IsVertical())
+				if pinned < lane {
+					lo = max(lo, pinned+fanMarkerPitch)
+				} else if pinned > lane {
+					hi = min(hi, pinned-fanMarkerPitch)
+				} else {
+					return nil
+				}
 			}
 		}
 	}

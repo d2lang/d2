@@ -117,8 +117,7 @@ func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
 	if k.Key == nil {
 		return nil
 	}
-	// The shape selector ends where its style property begins. Restrict the
-	// wildcard to shape IDs, so patterns creating children are left alone.
+	// The selector includes every shape ID before the style property.
 	path := k.Key.Path
 	cut := len(path)
 	for i := 0; i < len(path); i++ {
@@ -138,7 +137,7 @@ func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
 		}
 		atBoardRoot = false
 	}
-	if cut == 0 || path[cut-1].UnquotedString == nil || len(path[cut-1].UnquotedString.Pattern) == 0 {
+	if !(&d2ast.KeyPath{Path: path[:cut]}).HasGlob() {
 		return nil
 	}
 	if !globStyleValue(&d2ast.KeyPath{Path: path[cut:]}, k.Primary, k.Value, false) {
@@ -239,9 +238,17 @@ func oppositeFilters(m *d2ast.Map) (first, second *d2ast.Key) {
 			continue
 		}
 		val := value.ScalarString()
+		if p := k.Key.Path; len(p) >= 2 && d2ast.Keyword(p[len(p)-2].Unbox()) == "layout" {
+			val = strings.ToLower(val)
+			if strings.EqualFold(p[len(p)-1].ScalarString(), "numbered") {
+				val = canonicalLayoutNumbering(val)
+			}
+		}
 		switch globFilterKey(k.Key.Last().Unbox()) {
 		case "shape":
 			val = d2target.CanonicalShape(val)
+		case "layout":
+			val = strings.ToLower(val)
 		case "constraint":
 			val = d2target.CanonicalSQLConstraint(val)
 		}

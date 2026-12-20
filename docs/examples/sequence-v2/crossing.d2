@@ -1,0 +1,5 @@
+layout: sequence {horizontal-gap: 156}
+Buyer -> Store: Order
+Store -> Buyer: Shipped {height: 120; vertical-gap: -80}
+Buyer -> Store: Cancel {height: 120}
+Store -> Buyer: Too late {style.stroke-dash: 3}

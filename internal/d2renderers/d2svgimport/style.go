@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -104,9 +105,7 @@ func (i *svgImporter) declarationsFor(element *svgElement) (map[string]string, e
 		if !rule.matches(element) {
 			continue
 		}
-		for property, value := range rule.declarations {
-			declarations[property] = value
-		}
+		maps.Copy(declarations, rule.declarations)
 	}
 	transformOriginProperty := ""
 	for index, rule := range i.transformOriginRules {

@@ -244,7 +244,7 @@ func fontCorpusStyleSafe(style string) bool {
 	if strings.ContainsAny(style, `\/{}`) {
 		return false
 	}
-	for _, declaration := range strings.Split(style, ";") {
+	for declaration := range strings.SplitSeq(style, ";") {
 		if strings.TrimSpace(declaration) == "" {
 			continue
 		}

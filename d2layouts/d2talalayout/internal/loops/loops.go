@@ -380,11 +380,16 @@ func routeLoops(n *layoutgraph.Node, selected map[*layoutgraph.Edge]struct{}, co
 				reserveFrozenCorners(availablePorts, ordered, selected)
 			}
 		}
-		portsPair := findLoopPortsForEdge(e, availablePorts)
-		if split {
+		var portsPair *loopPorts
+		switch {
+		case n.GridCell:
+			portsPair = gridLoopPorts(n, e, availablePorts, len(ordered) > 2)
+		case split:
 			// Start on opposite corners to separate both incoming and outgoing ports.
 			order := [...]int{0, 3, 1, 2}
 			portsPair = availablePorts[order[(loopIndex-1)%len(order)]]
+		default:
+			portsPair = findLoopPortsForEdge(e, availablePorts)
 		}
 		e.Points = routeLoop(portsPair)
 		portsPair.verticalOffset, portsPair.horizontalOffset = computeEdgeOffset(e)
@@ -394,6 +399,33 @@ func routeLoops(n *layoutgraph.Node, selected map[*layoutgraph.Edge]struct{}, co
 		portsPair.targetArrowhead = e.TargetArrowhead
 	}
 	return routedEdges
+}
+
+// Prefer opposite, unoccupied corners so grid loops have separate tips.
+// After four, grow the shallowest stack, counting any frozen paths.
+func gridLoopPorts(n *layoutgraph.Node, e *layoutgraph.Edge, ports []*loopPorts, paired bool) *loopPorts {
+	best := ports[0]
+	for _, i := range [...]int{3, 1, 2} {
+		p := ports[i]
+		if p.verticalOffset < best.verticalOffset {
+			best = p
+		}
+	}
+	if paired && e.Label != nil {
+		// Adjacent corners can anchor two long captions above (or below)
+		// one node. Give each caption enough room on its own side.
+		side := best.from
+		if best.fromDirection.IsVertical() {
+			side = best.to
+		}
+		half := e.Label.Width/2 + float64(e.Label.PadX)
+		room := math.Abs(side.X-n.TopLeft.X-n.Width/2) + sharedPortLoopGap
+		// Allow for the discrete search steps on both sides of
+		// the turn when the caption is wide.
+		slack := 2*label.PADDING + 2*layoutgraph.LabelSearchInterval*e.Label.Width
+		best.horizontalOffset = max(best.horizontalOffset, math.Ceil(half+slack-room))
+	}
+	return best
 }
 
 // Reserve the space that retained loops actually occupy. Their geometry may
@@ -421,6 +453,12 @@ func reserveFrozenCorners(ports []*loopPorts, edges []*layoutgraph.Edge, selecte
 			if h > 0 && v > 0 {
 				p.horizontalOffset = max(p.horizontalOffset, h)
 				p.verticalOffset = max(p.verticalOffset, v)
+				if p.hasSourceArrowhead == nil {
+					p.hasSourceArrowhead = new(edge.HasSourceArrow())
+					p.hasTargetArrowhead = new(edge.HasTargetArrow())
+					p.sourceArrowhead = edge.SourceArrowhead
+					p.targetArrowhead = edge.TargetArrowhead
+				}
 			}
 		}
 	}
@@ -461,7 +499,7 @@ func tableRowRoutes(ordered []*layoutgraph.Edge, selected map[*layoutgraph.Edge]
 				occupied = append(occupied, band{near, far + tableRowLaneWidth(e)})
 			}
 		}
-		xsort.Func(occupied, func(a, b band) int { return cmp.Compare(a.near, b.near) })
+		xsort.SharedFunc(occupied, func(a, b band) int { return cmp.Compare(a.near, b.near) })
 	}
 	var routes map[*layoutgraph.Edge][]*geo.Point
 	depth, nextFree := sharedPortLoopGap, sharedPortLoopGap

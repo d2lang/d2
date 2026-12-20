@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -198,12 +199,7 @@ func posterHasArtwork(node *d2scene.Node) bool {
 	if node.Primitive != nil {
 		return true
 	}
-	for _, child := range node.Children {
-		if posterHasArtwork(child) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(node.Children, posterHasArtwork)
 }
 
 // Validate composed primitive, clip and mask bounds without recursing into

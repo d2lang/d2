@@ -21,7 +21,7 @@ func TestRender(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var xmlParsed interface{}
+		var xmlParsed any
 		if err := xml.Unmarshal([]byte(svg), &xmlParsed); err != nil {
 			t.Fatalf("invalid SVG: %v", err)
 		}
@@ -81,7 +81,6 @@ func TestInputLimits(t *testing.T) {
 		}},
 	}
 	for _, operation := range operations {
-		operation := operation
 		t.Run(operation.name+"/bytes", func(t *testing.T) {
 			err := operation.run(tooLarge)
 			want := "latex input is 4097 bytes, exceeding limit 4096"

@@ -4,10 +4,10 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sort"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
-	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -111,11 +111,12 @@ func orderEquivalentBranchSlots(ctx context.Context, source *d2graph.Graph, resu
 			continue
 		}
 		slots := slices.Clone(peers)
-		xsort.StableFunc(slots, func(a, b branchSlot) int {
+		sort.SliceStable(slots, func(i, j int) bool {
+			a, b := slots[i].position, slots[j].position
 			if row {
-				return cmp.Compare(a.position.X, b.position.X)
+				return cmp.Less(a.X, b.X)
 			}
-			return cmp.Compare(a.position.Y, b.position.Y)
+			return cmp.Less(a.Y, b.Y)
 		})
 		for i, peer := range peers {
 			if peer.node == slots[i].node {

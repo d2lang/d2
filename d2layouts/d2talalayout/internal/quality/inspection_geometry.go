@@ -46,7 +46,7 @@ func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGua
 			}
 		}
 		for _, edge := range g.Edges {
-			if err := guard.Step(); err != nil {
+			if err := guard.StepInline(); err != nil {
 				return err
 			}
 			if edge.IsInvisible || edge.IsCurve {
@@ -59,42 +59,43 @@ func measureGeometry(g *layoutgraph.Graph, score *Metrics, guard *limits.WorkGua
 			if ancestor && edge.From != node && edge.To != node {
 				continue
 			}
+			// A route connecting a container directly to one of its own descendants
+			// legitimately travels inside the container on all segments.
+			if edge.From == node && edge.To != node {
+				toInside, err := evaluationIsDescendantOf(edge.To, node, guard)
+				if err != nil {
+					return err
+				}
+				if toInside {
+					continue
+				}
+			}
+			if edge.To == node && edge.From != node {
+				fromInside, err := evaluationIsDescendantOf(edge.From, node, guard)
+				if err != nil {
+					return err
+				}
+				if fromInside {
+					continue
+				}
+			}
 			enteredBox := false
 			enteredShape := false
 			for j := 1; j < len(edge.Points); j++ {
-				if err := guard.Step(); err != nil {
+				if err := guard.StepInline(); err != nil {
 					return err
 				}
 				// The first/last approach may begin inside a shape before border
-				// tracing (or connect an ancestor container to a descendant).
-				// When the endpoint lies on or outside a rectangular border,
-				// entering the open interior of its own endpoint is an obstacle.
+				// tracing. When the endpoint lies on or outside a rectangular
+				// border, entering the open interior of its own endpoint is an obstacle.
 				if j == 1 && edge.From == node {
 					if !rectangular || pointStrictlyInsideBox(node.Box, edge.Points[0]) {
 						continue
-					}
-					if edge.To != node {
-						toInside, err := evaluationIsDescendantOf(edge.To, node, guard)
-						if err != nil {
-							return err
-						}
-						if toInside {
-							continue
-						}
 					}
 				}
 				if j == len(edge.Points)-1 && edge.To == node {
 					if !rectangular || pointStrictlyInsideBox(node.Box, edge.Points[j]) {
 						continue
-					}
-					if edge.From != node {
-						fromInside, err := evaluationIsDescendantOf(edge.From, node, guard)
-						if err != nil {
-							return err
-						}
-						if fromInside {
-							continue
-						}
 					}
 				}
 				if !segmentEntersBox(node.Box, edge.Points[j-1], edge.Points[j]) {
@@ -131,6 +132,22 @@ func endpointAncestor(edge *layoutgraph.Edge, node *layoutgraph.Node, guard *lim
 	yes, err := evaluationIsDescendantOf(edge.From, node, guard)
 	if yes || err != nil {
 		return yes, err
+	}
+	return evaluationIsDescendantOf(edge.To, node, guard)
+}
+
+// enclosesEndpoint reports whether node contains an endpoint of edge other than
+// itself. A label may lie inside such a node. That includes an endpoint that
+// contains the other endpoint, because the whole route then runs inside it.
+func enclosesEndpoint(edge *layoutgraph.Edge, node *layoutgraph.Node, guard *limits.WorkGuard) (bool, error) {
+	if node != edge.From {
+		yes, err := evaluationIsDescendantOf(edge.From, node, guard)
+		if yes || err != nil {
+			return yes, err
+		}
+	}
+	if node == edge.To {
+		return false, nil
 	}
 	return evaluationIsDescendantOf(edge.To, node, guard)
 }

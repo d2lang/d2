@@ -47,7 +47,7 @@ next:
 func considerHandoffPaths(ctx context.Context, source *d2graph.Graph, input seedInput, best seedResult) (seedResult, error) {
 	root := source.Root
 	if (root.Direction.Value != "right" && root.Direction.Value != "left") ||
-		root.GridColumns != nil || root.GridRows != nil || root.WidthAttr != nil || root.HeightAttr != nil ||
+		root.IsOrthogonal() || root.IsGridDiagram() || root.WidthAttr != nil || root.HeightAttr != nil ||
 		len(source.Objects) > hierarchy.MaxGroupedHandoffItems || len(source.Edges) > hierarchy.MaxGroupedHandoffItems ||
 		len(best.graph.Containers) < 3 ||
 		len(source.Edges) < 4 || best.graph.IsTweenSample || !canFinishSpacing(source) {
@@ -56,7 +56,7 @@ func considerHandoffPaths(ctx context.Context, source *d2graph.Graph, input seed
 	order := make(map[layoutgraph.EntityID]int, len(source.Objects))
 	for i, o := range source.Objects {
 		s := refinementShapeStyle(source, o)
-		if o.GridColumns != nil || o.GridRows != nil || o.NearKey != nil || o.Left != nil || o.Top != nil ||
+		if o.IsOrthogonal() || o.IsGridDiagram() || o.NearKey != nil || o.Left != nil || o.Top != nil ||
 			o.Direction.Value != "" && o.Direction.Value != root.Direction.Value || o.LabelPosition != nil || o.Attributes.LabelPosition != nil ||
 			o.Link != nil || o.Icon != nil || o.Tooltip != nil || s.DoubleBorder != nil || s.Shadow != nil || s.StrokeWidth != nil || s.ThreeDee != nil {
 			return best, nil

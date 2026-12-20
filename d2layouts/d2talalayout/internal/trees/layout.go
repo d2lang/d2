@@ -888,7 +888,11 @@ func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutg
 	if err != nil {
 		return bestOrientation, err
 	}
-	if len(existingPlacements) == 1 && len(obstacles) == 0 {
+	fixedOrigin, err := treePlacementFixedOrigin(g, placementTree.Node.EffectiveContainer(), guard)
+	if err != nil {
+		return bestOrientation, err
+	}
+	if isIsolatedTree && len(existingPlacements) == 1 && len(obstacles) == 0 && g.Direction(container) == geo.NONE && fixedOrigin == nil {
 		for _, o := range defaultOrder {
 			if _, in := existingPlacements[o]; in {
 				bestOrientation = o.GetOpposite()
@@ -928,13 +932,6 @@ func placeTree(ctx context.Context, g *layoutgraph.Graph, placementTree *layoutg
 			}
 			if incoming {
 				direction = direction.GetOpposite()
-			}
-		}
-		var fixedOrigin *geo.Point
-		if len(obstacles) > 0 {
-			fixedOrigin, err = treePlacementFixedOrigin(g, placementTree.Node.EffectiveContainer(), guard)
-			if err != nil {
-				return bestOrientation, err
 			}
 		}
 		for _, orientation := range order {
@@ -1405,6 +1402,55 @@ func StackedTreeScopes(ctx context.Context, g *layoutgraph.Graph) ([]*layoutgrap
 		if len(groups) > placementSides {
 			seen[rootSentinel.Container] = true
 			scopes = append(scopes, rootSentinel.Container)
+		}
+	}
+	return scopes, guard.Finish()
+}
+
+// ReversingTreeScopes returns the scopes (nil for the root of the drawing) that
+// hold an isolated tree with at least one branch whose sentinel edge reverses
+// direction relative to its descendants. No single radial tree orientation can
+// align both sides of a reversing branch in the same direction, whereas a
+// layered layout can route all edges consistently.
+// Scopes are returned once each, in the order of g.Nodes.
+func ReversingTreeScopes(ctx context.Context, g *layoutgraph.Graph) ([]*layoutgraph.Node, error) {
+	if len(g.Trees) == 0 {
+		return nil, nil
+	}
+	guard, err := newWorkGuard(ctx, "ReversingTreeScopes")
+	if err != nil {
+		return nil, err
+	}
+	var scopes []*layoutgraph.Node
+	seen := make(map[*layoutgraph.Node]bool)
+	for _, rootSentinel := range g.Nodes {
+		if err := guard.Step(); err != nil {
+			return nil, err
+		}
+		roots := g.Trees[rootSentinel]
+		if len(roots) == 0 || seen[rootSentinel.Container] {
+			continue
+		}
+		isolated, err := isIsolatedTreeGuarded(g, rootSentinel, guard)
+		if err != nil {
+			return nil, err
+		}
+		if !isolated {
+			continue
+		}
+		for _, root := range roots {
+			if err := guard.Step(); err != nil {
+				return nil, err
+			}
+			reverses, err := treeBranchReversesDirection(root, guard)
+			if err != nil {
+				return nil, err
+			}
+			if reverses {
+				seen[rootSentinel.Container] = true
+				scopes = append(scopes, rootSentinel.Container)
+				break
+			}
 		}
 	}
 	return scopes, guard.Finish()

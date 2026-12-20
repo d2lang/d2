@@ -76,6 +76,21 @@ in Go or `await d2.validate(source)` in JavaScript. Both return a report with so
 
 [Go examples](./docs/examples/lib) · [D2.js usage guide](./d2js/js/README.md#usage)
 
+## AI agents
+
+Coding agents can write, check, and render D2 diagrams with the D2 MCP server and agent skill.
+
+- **MCP server**: run `d2 mcp`, or `uvx d2lang mcp` without installing D2. It is listed in the
+  official MCP Registry as `io.github.d2lang/d2`. [Set up your client](https://d2lang.com/tour/mcp/)
+- **Agent skill**: run `npx skills add d2lang/d2`. [Skill source](./skills/d2/SKILL.md)
+- **Claude Code plugin**: install the skill and the MCP server together. The plugin starts the
+  server with `uvx`, so it needs [uv](https://docs.astral.sh/uv/).
+
+  ```
+  /plugin marketplace add d2lang/d2
+  /plugin install d2@d2lang
+  ```
+
 ## Comparison
 
 For a comparison against other popular text-to-diagram tools, see

@@ -1,0 +1,94 @@
+# The last ticket · a sold-out show at the Orion
+layout: sequence {mirrored: true; vertical-gap: 32}
+classes.reply: {style.stroke-dash: 3}
+
+fan: Fan {shape: person}
+risk: Risk
+box: Box office {
+  shape: actor-group
+  orders: Orders
+  seats: Seats {shape: cylinder}
+}
+bank: Bank
+queue: Queue
+worker: Worker
+
+reserve: Hold the last seat {
+  shape: edge-group
+  fan -> box.orders.hold: |md
+    **POST /holds**
+
+    ```json
+    {"show": "Orion", "seat": "A12"}
+    ```
+  |
+  checks: In parallel {
+    shape: edge-group
+    box.orders.hold -> risk.score: Check account {vertical-gap: 0}
+    box.orders.hold -> box.seats.lock: Lock A12
+    risk.score -> box.orders.hold: Low risk {class: reply; vertical-gap: 0}
+    box.seats.lock -> box.orders.hold: Held for 5 min {class: reply}
+  }
+  box.orders.hold -> box.orders.hold.quote: Apply fees {annotation: "$75 seat + $9 fees"}
+  box.orders.hold.quote -> fan: |json
+    {"hold": "H7", "total": 84}
+  | {class: reply}
+}
+fan.note: Five minutes to pay {shape: page}
+
+pay: Authorize payment {
+  shape: edge-group
+  fan -> box.orders.pay: Pay $84
+  box.orders.pay: H7
+  box.orders.pay -> bank.auth: Authorize H7 {height: 28}
+  bank.auth -> fan: Confirm in app {height: 36}
+  fan -- bank.auth: 12 seconds later
+  fan -> bank.auth: Approve with Face ID {height: 36}
+  box.orders.pay <- bank.auth: Authorized {class: reply; height: 24}
+  box.orders.pay -> box.seats: Commit A12
+  box.seats -> box.orders.pay: Sold {class: reply}
+  box.orders.pay -> bank: Capture $84
+  bank -> box.orders.pay: Captured {class: reply}
+  box.orders.pay -> queue: Publish TicketIssued {height: 36}
+  queue -> box.orders.pay: Accepted {class: reply}
+  box.orders.pay -> fan: Order confirmed {class: reply}
+}
+delivery: {shape: sequence-diagram-checkpoint}
+
+issue: Issue the pass {
+  shape: edge-group
+  queue -> worker.create: Start job
+  queue -> worker.run: Sign ticket
+  worker.run -> box.orders: Read ticket H7 {height: 28}
+  box.orders -> worker.run: |json
+    {"seat": "A12", "gate": "East"}
+  | {class: reply}
+  worker.run -> worker.run: Sign QR code
+  worker.run -> fan: Deliver mobile pass {height: 48}
+  fan -- worker.run: Waiting for delivery receipt
+  receipt: Delivery receipt {
+    shape: edge-group {branched: true}
+    acknowledged: Received {
+      fan -> worker.run: Saved to wallet {class: reply}
+    }
+    timeout: Timed out {
+      worker.run -> box.orders: Request a one-time link
+      box.orders -> worker.run: Link valid for 1 hour {class: reply}
+      worker.run -> fan: Send link by email {height: 32}
+    }
+  }
+  worker.run -> queue: Acknowledge {class: reply}
+  queue -> worker.delete: Retire
+}
+
+fan -- box.orders: Show night
+fan.again: {shape: actor}
+entry: At the door {
+  shape: edge-group
+  fan <-> box.orders: Sync wallet pass
+  fan -> box.orders.scan: Present QR code
+  box.orders.scan -> box.seats: Mark A12 used {label.near: outside-bottom-center}
+  box.seats -> box.orders.scan: First scan {class: reply; vertical-gap: 42}
+  box.orders.scan -> fan: Admit one {class: reply; target-arrowhead: East gate}
+}
+fan.inside: Admitted {shape: diamond}

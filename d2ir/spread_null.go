@@ -13,7 +13,12 @@ type spreadNull struct {
 	source   d2ast.Node
 }
 
-func isCaptionFill(f *Field) bool {
+// These properties can be inherited from a class at graph compilation.
+// Keep their explicit null so the class value does not reappear.
+func retainsAttributeNull(f *Field) bool {
+	if key := d2ast.Keyword(f.Name); key == "width" || key == "height" {
+		return isObjectAttribute(f)
+	}
 	for _, name := range [...]string{"fill", "style", "label"} {
 		if f == nil || f.Name == nil || !f.Name.IsUnquoted() || f.Name.ScalarString() != name {
 			return false
@@ -37,10 +42,10 @@ func (c *compiler) setFieldPrimary(f *Field, value d2ast.Scalar) {
 		// vars remains a value so it can shadow a variable from an outer scope.
 		c.hasTemplateNull = true
 		f.templateNull = &order
-	} else if isShapeOptionField(f) {
+	} else if isTypedOptionField(f) {
 		if old == nil {
 			f.shapeStart = order
-		} else if same, known := sameShapeScalar(old.Value, value); known {
+		} else if same, known := f.sameOptionScalar(old.Value, value); known {
 			if !same && !order.before(old.order) {
 				f.shapeStart = order
 				f.resetShapeOptionsBefore(order)
@@ -93,7 +98,7 @@ func (c *compiler) finishSpreadNulls() {
 			continue
 		}
 		m := ParentMap(f)
-		if _, option := clearedOptionKey(f.Name); option && isShapeOptionMap(m) && f.primary != nil {
+		if _, option := clearedOptionKey(f.Name); option && isTypedOptionMap(m) && f.primary != nil {
 			// An explicit value and a glob clear (or vice versa) have a
 			// definite winner even if the later declaration was expanded first.
 			if deletion.fromGlob != (f.primary.implicit&implicitGlob != 0) {
@@ -115,7 +120,7 @@ func (c *compiler) finishSpreadNulls() {
 		f.templateNull = nil
 		// Resolve reserved properties at the use site. A variable named
 		// label can supply an ordinary style map as well as a frame caption.
-		if isCaptionFill(f) {
+		if retainsAttributeNull(f) {
 			continue
 		}
 		// Imports may still contain an earlier spread supplied by the caller.

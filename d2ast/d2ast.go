@@ -547,6 +547,9 @@ func (k *Key) Children() []Node {
 }
 
 func (kp *KeyPath) Children() []Node {
+	if kp.Edge != nil {
+		return []Node{kp.Edge}
+	}
 	var children []Node
 	for _, sb := range kp.Path {
 		if sb != nil {
@@ -796,13 +799,12 @@ type Key struct {
 	//   x -> y
 	// Edges and EdgeIndex:
 	//   (x -> y)[*]
-	// Edges and EdgeKey:
-	//   (x -> y).label
+	// Edges, EdgeIndex and EdgeKey:
+	//   (x -> y)[0].label
 	// Key and Edges:
 	//   container.(x -> y)
-	// Key, Edges and EdgeKey:
-	//   container.(x -> y -> z).label
-	// Key, Edges, EdgeIndex EdgeKey:
+	// Key, Edges, EdgeIndex and EdgeKey:
+	//   container.(x -> y -> z)[*].label
 	//   container.(x -> y -> z)[4].label
 	Key       *KeyPath   `json:"key,omitempty"`
 	Edges     []*Edge    `json:"edges,omitempty"`
@@ -1073,6 +1075,11 @@ func (mk *Key) Copy() *Key {
 type KeyPath struct {
 	Range Range        `json:"range"`
 	Path  []*StringBox `json:"path"`
+
+	// An endpoint may reference an indexed connection instead of a shape.
+	// In that case Path is nil and Edge includes the optional scope, one
+	// connection and its numeric index, e.g. net.(a -> b)[0].
+	Edge *Key `json:"edge,omitempty"`
 }
 
 func MakeKeyPath(a []string) *KeyPath {
@@ -1177,6 +1184,10 @@ func (kp *KeyPath) EqualFold(other *KeyPath) bool {
 	if kp == nil || other == nil {
 		return kp == other
 	}
+	if kp.Edge != nil || other.Edge != nil {
+		return kp.Edge != nil && other.Edge != nil && kp.Edge.EdgeIndex.Equals(other.Edge.EdgeIndex) &&
+			kp.Edge.SameEdgeFamily(other.Edge)
+	}
 	if len(kp.Path) != len(other.Path) {
 		return false
 	}
@@ -1200,6 +1211,9 @@ func (k *Key) SameEdgeFamily(other *Key) bool {
 }
 
 func (kp1 *KeyPath) Equals(kp2 *KeyPath) bool {
+	if kp1.Edge != nil || kp2.Edge != nil {
+		return kp1.Edge.Equals(kp2.Edge)
+	}
 	if len(kp1.Path) != len(kp2.Path) {
 		return false
 	}
@@ -1221,6 +1235,10 @@ type Edge struct {
 	Dst *KeyPath `json:"dst"`
 	// empty, > or *
 	DstArrow string `json:"dst_arrow"`
+}
+
+func (e *Edge) HasEdgeEndpoint() bool {
+	return (e.Src != nil && e.Src.Edge != nil) || (e.Dst != nil && e.Dst.Edge != nil)
 }
 
 func (e1 *Edge) Equals(e2 *Edge) bool {
@@ -1248,14 +1266,13 @@ type EdgeIndex struct {
 }
 
 func (ei1 *EdgeIndex) Equals(ei2 *EdgeIndex) bool {
-	// TODO probably should be checking the values, but will wait until something breaks to change
-	if ei1.Int != ei2.Int {
+	if ei1 == nil || ei2 == nil {
+		return ei1 == ei2
+	}
+	if ei1.Glob != ei2.Glob || (ei1.Int == nil) != (ei2.Int == nil) {
 		return false
 	}
-	if ei1.Glob != ei2.Glob {
-		return false
-	}
-	return true
+	return ei1.Int == nil || *ei1.Int == *ei2.Int
 }
 
 type Substitution struct {
@@ -1520,6 +1537,10 @@ type ScalarBox struct {
 	BlockString        *BlockString        `json:"block_string,omitempty"`
 }
 
+// Share the two unboxing switches across the parser, compiler and tools.
+// Inlining them adds about 44 KiB to the macOS/amd64 CLI.
+//
+//go:noinline
 func (sb ScalarBox) Unbox() Scalar {
 	switch {
 	case sb.Null != nil:
@@ -1555,6 +1576,7 @@ type StringBox struct {
 	BlockString        *BlockString        `json:"block_string,omitempty"`
 }
 
+//go:noinline
 func (sb *StringBox) Unbox() String {
 	switch {
 	case sb.UnquotedString != nil:

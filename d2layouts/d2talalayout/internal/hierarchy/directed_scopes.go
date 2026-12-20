@@ -22,6 +22,9 @@ type DirectedScopeOptions struct {
 	SplitCyclicContainers bool
 	Measured              map[layoutgraph.EntityID]*layoutgraph.Node
 	FixedSize             map[layoutgraph.EntityID]bool
+	// Set when latest ranks or a split plan could change this placement
+	// relative to a trial with both options off.
+	AlternativeUsed *bool
 }
 
 // PlaceDirectedScopes lays out the direct children of every scope (root or
@@ -334,7 +337,7 @@ func (p *directedScopePlacer) visit(ctx context.Context, parent *layoutgraph.Nod
 	// If this scope has no explicit direction, never bleed an ancestor direction
 	// into it. Push movable siblings to make room for grown directed children
 	// and refit the container frame when permitted.
-	if parentDir == geo.NONE {
+	if parentDir == geo.NONE || p.g.ForcesOrthogonal(parent) {
 		if err := resolveGrown(parent != nil && !canRefit); err != nil {
 			return false, nil, err
 		}
@@ -793,7 +796,7 @@ func translateSubtree(g *layoutgraph.Graph, root *layoutgraph.Node, dx, dy float
 // simply presents a clean port bank facing the outer flow.
 func (p *directedScopePlacer) isPortBankContainer(c *layoutgraph.Node, scopeSiblings map[*layoutgraph.Node]bool) (bool, error) {
 	g := p.g
-	if !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
+	if !c.IsContainer() || c.ForceOrthogonal || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
 		p.opts.FixedSize[c.ID] || c.DesiredWidth != nil || c.DesiredHeight != nil ||
 		(c.Shape != nil && c.Shape.AspectRatio1()) {
 		return false, nil
@@ -912,7 +915,7 @@ func (p *directedScopePlacer) packHybridDirectedBank(
 	scopeSiblings map[*layoutgraph.Node]bool,
 ) (bool, error) {
 	g := p.g
-	if c == nil || c.TopLeft == nil || !c.IsContainer() || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
+	if c == nil || c.TopLeft == nil || !c.IsContainer() || c.ForceOrthogonal || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible ||
 		p.opts.FixedSize[c.ID] || c.DesiredWidth != nil || c.DesiredHeight != nil ||
 		(c.Shape != nil && c.Shape.AspectRatio1()) {
 		return false, nil
@@ -1327,12 +1330,16 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 	proxy := layoutgraph.NewGraph()
 	proxy.Directions[nil] = dir
 
+	keepIDs := len(junctionSpans(ctx)) > 0
 	for i, child := range children {
 		if err := p.guard.Step(); err != nil {
 			return false, nil, err
 		}
 		members := childMembers[i]
 		n := layoutgraph.NewNode(child.ID, child.Width, child.Height)
+		if keepIDs {
+			n.D2ID = child.D2ID
+		}
 		if child.ShapeType() == shape.DIAMOND_TYPE {
 			n.SetShape(shape.DIAMOND_TYPE)
 		}
@@ -1364,6 +1371,7 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 		}
 		pe := proxy.Connect(a.proxy, b.proxy)
 		pe.ID = edge.ID
+		pe.JunctionSpan = edge.JunctionSpan
 		pe.SourceArrowhead = edge.SourceArrowhead
 		pe.TargetArrowhead = edge.TargetArrowhead
 		if edge.Label != nil {
@@ -1402,6 +1410,9 @@ func (p *directedScopePlacer) placeScope(ctx context.Context, parent *layoutgrap
 			return false, nil, err
 		}
 		if splitPlan != nil {
+			if p.opts.AlternativeUsed != nil {
+				*p.opts.AlternativeUsed = true
+			}
 			// Snapshot child subtrees (post-packPortBank) before attempting the
 			// split placement so any in-place refineContainerInterfaces edits
 			// are rolled back cleanly if the split attempt rejects and falls
@@ -2127,7 +2138,7 @@ func (p *directedScopePlacer) refineContainerInterfaces(
 	}
 	for _, b := range members {
 		c := b.original
-		if !c.IsContainer() || portBanks[c] || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible {
+		if !c.IsContainer() || portBanks[c] || c.ForceOrthogonal || g.Direction(c) != geo.NONE || c.Sequence != nil || c.IsInvisible {
 			continue
 		}
 		if !canSafelyReflectContainer(g, c, p.authoredNears) {
@@ -2288,13 +2299,13 @@ func (p *directedScopePlacer) reorderPortBankByPeers(
 		items[i] = it
 	}
 	// Sort by current position first to compare against proposed order.
-	xsort.Func(items, func(a, b item) int { return cmp.Compare(a.pos, b.pos) })
+	xsort.SharedFunc(items, func(a, b item) int { return cmp.Compare(a.pos, b.pos) })
 	before := make([]*layoutgraph.Node, len(items))
 	for i, it := range items {
 		before[i] = it.node
 	}
 
-	xsort.StableFunc(items, func(a, b item) int {
+	xsort.SharedStableFunc(items, func(a, b item) int {
 		if d := cmp.Compare(a.score, b.score); d != 0 {
 			return d
 		}
@@ -2346,7 +2357,7 @@ func canSafelyReflectContainer(g *layoutgraph.Graph, c *layoutgraph.Node, author
 		if n.TopLeft == nil || n.FixedTopLeft != nil || n.Sequence != nil || g.IsSequenceVessel(n) || n.IsClusterVessel() ||
 			n.Cluster != nil || g.NodeToTree[n] != nil || isTreeSentinelNode(g, n) ||
 			n.IsTable() || n.Hierarchy != nil || n.Is3D || n.IsMultiple || n.Icon != nil ||
-			authoredNears[n.ID] || g.Direction(n) != geo.NONE ||
+			authoredNears[n.ID] || n.ForceOrthogonal || g.Direction(n) != geo.NONE ||
 			(n.Label != nil && n.Label.Position.IsOutside()) ||
 			n.LoopOffsets[geo.Top] > 0 || n.LoopOffsets[geo.Bottom] > 0 || n.LoopOffsets[geo.Left] > 0 || n.LoopOffsets[geo.Right] > 0 {
 			return false
@@ -2546,6 +2557,9 @@ func (p *directedScopePlacer) rankDirectedComponentWeighted(ctx context.Context,
 	if err != nil {
 		return nil, false, err
 	}
+	if p.opts.AlternativeUsed != nil && ranks.shifted {
+		*p.opts.AlternativeUsed = true
+	}
 	h := layoutgraph.NewHierarchy()
 	h.ReplaceLevels(mapDAGToGraphLevels(comp, ranks.nodeToLevel))
 	h.LevelCount = ranks.levelCount
@@ -2577,7 +2591,8 @@ func (p *directedScopePlacer) makeMinFASDAGWeighted(ctx context.Context, comp *l
 	type adjEntry struct{ node, weight int }
 	seen := make(map[[2]int]bool)
 	var pairs []edgePair
-	var neutral []*layoutgraph.Edge
+	written := writtenOrders(ctx)
+	var neutral, inOrder []*layoutgraph.Edge
 	for _, e := range comp.Edges {
 		if err := p.guard.Step(); err != nil {
 			return nil, 0, 0, err
@@ -2595,6 +2610,8 @@ func (p *directedScopePlacer) makeMinFASDAGWeighted(ctx context.Context, comp *l
 					weight: directedPairWeight(pairWeights, from, to),
 				})
 			}
+		} else if _, ok := written[e.ID]; ok {
+			inOrder = append(inOrder, e)
 		} else if e.From != e.To {
 			neutral = append(neutral, e)
 		}
@@ -2834,6 +2851,24 @@ func (p *directedScopePlacer) makeMinFASDAGWeighted(ctx context.Context, comp *l
 			connect(ep.u, ep.v)
 		}
 	}
+	if len(inOrder) > 0 {
+		nodes := make(map[*layoutgraph.Node]*layoutgraph.Node, n)
+		for i, orig := range comp.Nodes {
+			nodes[orig] = dagNodes[i]
+		}
+		if err := orientWritten(dag, nodes, inOrder, written, p.guard); err != nil {
+			return nil, 0, 0, err
+		}
+		// The connections in written order can overrule the linear order, so
+		// the remaining neutral edges follow the DAG's order instead.
+		topo, err := topologicalOrder(dag, p.guard)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		for i, dn := range dagNodes {
+			pos[i] = topo[dn]
+		}
+	}
 	for _, e := range neutral {
 		u, v := idxOf[e.From], idxOf[e.To]
 		if pos[u] > pos[v] {
@@ -2885,7 +2920,8 @@ func (p *directedScopePlacer) makeAuthoringOrderDAGWeighted(ctx context.Context,
 	}
 	seenPair := make(map[directedNodePair]bool)
 	var rawDirected []rawEdge
-	var neutral []*layoutgraph.Edge
+	written := writtenOrders(ctx)
+	var neutral, authoredNeutral, inOrder []*layoutgraph.Edge
 	for _, e := range comp.Edges {
 		if err := p.guard.Step(); err != nil {
 			return nil, 0, 0, false, err
@@ -2904,16 +2940,27 @@ func (p *directedScopePlacer) makeAuthoringOrderDAGWeighted(ctx context.Context,
 				})
 				inDeg[dp.to]++
 			}
+		} else if _, ok := written[e.ID]; ok {
+			inOrder = append(inOrder, e)
 		} else if orientNeutralAsAuthored && e.From != e.To {
+			authoredNeutral = append(authoredNeutral, e)
+		} else if e.From != e.To {
+			neutral = append(neutral, e)
+		}
+	}
+	// Keep written-order undirected (--) edges ahead of neutral (<->) edges:
+	// only promote authoredNeutral into rawDirected when no -- edge is in written order.
+	if len(inOrder) == 0 {
+		for _, e := range authoredNeutral {
 			dp := directedNodePair{nodes[e.From], nodes[e.To]}
 			if !seenPair[dp] {
 				seenPair[dp] = true
 				rawDirected = append(rawDirected, rawEdge{from: dp.from, to: dp.to, weight: 1})
 				inDeg[dp.to]++
 			}
-		} else if e.From != e.To {
-			neutral = append(neutral, e)
 		}
+	} else {
+		neutral = append(neutral, authoredNeutral...)
 	}
 
 	adj := make(map[*layoutgraph.Node][]*layoutgraph.Node, len(dag.Nodes))
@@ -2991,6 +3038,11 @@ func (p *directedScopePlacer) makeAuthoringOrderDAGWeighted(ctx context.Context,
 			connect(re.to, re.from)
 		} else {
 			connect(re.from, re.to)
+		}
+	}
+	if len(inOrder) > 0 {
+		if err := orientWritten(dag, nodes, inOrder, written, p.guard); err != nil {
+			return nil, 0, 0, false, err
 		}
 	}
 

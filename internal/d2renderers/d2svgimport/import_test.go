@@ -523,9 +523,7 @@ func TestImportNodeConcurrentAndIndependent(t *testing.T) {
 	var group sync.WaitGroup
 	errorsOut := make(chan error, workers)
 	for worker := 0; worker < workers; worker++ {
-		group.Add(1)
-		go func() {
-			defer group.Done()
+		group.Go(func() {
 			for iteration := 0; iteration < 20; iteration++ {
 				_, err := ImportNode(context.Background(), "race.svg", data, generousImportLimits())
 				if err != nil {
@@ -533,7 +531,7 @@ func TestImportNodeConcurrentAndIndependent(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	group.Wait()
 	close(errorsOut)

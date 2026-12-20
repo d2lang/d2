@@ -538,23 +538,19 @@ func (optim *sizelessOptimizer) moveNodeToBestGuarded(ctx context.Context, node 
 
 	for i := range points {
 		if err := guard.Step(); err != nil {
-			restoreNodePositions(originalPositions)
 			return false, err
 		}
 		point := &points[i]
 		x := point.X
 		y := point.Y
 		if err := movement.moveAbs(x, y, guard); err != nil {
-			restoreNodePositions(originalPositions)
 			return false, err
 		}
 		if err := chargeOptimizerScoring(node, nil, false, guard); err != nil {
-			restoreNodePositions(originalPositions)
 			return false, err
 		}
 		edgeLength, err := scorer.Score(ctx)
 		if err != nil {
-			restoreNodePositions(originalPositions)
 			return false, err
 		}
 		switch geo.PrecisionCompare(edgeLength, leastDistance, geo.PRECISION) {
@@ -570,16 +566,13 @@ func (optim *sizelessOptimizer) moveNodeToBestGuarded(ctx context.Context, node 
 	}
 
 	if err := ctx.Err(); err != nil {
-		restoreNodePositions(originalPositions)
 		return false, fmt.Errorf("EdgeLength: %w", err)
 	}
 	if math.IsInf(leastDistance, 1) {
-		restoreNodePositions(originalPositions)
 		return false, fmt.Errorf("sizelessOptimizer.moveNodeToBest: could not find any placement")
 	}
 
 	if err := movement.moveAbs(leastDistancePoint.X, leastDistancePoint.Y, guard); err != nil {
-		restoreNodePositions(originalPositions)
 		return false, err
 	}
 

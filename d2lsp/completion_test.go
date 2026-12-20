@@ -83,6 +83,11 @@ func TestGetCompletionItems(t *testing.T) {
 			line: 1, column: len("  branched: "), want: getBooleanCompletions(),
 		},
 		{
+			name: "edge-group numbering is a boolean",
+			text: "result.shape: edge-group\nresult.shape.numbered: ",
+			line: 1, column: len("result.shape.numbered: "), want: getBooleanCompletions(),
+		},
+		{
 			name: "edge-group dotted option",
 			text: "result.shape: edge-group\nresult.shape.",
 			line: 1, column: len("result.shape."), want: getShapeOptionCompletions("edge-group"),
@@ -104,10 +109,10 @@ func TestGetCompletionItems(t *testing.T) {
 			want: getShapeOptionCompletions("sequence-diagram"),
 		},
 		{
-			name: "sequence option boolean",
+			name: "sequence numbering styles",
 			text: "shape: sequence-diagram {\n  numbered: \n}",
 			line: 1, column: len("  numbered: "),
-			want: getBooleanCompletions(),
+			want: getShapeOptionValues(&d2target.ShapeOptionValues{Type: "message numbering", Allowed: []string{"paired", "inline", "filled", "tinted", "true", "false"}}),
 		},
 		{
 			name: "dotted sequence option",
@@ -207,7 +212,7 @@ func TestGetCompletionItems(t *testing.T) {
 `,
 			line:   2,
 			column: 10,
-			want:   getShapeCompletions("shape:"),
+			want:   getShapeCompletions("child.shape:"),
 		},
 		{
 			name: "nested style map suggestions",
@@ -561,6 +566,12 @@ func TestGetCompletionItemsUTF16(t *testing.T) {
 		want   []CompletionItem
 	}{
 		{
+			name:   "layout after non-BMP key",
+			text:   "😀.layout:",
+			column: 10,
+			want:   getLayoutCompletions(),
+		},
+		{
 			name:   "shape after non-BMP key",
 			text:   "😀.shape:",
 			column: 9,
@@ -731,6 +742,16 @@ func TestSequenceShapeSuggestions(t *testing.T) {
 		frame, group, repeat bool
 	}{
 		{"ordinary.shape:", false, false, false},
+		{"layout: sequence\na.shape:", true, true, false},
+		{"layout: sequence\nlayers: {other: {a.shape:", false, false, false},
+		{"layout: sequence\nscenarios: {other: {a.shape:", true, true, false},
+		{"layout: sequence\nsteps: {other: {layout: grid; a.shape:", false, false, false},
+		{"s.shape: package\ns.layout: sequence {numbered: paired; mirrored: true}\ns.a.shape:", true, true, false},
+		{"s: {layout: sequence; svc: {shape: actor-group}}\ns.svc.user.shape:", false, true, false},
+		{"s.layout: SEQUENCE\ns.a.note.shape:", false, false, true},
+		{"layout: sequence\nf: {shape: edge-group {branched: true}}\nf.yes.child.shape:", true, true, false},
+		{"s.layout: sequence\ns.layout: auto\ns.a.shape:", false, false, false},
+		{"s.\"layout\": sequence\ns.a.shape:", false, false, false},
 		{"s.shape: sequence_diagram\ns.a.shape:", false, false, false},
 		{"s.shape: sequence-diagram\ns.a.shape:", true, true, false},
 		{"s.shape: sequence-diagram\ns.a.note.shape:", false, false, true},
@@ -746,11 +767,11 @@ func TestSequenceShapeSuggestions(t *testing.T) {
 		got := map[string]bool{}
 		for _, item := range items {
 			got[item.Label] = true
-			if item.Label == "sequence_diagram" && !strings.Contains(item.Detail, "Deprecated") {
-				t.Fatalf("legacy shape lacks deprecation guidance: %v", item)
-			}
 		}
-		if got["sequence_diagram"] != got["sequence-diagram"] || (tc.source == "ordinary.shape:" && !got["sequence_diagram"]) || got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
+		if got["sequence_diagram"] || got["sequence-diagram"] || got["hierarchy"] {
+			t.Fatalf("%s: layout offered as a shape: %v", tc.source, got)
+		}
+		if got["edge-group"] != tc.frame || got["sequence-diagram-checkpoint"] != tc.frame || got["actor-group"] != tc.group || got["actor"] != tc.repeat {
 			t.Fatalf("%s: unexpected shape completions %v", tc.source, got)
 		}
 	}
@@ -1135,5 +1156,138 @@ func TestFillPatternColorCompletions(t *testing.T) {
 				t.Fatalf("got %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLayoutCompletions(t *testing.T) {
+	modes := []string{"auto", "cycle", "grid", "hierarchical", "orthogonal", "sequence"}
+	sequence := []string{"gap", "horizontal-gap", "mirrored", "numbered", "vertical-gap"}
+	numbering := []string{"false", "filled", "inline", "paired", "tinted", "true"}
+	grid := []string{"columns", "flow", "gap", "heights", "horizontal-gap", "map", "padding", "rows", "vertical-gap", "widths"}
+	rootGrid := []string{"columns", "flow", "gap", "heights", "horizontal-gap", "map", "rows", "vertical-gap", "widths"}
+	for _, tc := range []struct {
+		source string
+		want   []string
+	}{
+		{"layout: |", modes},
+		{"service.layout: |", modes},
+		{"classes.card: {layout: |}", modes},
+		{"layout: grid { | }", rootGrid},
+		{"classes.card.layout: grid { | }", []string{"columns", "flow", "gap", "heights", "horizontal-gap", "padding", "rows", "vertical-gap", "widths"}},
+		{"layers.app.classes.card.layout: grid {map: |}", nil},
+		{"classes.card: {grid-map: |}", nil},
+		{"classes.card.layout: grid {rows: 2; flow: column}\np.class: card\np.layout.|", grid},
+		{"*.layout: grid {columns: 2}\np.layout.map: |", []string{"(grid map)"}},
+		{"*.layout: grid {map: | api jobs |}\np.layout.map: |", []string{"(grid map)"}},
+		{"*.layout: grid {columns: 2}\np.layout.flow: row\np.layout.map: |", nil},
+		{"*.layout: grid {columns: 2}\np.layout.widths: |", []string{"1 2", "auto", "equal", "fit", "fit 2"}},
+		{"p.layout: grid {columns: 2}\np.grid-map: |", nil},
+		{"p: {layout: grid; grid-map: |}", []string{"(grid map)"}},
+		{"classes.tiles.layout: grid {columns: 3}\n*.layout: grid {columns: 2}\np.class: tiles\np.layout.widths: |", []string{"1 2 1", "auto", "equal", "fit", "fit 2 1"}},
+		{"classes.tiles.layout: grid\n*.layout: auto\np.class: tiles\np.layout.|", grid},
+		{"classes.tiles.layout: auto\n*.layout: grid\np.class: tiles\np.layout.|", nil},
+		{"classes.tiles.layout: grid\n*.class: tiles\n*.layout: auto\np.x.width: |", []string{"(pixels)", "fit"}},
+		{"p.layout: grid {columns: 3}\np: {layout: auto}\np.layout: grid\np.layout.|", grid},
+		{"p.layout: grid {columns: 3}\np.layout: grid\np.layout.widths: |", []string{"1 2 1", "auto", "equal", "fit", "fit 2 1"}},
+		{"p.layout: grid {map: | x y |}\np.layout: auto\np.layout: grid\np.layout.|", grid},
+		{"*.layout: grid {columns: 3}\np.layout: auto\np.layout: grid\np.layout.widths: |", []string{"1 2", "auto", "equal", "fit", "fit 2 1"}},
+		{"classes.tile.layout: grid {columns: 3}\nclasses.tree.layout: auto\np.class: [tile; tree]\np.layout: grid\np.layout.widths: |", []string{"1 2", "auto", "equal", "fit", "fit 2 1"}},
+		{"classes.tile.layout: grid {columns: 3}\np.class: tile\np.layout: auto\np.layout: grid\np.layout.widths: |", []string{"1 2 1", "auto", "equal", "fit", "fit 2 1"}},
+		{"classes.tile.layout: grid {columns: 3}\n*.layout: grid {columns: 4}\np.class: tile\np.layout.columns: null\np.layout.widths: |", []string{"1 2", "auto", "equal", "fit", "fit 2 1"}},
+		{"p.layout: grid {columns: 3}\np.layout: null\np.layout: grid\np.layout.|", grid},
+		{"p.layout: grid {columns: 3}\nscenarios.test.p: {layout: auto; layout: grid; layout.|}", grid},
+		{"p.grid-map: |", []string{"(grid map)"}},
+		{"p.layout: sequence\np.grid-map: |", nil},
+		{"p.layout.grid-map: |", nil},
+		{"a -> b: {grid-map: |}", nil},
+		{"vars.grid-map: |", nil},
+		{"layers.grid-map: |", nil},
+		{`"classes".layout: grid { | }`, grid},
+		{"layout: sequence { | }", sequence},
+		{"layout: sequence\nscenarios: {other: {layout.|}}", sequence},
+		{"layout.|", []string{"center", "columns", "flow", "gap", "heights", "horizontal-gap", "map", "mirrored", "numbered", "orthogonal", "rows", "start", "vertical-gap", "widths"}},
+		{"layout: cycle { | }", []string{"center", "start"}},
+		{"layout: cycle {center: |}", []string{"(child ID)"}},
+		{"ring.layout: cycle\nring.layout.start: |", []string{"auto", "bottom", "left", "right", "top"}},
+		{"layout: sequence {horizontal-gap: |}", []string{"(nonnegative pixels)"}},
+		{"a: {shape: package; layout: sequence}\na.layout.|", sequence},
+		{"a.layout: sequence\na: {layout.numbered: |}", numbering},
+		{"layout: sequence {numbered: |}", numbering},
+		{"layout: sequence {mirrored: |}", []string{"false", "true"}},
+		{"layout: sequence {branched: |}", nil},
+		{"layout: sequence {columns: |}", nil},
+		{"layout: grid {mirrored: |}", nil},
+		{"service.LAYOUT: GRID\nservice.layout.|", grid},
+		{"layout: hierarchical { | }", []string{"orthogonal"}},
+		{"a: {b.layout: grid}\na.b.layout.|", grid},
+		{"a.layout: grid\na: {layout: hierarchical}\na.layout.|", []string{"orthogonal"}},
+		{"a: {layout: hierarchical {orthogonal: |}}", []string{"false", "true"}},
+		{"layout: hierarchical\nlayout.orthogonal: |", []string{"false", "true"}},
+		{"a.layout: grid {flow: |}", []string{"column", "row"}},
+		{"a.layout: grid\na.layout.flow: |", []string{"column", "row"}},
+		{"*.layout: grid\nrack.x.width: |", []string{"(pixels)", "fit"}},
+		{"site: {*.layout: grid; rack.x.height: |}", []string{"(pixels)", "fit"}},
+		{"classes.tiles.layout: grid\nrack.class: tiles\nrack.x.width: |", []string{"(pixels)", "fit"}},
+		{"classes.tiles.layout: grid\nrack.class: [base; tiles]\nrack.x.height: |", []string{"(pixels)", "fit"}},
+		{"*.layout: grid\nrack.layout: hierarchical\nrack.x.width: |", []string{"(pixels)"}},
+		{"layout: grid {map: | a b |; rows: |}", nil},
+		{"layout: grid {padding: |}", nil},
+		{"classes.tiles.layout: grid\n*.class: tiles\nrack.x.width: |", []string{"(pixels)", "fit"}},
+		{"layout: grid {map: | a b |; |}", []string{"gap", "heights", "horizontal-gap", "vertical-gap", "widths"}},
+		{"rack.layout: grid {map: | a a b c |; |}", []string{"gap", "heights", "horizontal-gap", "padding", "vertical-gap", "widths"}},
+		{"rack.layout: grid {map: | a a b c |}\nrack.layout.widths: |", []string{"1 2 1 1", "auto", "equal", "fit", "fit 2 1 1"}},
+		{"rack.layout: grid {map: | a a b c |}\nrack.layout.heights: |", []string{"auto", "equal", "fit"}},
+		{"layout: grid {columns: 4; widths: |}", []string{"1 2 1 1", "auto", "equal", "fit", "fit 2 1 1"}},
+		{"layout: grid {columns: 4; |}", []string{"columns", "flow", "gap", "heights", "horizontal-gap", "rows", "vertical-gap", "widths"}},
+		{"rack.layout: grid {rows: 1}\nrack.layout.heights: |", []string{"auto", "equal", "fit"}},
+		{"layout: grid {widths: |}", []string{"1 2", "auto", "equal", "fit", "fit 2 1"}},
+		{"a.layout: grid\na.layout.heights: |", []string{"1 2", "auto", "equal", "fit", "fit 2 1"}},
+		{"a.layout: grid {padding: |}", []string{"(nonnegative pixels)"}},
+		{"layout: grid\na.width: |", []string{"(pixels)", "fit"}},
+		{"layout: grid\nlegend.near: top-right\nlegend.width: |", []string{"(pixels)"}},
+		{"a: {layout: grid; p.shape: port; p.height: |}", []string{"(pixels)"}},
+		{"p: {layout: grid; a: {height: |}}", []string{"(pixels)", "fit"}},
+		{"grid-columns: 2\na.height: |", []string{"(pixels)", "fit"}},
+		{"a.width: |", []string{"(pixels)"}},
+		{"layout: grid {map: |}", []string{"(grid map)"}},
+		{"a.layout: grid\na.layout.map: |", []string{"(grid map)"}},
+		{"grid-map: |", []string{"(grid map)"}},
+		{"layout.columns: |", []string{"(positive integer)"}},
+		{"layout: grid {horizontal-gap: |}", []string{"(nonnegative pixels)"}},
+		{`"layout".layout: |`, modes},
+		{`"layout": |`, nil},
+		{`"layout".flow: |`, nil},
+		{"layout: grid {orthogonal: |}", nil},
+		{"layout: hierarchical\nlayout.flow: |", nil},
+		{"a.layout: auto\na.layout.|", nil},
+		{"a.layout: orthogonal\na.layout.|", nil},
+		{"a -> b: {layout: |}", nil},
+		{"(a -> b)[0].layout.flow: |", nil},
+		{"vars: {layout: |}", nil},
+		{"vars.layout.flow: |", nil},
+		{"classes.layout: |", nil},
+		{"classes.layout: {layout: |}", modes},
+		{"layers.layout: {layout: |}", modes},
+		{"layers.layout: {layout: grid { | }}", rootGrid},
+		{"layers.layout.flow: |", nil},
+	} {
+		// A map can contain pipes before the cursor.
+		cursor := strings.LastIndexByte(tc.source, '|')
+		lines := strings.Split(tc.source[:cursor], "\n")
+		items, err := GetCompletionItems(tc.source[:cursor]+tc.source[cursor+1:], len(lines)-1, len(lines[len(lines)-1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var labels []string
+		for _, item := range items {
+			labels = append(labels, item.Label)
+			if item.Detail == "" || (item.InsertText == "" && !strings.HasPrefix(item.Label, "(")) {
+				t.Errorf("%q: incomplete item %+v", tc.source, item)
+			}
+		}
+		slices.Sort(labels)
+		if !slices.Equal(labels, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.source, labels, tc.want)
+		}
 	}
 }

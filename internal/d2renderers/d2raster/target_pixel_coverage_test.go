@@ -63,10 +63,10 @@ func TestTargetShapePixels(t *testing.T) {
 		d2target.ShapeSequenceDiagramActor,
 		d2target.ShapeHierarchy,
 	}
-	// A checkpoint expands into participant headers before rendering, so it has
-	// no distinct target pixels. Its rendered headers are covered in sequence_v2.
+	// Checkpoints expand into participant headers (covered in sequence_v2).
+	// Ports export as rectangles or text, covered by TestPortExport.
 	renderedShapes := slices.DeleteFunc(slices.Clone(d2target.Shapes), func(s string) bool {
-		return s == d2target.ShapeSequenceDiagramCheckpoint
+		return s == d2target.ShapeSequenceDiagramCheckpoint || s == d2target.ShapePort
 	})
 	if !reflect.DeepEqual(shapeValues, renderedShapes) {
 		t.Fatalf("pixel-covered shapes = %#v, want renderable shapes %#v", shapeValues, renderedShapes)

@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/extension"
 	"github.com/yuin/goldmark/v2/parser"
 	goldmarkHtml "github.com/yuin/goldmark/v2/renderer/html"
@@ -121,6 +122,61 @@ func hasMarkdownHeadingAncestor(n *html.Node) bool {
 	return false
 }
 
+// HardBreakSoftLines replaces each Markdown soft line break with a hard break:
+// two spaces and a newline. A soft break is one newline inside a paragraph,
+// which Markdown otherwise draws as a space. Keeping that newline, instead of
+// writing <br/>, leaves a blockquote's ">" and a reference link's label intact.
+// Paragraph breaks, lists, tables, and code keep the newlines that structure them.
+func HardBreakSoftLines(markdown string) string {
+	if strings.IndexByte(markdown, '\n') < 0 && strings.IndexByte(markdown, '\r') < 0 {
+		return markdown
+	}
+	normalized := markdown
+	if strings.IndexByte(normalized, '\r') >= 0 {
+		normalized = strings.ReplaceAll(normalized, "\r\n", "\n")
+		normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	}
+	source := []byte(normalized)
+	var cuts []int
+	_ = ast.Walk(markdownParser.Parse(source), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		textNode, ok := n.(*ast.Text)
+		if !ok || !textNode.SoftLineBreak() || textNode.Value.IsOwned() {
+			return ast.WalkContinue, nil
+		}
+		// Closing markers such as ** can sit between the text and the newline.
+		pos := textNode.Value.Index().Stop
+		for pos < len(source) && source[pos] != '\n' {
+			pos++
+		}
+		if pos < len(source) {
+			cuts = append(cuts, pos)
+		}
+		return ast.WalkContinue, nil
+	})
+	if len(cuts) == 0 {
+		return markdown
+	}
+	// The walk visits soft breaks in source order.
+	var b strings.Builder
+	b.Grow(len(source) + 4*len(cuts))
+	prev := 0
+	last := -1
+	for _, cut := range cuts {
+		if cut == last || cut < prev {
+			continue
+		}
+		last = cut
+		b.Write(source[prev:cut])
+		b.WriteString("  \n")
+		prev = cut + 1
+	}
+	b.Write(source[prev:])
+	return b.String()
+}
+
 func RenderMarkdown(m string) (string, error) {
 	var output bytes.Buffer
 	source := []byte(m)
@@ -223,7 +279,7 @@ type blockAttrs struct {
 	width, height, marginTop, marginBottom float64
 	trailingBreak                          bool
 	lineBreaks                             int
-	extraData                              interface{}
+	extraData                              any
 }
 
 func (b *blockAttrs) isNotEmpty() bool {
@@ -394,12 +450,12 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 					return blockAttrs{}
 				}
 				// MeasurePrecise omits edge whitespace, so account for it.
-				if strings.HasPrefix(str, " ") {
-					str = strings.TrimPrefix(str, " ")
+				if after, ok := strings.CutPrefix(str, " "); ok {
+					str = after
 					spaceWidths += spaceWidth
 				}
-				if strings.HasSuffix(str, " ") {
-					str = strings.TrimSuffix(str, " ")
+				if before, ok := strings.CutSuffix(str, " "); ok {
+					str = before
 					spaceWidths += spaceWidth
 				}
 			} else {
@@ -408,16 +464,16 @@ func (ruler *Ruler) measureMarkdownNode(depth int, n *html.Node, fontFamily *d2f
 				str = strings.ReplaceAll(str, "\t", " ")
 				// A visible space can occur at the edge of an inline element
 				// even when the text node itself has no adjacent siblings.
-				if strings.HasPrefix(str, " ") {
-					str = strings.TrimPrefix(str, " ")
+				if after, ok := strings.CutPrefix(str, " "); ok {
+					str = after
 					var visible bool
 					paintedText, visible = strings.CutPrefix(paintedText, " ")
 					if visible || hasPrev(n) {
 						spaceWidths += spaceWidth
 					}
 				}
-				if strings.HasSuffix(str, " ") {
-					str = strings.TrimSuffix(str, " ")
+				if before, ok := strings.CutSuffix(str, " "); ok {
+					str = before
 					if hasNext(n) || strings.HasSuffix(paintedText, " ") {
 						spaceWidths += spaceWidth
 					}

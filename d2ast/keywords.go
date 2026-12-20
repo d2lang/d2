@@ -23,6 +23,7 @@ func Keyword(s String) string {
 
 // Non Style/Holder keywords.
 var SimpleReservedKeywords = map[string]struct{}{
+	"layout":               {},
 	"label":                {},
 	"shape":                {},
 	"icon":                 {},
@@ -37,6 +38,7 @@ var SimpleReservedKeywords = map[string]struct{}{
 	"elk-layer-constraint": {},
 	"top":                  {},
 	"left":                 {},
+	"grid-map":             {},
 	"grid-rows":            {},
 	"grid-columns":         {},
 	"grid-gap":             {},
@@ -53,6 +55,7 @@ var ReservedKeywordHolders = map[string]struct{}{
 
 // CompositeReservedKeywords are reserved keywords that can hold composites
 var CompositeReservedKeywords = map[string]struct{}{
+	"layout":           {},
 	"shape":            {},
 	"source-arrowhead": {},
 	"target-arrowhead": {},

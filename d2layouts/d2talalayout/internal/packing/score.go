@@ -182,7 +182,9 @@ func newPackingFrame(root *layoutgraph.Node, children layoutgraph.Nodes, edgeles
 			(child.Label.Position.IsOutside() || child.Label.Width > child.Width || child.Label.Height > child.Height)) {
 			frame.useCanvasBounds = false
 		}
-		if child.Label != nil && child.Label.PositionFixed() && child.Label.Position.IsOutside() && frame.canCompareDecorations(child) {
+		hasFixedOutsideLabel := child.Label != nil && child.Label.PositionFixed() && child.Label.Position.IsOutside()
+		hasFixedOutsideIcon := child.HasIconDecoration() && child.Icon.PositionFixed() && child.Icon.Position.IsOutside()
+		if (hasFixedOutsideLabel || hasFixedOutsideIcon) && frame.canCompareDecorations(child) {
 			group, err := frame.newDecorationGroup(children, root, guard)
 			if err != nil {
 				return packingFrame{}, err
@@ -384,6 +386,11 @@ func (frame packingFrame) score(nodes layoutgraph.Nodes, guard *limits.WorkGuard
 	if err != nil {
 		return packingScore{}, err
 	}
+	return frame.scoreBounds(topLeft, bottomRight, guard)
+}
+
+func (frame packingFrame) scoreBounds(topLeft, bottomRight geo.Point, guard *limits.WorkGuard) (packingScore, error) {
+	var err error
 	width := bottomRight.X - topLeft.X
 	height := bottomRight.Y - topLeft.Y
 	excessArea, footprint := frame.scoreDimensions(width, height)

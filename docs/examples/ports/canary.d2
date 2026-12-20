@@ -1,0 +1,89 @@
+# Canary rollout for checkout-api
+vars.d2-config: {layout-engine: tala; pad: 28}
+direction: down
+style.fill: "#FFFFFF"
+
+classes: {
+  card.style: {fill: "#FFFFFF"; stroke: "#A3B3C7"; font-color: "#163451"; font-size: 20; border-radius: 12}
+  controller: {
+    width: 368
+    height: 132
+    style: {font-color: "#FFFFFF"; font-size: 22; border-radius: 12}
+  }
+  input: {
+    shape: port {side: top}
+    style: {fill: "#F8FBFF"; stroke: "#1A376B"; font-color: "#FFFFFF"; font-size: 16}
+  }
+  output: {
+    shape: port {side: bottom; icon: tab}
+    style: {fill: "#EAF2FF"; stroke: "#235DAD"; font-color: "#184B92"; font-size: 16}
+  }
+  traffic.style: {fill: "#F4F0FF"; stroke: "#7957BF"; font-color: "#593696"}
+  metrics.style: {fill: "#F3F6FB"; stroke: "#617896"; font-color: "#213C5D"}
+  ok.style: {fill: "#D6F6E9"; stroke: "#088472"; font-color: "#026B59"}
+  fail.style: {fill: "#FEEBE8"; stroke: "#CD4E40"; font-color: "#A13428"}
+}
+
+build: Build image {class: card; width: 154}
+tests: Run tests {class: card; width: 154}
+deploy: Release · checkout-api {
+  class: controller
+  style: {fill: "#1D4C94"; stroke: "#1D4C94"}
+  image: Image digest {class: input}
+  checks: CI status {class: input}
+  rollout: Deploy {class: output}
+}
+
+# Empty labels give the canary three invisible attachment points.
+canary: Canary · v2.9.0 {
+  class: card
+  width: 228
+  height: 82
+  incoming: "" {shape: port {side: top}}
+  traffic: "" {shape: port {side: left}}
+  metrics: "" {shape: port {side: bottom}}
+}
+
+users: Checkout requests {class: card; width: 228}
+ingress: Ingress controller {
+  class: controller
+  style: {fill: "#543593"; stroke: "#543593"}
+  http: HTTPS {class: input}
+  stable: 95% {class: [output; traffic]}
+  candidate: 5% {class: [output; traffic]}
+}
+stable: Stable · v2.8.1 {class: card; width: 228; height: 82}
+
+monitor: Prometheus · 5xx rate {
+  class: [card; metrics]
+  width: 368
+  stable: Stable {class: [input; metrics]}
+  canary: Canary {class: [input; metrics]}
+  ratio: "" {shape: port {side: bottom}}
+}
+
+# The two outcomes stay attached to opposite corners of the decision.
+gate: "Canary rate\n≤ 2× stable?" {
+  shape: diamond
+  style: {fill: "#FFF3CF"; stroke: "#D09328"; font-color: "#6F4600"; font-size: 18}
+  sample: "" {shape: port {side: top}}
+  pass: Yes {shape: port {side: left; icon: tab}; class: ok; style.bold: true}
+  fail: No {shape: port {side: right; icon: tab}; class: fail; style.bold: true}
+}
+promote: Promote to 100% {class: [card; ok]}
+rollback: Roll back to v2.8.1 {class: [card; fail]}
+
+build -> deploy.image: {style.stroke: "#235DAD"}
+tests -> deploy.checks: {style.stroke: "#235DAD"}
+users -> ingress.http: {style.stroke: "#7957BF"}
+deploy.rollout -> canary.incoming: {style.stroke: "#235DAD"}
+ingress.candidate -> canary.traffic: {style.stroke: "#7957BF"}
+ingress.stable -> stable: {style.stroke: "#7957BF"}
+
+stable -> monitor.stable: {style.stroke: "#617896"; style.stroke-dash: 4}
+canary.metrics -> monitor.canary: {style.stroke: "#617896"; style.stroke-dash: 4}
+monitor.ratio -> gate.sample: 10-minute window {
+  style: {stroke: "#617896"; font-color: "#354769"; font-size: 16; italic: false}
+}
+gate.pass -> promote: {style.stroke: "#088472"}
+gate.fail -> rollback: {style.stroke: "#CD4E40"}

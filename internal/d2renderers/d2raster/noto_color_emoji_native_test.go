@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"image/color"
+	"slices"
 	"sync"
 	"testing"
 
@@ -89,9 +90,7 @@ func TestNotoColorEmojiCOLRv1RendersPaletteAndDeterministically(t *testing.T) {
 	errors := make(chan error, workers)
 	var wait sync.WaitGroup
 	for worker := 0; worker < workers; worker++ {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			got, err := renderTestPNG(context.Background(), document, options)
 			if err != nil {
 				errors <- err
@@ -100,7 +99,7 @@ func TestNotoColorEmojiCOLRv1RendersPaletteAndDeterministically(t *testing.T) {
 			if !bytes.Equal(got, first) {
 				errors <- fmt.Errorf("concurrent Noto Color Emoji render is not byte-identical")
 			}
-		}()
+		})
 	}
 	wait.Wait()
 	close(errors)
@@ -330,10 +329,8 @@ func preparedTreeHasIsolatedCOLRv1SoftLight(node *preparedNode) bool {
 	if node.primitive != nil && preparedTreeHasIsolatedCOLRv1SoftLight(node.primitive.vector) {
 		return true
 	}
-	for _, child := range node.children {
-		if preparedTreeHasIsolatedCOLRv1SoftLight(child) {
-			return true
-		}
+	if slices.ContainsFunc(node.children, preparedTreeHasIsolatedCOLRv1SoftLight) {
+		return true
 	}
 	if node.mask != nil && preparedTreeHasIsolatedCOLRv1SoftLight(node.mask.root) {
 		return true

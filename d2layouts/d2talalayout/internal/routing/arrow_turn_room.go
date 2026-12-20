@@ -48,7 +48,7 @@ func OpenHierarchyArrowTurns(ctx context.Context, g *layoutgraph.Graph) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if e.IsInvisible || len(e.Points) < 3 {
+		if e.IsInvisible || e.IsLoop() || len(e.Points) < 3 {
 			continue
 		}
 		for _, n := range []*layoutgraph.Node{e.From, e.To} {

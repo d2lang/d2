@@ -1,0 +1,231 @@
+# Example of a weekly settlement in a USD-only marketplace.
+# Each payout belongs to one seller. Every refund and fee is assigned to its
+# posting batch. Only captured sales, completed refunds and posted fees count.
+# All amounts are integer cents until the statement is formatted.
+vars.d2-config: {layout-engine: tala; pad: 48}
+direction: right
+style.fill: "#F8F6ED"
+
+classes: {
+  amount: {shape: text; top: 1296; style: {font: mono; bold: true; font-size: 44; font-color: "#143D33"}}
+  op: {shape: text; top: 1292; style: {bold: false; font-size: 48; font-color: "#8BA094"}}
+  caption: {shape: text; style: {font-size: 20; font: mono; bold: true; font-color: "#54665E"}}
+  section: {shape: text; top: 162; style: {font-size: 19; font: mono; bold: true; font-color: "#566962"}}
+  table: {
+    height: 292
+    style: {font-size: 24; font-color: "#153D33"; bold: true; fill: "#FFFDF7"; stroke: "#ABBAAE"; stroke-width: 1.5; border-radius: 9}
+  }
+  raw: {width: 264; left: 0}
+  agg: {width: 518; left: 372}
+  destination: {left: 1730; width: 310}
+  field: {shape: port; style: {font: mono; font-size: 19; bold: false; stroke: "#778D84"; fill: "#FFFDF7"; font-color: "#354C45"; border-radius: 2}}
+  ledger_field: {shape: port; style: {font: mono; font-size: 19; bold: false; stroke: "#B5C6BD"; fill: "#123D33"; font-color: "#E1EDE5"; border-radius: 2}}
+  tag: {shape.icon: tab; style: {border-radius: 5; font-color: "#FFFFFF"; bold: true; font-size: 18}}
+  sales: {style: {fill: "#127F69"; stroke: "#127F69"; font-color: "#12715C"; bold: true}}
+  costs: {style: {fill: "#C3542D"; stroke: "#C3542D"; font-color: "#B44720"; bold: true}}
+  money: {style: {fill: "#364BBA"; stroke: "#364BBA"; font-color: "#364BBA"; bold: true}}
+  lsales: {style: {fill: "#87ECC4"; stroke: "#87ECC4"; font-color: "#87ECC4"; bold: true}}
+  lcosts: {style: {fill: "#FFB087"; stroke: "#FFB087"; font-color: "#FFB087"; bold: true}}
+  join: {style: {stroke: "#758E81"; stroke-width: 2; border-radius: 6}}
+  credit: {style: {stroke: "#127F69"; stroke-width: 3; border-radius: 7}}
+  debit: {style: {stroke: "#C3542D"; stroke-width: 3; border-radius: 7}}
+  total: {style: {stroke: "#364BBA"; stroke-width: 3; border-radius: 7}}
+}
+
+heading: "Seller payout lineage" {shape: text; left: 0; top: 0; style: {font-size: 53; font-color: "#123D33"; bold: true}}
+description: "Alder Ceramics    /    Weekly settlement    /    Batch P-28471    /    07 Dec 2026" {shape: text; left: 1; top: 77; style: {font-size: 23; font-color: "#4C6056"}}
+legend_keys: "○  KEYS / FILTERS / COUNTS" {class: caption; top: 78; left: 1070}
+legend_plus: "●  SALES" {class: caption; top: 78; left: 1470; style.font-color: "#12715C"}
+legend_minus: "●  DEDUCTIONS" {class: caption; top: 78; left: 1640; style.font-color: "#B44720"}
+legend_total: "●  NET PAYOUT" {class: caption; top: 78; left: 1870; style.font-color: "#364BBA"}
+rule: "" {left: 0; top: 130; width: 2040; height: 2; style: {fill: "#133E34"; stroke-width: 0}}
+s1: "01   SOURCE EVENTS" {class: section; left: 0}
+s2: "02   FILTER & AGGREGATE" {class: section; left: 372}
+s3: "03   JOIN BY PAYOUT ID" {class: section; left: 1060}
+s4: "04   DESTINATIONS" {class: section; left: 1730}
+
+captures: Captures {
+  icon: ${captures_icon}
+  icon.near: center-left
+  class: [table; raw]
+  top: 219
+  batch: payout_id {class: field}
+  seller: seller_id {class: field}
+  state: status {class: field}
+  amount: amount_cents {class: [field; sales]}
+}
+refunds: Refunds {
+  icon: ${refunds_icon}
+  icon.near: center-left
+  class: [table; raw]
+  top: 561
+  batch: payout_id {class: field}
+  ref: refund_id {class: field}
+  state: status {class: field}
+  amount: amount_cents {class: [field; costs]}
+}
+fees: Fee entries {
+  icon: ${fees_icon}
+  icon.near: center-left
+  class: [table; raw]
+  top: 903
+  batch: payout_id {class: field}
+  ref: fee_id {class: field}
+  state: status {class: field}
+  amount: amount_cents {class: [field; costs]}
+}
+
+gross: Captured sales {
+  class: [table; agg]
+  top: 219
+  by: "GROUP BY payout_id" {class: field}
+  seller: "GROUP BY seller_id" {class: field}
+  status: "= 'captured'" {class: field}
+  value: "SUM(amount_cents)" {class: [field; sales]}
+  batch: payout_id {class: field}
+  owner: seller_id {class: field}
+  amount: gross_cents {class: [field; sales; tag]}
+}
+returned: Completed refunds {
+  class: [table; agg]
+  top: 561
+  by: "GROUP BY payout_id" {class: field}
+  count: "COUNT(refund_id)" {class: field}
+  status: "= 'succeeded'" {class: field}
+  value: "SUM(amount_cents)" {class: [field; costs]}
+  batch: payout_id {class: field}
+  qty: refund_count {class: field}
+  amount: refund_cents {class: [field; costs; tag]}
+}
+charged: Posted fees {
+  class: [table; agg]
+  top: 903
+  by: "GROUP BY payout_id" {class: field}
+  count: "COUNT(fee_id)" {class: field}
+  status: "= 'posted'" {class: field}
+  value: "SUM(amount_cents)" {class: [field; costs]}
+  batch: payout_id {class: field}
+  qty: fee_count {class: field}
+  amount: fee_cents {class: [field; costs; tag]}
+}
+
+ledger: Seller settlement {
+  left: 1060
+  top: 219
+  height: 976
+  width: 488
+  style: {font-size: 26; font-color: "#FFFDF7"; bold: true; fill: "#123D33"; stroke: "#123D33"; stroke-width: 2; border-radius: 9}
+  base: sales.payout_id {class: ledger_field}
+  owner: seller_id {class: ledger_field}
+  plus: gross_cents {class: [ledger_field; lsales]}
+  refund_key: refunds.payout_id {class: ledger_field}
+  refund_qty: refund_count {class: ledger_field}
+  refunded: refund_cents {class: [ledger_field; lcosts]}
+  fee_key: fees.payout_id {class: ledger_field}
+  fee_qty: fee_count {class: ledger_field}
+  billed: fee_cents {class: [ledger_field; lcosts]}
+  seller: seller_id {class: ledger_field}
+  id: payout_id {class: ledger_field}
+  net: net_cents {class: [ledger_field; money; tag]; style.stroke: "#F8F6ED"}
+  gross: gross_cents {class: [ledger_field; lsales]}
+  refunds: refund_cents {class: [ledger_field; lcosts]}
+  fees: fee_cents {class: [ledger_field; lcosts]}
+  refunds_n: refund_count {class: ledger_field}
+  fees_n: fee_count {class: ledger_field}
+}
+
+transfer: Transfer instruction {
+  icon: ${transfer_icon}
+  icon.near: center-right
+  class: [table; destination]
+  top: 219
+  owner: recipient_id {class: field}
+  id: idempotency_key {class: field}
+  usd: amount_cents {class: [field; money]}
+}
+
+statement: Seller statement {
+  icon: ${statement_icon}
+  icon.near: center-right
+  class: [table; destination]
+  top: 561
+  id: payout_id {class: field}
+  balance: net_usd {class: [field; money]}
+  sales: sales_usd {class: [field; sales]}
+  credits: refunds_usd {class: [field; costs]}
+  costs: fees_usd {class: [field; costs]}
+}
+
+control: Reconciliation {
+  icon: ${control_icon}
+  icon.near: center-right
+  class: [table; destination]
+  top: 903
+  id: payout_id {class: field}
+  balance: expected_cents {class: [field; money]}
+  ref: expected_refunds {class: field}
+  fee: expected_fees {class: field}
+}
+
+# Filters apply before aggregation.
+captures.batch -> gross.by: {class: join}
+captures.seller -> gross.seller: {class: join}
+captures.state -> gross.status: {class: join}
+captures.amount -> gross.value: {class: credit}
+refunds.batch -> returned.by: {class: join}
+refunds.ref -> returned.count: {class: join}
+refunds.state -> returned.status: {class: join}
+refunds.amount -> returned.value: {class: debit}
+fees.batch -> charged.by: {class: join}
+fees.ref -> charged.count: {class: join}
+fees.state -> charged.status: {class: join}
+fees.amount -> charged.value: {class: debit}
+
+# Outer joins by payout_id preserve batches with no fees or refunds.
+gross.batch -> ledger.base: {class: join}
+gross.owner -> ledger.owner: {class: join}
+gross.amount -> ledger.plus: {class: credit}
+returned.batch -> ledger.refund_key: {class: join}
+returned.qty -> ledger.refund_qty: {class: join}
+returned.amount -> ledger.refunded: {class: debit}
+charged.batch -> ledger.fee_key: {class: join}
+charged.qty -> ledger.fee_qty: {class: join}
+charged.amount -> ledger.billed: {class: debit}
+
+# net_cents = gross_cents - COALESCE(refund_cents, 0) - COALESCE(fee_cents, 0)
+ledger.seller -> transfer.owner: {class: join}
+ledger.id -> transfer.id: {class: join}
+ledger.id -> control.id: {class: join}
+ledger.id -> statement.id: {class: join}
+ledger.net -> transfer.usd: {class: total}
+ledger.gross -> statement.sales: {class: credit}
+ledger.refunds -> statement.credits: {class: debit}
+ledger.fees -> statement.costs: {class: debit}
+ledger.net -> control.balance: {class: total}
+ledger.net -> statement.balance: {class: total}
+ledger.refunds_n -> control.ref: {class: join}
+ledger.fees_n -> control.fee: {class: join}
+
+# One batch, denominated in USD. A refund is deducted on the day it posts.
+bottomline: "" {left: 0; top: 1242; width: 2040; height: 2; style: {fill: "#133E34"; stroke-width: 0}}
+gross_label: "468  CAPTURES" {left: 0; top: 1269; class: caption}
+gross_total: "$52,486.40" {left: 0; class: amount; style.font-color: "#12715C"}
+less_refund: "−" {left: 392; class: op}
+refund_label: "18  REFUNDS" {left: 555; top: 1269; class: caption}
+refund_total: "$1,259.00" {left: 555; class: amount; style.font-color: "#B44720"}
+less_fees: "−" {left: 940; class: op}
+fees_label: "468  FEES" {left: 1100; top: 1269; class: caption}
+fees_total: "$1,842.16" {left: 1100; class: amount; style.font-color: "#B44720"}
+result: "=" {left: 1507; class: op}
+net_label: "NET TRANSFER  /  USD" {left: 1730; top: 1269; class: caption}
+net_total: "$49,385.24" {left: 1730; class: amount; style.font-color: "#364BBA"}
+
+# Original, self-contained line icons.
+vars: {
+  captures_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyBzdHJva2U9IiMxMjcxNUMiIHN0cm9rZS13aWR0aD0iMi44IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDIxIDgpIj48cmVjdCB4PSI1IiB5PSIxMCIgd2lkdGg9IjM4IiBoZWlnaHQ9IjI4IiByeD0iNSIvPjxwYXRoIGQ9Ik02IDE5SDQyTTExIDMwSDE5TTI0IDMwSDI4Ii8+PC9nPjwvc3ZnPg=="
+  refunds_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyBzdHJva2U9IiNCNDQ3MjAiIHN0cm9rZS13aWR0aD0iMi44IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDIxIDgpIj48cGF0aCBkPSJNNiAxOCBIMjggQzQ2IDE4IDQ2IDQwIDI4IDQwIEgxNSBNMTYgOCBMNiAxOCAxNiAyOCIvPjwvZz48L3N2Zz4="
+  fees_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyBzdHJva2U9IiNCNDQ3MjAiIHN0cm9rZS13aWR0aD0iMi44IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDIxIDgpIj48cGF0aCBkPSJNMTIgMzcgTDM2IDExIi8+PGNpcmNsZSBjeD0iMTQiIGN5PSIxMyIgcj0iNSIvPjxjaXJjbGUgY3g9IjM0IiBjeT0iMzUiIHI9IjUiLz48L2c+PC9zdmc+"
+  transfer_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyBzdHJva2U9IiMzNjRCQkEiIHN0cm9rZS13aWR0aD0iMi44IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC01IDgpIj48cGF0aCBkPSJNNCAxNyBMMjQgNiA0NCAxN1pNOSAzNyBIMzlNNSA0Mkg0M00xMiAyMlYzMiBNMjQgMjJWMzIgTTM2IDIyVjMyIi8+PC9nPjwvc3ZnPg=="
+  statement_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyBzdHJva2U9IiMzNjRCQkEiIHN0cm9rZS13aWR0aD0iMi44IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC01IDgpIj48cGF0aCBkPSJNMTAgNkgzOFY0MkwzMSAzOCAyNCA0MiAxNyAzOCAxMCA0MlpNMTcgMTVIMzFNMTcgMjJIMzFNMTcgMjlIMjYiLz48L2c+PC9zdmc+"
+  control_icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgdmlld0JveD0iMCAwIDY0IDY0Ij48ZyBzdHJva2U9IiMzNjRCQkEiIHN0cm9rZS13aWR0aD0iMi44IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC01IDgpIj48cGF0aCBkPSJNNiAxMiBMMTAgMTYgMTcgOE02IDI1TDEwIDI5IDE3IDIxIE02IDM4IEwxMCA0MiAxNyAzNCBNMjQgMTIgSDQyTTI0IDI1SDQyTTI0IDM4SDQyIi8+PC9nPjwvc3ZnPg=="
+}

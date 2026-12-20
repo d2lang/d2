@@ -5,12 +5,14 @@ package patternassets
 import (
 	_ "embed"
 	"encoding/base64"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/d2lang/d2/internal/compression"
 )
 
-//go:embed paper.txt.br
+//go:embed paper.delta.br
 var paperBrotli []byte
 
 //go:embed grain.png
@@ -43,7 +45,7 @@ var (
 		if err != nil {
 			panic("patternassets: decompress canonical paper texture: " + err.Error())
 		}
-		return value
+		return expandPaper(value)
 	})
 	grainSVG = sync.OnceValue(func() string {
 		return grainSVGPrefix + base64.StdEncoding.EncodeToString(grainPNG) + grainSVGSuffix
@@ -62,3 +64,36 @@ func GrainSVG() string { return grainSVG() }
 
 // StreakPathData returns the canonical sketch streak path data.
 func StreakPathData() string { return streakPathData }
+
+// expandPaper reverses encode_paper.go. The embedded stream stores decimal
+// coordinates as integer differences in units of 1/100000. The result must
+// preserve the exact text used by SVG, including all fractional digits.
+func expandPaper(packed string) string {
+	var out strings.Builder
+	out.Grow(len(packed))
+	var digits [24]byte
+	var prev, last int
+	for {
+		text, rest, found := strings.Cut(packed, "~")
+		out.WriteString(text)
+		if !found {
+			return out.String()
+		}
+		token, rest, ok := strings.Cut(rest, "~")
+		delta, err := strconv.Atoi(token)
+		v := prev + delta
+		if !ok || err != nil || v < 0 || v >= 10000000 {
+			panic("patternassets: invalid paper coordinate")
+		}
+		prev, last = last, v
+		out.Write(strconv.AppendInt(digits[:0], int64(v/100000), 10))
+		out.WriteByte('.')
+		// The leading 1 retains any zeros after the decimal point.
+		frac := strconv.AppendInt(digits[:0], int64(100000+v%100000), 10)[1:]
+		for len(frac) > 0 && frac[len(frac)-1] == '0' {
+			frac = frac[:len(frac)-1]
+		}
+		out.Write(frac)
+		packed = rest
+	}
+}

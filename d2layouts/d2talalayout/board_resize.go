@@ -31,7 +31,7 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 	}
 	if start == nil || end == nil || start.Root == end.Root || len(end.TweenFrames) == 0 || len(end.TweenFrames) > d2target.MaxTweenFrames ||
 		!validBoardGeometry(start, true) || !validBoardGeometry(end, true) ||
-		start.Root.Direction.Value != end.Root.Direction.Value ||
+		start.Root.Direction.Value != end.Root.Direction.Value || !sameBoardLayout(start.Root, end.Root) ||
 		!reflect.DeepEqual(start.Data["tala-seeds"], end.Data["tala-seeds"]) ||
 		len(start.Objects) != len(end.Objects) || len(start.Edges) != len(end.Edges) {
 		return false, nil
@@ -68,7 +68,7 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 		}
 		if f == nil || roots[f.Root] || !validResizeSample(f) ||
 			len(f.Objects) != len(first) || len(f.Edges) != len(wires) ||
-			f.Root.Direction.Value != start.Root.Direction.Value || !reflect.DeepEqual(f.Data["tala-seeds"], start.Data["tala-seeds"]) {
+			f.Root.Direction.Value != start.Root.Direction.Value || !sameBoardLayout(f.Root, start.Root) || !reflect.DeepEqual(f.Data["tala-seeds"], start.Data["tala-seeds"]) {
 			return false, nil
 		}
 		roots[f.Root] = true
@@ -138,7 +138,7 @@ func TweenResize(ctx context.Context, start, end *d2graph.Graph) (bool, error) {
 func validResizeSample(g *d2graph.Graph) bool {
 	r := g.Root
 	if !g.IsWholeLayout() || r == nil || r.Parent != nil || r.Top != nil || r.Left != nil || r.NearKey != nil || r.WidthAttr != nil || r.HeightAttr != nil ||
-		r.GridRows != nil || r.GridColumns != nil || r.IsSequenceDiagram() || g.Legend != nil ||
+		r.IsGridDiagram() || r.IsSequenceDiagram() || g.Legend != nil ||
 		len(g.Objects) == 0 || len(g.Objects) > 256 || len(g.Edges) > 256 {
 		return false
 	}
@@ -240,7 +240,7 @@ func resizeCrossings(start *d2graph.Graph, last map[string]*d2graph.Object, coun
 			}
 			children = append(children, track{o.AbsID(), aBox, bBox, motion, priority})
 		}
-		xsort.StableFunc(children, func(a, b track) int {
+		xsort.SharedStableFunc(children, func(a, b track) int {
 			if x := cmp.Compare(a.priority, b.priority); x != 0 {
 				return x
 			}
@@ -418,6 +418,16 @@ func resizeSamplePlan(f *d2graph.Graph, first, last map[string]*d2graph.Object, 
 			}
 		}
 		plan[n] = box
+		var shiftPlan func(*d2graph.Object, float64, float64)
+		shiftPlan = func(o *d2graph.Object, dx, dy float64) {
+			for _, desc := range o.ChildrenArray {
+				if db := plan[desc]; db != nil {
+					db.TopLeft.X += dx
+					db.TopLeft.Y += dy
+				}
+				shiftPlan(desc, dx, dy)
+			}
+		}
 		for _, child := range n.ChildrenArray {
 			place(child, window)
 			c := plan[child]
@@ -425,8 +435,12 @@ func resizeSamplePlan(f *d2graph.Graph, first, last map[string]*d2graph.Object, 
 				// Keep an invisible switching child inside the parent's
 				// interpolated box instead of ballooning the parent into
 				// neighboring siblings before the fade-in window opens.
+				oldX, oldY := c.TopLeft.X, c.TopLeft.Y
 				c.TopLeft.X = max(x, min(max(x, x+box.Width-c.Width), c.TopLeft.X))
 				c.TopLeft.Y = max(y, min(max(y, y+box.Height-c.Height), c.TopLeft.Y))
+				if dx, dy := c.TopLeft.X-oldX, c.TopLeft.Y-oldY; dx != 0 || dy != 0 {
+					shiftPlan(child, dx, dy)
+				}
 				continue
 			}
 			// Different local motion can temporarily require more space than
@@ -549,7 +563,7 @@ func (s resizeFrame) restore() {
 }
 func sameResizeObject(a, b *d2graph.Object) bool {
 	if a == nil || b == nil || a.Shape.Value != b.Shape.Value || a.Language != b.Language ||
-		a.Label.Value != b.Label.Value || a.Direction.Value != b.Direction.Value ||
+		a.Label.Value != b.Label.Value || a.Direction.Value != b.Direction.Value || !sameBoardLayout(a, b) ||
 		a.Is3D() || b.Is3D() || a.IsMultiple() || b.IsMultiple() ||
 		!sameBoardScalar(a.Attributes.LabelPosition, b.Attributes.LabelPosition) ||
 		!sameBoardScalar(a.Attributes.IconPosition, b.Attributes.IconPosition) ||

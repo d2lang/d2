@@ -1,0 +1,15 @@
+layout: sequence
+Client
+Shop
+Bank
+Ledger
+
+Client -> Shop.order: Checkout
+Payment: {
+  shape: edge-group
+  Shop.order -> Bank.auth: Authorize $80 {height: 24}
+  Bank.auth -> Shop.order: Approved {height: 24; style.stroke-dash: 3}
+}
+Shop.order -> Ledger.entry: Record sale
+Ledger.entry -> Shop.order: Saved {style.stroke-dash: 3}
+Shop.order -> Client: Receipt {style.stroke-dash: 3}

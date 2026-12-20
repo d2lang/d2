@@ -73,6 +73,17 @@ func (scorer *NodeEdgeLengthScorer) Score(ctx context.Context) (float64, error) 
 			scorer.scratch = nil
 			return 0, err
 		}
+		if len(scorer.node.Nears) > 0 {
+			if cap(s.nears) < len(scorer.node.Nears) {
+				s.nears = make([]*layoutgraph.Node, 0, len(scorer.node.Nears))
+			} else {
+				s.nears = s.nears[:0]
+			}
+			for near := range scorer.node.Nears {
+				s.nears = append(s.nears, near)
+			}
+			s.nearsReady = true
+		}
 		scorer.scratch, scorer.setup, scorer.prepChecks = s, setup, p.checks-before
 	} else if p.done == nil {
 		// Preparation only inspects topology. Replay its exact polls without

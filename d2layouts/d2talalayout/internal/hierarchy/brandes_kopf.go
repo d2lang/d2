@@ -44,6 +44,10 @@ func (p Placement) alignHierarchy(ctx context.Context, byLevel map[int][]*placem
 	if err != nil {
 		return err
 	}
+	var free []freeInterior
+	if p.compactFree {
+		free = recordFreeInteriors(byLevel)
+	}
 	TL := &alignmentDirection{geo.Top, geo.Left}
 	TR := &alignmentDirection{geo.Top, geo.Right}
 	BR := &alignmentDirection{geo.Bottom, geo.Right}
@@ -137,12 +141,94 @@ func (p Placement) alignHierarchy(ctx context.Context, byLevel map[int][]*placem
 	for _, update := range updates {
 		update.node.TopLeft.X = update.x
 	}
+	for _, interior := range free {
+		interior.compact()
+	}
+	before := levelExtents(byLevel)
 	for level := 0; level < len(byLevel); level++ {
 		if err := fitSiblingContainers(byLevel[level], guard); err != nil {
 			return err
 		}
 	}
+	if err := separateGrownLevels(byLevel, before, guard); err != nil {
+		return err
+	}
 	return guard.Finish()
+}
+
+// levelExtent is the span a level's shapes cover along the rank axis.
+type levelExtent struct {
+	top, bottom float64
+	ok          bool
+}
+
+func levelExtents(byLevel map[int][]*placementNode) []levelExtent {
+	extents := make([]levelExtent, len(byLevel))
+	for level := range extents {
+		e := &extents[level]
+		for _, pn := range byLevel[level] {
+			if pn.graphNode == nil || pn.graphNode.TopLeft == nil {
+				continue
+			}
+			top := pn.graphNode.TopLeft.Y
+			bottom := top + pn.graphNode.Height
+			if !e.ok {
+				e.top, e.bottom, e.ok = top, bottom, true
+				continue
+			}
+			e.top = math.Min(e.top, top)
+			e.bottom = math.Max(e.bottom, bottom)
+		}
+	}
+	return extents
+}
+
+// Refitting a container around its aligned children can make it taller than
+// the rank band placed for it, for example when a round shape widens. Move
+// later levels down so each keeps the gap it had to the level above.
+func separateGrownLevels(byLevel map[int][]*placementNode, before []levelExtent, guard *limits.WorkGuard) error {
+	after := levelExtents(byLevel)
+	shift := 0.0
+	prev := -1
+	for level := range after {
+		if err := guard.Step(); err != nil {
+			return err
+		}
+		if !after[level].ok || !before[level].ok {
+			continue
+		}
+		if prev >= 0 {
+			gap := math.Max(0, before[level].top-before[prev].bottom)
+			need := math.Ceil(after[prev].bottom + gap - after[level].top)
+			shift = math.Max(shift, need)
+		}
+		if shift > 0 {
+			for _, pn := range byLevel[level] {
+				if err := translatePlacementSubtreeY(pn, shift, guard); err != nil {
+					return err
+				}
+			}
+			after[level].top += shift
+			after[level].bottom += shift
+		}
+		prev = level
+	}
+	return nil
+}
+
+func translatePlacementSubtreeY(node *placementNode, dy float64, guard *limits.WorkGuard) error {
+	if err := guard.Step(); err != nil {
+		return err
+	}
+	if node.graphNode != nil {
+		node.graphNode.Translate(0, dy)
+	}
+	for _, child := range node.children {
+		if err := translatePlacementSubtreeY(child, dy, guard); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // A wrapped container can extend past the space reserved for its leaves, for

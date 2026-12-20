@@ -339,9 +339,7 @@ func TestBundledFallbackResolverSerializesAuthenticatedSource(t *testing.T) {
 	results := make(chan error, workers)
 	var wait sync.WaitGroup
 	for worker := 0; worker < workers; worker++ {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			fonts, err := resolver.ResolveFallbacks(context.Background(), FallbackRequest{Runes: []rune{'\u2705', '\U0001F6E1'}})
 			if err != nil {
 				results <- err
@@ -350,7 +348,7 @@ func TestBundledFallbackResolverSerializesAuthenticatedSource(t *testing.T) {
 			if len(fonts) != 1 {
 				results <- errors.New("bundled fallback did not return exactly one face")
 			}
-		}()
+		})
 	}
 	wait.Wait()
 	close(results)

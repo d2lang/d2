@@ -851,7 +851,6 @@ a.(b -> c)
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -2874,7 +2873,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -2892,6 +2890,56 @@ scenarios: {
 			et.run(t)
 		})
 	}
+}
+
+func TestEditLayout(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, source, key, value, want string
+	}{
+		{"set", "layout: grid {columns: 2; flow: row}", "layout.columns", "3", "layout: grid {columns: 3; flow: row}"},
+		{"cycle hub", "layout: cycle {center: A}\nA -> B", "layout.center", "B", "layout: cycle {center: B}\nA -> B"},
+		{"cycle reset", "classes.ring.layout: cycle {start: left}\na.class: ring", "a.layout.start", "", "classes.ring.layout: cycle {start: left}\na.class: ring\na.layout.start: null"},
+		{"change cycle", "a: {shape: package; layout: cycle {center: H}; H -> A}", "a.layout", "auto", "a: {shape: package; layout: auto; H -> A}"},
+		{"sequence option", "layout: sequence {numbered: inline; mirrored: true}\nnumbered -> mirrored", "layout.numbered", "tinted", "layout: sequence {numbered: tinted; mirrored: true}\nnumbered -> mirrored"},
+		{"sequence gap", "s: {shape: package; layout: sequence {gap: 8; numbered: paired}}", "s.layout.gap", "16", "s: {shape: package; layout: sequence {gap: 16; numbered: paired}}"},
+		{"clear sequence option", "s: {shape: package; layout: sequence {mirrored: true}}\ns.layout.mirrored: false", "s.layout.mirrored", "", "s: {shape: package; layout: sequence}"},
+		{"clear sequence layout", "s: {shape: package; layout: sequence {numbered: paired; mirrored: true}}", "s.layout", "", "s: {shape: package}"},
+		{"change sequence layout", "s: {shape: package; layout: sequence {numbered: paired}}\ns.layout.mirrored: true", "s.layout", "grid", "s: {shape: package; layout: grid}"},
+		{"change sequence shape", "s: {shape: package; layout: sequence {numbered: paired}}", "s.shape", "rectangle", "s: {shape: rectangle; layout: sequence {numbered: paired}}"},
+		{"default sequence numbering", "classes.trace.layout: sequence {numbered: true}\na.class: trace", "a.layout.numbered", "", "classes.trace.layout: sequence {numbered: true}\na.class: trace"},
+		{"change mode", "a.layout: grid {rows: 2}\na.layout.columns: 2", "a.layout", "hierarchical", "a.layout: hierarchical"},
+		{"remove", "a.layout: grid\na.layout.columns: 2", "a.layout", "", "a"},
+		{"remove option", "a: {layout: hierarchical {orthogonal: false}}", "a.layout.orthogonal", "", "a: {layout: hierarchical}"},
+		{"override class", "classes.tiles.layout: grid {gap: 5}\na.class: tiles", "a.layout.gap", "8", "classes.tiles.layout: grid {gap: 5}\na.class: tiles\na.layout.gap: 8"},
+		{"reset class option", "classes.tiles.layout: grid {gap: 5}\na.class: tiles", "a.layout.gap", "", "classes.tiles.layout: grid {gap: 5}\na.class: tiles\na.layout.gap: null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("layout.d2", strings.NewReader(tc.source), nil)
+			assert.Success(t, err)
+			if tc.value == "" {
+				g, err = d2oracle.Delete(g, nil, tc.key)
+			} else {
+				g, err = d2oracle.Set(g, nil, tc.key, nil, &tc.value)
+			}
+			assert.Success(t, err)
+			assert.String(t, tc.want+"\n", d2format.Format(g.AST))
+		})
+	}
+}
+
+func TestResetInheritedSequenceLayoutOptions(t *testing.T) {
+	const source = "classes.trace.layout: sequence {numbered: false; mirrored: true}\na.class: trace\nb.class: trace"
+	g, _, err := d2compiler.Compile("layout.d2", strings.NewReader(source), nil)
+	assert.Success(t, err)
+	for _, key := range []string{"a.layout.numbered", "a.layout.mirrored"} {
+		g, err = d2oracle.Delete(g, nil, key)
+		assert.Success(t, err)
+	}
+	assert.String(t, source+"\na.layout.numbered: null\na.layout.mirrored: null\n", d2format.Format(g.AST))
+	a, b := g.Root.Children["a"].Sequence, g.Root.Children["b"].Sequence
+	assert.True(t, a.Numbered && a.NumberStyle == "paired" && !a.Mirrored)
+	assert.True(t, !b.Numbered && b.Mirrored)
 }
 
 func TestEditSequenceShapeOption(t *testing.T) {
@@ -2954,9 +3002,28 @@ func TestEditSequenceShapeOption(t *testing.T) {
 		},
 		{
 			name: "from_class",
-			text: "classes: {trace: {shape: sequence-diagram {numbered: true}}}\na.class: trace\nb.class: trace",
+			text: "classes: {trace: {shape: sequence-diagram {numbered: filled}}}\na.class: trace\nb.class: trace",
 			key:  "a.shape.numbered",
-			exp:  "classes: {trace: {shape: sequence-diagram {numbered: true}}}\na.class: trace\nb.class: trace\na.shape.numbered: false\n",
+			exp:  "classes: {trace: {shape: sequence-diagram {numbered: filled}}}\na.class: trace\nb.class: trace\na.shape.numbered: paired\n",
+		},
+		{
+			name: "delete_inherited_branch_numbering",
+			text: "classes.trace.shape: edge-group {branched: true; numbered: true}\nshape: sequence-diagram\nresult.class: trace",
+			key:  "result.shape.numbered",
+			exp:  "classes.trace.shape: edge-group {branched: true; numbered: true}\nshape: sequence-diagram\nresult.class: trace\nresult.shape.numbered: false\n",
+		},
+		{
+			name: "inherited_default",
+			text: "classes.trace.shape: sequence-diagram {numbered: true}\na.class: trace",
+			key:  "a.shape.numbered",
+			exp:  "classes.trace.shape: sequence-diagram {numbered: true}\na.class: trace\n",
+		},
+		{
+			name:  "change_style",
+			text:  "shape: sequence-diagram {numbered: inline}",
+			key:   "shape.numbered",
+			value: go2.Pointer("tinted"),
+			exp:   "shape: sequence-diagram {numbered: tinted}\n",
 		},
 		{
 			name: "from_import",
@@ -3410,7 +3477,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -3441,7 +3507,6 @@ func TestReconnectEquivalentEdgePreservesIndex(t *testing.T) {
 	t.Parallel()
 
 	for _, arrow := range []string{"--", "<->"} {
-		arrow := arrow
 		t.Run(arrow, func(t *testing.T) {
 			t.Parallel()
 
@@ -3692,12 +3757,12 @@ more.(ok.q.z -> p.k): "furbling, v.:"
 		{
 			name: "complex_edge_1",
 
-			text: `a.b.(x -> y).style.animated
+			text: `a.b.(x -> y)
 `,
 			key:     "a.b",
 			newName: "ooo",
 
-			exp: `a.ooo.(x -> y).style.animated
+			exp: `a.ooo.(x -> y)
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				if len(g.Objects) != 4 {
@@ -3711,12 +3776,12 @@ more.(ok.q.z -> p.k): "furbling, v.:"
 		{
 			name: "complex_edge_2",
 
-			text: `a.b.(x -> y).style.animated
+			text: `a.b.(x -> y)
 `,
 			key:     "a.b.x",
 			newName: "papa",
 
-			exp: `a.b.(papa -> y).style.animated
+			exp: `a.b.(papa -> y)
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				if len(g.Objects) != 4 {
@@ -3731,12 +3796,12 @@ more.(ok.q.z -> p.k): "furbling, v.:"
 				{
 					name: "complex_edge_3",
 
-					text: `a.b.(x -> y).q.z
+					text: `a.b.(x -> y); a.b.(x -> y)[0].q.z
 		`,
 					key:     "a.b.(x -> y)[0].q",
 					newName: "zoink",
 
-					exp: `a.b.(x -> y).zoink.z
+					exp: `a.b.(x -> y); a.b.(x -> y)[0].zoink.z
 		`,
 					assertions: func(t *testing.T, g *d2graph.Graph) {
 						if len(g.Objects) != 4 {
@@ -3773,12 +3838,14 @@ more.(ok.q.z -> p.k): "furbling, v.:"
 		{
 			name: "arrows_complex",
 
-			text: `a.b.(x -- y).style.animated
+			text: `a.b.(x -- y)
+a.b.(x -- y)[0].style.animated: true
 `,
 			key:     "a.b.(x -- y)[0]",
 			newName: "(x <-> y)[0]",
 
-			exp: `a.b.(x <-> y).style.animated
+			exp: `a.b.(x <-> y)
+a.b.(x <-> y)[0].style.animated: true
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				if len(g.Objects) != 4 {
@@ -3978,7 +4045,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -8222,12 +8288,14 @@ b
 		{
 			name: "glob-child/1",
 
-			text: `*.b
+			text: `*: {b}
 a
+c
 `,
 			key: `a.b`,
-			exp: `*.b
+			exp: `*: {b}
 a
+c
 a.b: null
 `,
 		},
@@ -8429,7 +8497,6 @@ layers: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -8792,7 +8859,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -9252,7 +9318,6 @@ z
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -9767,7 +9832,6 @@ x.style.fill-pattern.color: white
 				y:    []string{"y"},
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -9859,7 +9923,6 @@ x.style.fill-pattern.color: white
 				y:    []string{"a", "y"},
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -9896,7 +9959,6 @@ x.style.fill-pattern.color: white
 				src:  "a -> b -> c\n(* -> *)[*].style.fill-pattern: dots {color: red}\n",
 			},
 		} {
-			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -10166,7 +10228,6 @@ func TestDeleteFillPatternColor(t *testing.T) {
 			},
 		},
 	} {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			g, _, err := d2compiler.Compile("", strings.NewReader(tc.src), nil)
@@ -10761,7 +10822,6 @@ layers: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -10991,7 +11051,6 @@ scenarios: {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -11302,7 +11361,6 @@ y
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 

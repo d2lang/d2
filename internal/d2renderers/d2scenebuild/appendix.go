@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/shape"
@@ -19,27 +19,31 @@ const (
 	appendixPadTop     = 50
 	appendixPadSides   = 40
 	appendixSpacer     = 20
-	appendixFontSize   = 16
-	appendixIconRadius = 16
+	appendixFontSize   = appendixplan.FontSize
+	appendixIconRadius = d2target.AppendixIconRadius
 )
 
 type appendixRow struct {
-	number     int
-	text       string
-	y          int
-	width      int
-	height     int
-	lineHeight float64
+	heading      appendixplan.Heading
+	headingLines int
+	number       int
+	text         string
+	y            int
+	width        int
+	height       int
+	lineHeight   float64
 }
 
 type appendixItem struct {
-	object string
-	field  string
-	text   string
+	heading appendixplan.Heading
+	object  string
+	field   string
+	text    string
 }
 
 type appendixLayout struct {
-	rowX        int // Row origin when the board is pinned away from world X=0.
+	rowX        int // Origin in diagram coordinates.
+	inset       int // Sequence row margin, including the marker stroke.
 	topLeft     d2target.Point
 	bottomRight d2target.Point
 	maxWidth    int
@@ -51,7 +55,7 @@ type appendixLayout struct {
 // container cannot expose interactively. Shape badges are built separately,
 // but connection tooltips and Markdown link titles still receive rows so they
 // cannot silently disappear from PNG, GIF, PDF, or PPTX pixels.
-func (b *builder) addAppendixItem(object, field, text string) error {
+func (b *builder) addAppendixItem(object, field, text string, c *d2target.Connection) error {
 	if !b.options.Appendix || text == "" {
 		return nil
 	}
@@ -73,11 +77,12 @@ func (b *builder) addAppendixItem(object, field, text string) error {
 	if err := validateLinkString(b.ctx, object, field, text); err != nil {
 		return err
 	}
-	if len(text) > budget.MaxStringBytes-b.appendixStringBytes {
+	heading := b.appendixMessages.Heading(b.diagram, c)
+	if len(text) > budget.MaxStringBytes-b.appendixStringBytes || len(heading.Text) > budget.MaxStringBytes-b.appendixStringBytes-len(text) {
 		return fmt.Errorf("scene: appendix string bytes exceed limit %d", budget.MaxStringBytes)
 	}
-	b.appendixItems = append(b.appendixItems, appendixItem{object: object, field: field, text: text})
-	b.appendixStringBytes += len(text)
+	b.appendixItems = append(b.appendixItems, appendixItem{object: object, field: field, text: text, heading: heading})
+	b.appendixStringBytes += len(text) + len(heading.Text)
 	return nil
 }
 
@@ -137,7 +142,7 @@ func (b *builder) preflightAppendix() error {
 	return b.ctx.Err()
 }
 
-func (b *builder) measureAppendix(topLeft, bottomRight d2target.Point) (*appendixLayout, error) {
+func (b *builder) measureAppendix(topLeft, bottomRight d2target.Point, pad int64) (*appendixLayout, error) {
 	if !b.options.Appendix {
 		return nil, nil
 	}
@@ -156,18 +161,31 @@ func (b *builder) measureAppendix(topLeft, bottomRight d2target.Point) (*appendi
 	}
 
 	primary := b.diagram.ResolveFontFamily("default")
-	layout := &appendixLayout{topLeft: topLeft, bottomRight: bottomRight}
+	columns := appendixplan.ForDiagram(b.diagram, pad)
+	layout := &appendixLayout{topLeft: topLeft, bottomRight: bottomRight, inset: columns.Inset}
 	totalHeight := 0
 	number := 1
 	for _, item := range b.appendixItems {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
-		dimensions := d2graph.GetTextDimensions(nil, ruler, &d2target.MText{
-			Text: item.text, FontSize: appendixFontSize,
-		}, &primary)
+		text, dimensions := columns.Measure(item.text, ruler, &primary)
 		if dimensions == nil || dimensions.Width < 0 || dimensions.Height < 0 {
 			return nil, fmt.Errorf("scene: %s appendix %s has invalid measured text dimensions", item.object, item.field)
+		}
+		headingLines := 0
+		if item.heading.Text != "" {
+			title, dims := columns.MeasureHeading(item.heading, ruler, &primary)
+			if dims == nil || dims.Width < 0 || dims.Height < 0 {
+				return nil, fmt.Errorf("scene: %s appendix %s has invalid heading dimensions", item.object, item.field)
+			}
+			height, ok := checkedAppendixInt(int64(dimensions.Height), dims.Height)
+			if !ok {
+				return nil, fmt.Errorf("scene: appendix heading height exceeds the platform integer domain")
+			}
+			dimensions = &d2target.TextDimensions{Width: maxInt(dimensions.Width, dims.Width), Height: height}
+			headingLines = strings.Count(title, "\n") + 1
+			text = title + "\n" + text
 		}
 		rowHeight := maxInt(dimensions.Height, appendixIconRadius*2)
 		rowOffset, ok := checkedAppendixInt(int64(totalHeight), appendixPadTop*2)
@@ -181,13 +199,14 @@ func (b *builder) measureAppendix(topLeft, bottomRight d2target.Point) (*appendi
 		if _, ok := checkedAppendixInt(int64(y), 5); !ok {
 			return nil, fmt.Errorf("scene: appendix row text baseline exceeds the platform integer domain")
 		}
-		rowWidth, ok := checkedAppendixInt(int64(dimensions.Width), appendixIconRadius*3)
+		rowWidth, ok := checkedAppendixInt(int64(dimensions.Width), appendixplan.TextOffset)
 		if !ok {
 			return nil, fmt.Errorf("scene: appendix row width exceeds the platform integer domain")
 		}
 		layout.rows = append(layout.rows, appendixRow{
-			number: number, text: item.text, y: y, width: rowWidth, height: rowHeight,
-			lineHeight: float64(dimensions.Height) / float64(maxInt(1, strings.Count(item.text, "\n")+1)),
+			heading: item.heading, headingLines: headingLines,
+			number: number, text: text, y: y, width: rowWidth, height: rowHeight,
+			lineHeight: float64(dimensions.Height) / float64(maxInt(1, strings.Count(text, "\n")+1)),
 		})
 		layout.maxWidth = maxInt(layout.maxWidth, rowWidth)
 		increment, ok := checkedAppendixInt(int64(rowHeight), appendixSpacer)
@@ -227,7 +246,15 @@ func (layout *appendixLayout) expandViewBox(left, top, width, height int) (int, 
 	}
 	maxPlatform := int64(^uint(0) >> 1)
 	minPlatform := -maxPlatform - 1
-	if left > 0 || left < -width {
+	extra := appendixPadSides * 2
+	if layout.inset > 0 {
+		var ok bool
+		layout.rowX, ok = checkedAppendixInt(int64(layout.topLeft.X), 1)
+		if !ok {
+			return 0, 0, 0, 0, fmt.Errorf("scene: appendix row origin exceeds the platform integer domain")
+		}
+		extra = layout.inset
+	} else if left > 0 || left < -width {
 		layout.rowX = layout.topLeft.X
 	}
 	right, ok := checkedAppendixInt(int64(layout.maxWidth), layout.rowX)
@@ -236,7 +263,7 @@ func (layout *appendixLayout) expandViewBox(left, top, width, height int) (int, 
 	}
 	requiredWidth, ok := checkedSub(int64(right), int64(left), minPlatform, maxPlatform)
 	if ok {
-		requiredWidth, ok = checkedAdd(requiredWidth, appendixPadSides*2, minPlatform, maxPlatform)
+		requiredWidth, ok = checkedAdd(requiredWidth, int64(extra), minPlatform, maxPlatform)
 	}
 	if !ok {
 		return 0, 0, 0, 0, fmt.Errorf("scene: appendix width expansion exceeds the platform integer domain")
@@ -257,7 +284,7 @@ func (layout *appendixLayout) expandViewBox(left, top, width, height int) (int, 
 }
 
 func (b *builder) buildAppendixIcons(layout *appendixLayout, targetShape d2target.Shape, shapeIndex, tooltipNumber, linkNumber int) ([]*d2scene.Node, error) {
-	if layout == nil || targetShape.Tooltip == "" && targetShape.Link == "" {
+	if layout == nil || tooltipNumber == 0 && linkNumber == 0 {
 		return nil, nil
 	}
 	tooltipCenter, linkCenter, err := appendixIconCenters(targetShape)
@@ -283,6 +310,9 @@ func (b *builder) buildAppendixIcons(layout *appendixLayout, targetShape d2targe
 }
 
 func appendixIconCenters(targetShape d2target.Shape) (tooltip, link *d2scene.Point, err error) {
+	if tip, link, ok := targetShape.SequenceAppendixCenters(); ok {
+		return &d2scene.Point{X: float64(tip.X), Y: float64(tip.Y)}, &d2scene.Point{X: float64(link.X), Y: float64(link.Y)}, nil
+	}
 	geometry := targetGeometry(targetShape)
 	if geometry == nil {
 		return nil, nil, fmt.Errorf("shape geometry is nil")
@@ -389,11 +419,15 @@ func (b *builder) buildAppendix(layout *appendixLayout) (*d2scene.Node, error) {
 	if !ok {
 		return nil, fmt.Errorf("scene: appendix separator y exceeds the platform integer domain")
 	}
-	separatorLeft, ok := checkedAppendixInt(int64(layout.topLeft.X), -appendixPadSides)
+	sides := appendixPadSides
+	if layout.inset > 0 {
+		sides = 0
+	}
+	separatorLeft, ok := checkedAppendixInt(int64(layout.topLeft.X), -sides)
 	if !ok {
 		return nil, fmt.Errorf("scene: appendix separator left edge exceeds the platform integer domain")
 	}
-	separatorRight, ok := checkedAppendixInt(int64(maxInt(layout.rowX+layout.maxWidth, layout.bottomRight.X)), appendixPadSides)
+	separatorRight, ok := checkedAppendixInt(int64(maxInt(layout.rowX+layout.maxWidth, layout.bottomRight.X)), sides)
 	if !ok {
 		return nil, fmt.Errorf("scene: appendix separator right edge exceeds the platform integer domain")
 	}
@@ -413,11 +447,20 @@ func (b *builder) buildAppendix(layout *appendixLayout) (*d2scene.Node, error) {
 		rowNode := d2scene.NewNode(nil)
 		rowNode.Transform = d2scene.Translate(float64(layout.rowX), 0)
 		rowNode.ID = fmt.Sprintf("appendix:row:%d", row.number)
-		icon, err := b.buildNumberedAppendixIcon(rowNode.ID+":icon", row.number, d2scene.Point{X: appendixIconRadius, Y: float64(row.y)})
-		if err != nil {
-			return nil, err
+		if badge := row.heading.Badge; badge != nil {
+			c := d2target.Connection{ID: rowNode.ID, Text: d2target.Text{FontFamily: row.heading.FontFamily}}
+			nodes, err := b.buildSequenceBadge(&c, badge, appendixplan.TextOffset-badge.Width-appendixplan.BadgeGap, float64(row.y)-badge.Y-badge.Height/2)
+			if err != nil {
+				return nil, err
+			}
+			rowNode.Children = append(rowNode.Children, nodes...)
+		} else if row.headingLines == 0 {
+			icon, err := b.buildNumberedAppendixIcon(rowNode.ID+":icon", row.number, d2scene.Point{X: appendixIconRadius, Y: float64(row.y)})
+			if err != nil {
+				return nil, err
+			}
+			rowNode.Children = append(rowNode.Children, icon)
 		}
-		rowNode.Children = append(rowNode.Children, icon)
 		lines := strings.Split(row.text, "\n")
 		for lineIndex, line := range lines {
 			if err := b.ctx.Err(); err != nil {
@@ -430,10 +473,17 @@ func (b *builder) buildAppendix(layout *appendixLayout) (*d2scene.Node, error) {
 			baseline := float64(row.y) + 5 + float64(lineIndex)*row.lineHeight
 			lineTop := float64(row.y) + 5 - float64(row.height) + float64(lineIndex)*row.lineHeight
 			lineBottom := lineTop + math.Max(1, row.lineHeight)
+			face := regular
+			if lineIndex < row.headingLines {
+				face, err = b.font(d2target.Text{FontSize: appendixFontSize, Bold: true})
+				if err != nil {
+					return nil, fmt.Errorf("scene: appendix heading: %w", err)
+				}
+			}
 			text := d2scene.NewNode(d2scene.TextRun{
-				Text: rendered, Origin: d2scene.Point{X: appendixIconRadius * 3, Y: baseline}, Anchor: d2scene.AnchorStart,
-				Font: regular, Fill: textPaint,
-				Ink: d2scene.NewBounds(appendixIconRadius*3, lineTop, float64(maxInt(appendixIconRadius*3+1, row.width)), lineBottom),
+				Text: rendered, Origin: d2scene.Point{X: appendixplan.TextOffset, Y: baseline}, Anchor: d2scene.AnchorStart,
+				Font: face, Fill: textPaint,
+				Ink: d2scene.NewBounds(appendixplan.TextOffset, lineTop, float64(maxInt(appendixplan.TextOffset+1, row.width)), lineBottom),
 			})
 			text.ID = fmt.Sprintf("%s:text:%d", rowNode.ID, lineIndex)
 			rowNode.Children = append(rowNode.Children, text)
@@ -441,21 +491,4 @@ func (b *builder) buildAppendix(layout *appendixLayout) (*d2scene.Node, error) {
 		root.Children = append(root.Children, rowNode)
 	}
 	return root, b.ctx.Err()
-}
-
-func appendixIconNumbers(diagram *d2target.Diagram) (tooltips, links []int) {
-	tooltips = make([]int, len(diagram.Shapes))
-	links = make([]int, len(diagram.Shapes))
-	number := 1
-	for index, targetShape := range diagram.Shapes {
-		if targetShape.Tooltip != "" {
-			tooltips[index] = number
-			number++
-		}
-		if targetShape.AppendixLinkText() != "" {
-			links[index] = number
-			number++
-		}
-	}
-	return tooltips, links
 }

@@ -78,8 +78,12 @@ type SerializedNode struct {
 	Is3D           bool             `json:"is3D,omitempty"`
 	IsMultiple     bool             `json:"isMultiple,omitempty"`
 	ForceHierarchy bool             `json:"forceHierarchy,omitempty"`
+	KeepsDirection bool             `json:"keepsDirection,omitempty"`
 
 	StepPaint *layoutgraph.StepPaint `json:"stepPaint,omitempty"`
+
+	ForceOrthogonal  bool `json:"forceOrthogonal,omitempty"`
+	HierarchyKeyword bool `json:"hierarchyKeyword,omitempty"`
 }
 
 // SerializedEdge is the fixture representation of one layout edge.
@@ -167,6 +171,10 @@ type SerializedGraph struct {
 	Trees           map[int64][]SerializedTree   `json:"trees,omitempty"`
 	Hierarchies     []SerializedHierarchy        `json:"hierarchies,omitempty"`
 	Directions      map[int64]string             `json:"directions,omitempty"`
+
+	IsRootOrthogonal     bool `json:"isRootOrthogonal,omitempty"`
+	RootHierarchyKeyword bool `json:"rootHierarchyKeyword,omitempty"`
+	RootKeepsDirection   bool `json:"rootKeepsDirection,omitempty"`
 
 	CrossingCost      float64 `json:"crossingCost"`
 	TurnCost          float64 `json:"turnCost"`

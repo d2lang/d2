@@ -14,14 +14,14 @@ type placementRow struct {
 	offset float64 // currentY
 	y      float64 // rounded point Y
 	key    uint32  // packed cell key of y
+	base   uint32  // (key - window.baseY) * window.width when inside
 	past   bool    // y is past the fixed origin
 	inside bool    // key is inside the dedupe window
-	dy     uint32  // key - window.baseY when inside
 }
 
 // countPlacementPoints is generatePlacementPoints with a counting charge
-// (charge.guard == nil): the same points in the same order, the same scratch
-// state and the same units. Around every diamond point the stepped generator
+// (charge.guard == nil): the same points in the same order, retained key count
+// and work units. Around every diamond point the stepped generator
 // visits a box of offsets (columns currentX times rows currentY) and rounds,
 // keys and fixed-origin-checks each offset; the rows do not depend on the
 // column, so they are computed once per diamond point here, with the same
@@ -37,6 +37,13 @@ func (optim *sizedOptimizer) countPlacementPoints(
 	if charge.guard != nil {
 		return optim.generatePlacementPoints(node, median, dist, minimizingSelf, scratch, charge)
 	}
+	if units, ok := optim.patternPoints(node, median, dist, minimizingSelf, scratch); ok {
+		if err := charge.add(units); err != nil {
+			return err
+		}
+		return optim.generatePlacementTail(node, median, scratch, charge)
+	}
+	optim.resetPlacementWindow(node, median, dist, scratch)
 	var units uint64
 	for x := dist; x >= -dist; x-- {
 		units++
@@ -88,61 +95,128 @@ func (optim *sizedOptimizer) countPlacementsAroundPoint(
 		return err
 	}
 
+	winBaseX := window.baseX
+	winBaseY := window.baseY
+	winW := window.width
+	winH := window.height
+	winWords := window.words
+
 	rows := scratch.rows[:0]
+	allRowsInside := true
+	anyRowPast := false
 	for currentY := y - height; currentY <= y; currentY += increment {
 		pY := roundToNearestCellSize(median.Y+currentY, cellSize)
 		key := uint32(int64(pY / cellSize))
-		dy := key - window.baseY
+		dy := key - winBaseY
+		inside := dy < winH
+		if !inside {
+			allRowsInside = false
+		}
+		past := fixedOrigin != nil && pY < fixedOrigin.Y
+		if past {
+			anyRowPast = true
+		}
 		rows = append(rows, placementRow{
 			offset: currentY,
 			y:      pY,
 			key:    key,
-			past:   fixedOrigin != nil && pY < fixedOrigin.Y,
-			inside: dy < window.height,
-			dy:     dy,
+			base:   dy * winW,
+			past:   past,
+			inside: inside,
 		})
 	}
 	scratch.rows = rows
 
+	u := *units
+	points := scratch.points
+	seenCount := scratch.seenCount
+	rowCount := len(rows)
+
 	for currentX := x - width; currentX <= x; currentX += increment {
 		pX := roundToNearestCellSize(median.X+currentX, cellSize)
-		pastX := fixedOrigin != nil && pX < fixedOrigin.X
+		isCenterCol := currentX == x
+		if fixedOrigin != nil && pX < fixedOrigin.X {
+			if isCenterCol {
+				for i := range rows {
+					if rows[i].offset != y {
+						u++
+					}
+				}
+			} else {
+				u += uint64(rowCount)
+			}
+			continue
+		}
 		keyX := uint32(int64(pX / cellSize))
-		dx := keyX - window.baseX
-		insideX := dx < window.width
+		dx := keyX - winBaseX
+		insideX := dx < winW
+
+		// Fast path: every row is inside the dense bitset window and not past
+		// fixedOrigin (the 99% common case).
+		if insideX && allRowsInside && !anyRowPast && !isCenterCol {
+			u += uint64(rowCount)
+			for i := range rows {
+				row := &rows[i]
+				bit := row.base + dx
+				word, mask := bit>>6, uint64(1)<<(bit&63)
+				if winWords[word]&mask != 0 {
+					continue
+				}
+				if len(points) >= maxOptimizerPlacementCandidates {
+					*units = u
+					scratch.points = points
+					scratch.seenCount = seenCount
+					return placementLimitError()
+				}
+				winWords[word] |= mask
+				seenCount++
+				points = append(points, geo.Point{X: pX, Y: row.y})
+			}
+			continue
+		}
+
 		for i := range rows {
 			row := &rows[i]
-			if currentX == x && row.offset == y {
+			if isCenterCol && row.offset == y {
 				continue
 			}
-			*units++
-			if pastX || row.past {
+			u++
+			if row.past {
 				continue
 			}
 			if insideX && row.inside {
-				bit := row.dy*window.width + dx
+				bit := row.base + dx
 				word, mask := bit>>6, uint64(1)<<(bit&63)
-				if window.words[word]&mask != 0 {
+				if winWords[word]&mask != 0 {
 					continue
 				}
-				if len(scratch.points) >= maxOptimizerPlacementCandidates {
+				if len(points) >= maxOptimizerPlacementCandidates {
+					*units = u
+					scratch.points = points
+					scratch.seenCount = seenCount
 					return placementLimitError()
 				}
-				window.words[word] |= mask
+				winWords[word] |= mask
 			} else {
 				key := uint64(keyX)<<32 | uint64(row.key)
 				if _, dup := scratch.seen[key]; dup {
 					continue
 				}
-				if len(scratch.points) >= maxOptimizerPlacementCandidates {
+				if len(points) >= maxOptimizerPlacementCandidates {
+					*units = u
+					scratch.points = points
+					scratch.seenCount = seenCount
 					return placementLimitError()
 				}
-				scratch.seen[key] = struct{}{}
+				scratch.markOutside(key)
 			}
-			scratch.seenCount++
-			scratch.points = append(scratch.points, geo.Point{X: pX, Y: row.y})
+			seenCount++
+			points = append(points, geo.Point{X: pX, Y: row.y})
 		}
 	}
+	*units = u
+	scratch.points = points
+	scratch.seenCount = seenCount
 	return nil
 }
 
@@ -173,7 +247,7 @@ func (optim *sizedOptimizer) countPlacement(pX, pY float64, scratch *placementPo
 		if len(scratch.points) >= maxOptimizerPlacementCandidates {
 			return placementLimitError()
 		}
-		scratch.seen[key] = struct{}{}
+		scratch.markOutside(key)
 	}
 	scratch.seenCount++
 	scratch.points = append(scratch.points, geo.Point{X: pX, Y: pY})

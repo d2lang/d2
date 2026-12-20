@@ -13,12 +13,13 @@ import (
 )
 
 type Context struct {
-	Canvas *asciicanvas.Canvas
-	Chars  charset.Set
-	FW     float64
-	FH     float64
-	Scale  float64
-	Ctx    context.Context
+	Canvas        *asciicanvas.Canvas
+	Chars         charset.Set
+	FW            float64
+	FH            float64
+	Scale         float64
+	Ctx           context.Context
+	SequenceLabel bool
 }
 
 const (
@@ -78,6 +79,17 @@ func DrawShapeLabel(ctx *Context, x1, y1, x2, y2, width, height int, label, labe
 
 	ly := LabelY(ctx.Ctx, y1, y2, height, label, labelPosition)
 
+	if ctx.SequenceLabel {
+		caption := asciicanvas.Caption{Text: label, DisplayWidth: true}
+		columns, rows := caption.Size()
+		if strings.Contains(labelPosition, "MIDDLE") {
+			ly = y1 + (y2-y1+1-rows)/2
+		} else if strings.Contains(labelPosition, "BOTTOM") && !strings.Contains(labelPosition, "OUTSIDE") {
+			ly -= rows - 1
+		}
+		ctx.Canvas.DrawCaption(x1+(width-columns)/2, ly, caption)
+		return
+	}
 	lines := strings.Split(label, "\n")
 	maxLineLen := 0
 	for _, line := range lines {
@@ -97,12 +109,16 @@ func AdjustWidthForLabel(ctx *Context, x, y, w, h float64, width int, label stri
 		return width
 	}
 
+	columns := utf8.RuneCountInString(label)
+	if ctx.SequenceLabel {
+		columns, _ = (asciicanvas.Caption{Text: label, DisplayWidth: true}).Size()
+	}
 	originalWidth := width
-	availableSpace := width - utf8.RuneCountInString(label)
+	availableSpace := width - columns
 	log.Debug(ctx.Ctx, "width adjustment for label", slog.String("label", label), slog.Int("chars", utf8.RuneCountInString(label)), slog.Int("width", width), slog.Int("available", availableSpace))
 
 	if availableSpace < MinLabelPadding {
-		width = utf8.RuneCountInString(label) + MinLabelPadding
+		width = columns + MinLabelPadding
 		log.Debug(ctx.Ctx, "insufficient space, expanding width", slog.Int("original", originalWidth), slog.Int("new", width), slog.Int("minPadding", MinLabelPadding))
 		return width
 	}

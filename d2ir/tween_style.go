@@ -321,28 +321,8 @@ func effectiveProperty(object, classes *Map, path ...d2ast.String) *Field {
 	return field
 }
 
-// Later classes override earlier ones in a D2 class array.
 func inheritedProperty(object, classes *Map, path ...d2ast.String) *Field {
-	class := object.lookupField(d2ast.FlatUnquotedString("class"))
-	if class == nil || classes == nil {
-		return nil
-	}
-	lookup := func(name string) *Field {
-		return classes.lookupField(d2ast.FlatUnquotedString(name)).Map().getFieldIndexed(path...)
-	}
-	if class.Primary() != nil {
-		return lookup(class.Primary().Value.ScalarString())
-	}
-	if names, ok := class.Composite.(*Array); ok {
-		for i := len(names.Values) - 1; i >= 0; i-- {
-			if name, ok := names.Values[i].(*Scalar); ok {
-				if field := lookup(name.Value.ScalarString()); field != nil {
-					return field
-				}
-			}
-		}
-	}
-	return nil
+	return classProperty(object.lookupField(d2ast.FlatUnquotedString("class")), classes, path...)
 }
 
 func (c *compiler) applyTweenChanges(frame *Map, changes []tweenChange, fraction float64) {

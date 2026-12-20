@@ -16,13 +16,22 @@ type shapeChange struct {
 	order fieldOrder
 }
 
-// isShapeOptionField reports whether f is a reserved shape attribute whose
-// composite map holds options for its primary shape type, as opposed to a
-// board, class, variable, or sub-attribute (such as icon.shape) named "shape".
-func isShapeOptionField(f *Field) bool {
-	if f == nil || f.Name == nil || d2ast.Keyword(f.Name) != "shape" {
+// An object's shape and layout each own an option map. A change of type
+// discards options from the preceding type. Board, class and variable names,
+// and sub-attributes like icon.shape, do not participate in this rule.
+func isTypedOptionField(f *Field) bool {
+	if f == nil {
 		return false
 	}
+	if key := d2ast.Keyword(f.Name); key != "shape" && key != "layout" {
+		return false
+	}
+	return isObjectAttribute(f)
+}
+
+// An object attribute can also occur in a class or a variable template.
+// Board and variable names and nested options use their own semantics.
+func isObjectAttribute(f *Field) bool {
 	m := ParentMap(f)
 	if m == nil {
 		return false
@@ -45,31 +54,30 @@ func isShapeOptionField(f *Field) bool {
 	return d2ast.Keyword(parent.Name) == ""
 }
 
-func isShapeOptionMap(m *Map) bool {
+func isTypedOptionMap(m *Map) bool {
 	if m == nil {
 		return false
 	}
 	parent, ok := m.parent.(*Field)
-	return ok && isShapeOptionField(parent)
+	return ok && isTypedOptionField(parent)
 }
 
 func clearedOptionKey(name d2ast.String) (string, bool) {
 	if name == nil || !name.IsUnquoted() {
 		return "", false
 	}
-	switch strings.ToLower(name.ScalarString()) {
-	case "src":
-		return "src", true
-	case "fit":
-		return "fit", true
-	case "position":
-		return "position", true
+	key := strings.ToLower(name.ScalarString())
+	switch key {
+	case "src", "fit", "position", "side", "icon", "center", "start", "numbered", "mirrored",
+		"orthogonal", "map", "rows", "columns", "widths", "heights", "padding",
+		"gap", "horizontal-gap", "vertical-gap", "flow":
+		return key, true
 	default:
 		return "", false
 	}
 }
 
-// A shape option cleared with null can mask an inherited class option.
+// A shape or layout option cleared with null can mask an inherited class option.
 // Retain how that clear was written just as for scalar values.
 type clearedField struct {
 	fieldOrder
@@ -84,7 +92,7 @@ func (clear clearedField) implicit() implicitKind {
 }
 
 func (m *Map) recordClearedField(name d2ast.String, order fieldOrder, fromGlob bool) {
-	if !isShapeOptionMap(m) {
+	if !isTypedOptionMap(m) {
 		return
 	}
 	key, ok := clearedOptionKey(name)
@@ -122,7 +130,7 @@ func (m *Map) clearClearedField(name d2ast.String, order fieldOrder) {
 	}
 }
 
-// HasClearedField reports whether the unquoted shape option name was explicitly
+// HasClearedField reports whether the unquoted option name was explicitly
 // cleared with null in this map and not subsequently reassigned.
 func (m *Map) HasClearedField(name string) bool {
 	if m == nil || len(m.clearedFields) == 0 {
@@ -130,6 +138,11 @@ func (m *Map) HasClearedField(name string) bool {
 	}
 	_, ok := m.clearedFields[strings.ToLower(name)]
 	return ok
+}
+
+// ClearedFieldFromGlob distinguishes a default clear from an explicit null.
+func (m *Map) ClearedFieldFromGlob(name string) bool {
+	return m != nil && m.clearedFields[strings.ToLower(name)].fromGlob
 }
 
 func (m *Map) hasClearedFieldAfter(name d2ast.String, order fieldOrder) bool {
@@ -144,7 +157,14 @@ func (m *Map) hasClearedFieldAfter(name d2ast.String, order fieldOrder) bool {
 	return exists && (!clearOrder.fromGlob || order.before(clearOrder.fieldOrder))
 }
 
-func sameShapeScalar(a, b d2ast.Scalar) (same, known bool) {
+func (f *Field) sameOptionType(a, b string) bool {
+	if d2ast.Keyword(f.Name) == "layout" {
+		return strings.EqualFold(a, b)
+	}
+	return d2target.CanonicalShape(a) == d2target.CanonicalShape(b)
+}
+
+func (f *Field) sameOptionScalar(a, b d2ast.Scalar) (same, known bool) {
 	if a == nil || b == nil {
 		return false, false
 	}
@@ -157,7 +177,7 @@ func sameShapeScalar(a, b d2ast.Scalar) (same, known bool) {
 	if hasSubstitution(a) || hasSubstitution(b) {
 		return false, false
 	}
-	return d2target.CanonicalShape(a.ScalarString()) == d2target.CanonicalShape(b.ScalarString()), true
+	return f.sameOptionType(a.ScalarString(), b.ScalarString()), true
 }
 
 func isDeferredShapeScalar(s d2ast.Scalar) bool {
@@ -282,7 +302,7 @@ func (c *compiler) resolveShapeChanges(f *Field, varsStack []*Map) {
 	if len(f.shapeChanges) == 0 || c.stopped() {
 		return
 	}
-	if !isShapeOptionField(f) {
+	if !isTypedOptionField(f) {
 		f.shapeChanges = nil
 		return
 	}
@@ -310,7 +330,7 @@ func (c *compiler) resolveShapeChanges(f *Field, varsStack []*Map) {
 			}
 			continue
 		}
-		if d2target.CanonicalShape(prevVal) != d2target.CanonicalShape(nextVal) && resetAt.before(ch.order) {
+		if !f.sameOptionType(prevVal, nextVal) && resetAt.before(ch.order) {
 			resetAt = ch.order
 		}
 	}
@@ -350,10 +370,9 @@ func edgeAssignedAfter(e *Edge, cutoff fieldOrder) bool {
 	return false
 }
 
-// ShapeOptionsAfterPrimary returns a read-only view of f containing only shape
-// options (and map literal opening) written at or after the assignment that
-// established f's current shape type, or nil if no composite options remain
-// after that assignment.
+// ShapeOptionsAfterPrimary returns a read-only view of the options written
+// at or after the assignment that established the current shape or layout
+// type, or nil if no composite options remain after that assignment.
 func (f *Field) ShapeOptionsAfterPrimary() *Field {
 	if f == nil || f.primary == nil || f.Map() == nil {
 		return nil
