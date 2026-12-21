@@ -8,6 +8,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/internal/d2key"
 	"github.com/d2lang/d2/internal/memfs"
 )
 
@@ -18,6 +19,10 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 	}
 
 	mk, err := d2parser.ParseMapKey(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	mk, err = d2key.QueryKey(mk, d2ir.DefaultMaxEdgeExpansion)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -42,16 +47,14 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 
 	uses := board.IndexEndpointReferences()
 	seen := make(map[d2ast.Range]bool)
-	appendRange := func(owner d2ir.Node, node d2ast.Node) {
+	appendRange := func(node d2ast.Node) {
 		r := node.GetRange()
-		if len(uses[owner]) > 0 {
-			// A scoped selector can mention its container through both
-			// endpoints, and a chain shares its middle spelling.
-			if seen[r] {
-				return
-			}
-			seen[r] = true
+		// Array pairs, chain middles and scoped selectors can all share
+		// a single written occurrence. Report each spelling once.
+		if seen[r] {
+			return
 		}
+		seen[r] = true
 		ranges = append(ranges, r)
 	}
 
@@ -69,10 +72,10 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 		}
 		for _, edge := range edges {
 			for _, ref := range edge.References {
-				appendRange(edge, ref.AST())
+				appendRange(ref.AST())
 			}
 			for _, use := range uses[edge] {
-				appendRange(edge, use)
+				appendRange(use)
 			}
 			if edge.ImportAST() != nil {
 				importRanges = append(importRanges, edge.ImportAST().GetRange())
@@ -80,10 +83,10 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 		}
 	} else {
 		for _, ref := range f.References {
-			appendRange(f, ref.AST())
+			appendRange(ref.AST())
 		}
 		for _, use := range uses[f] {
-			appendRange(f, use)
+			appendRange(use)
 		}
 		if f.ImportAST() != nil {
 			importRanges = append(importRanges, f.ImportAST().GetRange())

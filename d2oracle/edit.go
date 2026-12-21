@@ -158,7 +158,7 @@ func Set(g *d2graph.Graph, boardPath []string, key string, tag, value *string) (
 }
 
 func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey, dstKey *string) (_ *d2graph.Graph, err error) {
-	mk, err := d2parser.ParseMapKey(edgeKey)
+	mk, err := parseEditKey(edgeKey)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +172,11 @@ func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey,
 	}
 
 	edgeTrimCommon(mk)
+
+	g, err = prepareArrayEdit(g, boardPath, mk)
+	if err != nil {
+		return nil, err
+	}
 
 	boardG := g
 	baseAST := g.AST
@@ -213,7 +218,7 @@ func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey,
 	var src *d2graph.Object
 	var dst *d2graph.Object
 	if srcKey != nil {
-		srcmk, err := d2parser.ParseMapKey(*srcKey)
+		srcmk, err := parseEditKey(*srcKey)
 		if err != nil {
 			return nil, err
 		}
@@ -226,7 +231,7 @@ func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey,
 		}
 	}
 	if dstKey != nil {
-		dstmk, err := d2parser.ParseMapKey(*dstKey)
+		dstmk, err := parseEditKey(*dstKey)
 		if err != nil {
 			return nil, err
 		}
@@ -325,7 +330,7 @@ func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey,
 			continue
 		}
 		if src != nil {
-			srcmk, _ := d2parser.ParseMapKey(*srcKey)
+			srcmk, _ := parseEditKey(*srcKey)
 			ref.Edge.Src = srcmk.Key
 			newPath, err := pathFromScopeObj(boardG, srcmk, ref.ScopeObj)
 			if err != nil {
@@ -334,7 +339,7 @@ func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey,
 			ref.Edge.Src.Path = newPath
 		}
 		if dst != nil {
-			dstmk, _ := d2parser.ParseMapKey(*dstKey)
+			dstmk, _ := parseEditKey(*dstKey)
 			ref.Edge.Dst = dstmk.Key
 			newPath, err := pathFromScopeObj(boardG, dstmk, ref.ScopeObj)
 			if err != nil {
@@ -404,7 +409,7 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 		}
 	}
 
-	mk, err := d2parser.ParseMapKey(key)
+	mk, err := parseEditKey(key)
 	if err != nil {
 		return err
 	}
@@ -1317,7 +1322,7 @@ func editCycleCenter(board *d2graph.Graph, boardPath []string, baseAST *d2ast.Ma
 func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph, err error) {
 	defer xdefer.Errorf(&err, "failed to delete %#v", key)
 
-	mk, err := d2parser.ParseMapKey(key)
+	mk, err := parseEditKey(key)
 	if err != nil {
 		return nil, err
 	}
@@ -1328,6 +1333,11 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 
 	if len(mk.Edges) == 1 {
 		edgeTrimCommon(mk)
+	}
+
+	g, err = prepareArrayEdit(g, boardPath, mk)
+	if err != nil {
+		return nil, err
 	}
 
 	boardG := g
@@ -1924,7 +1934,8 @@ func inspectASTKey(m *d2ast.Map, target *d2ast.Key, inClass, inVars, inGlob bool
 				}
 			}
 		}
-		keyInGlob := inGlob || mk.HasGlob()
+		// A connection array shares its properties across every pair.
+		keyInGlob := inGlob || mk.HasGlob() || mk.HasEndpointArray()
 		if mk == target {
 			return true, keyInClass, keyInVars, keyInGlob
 		}
@@ -2858,7 +2869,7 @@ func hasOtherReference(obj *d2graph.Object, excluded []*d2ast.Edge) bool {
 func Rename(g *d2graph.Graph, boardPath []string, key, newName string) (_ *d2graph.Graph, newKey string, err error) {
 	defer xdefer.Errorf(&err, "failed to rename %#v to %#v", key, newName)
 
-	mk, err := d2parser.ParseMapKey(key)
+	mk, err := parseEditKey(key)
 	if err != nil {
 		return nil, "", err
 	}
@@ -2875,7 +2886,7 @@ func Rename(g *d2graph.Graph, boardPath []string, key, newName string) (_ *d2gra
 	if len(mk.Edges) > 0 && mk.EdgeKey == nil {
 		// TODO: Not a fan of this dual interpretation depending on mk.Edges.
 		// Maybe we remove Rename and just have Move.
-		mk2, err := d2parser.ParseMapKey(newName)
+		mk2, err := parseEditKey(newName)
 		if err != nil {
 			return nil, "", err
 		}
@@ -2951,17 +2962,39 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		return nil, err
 	}
 
-	mk, err := d2parser.ParseMapKey(key)
+	mk, err := parseEditKey(key)
 	if err != nil {
 		return nil, err
 	}
 
-	mk2, err := d2parser.ParseMapKey(newKey)
+	mk2, err := parseEditKey(newKey)
 	if err != nil {
 		return nil, err
 	}
 	edgeTrimCommon(mk)
 	edgeTrimCommon(mk2)
+
+	ak := d2graph.Key(mk.Key)
+	ak2 := d2graph.Key(mk2.Key)
+
+	isCrossScope := len(ak) > 0 && len(ak2) > 0 && strings.Join(ak[:len(ak)-1], ".") != strings.Join(ak2[:len(ak2)-1], ".")
+
+	// A shape rename can update its spelling directly inside the array.
+	// Moving it across scopes or changing a single arrow needs separate keys.
+	if isCrossScope || len(mk.Edges) > 0 {
+		prepared, err := prepareArrayEdit(g, boardPath, mk)
+		if err != nil {
+			return nil, err
+		}
+		if prepared != g {
+			g = prepared
+			boardG = GetBoardGraph(g, boardPath)
+			baseAST = g.AST
+			if len(boardPath) > 0 {
+				baseAST = boardG.BaseAST
+			}
+		}
+	}
 
 	if len(mk.Edges) > 0 && mk.EdgeKey == nil {
 		if d2format.Format(mk.Key) != d2format.Format(mk2.Key) {
@@ -3004,11 +3037,6 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 	if err != nil {
 		return nil, err
 	}
-
-	ak := d2graph.Key(mk.Key)
-	ak2 := d2graph.Key(mk2.Key)
-
-	isCrossScope := len(ak) > 0 && len(ak2) > 0 && strings.Join(ak[:len(ak)-1], ".") != strings.Join(ak2[:len(ak2)-1], ".")
 
 	source, found := boardG.Root.HasChild(ak)
 	if found && sharedPort(source) {
@@ -3734,7 +3762,7 @@ func deleteFromMap(m *d2ast.Map, mk *d2ast.Key) bool {
 }
 
 func ReparentIDDelta(g *d2graph.Graph, boardPath []string, key, parentKey string) (string, error) {
-	mk, err := d2parser.ParseMapKey(key)
+	mk, err := parseEditKey(key)
 	if err != nil {
 		return "", err
 	}
@@ -3788,7 +3816,7 @@ func ReconnectEdgeIDDeltas(g *d2graph.Graph, boardPath []string, edgeKey string,
 	// - new edge of course always needs an entry
 
 	// The change happens at the first ref, since that is what changes index
-	mk, err := d2parser.ParseMapKey(edgeKey)
+	mk, err := parseEditKey(edgeKey)
 	if err != nil {
 		return nil, err
 	}
@@ -3839,7 +3867,7 @@ func ReconnectEdgeIDDeltas(g *d2graph.Graph, boardPath []string, edgeKey string,
 	var src *d2graph.Object
 	var dst *d2graph.Object
 	if srcKey != nil {
-		srcmk, err := d2parser.ParseMapKey(*srcKey)
+		srcmk, err := parseEditKey(*srcKey)
 		if err != nil {
 			return nil, err
 		}
@@ -3853,7 +3881,7 @@ func ReconnectEdgeIDDeltas(g *d2graph.Graph, boardPath []string, edgeKey string,
 		newSrc = src
 	}
 	if dstKey != nil {
-		dstmk, err := d2parser.ParseMapKey(*dstKey)
+		dstmk, err := parseEditKey(*dstKey)
 		if err != nil {
 			return nil, err
 		}
@@ -3938,7 +3966,7 @@ func ReconnectEdgeIDDeltas(g *d2graph.Graph, boardPath []string, edgeKey string,
 // If `included` is not nil, the generated key must also not conflict with a key in `included`, on top of not conflicting with any IDs in `g`.
 // This is for when an operation needs to generate multiple unique keys in one go, like deleting a container and giving new IDs to all children
 func generateUniqueKey(g *d2graph.Graph, prefix string, ignored *d2graph.Object, included []string) (key string, edge bool, _ error) {
-	mk, err := d2parser.ParseMapKey(prefix)
+	mk, err := parseEditKey(prefix)
 	if err != nil {
 		return "", false, err
 	}
@@ -4065,7 +4093,7 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 		return deltas, nil
 	}
 
-	mk, err := d2parser.ParseMapKey(key)
+	mk, err := parseEditKey(key)
 	if err != nil {
 		return nil, err
 	}
@@ -4075,7 +4103,7 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 		return nil, err
 	}
 
-	mk2, err := d2parser.ParseMapKey(newKey)
+	mk2, err := parseEditKey(newKey)
 	if err != nil {
 		return nil, err
 	}
@@ -4149,7 +4177,7 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 					if err != nil {
 						return nil, err
 					}
-					newMK, err := d2parser.ParseMapKey(newKey)
+					newMK, err := parseEditKey(newKey)
 					if err != nil {
 						return nil, err
 					}
@@ -4273,7 +4301,7 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 	defer xdefer.Errorf(&err, "failed to get deltas for deletion of %#v", key)
 	deltas = make(map[string]string)
 
-	mk, err := d2parser.ParseMapKey(key)
+	mk, err := parseEditKey(key)
 	if err != nil {
 		return nil, err
 	}
@@ -4386,7 +4414,7 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 				if err != nil {
 					return nil, err
 				}
-				newMK, err := d2parser.ParseMapKey(newKey)
+				newMK, err := parseEditKey(newKey)
 				if err != nil {
 					return nil, err
 				}
@@ -4507,7 +4535,7 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 	defer xdefer.Errorf(&err, "failed to get deltas for renaming of %#v to %#v", key, newName)
 	deltas = make(map[string]string)
 
-	mk, err := d2parser.ParseMapKey(key)
+	mk, err := parseEditKey(key)
 	if err != nil {
 		return nil, err
 	}
@@ -4533,7 +4561,7 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 		return nil, nil
 	}
 	if len(mk.Edges) == 1 {
-		mk2, err := d2parser.ParseMapKey(newName)
+		mk2, err := parseEditKey(newName)
 		if err != nil {
 			return nil, err
 		}

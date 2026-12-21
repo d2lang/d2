@@ -174,6 +174,13 @@ func (p *printer) interpolationBoxes(boxes []d2ast.InterpolationBox, isDoubleStr
 		default:
 			text = escapeUnquotedValue(*b.String, p.inKey, wholeToken)
 		}
+		// A separator after a literal leading bracket can look like the
+		// start of an endpoint array when a key is moved to another line.
+		if p.inKey && !isDoubleString && i == 0 && strings.HasPrefix(text, "[") {
+			if !strings.Contains(text, "]") || strings.ContainsAny(text, `"'|(`) {
+				text = `\` + escapeRawInContext(text, arrayItem, false, false)
+			}
+		}
 		if p.inKey && (p.keyScope == d2key.BoardFields || p.keyScope == d2key.ShapeFields) && wholeToken && !isDoubleString {
 			lower := strings.ToLower(text)
 			_, board := d2ast.BoardKeywords[lower]
@@ -301,6 +308,10 @@ func (p *printer) array(a *d2ast.Array) {
 		prev = n
 	}
 
+	// Keep a singleton endpoint array distinct from a literal [name].
+	if a.Range.OneLine() && len(a.Nodes) == 1 && a.Nodes[0].KeyPath != nil {
+		p.sb.WriteByte(';')
+	}
 	if !a.Range.OneLine() {
 		p.deindent()
 		p.newline()
@@ -472,6 +483,10 @@ func (p *printer) fieldPath(k *d2ast.KeyPath) (layout, gridMap bool) {
 }
 
 func (p *printer) key(k *d2ast.KeyPath) {
+	if k != nil && k.Array != nil {
+		p.array(k.Array)
+		return
+	}
 	if k != nil && k.Edge != nil {
 		p.mapKey(k.Edge)
 		return
@@ -514,8 +529,8 @@ func (p *printer) edgeIndex(ei *d2ast.EdgeIndex) {
 }
 
 func KeyPath(kp *d2ast.KeyPath) (ida []string) {
-	if kp.Edge != nil {
-		return []string{Format(kp.Edge)}
+	if kp.Edge != nil || kp.Array != nil {
+		return []string{Format(kp)}
 	}
 	for _, s := range kp.Path {
 		// We format each string of the key to ensure the resulting strings can be parsed

@@ -156,7 +156,7 @@ func (c *compiler) reserveBoardCopy(source d2ast.Node, m *Map) bool {
 	return c.handleVariableExpansionWalkError(err)
 }
 
-func (c *compiler) reserveASTCopy(source d2ast.Node, root *d2ast.Map, reserve func(int64) error) bool {
+func (c *compiler) reserveASTCopy(source, root d2ast.Node, reserve func(int64) error) bool {
 	ok := true
 	d2ast.Walk(root, func(node d2ast.Node) bool {
 		if !ok || c.stopped() {

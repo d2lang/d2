@@ -339,3 +339,28 @@ layers: {
 		})
 	}
 }
+
+func TestArrayConnectionRanges(t *testing.T) {
+	const src = "Fruit -> [Apple; Pear] -> Market\n(Fruit -> Apple)[0]: local"
+	fs := map[string]string{"index.d2": src}
+	for key, want := range map[string][]string{
+		"Fruit":                       {"Fruit", "Fruit"},
+		"Apple":                       {"Apple", "Apple"},
+		"Pear":                        {"Pear"},
+		"Market":                      {"Market"},
+		"(Fruit -> Pear)[0]":          {"Fruit -> [Apple; Pear]"},
+		"(Fruit -> [Apple; Pear])[0]": {"Fruit -> [Apple; Pear]", "Fruit -> Apple"},
+	} {
+		ranges, _, err := d2lsp.GetRefRanges("index.d2", fs, nil, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range ranges {
+			got = append(got, src[r.Start.Byte:r.End.Byte])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s ranges = %q, want %q", key, got, want)
+		}
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 // Most errors returned by a node should be created with d2parser.Errorf
@@ -861,7 +862,13 @@ type EdgeID struct {
 	Glob  bool `json:"glob"`
 }
 
+// NewEdgeIDs returns one ID per concrete connection, or nil if the
+// endpoint arrays exceed DefaultMaxEdgeExpansion.
 func NewEdgeIDs(k *d2ast.Key) (eida []*EdgeID) {
+	k, err := d2key.QueryKey(k, DefaultMaxEdgeExpansion)
+	if err != nil {
+		return nil
+	}
 	for _, ke := range k.Edges {
 		eid := &EdgeID{
 			SrcPath:  ke.Src.IDA(),
