@@ -299,8 +299,8 @@ All [RenderOptions](#renderoptions) properties in addition to:
 - `animateInterval`: Minimum milliseconds per board in a multiboard SVG. A positive interval loops through all exported boards, including linked layers. Defaults to the diagram’s `vars.d2-config.animate-interval` setting. An explicit option overrides the source setting, including `0` to disable animation.
 - `animateProgress`: Show elapsed time on a faint track at the bottom of an animated SVG. Gaps mark board changes. A positive `animateInterval` or source `animate-interval` shows the track by default. Set `animateProgress: false` or `vars.d2-config.animate-progress: false` to hide it. The render option takes precedence.
 - `animateProgressColor`: Fill color for the elapsed part of the track, such as `"orange"` or `"#e53"`. A nonempty option overrides `vars.d2-config.animate-progress-color` for both light and dark themes. By default, D2 inverts the background color. If the inverse has less than 3:1 contrast, D2 uses whichever of black or white has higher contrast. The unplayed track uses the automatic color at 24% opacity.
-- `title`: Accessible title emitted as the root SVG `<title>` element with `role="img"` and `aria-labelledby`. A nonempty option overrides `vars.d2-config.title`.
-- `description`: Accessible description emitted as the root SVG `<desc>` element with `role="img"` and `aria-labelledby`. A nonempty option overrides `vars.d2-config.description`.
+- `title`: Sets the accessible name of the SVG via `<title>` and `aria-labelledby`. A nonempty option overrides `vars.d2-config.title`.
+- `description`: Sets the accessible description via `<desc>` and `aria-describedby`. Without a title, the description supplies the accessible name. A nonempty option overrides `vars.d2-config.description`.
 - `salt`: Use a different salt for each inline SVG on the same page. The salt is mixed into the diagram hash used for generated IDs and styles.
 - `omitVersion`: Omit the `data-d2-version` attribute from static and animated SVGs.
 - `noXMLTag`: Omit XML tag `(<?xml ...?>)` from output SVG files. Useful when generating SVGs for direct HTML embedding.

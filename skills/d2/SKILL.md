@@ -52,7 +52,7 @@ Inspect the rendered PNG or storyboard for:
 2. **One focal accent, quiet neutrals, dark-mode safety**: start from a calm theme (`theme: "Neutral Grey"` or `"Neutral Default"`) and define semantic `classes` so **at most 1-2 focal nodes or paths** carry an accent. Avoid rainbow fills, `shadow: true`, and `3d: true` unless requested. **Never pair `dark-theme` with hardcoded light `style.fill` hexes in `classes`** (classes do not branch on dark mode — use `theme-overrides` + `dark-theme-overrides` and stroke-only emphasis for dual-mode diagrams). Set `style.fill: transparent` at root when embedding on slides or mixed backgrounds.
 3. **Keep boards digestible**: aim for <=12-15 shapes on an overview board. Push subsystem detail into linked `layers` instead of cramming 30+ boxes onto one canvas.
 4. **Short, scannable labels**: concise node names; 1-3 word edge labels (`HTTPS`, `writes`, `OrderPlaced`). Use `direction: right` for flows and `direction: down` for hierarchies.
-5. **Accessible SVGs by default**: when generating an SVG for docs, READMEs, or the web, set `vars.d2-config.title` and `vars.d2-config.description` so D2 emits `role="img"`, `aria-labelledby`, and scoped first-child `<title>`/`<desc>`.
+5. **Make SVGs accessible** by giving diagrams for docs, READMEs, or the web a short `vars.d2-config.title` and a `vars.d2-config.description` that explains what the diagram shows. For an HTML `<img>`, supply `alt` on the page too.
 
 ---
 

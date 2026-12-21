@@ -16,6 +16,8 @@
 
 #### Bugfixes ⛑️
 
+- **SVG accessibility.** The title now names the image and the description is available separately. A lone title, description or tooltip label no longer doubles as both the name and description in Chromium.
+
 - **Rounded images.** SVG clip paths now end at the close command so strict path readers can import them.
 
 - **Animated sketches.** Reused shapes and arrows keep their colors and rounded strokes in browsers that isolate styles inside SVG `<use>` instances.

@@ -223,8 +223,8 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		return err
 	}
 
-	titleFlag := ms.Opts.String("D2_TITLE", "title", "", "", "accessible title emitted as root SVG <title> with role=\"img\" and aria-labelledby. Also configurable through vars.d2-config.title.")
-	descriptionFlag := ms.Opts.String("D2_DESCRIPTION", "description", "", "", "accessible description emitted as root SVG <desc> with role=\"img\" and aria-labelledby. Also configurable through vars.d2-config.description.")
+	titleFlag := ms.Opts.String("D2_TITLE", "title", "", "", "set the SVG accessible name with <title>. Also configurable through vars.d2-config.title.")
+	descriptionFlag := ms.Opts.String("D2_DESCRIPTION", "description", "", "", "describe the SVG with <desc>. Without a title, this text serves as the accessible name. Also configurable through vars.d2-config.description.")
 
 	asciiModeFlag := ms.Opts.String("D2_ASCII_MODE", "ascii-mode", "", "extended", "ASCII rendering mode for text outputs. Options: 'standard' (basic ASCII chars) or 'extended' (Unicode chars)")
 	if err != nil {

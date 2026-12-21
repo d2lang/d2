@@ -34,7 +34,8 @@ result: Result {
 	require.NoError(t, err)
 	require.Contains(t, string(doc), ">Card check</title>")
 	require.Contains(t, string(doc), ">"+want+"</desc>")
-	require.Regexp(t, `aria-labelledby="([^" ]+)-title" aria-describedby="([^" ]+)-desc"`, string(doc))
+	const accessibleRefs = `aria-labelledby="[^" ]+-title" aria-describedby="[^" ]+-desc"`
+	require.Regexp(t, accessibleRefs, string(doc))
 	for _, override := range []string{"render", "diagram"} {
 		opts := &d2svg.RenderOpts{}
 		if override == "render" {
@@ -44,6 +45,7 @@ result: Result {
 		}
 		doc, err = d2svg.Render(&restored, opts)
 		require.NoError(t, err)
+		require.Regexp(t, accessibleRefs, string(doc))
 		require.Contains(t, string(doc), ">Custom</desc>")
 		require.NotContains(t, string(doc), want)
 	}

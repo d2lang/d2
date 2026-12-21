@@ -18,8 +18,7 @@ func AccessibleMetadata(idPrefix, title, description string) ([]Attribute, strin
 func AccessibleFigure(idPrefix, title, description, fallback string) ([]Attribute, string) {
 	title = strings.TrimSpace(title)
 	description = strings.TrimSpace(description)
-	separate := description == "" && title != "" && strings.TrimSpace(fallback) != ""
-	if separate {
+	if title != "" && description == "" && strings.TrimSpace(fallback) != "" {
 		description = fallback
 	}
 	if title == "" && description == "" {
@@ -29,7 +28,7 @@ func AccessibleFigure(idPrefix, title, description, fallback string) ([]Attribut
 		idPrefix = "d2"
 	}
 
-	var ids []string
+	ids := make([]string, 0, 2)
 	var elements strings.Builder
 	if title != "" {
 		titleID := ScopedID("", idPrefix, "-title").String()
@@ -46,12 +45,15 @@ func AccessibleFigure(idPrefix, title, description, fallback string) ([]Attribut
 		elements.WriteString(CloseElement("desc"))
 	}
 
-	if separate {
+	if len(ids) == 2 {
 		return []Attribute{Attr("role", "img"), Attr("aria-labelledby", ids[0]), Attr("aria-describedby", ids[1])}, elements.String()
 	}
 	attrs := []Attribute{
 		Attr("role", "img"),
-		Attr("aria-labelledby", strings.Join(ids, " ")),
+		Attr("aria-labelledby", ids[0]),
+		// The only text already names the image. Without an explicit empty
+		// description, Chromium also exposes that text as the description.
+		Attr("aria-description", ""),
 	}
 	return attrs, elements.String()
 }

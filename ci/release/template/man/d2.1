@@ -444,24 +444,19 @@ Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs fo
 Omit the data-d2-version attribute from static and animated SVGs
 .Ns .
 .It Fl -title Ar string
-Accessible title emitted as the root SVG
+Use the SVG
 .Li <title>
-element with
-.Li role="img"
-and
-.Li aria-labelledby .
+as the accessible name of the image.
 Set with
 .Ev D2_TITLE
 or
 .Li vars.d2-config.title .
 The flag takes precedence over the environment, which takes precedence over the file.
 .It Fl -description Ar string
-Accessible description emitted as the root SVG
+Use the SVG
 .Li <desc>
-element with
-.Li role="img"
-and
-.Li aria-labelledby .
+as the accessible description of the image.
+Without a title, this text supplies the accessible name.
 Set with
 .Ev D2_DESCRIPTION
 or
