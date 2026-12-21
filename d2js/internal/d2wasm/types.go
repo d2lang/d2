@@ -72,12 +72,20 @@ type CompileOptions struct {
 	FontSemibold    *[]byte `json:"FontSemibold"`
 }
 
+// Send only exceptions to the usual sourceID == id rule. Keep this
+// editing metadata out of the render target and its hash.
+type connectionSources struct {
+	IDs    map[string]string             `json:"ids,omitempty"`
+	Boards map[string]*connectionSources `json:"boards,omitempty"`
+}
+
 type CompileResponse struct {
-	FS            map[string]string `json:"fs"`
-	InputPath     string            `json:"inputPath"`
-	Diagram       d2target.Diagram  `json:"diagram"`
-	Graph         d2graph.Graph     `json:"graph"`
-	RenderOptions RenderOptions     `json:"renderOptions"`
+	ConnectionSources *connectionSources `json:"connectionSources,omitempty"`
+	FS                map[string]string  `json:"fs"`
+	InputPath         string             `json:"inputPath"`
+	Diagram           d2target.Diagram   `json:"diagram"`
+	Graph             d2graph.Graph      `json:"graph"`
+	RenderOptions     RenderOptions      `json:"renderOptions"`
 }
 
 type CompletionResponse struct {

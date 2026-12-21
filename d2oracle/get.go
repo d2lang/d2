@@ -2,6 +2,7 @@ package d2oracle
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
@@ -44,43 +45,43 @@ func GetBoardGraph(g *d2graph.Graph, boardPath []string) *d2graph.Graph {
 }
 
 func ReplaceBoardNode(ast, ast2 *d2ast.Map, boardPath []string) bool {
-	if len(boardPath) == 0 {
-		return false
-	}
-
-	return replaceBoardNodeInMap(ast, ast2, boardPath, "layers") ||
-		replaceBoardNodeInMap(ast, ast2, boardPath, "scenarios") ||
-		replaceBoardNodeInMap(ast, ast2, boardPath, "steps")
+	return len(boardPath) > 0 && replaceBoardNodeInMap(ast, ast2, boardPath, true)
 }
 
-func replaceBoardNodeInMap(ast, ast2 *d2ast.Map, boardPath []string, boardType string) bool {
-	var matches []*d2ast.Map
-
+// Each map key can cover any number of path segments, alternating between
+// a board holder and a name. A quoted name containing a dot is one segment.
+func replaceBoardNodeInMap(ast, body *d2ast.Map, boardPath []string, holder bool) bool {
+nodes:
 	for _, n := range ast.Nodes {
-		if n.MapKey != nil && n.MapKey.Key != nil &&
-			d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()) == boardType &&
-			n.MapKey.Value.Map != nil {
-			matches = append(matches, n.MapKey.Value.Map)
+		k := n.MapKey
+		if k == nil || k.Key == nil || len(k.Edges) != 0 || k.Value.Map == nil {
+			continue
 		}
-	}
-
-	for _, boardMap := range matches {
-		for _, n := range boardMap.Nodes {
-			if n.MapKey != nil && n.MapKey.Key != nil &&
-				n.MapKey.Key.Path[0].Unbox().ScalarString() == boardPath[0] &&
-				n.MapKey.Value.Map != nil {
-				if len(boardPath) > 1 {
-					if ReplaceBoardNode(n.MapKey.Value.Map, ast2, boardPath[1:]) {
-						return true
-					}
-				} else {
-					n.MapKey.Value.Map.Nodes = ast2.Nodes
-					return true
-				}
+		path, wantHolder := boardPath, holder
+		for _, part := range k.Key.Path {
+			if len(path) == 0 {
+				continue nodes
 			}
+			if wantHolder {
+				if _, ok := d2ast.BoardKeywords[d2ast.Keyword(part.Unbox())]; !ok {
+					continue nodes
+				}
+			} else {
+				if !strings.EqualFold(part.Unbox().ScalarString(), path[0]) {
+					continue nodes
+				}
+				path = path[1:]
+			}
+			wantHolder = !wantHolder
+		}
+		if len(path) == 0 {
+			k.Value.Map.Nodes = body.Nodes
+			return true
+		}
+		if replaceBoardNodeInMap(k.Value.Map, body, path, wantHolder) {
+			return true
 		}
 	}
-
 	return false
 }
 
@@ -174,23 +175,21 @@ func GetObj(g *d2graph.Graph, boardPath []string, absID string) *d2graph.Object 
 	return obj
 }
 
-func GetEdge(g *d2graph.Graph, boardPath []string, absID string) *d2graph.Edge {
+// GetEdge resolves an indexed D2 selector within a board. Use Edge.SourceID,
+// since a rendered connection's AbsID may identify a different source edge.
+func GetEdge(g *d2graph.Graph, boardPath []string, sourceID string) *d2graph.Edge {
 	g = GetBoardGraph(g, boardPath)
 	if g == nil {
 		return nil
 	}
 
-	for _, e := range g.Edges {
-		if e.AbsID() == absID {
-			return e
-		}
+	mk, err := d2parser.ParseMapKey(sourceID)
+	if err != nil {
+		return nil
 	}
-	mk, err := d2parser.ParseMapKey(absID)
-	if err == nil {
-		edgeTrimCommon(mk)
-		return sequenceEditEdge(g, mk)
-	}
-	return nil
+	edgeTrimCommon(mk)
+	edge, _ := g.Root.HasEdge(mk)
+	return edge
 }
 
 func GetObjOrder(g *d2graph.Graph, boardPath []string) ([]string, error) {

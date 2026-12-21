@@ -16,53 +16,6 @@ import (
 	"github.com/d2lang/d2/internal/xsort"
 )
 
-// A frame can contain materialized scopes whose participants have since been
-// hoisted. Look up their absolute source address before ordinary graph lookup.
-func sequenceEditEdge(g *d2graph.Graph, mk *d2ast.Key) *d2graph.Edge {
-	if len(mk.Edges) != 1 || mk.EdgeIndex == nil || mk.EdgeIndex.Int == nil {
-		return nil
-	}
-	scope := g.Root
-	if !scope.IsSequenceDiagramV2() {
-		if mk.Key == nil {
-			return nil
-		}
-		for _, part := range d2graph.Key(mk.Key) {
-			scope = scope.Children[strings.ToLower(part)]
-			if scope == nil {
-				return nil
-			}
-			if scope.IsSequenceDiagramV2() {
-				break
-			}
-		}
-		if !scope.IsSequenceDiagramV2() {
-			return nil
-		}
-	}
-	for _, edge := range g.Edges {
-		if key := edge.SequenceKey; key != nil && edge.SourceIndex() == *mk.EdgeIndex.Int && key.SameEdgeFamily(mk) {
-			return edge
-		}
-	}
-	return nil
-}
-
-// A scope under a hoisted participant can exist only in source. In that case
-// the enclosing board can still resolve its indexed sequence message.
-func editTargetEdge(g *d2graph.Graph, key *d2ast.Key) (*d2graph.Edge, bool) {
-	scope := g.Root
-	if key.Key != nil {
-		var ok bool
-		scope, ok = scope.HasChild(d2graph.Key(key.Key))
-		if !ok {
-			edge := sequenceEditEdge(g, key)
-			return edge, edge != nil
-		}
-	}
-	return scope.HasEdge(key)
-}
-
 // Variable substitutions and spreads refer to the same template AST. A write
 // to a template declaration would modify every occurrence of the message.
 func variableSequenceMessage(edge *d2graph.Edge) bool {
@@ -117,7 +70,7 @@ func deleteSequenceMessage(g *d2graph.Graph, ast *d2ast.Map, edge *d2graph.Edge,
 	key.Value = d2ast.MakeValueBox(&d2ast.Null{})
 	// A reset applies to one field, including inherited styles and values
 	// supplied by wildcard setters.
-	if key.EdgeKey != nil {
+	if key.EdgeKey != nil || sparseEdgeFamily(g.Root, key) {
 		writeSequenceOverride(ast, edge, key)
 		return
 	}
@@ -192,16 +145,22 @@ func replaceSequencePath(path, oldKey, newKey *d2ast.KeyPath) *d2ast.KeyPath {
 	// to the new participant or activation.
 	n := matchingSequenceSuffix(path, oldKey)
 	base := oldKey.Path[:len(oldKey.Path)-n]
+	return &d2ast.KeyPath{Path: relativePath(path.Path[:len(path.Path)-n], base, newKey)}
+}
+
+// Compare identifier values so a quoted keyword and its graph object share
+// a scope. Always retain the final component when targeting an ancestor.
+func relativePath(prefix, base []*d2ast.StringBox, newKey *d2ast.KeyPath) []*d2ast.StringBox {
 	common := 0
 	for common < len(base) && common < len(newKey.Path)-1 &&
 		strings.EqualFold(base[common].Unbox().ScalarString(), newKey.Path[common].Unbox().ScalarString()) {
 		common++
 	}
-	out := slices.Clone(path.Path[:len(path.Path)-n])
+	out := slices.Clone(prefix)
 	for i := common; i < len(base); i++ {
 		out = append(out, d2ast.MakeValueBox(d2ast.FlatUnquotedString("_")).StringBox())
 	}
-	return &d2ast.KeyPath{Path: append(out, newKey.Path[common:]...)}
+	return append(out, newKey.Path[common:]...)
 }
 
 func matchingSequenceSuffix(a, b *d2ast.KeyPath) int {
@@ -214,14 +173,20 @@ func matchingSequenceSuffix(a, b *d2ast.KeyPath) int {
 
 // Indexed overrides may spell an edge in reverse, including a symmetric
 // arrow. Keep that spelling when reconnecting its endpoints.
-func reconnectSequencePaths(e *d2ast.Edge, edge *d2graph.Edge, src, dst *d2graph.Object) {
+func reversedEdgeReference(e *d2ast.Edge, edge *d2graph.Edge) bool {
 	reversed := (e.SrcArrow != "") != edge.SrcArrow
 	if edge.SrcArrow == edge.DstArrow && edge.Src != edge.Dst {
 		s, _ := d2parser.ParseKey(edge.Src.AbsID())
 		d, _ := d2parser.ParseKey(edge.Dst.AbsID())
-		reversed = matchingSequenceSuffix(e.Src, d)+matchingSequenceSuffix(e.Dst, s) > matchingSequenceSuffix(e.Src, s)+matchingSequenceSuffix(e.Dst, d)
+		if s != nil && d != nil {
+			reversed = matchingSequenceSuffix(e.Src, d)+matchingSequenceSuffix(e.Dst, s) > matchingSequenceSuffix(e.Src, s)+matchingSequenceSuffix(e.Dst, d)
+		}
 	}
-	if reversed {
+	return reversed
+}
+
+func reconnectSequencePaths(e *d2ast.Edge, edge *d2graph.Edge, src, dst *d2graph.Object) {
+	if reversedEdgeReference(e, edge) {
 		e.Src = sequenceReconnectPath(e.Src, edge.Dst, dst)
 		e.Dst = sequenceReconnectPath(e.Dst, edge.Src, src)
 	} else {
@@ -239,57 +204,6 @@ func validateSequenceReconnect(edge *d2graph.Edge, src, dst *d2graph.Object) err
 	return nil
 }
 
-func reconnectedSequenceKey(g *d2graph.Graph, edge *d2graph.Edge, src, dst *d2graph.Object) *d2ast.Key {
-	next := *edge.SequenceKey
-	endpoints := *next.Edges[0]
-	reconnectSequencePaths(&endpoints, edge, src, dst)
-	next.Edges = []*d2ast.Edge{&endpoints}
-	if next.Key != nil {
-		next.Key = cloneKey(next.Key)
-	}
-	edgeTrimCommon(&next)
-	if edge.SequenceKey.SameEdgeFamily(&next) {
-		return &next
-	}
-	next.EdgeIndex = sequenceInsertionIndex(g, edge, &next)
-	return &next
-}
-
-func sequenceInsertionIndex(g *d2graph.Graph, edge *d2graph.Edge, family *d2ast.Key) *d2ast.EdgeIndex {
-	index := 0
-	for _, other := range g.Edges {
-		if other.SequenceKey != nil && other.SequenceKey.SameEdgeFamily(family) && other.SequenceGraphOrder < edge.SequenceGraphOrder {
-			index++
-		}
-	}
-	return &d2ast.EdgeIndex{Int: go2.Pointer(index)}
-}
-
-func arrowChangeDeltas(g *d2graph.Graph, edge *d2graph.Edge, target *d2ast.Edge) map[string]string {
-	if edge.SequenceKey == nil {
-		next := *edge
-		next.SrcArrow, next.DstArrow = target.SrcArrow == "<", target.DstArrow == ">"
-		return map[string]string{edge.AbsID(): next.AbsID()}
-	}
-	next := *edge.SequenceKey
-	ends := *next.Edges[0]
-	ends.SrcArrow, ends.DstArrow = target.SrcArrow, target.DstArrow
-	next.Edges = []*d2ast.Edge{&ends}
-	if !next.SameEdgeFamily(edge.SequenceKey) {
-		next.EdgeIndex = sequenceInsertionIndex(g, edge, &next)
-	}
-	return rekeyedSequenceDeltas(g, edge, &next)
-}
-
-func rekeyedSequenceDeltas(g *d2graph.Graph, edge *d2graph.Edge, next *d2ast.Key) map[string]string {
-	deltas := map[string]string{edge.AbsID(): d2format.Format(next)}
-	if !edge.SequenceKey.SameEdgeFamily(next) {
-		shiftSequenceDeltas(deltas, g, edge.SequenceKey, edge.SourceIndex()+1, -1, edge)
-		shiftSequenceDeltas(deltas, g, next, *next.EdgeIndex.Int, 1, edge)
-	}
-	return deltas
-}
-
 func shiftSequenceDeltas(deltas map[string]string, g *d2graph.Graph, family *d2ast.Key, from, delta int, except *d2graph.Edge) {
 	for _, e := range g.Edges {
 		if e == except || e.SequenceKey == nil || e.SourceIndex() < from || !e.SequenceKey.SameEdgeFamily(family) {
@@ -298,21 +212,6 @@ func shiftSequenceDeltas(deltas map[string]string, g *d2graph.Graph, family *d2a
 		next := *e.SequenceKey
 		next.EdgeIndex = &d2ast.EdgeIndex{Int: go2.Pointer(e.SourceIndex() + delta)}
 		deltas[e.AbsID()] = d2format.Format(&next)
-	}
-}
-
-func reconnectSequenceIndexes(g *d2graph.Graph, ast *d2ast.Map, edge *d2graph.Edge, src, dst *d2graph.Object) {
-	next := reconnectedSequenceKey(g, edge, src, dst)
-	if edge.SequenceKey.SameEdgeFamily(next) {
-		return
-	}
-	index := *next.EdgeIndex.Int
-	shiftSequenceReferences(g, ast, edge.SequenceKey, edge.SourceIndex()+1, -1, edge)
-	shiftSequenceReferences(g, ast, next, index, 1, edge)
-	for _, r := range edge.References {
-		if r.ScopeAST == ast && !r.IsVar && !r.MapKey.HasGlob() && r.MapKey.EdgeIndex != nil && r.MapKey.EdgeIndex.Int != nil {
-			*r.MapKey.EdgeIndex.Int = index
-		}
 	}
 }
 

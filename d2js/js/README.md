@@ -232,6 +232,30 @@ const { diagram, renderOptions } = await d2.compile('x -> y');
 const svg = await d2.render(diagram, renderOptions);
 ```
 
+#### Editing a compiled connection
+
+Use `connection.sourceID` for D2 source edits. `connection.id` identifies
+the rendered wire, which can have a different index or omit a table column.
+This example removes the first of two parallel connections and styles the survivor.
+
+```js
+const source = `a -> b: debit
+a -> b: credit
+(a -> b)[0]: null`;
+const { diagram } = await d2.compile(source);
+const [credit] = diagram.connections;
+// credit.id is "(a -> b)[0]". credit.sourceID is "(a -> b)[1]".
+if (credit.sourceID) {
+  const edited = await d2.compile(`${source}\n${credit.sourceID}.style.stroke: red`);
+}
+```
+
+A selector is local to its board. `diagram.boardPath` is `[]` at the root
+and contains one name per nested layer, scenario or step. Put the override
+inside that board's source. Re-read the selector after edits, since changing
+declarations can renumber connections. Lifelines, tween samples and edges
+supplied solely by a variable have no `sourceID`.
+
 ### `render(diagram: Diagram, options?: RenderOptions): Promise<string>`
 
 Renders a compiled diagram to SVG. A compiled diagram retains its custom font faces,

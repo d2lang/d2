@@ -265,6 +265,7 @@ func (api *D2API) Compile(args []js.Value) (interface{}, error) {
 		return nil, err
 	}
 	result.FS[result.InputPath] = d2format.Format(result.Graph.AST)
+	result.ConnectionSources = sourceSelectors(&result.Graph)
 	if fonts := input.Opts.customFonts(); fonts != nil {
 		return struct {
 			*CompileResponse
@@ -272,6 +273,33 @@ func (api *D2API) Compile(args []js.Value) (interface{}, error) {
 		}{result, compiledDiagram{result.Diagram, fonts}}, nil
 	}
 	return *result, nil
+}
+
+func sourceSelectors(g *d2graph.Graph) *connectionSources {
+	var sources connectionSources
+	for _, edge := range g.Edges {
+		id, selector := edge.AbsID(), edge.SourceID()
+		if id != selector {
+			if sources.IDs == nil {
+				sources.IDs = make(map[string]string)
+			}
+			sources.IDs[id] = selector
+		}
+	}
+	for _, children := range [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps} {
+		for _, child := range children {
+			if overrides := sourceSelectors(child); overrides != nil {
+				if sources.Boards == nil {
+					sources.Boards = make(map[string]*connectionSources)
+				}
+				sources.Boards[child.Name] = overrides
+			}
+		}
+	}
+	if sources.IDs == nil && sources.Boards == nil {
+		return nil
+	}
+	return &sources
 }
 
 // A two-phase compile can be reused by a static render or a different target.

@@ -316,6 +316,11 @@
     },
     "edges": [
       {
+        "sourceAddress": {
+          "Src": ".y",
+          "Dst": ".b",
+          "Index": 0
+        },
         "index": 0,
         "srcTableColumnIndex": 0,
         "dstTableColumnIndex": 0,

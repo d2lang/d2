@@ -717,6 +717,11 @@
     },
     "edges": [
       {
+        "sourceAddress": {
+          "Src": ".chinchilla",
+          "Dst": ".id",
+          "Index": 0
+        },
         "index": 0,
         "srcTableColumnIndex": 2,
         "dstTableColumnIndex": 0,

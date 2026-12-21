@@ -746,3 +746,31 @@ dora: {
 	}
 	runa(t, tca)
 }
+
+func TestReportEdge(t *testing.T) {
+	t.Parallel()
+	// Slot zero is reused, so the two setters address different declarations.
+	ast, err := d2parser.Parse("main.d2", strings.NewReader(`a -> b
+(a -> b)[0]: null
+b <- a
+(a -> b)[0]: suspend`), nil)
+	assert.Success(t, err)
+	var declarations []*d2ast.Edge
+	root, _, err := d2ir.Compile(ast, &d2ir.CompileOptions{
+		ReportEdge: func(ref *d2ir.RefContext, edge *d2ir.Edge) {
+			if ref.Edge != ast.Nodes[len(declarations)].MapKey.Edges[0] {
+				t.Fatal("wrong operation")
+			}
+			declarations = append(declarations, edge.References[0].Context().Edge)
+		},
+	})
+	assert.Success(t, err)
+	if len(root.Edges) != 0 || len(declarations) != 4 {
+		t.Fatalf("got %d visible edges and %d operations", len(root.Edges), len(declarations))
+	}
+	for i, decl := range declarations {
+		if decl != ast.Nodes[i/2*2].MapKey.Edges[0] {
+			t.Fatalf("wrong declaration for operation %d", i)
+		}
+	}
+}

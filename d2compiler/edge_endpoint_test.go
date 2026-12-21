@@ -261,11 +261,16 @@ t -> u
 			for i, id := range []string{"(A.x -> b)[0]", "(A -> b)[0]", "(b <- A.y)[0]", "(A -> c)[0]", "(b -> A)[0]"} {
 				require.Equal(t, id, g.Edges[i].AbsID())
 				require.Equal(t, baseline.Edges[i].Index, g.Edges[i].Index)
-				key, err := d2parser.ParseMapKey(id)
-				require.NoError(t, err)
-				got, ok := g.Root.HasEdge(key)
-				require.True(t, ok)
-				require.Same(t, g.Edges[i], got)
+			}
+			for _, board := range []*d2graph.Graph{baseline, unrelated, g} {
+				for i, id := range []string{"(A.x -> b)[0]", "(A -> b)[0]", "(b <- A.y)[0]", "(A.y -> c)[0]", "(b -> A.x)[0]"} {
+					require.Equal(t, id, board.Edges[i].SourceID())
+					key, err := d2parser.ParseMapKey(id)
+					require.NoError(t, err)
+					got, ok := board.Root.HasEdge(key)
+					require.True(t, ok)
+					require.Same(t, board.Edges[i], got)
+				}
 			}
 		})
 	}

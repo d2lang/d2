@@ -41,6 +41,7 @@ type globContext struct {
 }
 
 type compiler struct {
+	reportEdge          func(*RefContext, *Edge)
 	globWarnings        *globWarningObserver
 	arrayAccess         []*arrayAccessCheck
 	fieldArrayAccess    map[*Field][]*arrayAccessCheck
@@ -132,6 +133,10 @@ type compiler struct {
 }
 
 type CompileOptions struct {
+	// ReportEdge observes resolved declarations and indexed operations in
+	// evaluation order, including explicit deletions. It sees connections
+	// even if later removed or suspended. The IR may change after the call.
+	ReportEdge func(*RefContext, *Edge)
 	// ReportGlobWarning receives non-fatal source findings after a successful full compile.
 	ReportGlobWarning func(code string, r d2ast.Range, message string)
 	// ReportDeprecation receives deprecation warnings discovered during IR evaluation,
@@ -227,6 +232,7 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	c := &compiler{
 		ctx:                   ctx,
 		reportDeprecation:     opts.ReportDeprecation,
+		reportEdge:            opts.ReportEdge,
 		retainTweenBindings:   (opts.AnimateTweens == nil || *opts.AnimateTweens) && (opts.AnimateDuration == nil || *opts.AnimateDuration > 0),
 		fs:                    opts.FS,
 		variableExpansion:     variableExpansion,
@@ -3385,14 +3391,15 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 			// selector has already processed the ones currently in scope.
 			c.recordSpreadEdgeDeletion(refctx.ScopeMap, eid, refctx.Key)
 		}
-		if !eid.Glob && deleteEdge {
-			c.recordSpreadEdgeDeletion(refctx.ScopeMap, eid, refctx.Key)
-			refctx.ScopeMap.DeleteEdge(eid)
-			continue
-		}
-
 		refctx = refctx.Copy()
 		refctx.Edge = refctx.Key.Edges[i]
+		if !eid.Glob && deleteEdge {
+			c.recordSpreadEdgeDeletion(refctx.ScopeMap, eid, refctx.Key)
+			if e := refctx.ScopeMap.DeleteEdge(eid); e != nil && c.reportEdge != nil {
+				c.reportEdge(refctx, e)
+			}
+			continue
+		}
 
 		var ea []*Edge
 		selectExisting := eid.Index != nil || eid.Glob
@@ -3480,6 +3487,9 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 		for _, e := range ea {
 			if c.stopped() {
 				return
+			}
+			if c.reportEdge != nil {
+				c.reportEdge(refctx, e)
 			}
 			if refctx.Key.EdgeKey != nil {
 				if e.map_ == nil {
