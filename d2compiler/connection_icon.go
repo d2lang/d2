@@ -1,6 +1,8 @@
 package d2compiler
 
 import (
+	"encoding/base64"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -28,6 +30,26 @@ func (c *compiler) acceptIconSource(edge *d2graph.Edge, value *d2ir.Scalar) bool
 	return true
 }
 
+// isNumberedIcon reports whether an icon value is a short number such as 1,
+// which stands for a generated badge showing that number.
+func isNumberedIcon(value string) bool {
+	if value == "" || len(value) > 3 {
+		return false
+	}
+	return strings.Trim(value, "0123456789") == ""
+}
+
+func numberedIconDataURI(number string) string {
+	fontSize := 16
+	if len(number) == 2 {
+		fontSize = 13
+	} else if len(number) > 2 {
+		fontSize = 10
+	}
+	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#0A0F25"/><text x="16" y="16" font-family="sans-serif" font-size="%d" font-weight="bold" fill="#FFFFFF" text-anchor="middle" dominant-baseline="central">%s</text></svg>`, fontSize, number)
+	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
+}
+
 func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f *d2ir.Field, imageIconStyle *d2graph.Style) {
 	hasPrimary := false
 	isNull := false
@@ -45,7 +67,11 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				}
 			}
 		} else {
-			icon, err := url.Parse(f.Primary().Value.ScalarString())
+			iconValue := f.Primary().Value.ScalarString()
+				if edge != nil && isNumberedIcon(iconValue) {
+					iconValue = numberedIconDataURI(iconValue)
+				}
+				icon, err := url.Parse(iconValue)
 			if err != nil {
 				c.errorf(f.Primary().Value, "bad icon url %#v: %s", f.Primary().Value.ScalarString(), err)
 				return
