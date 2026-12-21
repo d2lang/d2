@@ -22,7 +22,12 @@ func TestEmbedFontsMatchesLegacy(t *testing.T) {
 			var want, got bytes.Buffer
 			legacyEmbedFonts(&want, "diagram-hash", source, &family, &mono, "Hello Àéß Ω Ж 中 😀 e\u0301")
 			embedFonts(&got, "diagram-hash", source, &family, &mono, "Hello Àéß Ω Ж 中 😀 e\u0301", nil)
-			if !bytes.Equal(got.Bytes(), want.Bytes()) {
+			// These non-font selectors are now scoped like the font rules.
+			expected := want.String()
+			for _, prefix := range []string{"text-underline", "text-link", "sketch-overlay-"} {
+				expected = strings.ReplaceAll(expected, "\n."+prefix, "\n.diagram-hash ."+prefix)
+			}
+			if got.String() != expected {
 				t.Fatalf("font CSS differs for %s and source %q", family, source)
 			}
 		}

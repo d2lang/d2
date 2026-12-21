@@ -33,7 +33,7 @@ func drawScheduledIcons(w *objectWriter, s *d2target.ConnectionIconSchedule, hre
 			if math.IsInf(cycle, 1) {
 				style += ";--d2-icon-offset:" + num(initial*transit) + ";--d2-icon-end:" + num(transit) +
 					";--d2-icon-free-duration:" + num((1-initial)*transit) + "s;--d2-icon-fill:both" +
-					";--d2-icon-alive:max(0,sign(1 - var(--d2-icon-free-phase)))"
+					";--d2-icon-alive:max(0,sign(1 - var(--d2-icon-free-phase-" + w.scope + ")))"
 			} else {
 				style += ";--d2-icon-end:" + num(cycle) + ";--d2-icon-free-duration:" + num(cycle) +
 					"s;--d2-icon-delay:" + num(delay) + "s;--d2-icon-count:infinite"

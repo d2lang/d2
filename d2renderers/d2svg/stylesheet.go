@@ -50,7 +50,14 @@ var compactBaseStylesheet = compactCSS(defaultBaseStylesheet)
 var baseBlendRe = regexp.MustCompile(`\.blend\{[^{}]*\}`)
 var baseWashRe = regexp.MustCompile(`\.edge-label-wash\{[^{}]*\}`)
 
-func compactBaseStyle(classes map[string]bool) string {
+// Apple ImageIO can apply declarations from ".hash .blend" to the
+// ancestor group itself in animated SVGs. The equivalent class token
+// selector keeps opacity and fill on the intended descendants.
+func baseStyleScope(hash string) string {
+	return `[class~="` + hash + `"] `
+}
+
+func compactBaseStyle(hash string, classes map[string]bool) string {
 	out := compactBaseStylesheet
 	if classes != nil && !classes["blend"] {
 		out = baseBlendRe.ReplaceAllString(out, "")
@@ -58,7 +65,10 @@ func compactBaseStyle(classes map[string]bool) string {
 	if classes != nil && !classes["edge-label-wash"] {
 		out = baseWashRe.ReplaceAllString(out, "")
 	}
-	return out
+	// style.css contains only simple class rules. Split on rule boundaries
+	// so a decimal in a declaration (e.g. opacity:0.5) is never a selector.
+	scope := baseStyleScope(hash)
+	return scope + strings.ReplaceAll(out, "}.", "}"+scope+".")
 }
 
 const legacyStyleOpen = `<style type="text/css"><![CDATA[`

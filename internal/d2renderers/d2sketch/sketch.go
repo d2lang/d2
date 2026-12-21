@@ -418,6 +418,11 @@ func Connection(connection d2target.Connection, path, attributes string) (string
 }
 
 func ConnectionWithAttributes(connection d2target.Connection, path string, attributes []svg.Attribute) (string, error) {
+	return ConnectionWithStyle(connection, path, attributes, connection.CSSStyle())
+}
+
+// ConnectionWithStyle lets the SVG writer supply its scoped dash animation.
+func ConnectionWithStyle(connection d2target.Connection, path string, attributes []svg.Attribute, style string) (string, error) {
 	seenAttributes := map[string]struct{}{
 		"class":  {},
 		"d":      {},
@@ -456,7 +461,7 @@ func ConnectionWithAttributes(connection d2target.Connection, path string, attri
 			pathEl1.Fill = color.None
 			pathEl1.Stroke = connection.Stroke
 			pathEl1.ClassName = fmt.Sprintf("connection%s", animatedClass)
-			pathEl1.Style = connection.CSSStyle()
+			pathEl1.Style = style
 			pathEl1.Style += "animation-direction: reverse;"
 			pathEl1.AddAttributes(attributes...)
 
@@ -465,7 +470,7 @@ func ConnectionWithAttributes(connection d2target.Connection, path string, attri
 			pathEl2.Fill = color.None
 			pathEl2.Stroke = connection.Stroke
 			pathEl2.ClassName = fmt.Sprintf("connection%s", animatedClass)
-			pathEl2.Style = connection.CSSStyle()
+			pathEl2.Style = style
 			pathEl2.AddAttributes(attributes...)
 			return pathEl1.Render() + " " + pathEl2.Render(), nil
 		} else {
@@ -474,7 +479,7 @@ func ConnectionWithAttributes(connection d2target.Connection, path string, attri
 			pathEl.Fill = color.None
 			pathEl.Stroke = connection.Stroke
 			pathEl.ClassName = fmt.Sprintf("connection%s", animatedClass)
-			pathEl.Style = connection.CSSStyle()
+			pathEl.Style = style
 			pathEl.AddAttributes(attributes...)
 			return pathEl.Render(), nil
 		}
@@ -495,7 +500,7 @@ func ConnectionWithAttributes(connection d2target.Connection, path string, attri
 		pathEl.Fill = color.None
 		pathEl.Stroke = connection.Stroke
 		pathEl.ClassName = fmt.Sprintf("connection%s", animatedClass)
-		pathEl.Style = connection.CSSStyle()
+		pathEl.Style = style
 		pathEl.AddAttributes(attributes...)
 		for _, p := range paths {
 			pathEl.D = p

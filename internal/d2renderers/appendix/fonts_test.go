@@ -47,10 +47,14 @@ api -> db`
 	if err != nil {
 		t.Fatal(err)
 	}
-	regular := []byte(`.text{font-family:font-regular}`)
-	bold := []byte(`.text-bold{font-family:font-bold}`)
+	scope, err := diagram.HashID(opts.Salt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regular := []byte("." + scope + " .text{font-family:" + scope + "-font-regular}")
+	bold := []byte("." + scope + " .text-bold{font-family:" + scope + "-font-bold}")
 	full := []byte(d2fonts.SourceSansPro.Font(0, d2fonts.FONT_STYLE_REGULAR).GetEncodedFull())
-	if !bytes.Contains(rendered, regular) || bytes.Contains(rendered, bold) || !bytes.Contains(rendered, full) {
+	if !bytes.Contains(rendered, regular) || bytes.Count(rendered, bold) != bytes.Count(svg, bold) || !bytes.Contains(rendered, full) {
 		t.Fatal("expected only the full regular font for the tooltip")
 	}
 

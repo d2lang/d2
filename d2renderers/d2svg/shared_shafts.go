@@ -79,14 +79,24 @@ func writeSolidShaft(writer *objectWriter, c *d2target.Connection, d string, the
 	if d == "" {
 		return
 	}
-	el := connectionPath(c, d, theme)
+	el := writer.connectionPath(c, d, theme)
 	el.ClassName = "connection"
 	el.Style = "stroke-width:" + svg.FormatFloat(c.StrokeWidth) + ";"
 	el.AddAttributes(attrs...)
 	writer.element(el)
 }
 
-func connectionPath(c *d2target.Connection, d string, theme *d2themes.Theme) *svgtheme.ThemableElement {
+// CSSStyle also serves callers outside SVG who have no document scope.
+// Only qualify the renderer-generated animation declaration.
+func (w *objectWriter) connectionStyle(c *d2target.Connection) string {
+	style := c.CSSStyle()
+	if c.Animated && w.scope != "" {
+		style = strings.Replace(style, "animation: dashdraw ", "animation: dashdraw-"+w.scope+" ", 1)
+	}
+	return style
+}
+
+func (w *objectWriter) connectionPath(c *d2target.Connection, d string, theme *d2themes.Theme) *svgtheme.ThemableElement {
 	el := svgtheme.NewThemableElement("path", theme)
 	el.D = d
 	el.Fill = color.None
@@ -95,7 +105,7 @@ func connectionPath(c *d2target.Connection, d string, theme *d2themes.Theme) *sv
 	if c.Animated {
 		el.ClassName += " animated-connection"
 	}
-	el.Style = c.CSSStyle()
+	el.Style = w.connectionStyle(c)
 	return el
 }
 
@@ -107,7 +117,7 @@ func drawSharedShaft(writer *objectWriter, c *d2target.Connection, commands []d2
 	}
 	group := svgtheme.NewThemableElement("g", theme)
 	group.ClassName = "shared-shaft connection"
-	group.Stroke, group.Fill, group.Style = c.Stroke, color.None, c.CSSStyle()
+	group.Stroke, group.Fill, group.Style = c.Stroke, color.None, writer.connectionStyle(c)
 	group.AddAttributes(svg.Attr("pointer-events", "none"))
 
 	// Browsers can antialias an isolated straight line differently from

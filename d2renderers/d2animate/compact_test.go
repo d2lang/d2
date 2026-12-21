@@ -197,3 +197,18 @@ func TestShareFrameGraphicsPoolsTranslucentLabelMasks(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedGraphicsCarryTheirStylesIntoUse(t *testing.T) {
+	const hash = "d2-50"
+	d := "M0 0" + strings.Repeat(" L2 3", 100)
+	frame := []byte(`<g class="d2-50"><path class="connection" d="` + d + `"/><g class="shape"><path d="` + d + `" class="shape fill-B1"/><rect width="70" height="40" class="sketch-overlay-B1"/></g></g>`)
+	defs, frames := shareFrameGraphics([][]byte{frame, frame, frame, frame}, hash)
+	if !bytes.Contains(frames[0], []byte("<use ")) || bytes.Count(defs, []byte(` class="d2-50">`)) != 2 {
+		t.Fatalf("each cloned graphic needs its own scope: %s", defs)
+	}
+	for _, selector := range []string{` class="d2-50"><path class="connection"`, ` class="d2-50"><path d="`} {
+		if !bytes.Contains(defs, []byte(selector)) {
+			t.Errorf("missing scoped graphic %q", selector)
+		}
+	}
+}
