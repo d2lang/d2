@@ -212,7 +212,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # build from 50,442,816 bytes on aafc470e8 to 50,463,504.
 # TALA's placement optimizations take the macOS/amd64 v0.12.1 build
 # from 50,467,616 bytes on d8b000ff0 to 50,497,232.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50501000}
+# Paired macOS/amd64 builds with v0.0.0-pr.3520 measure 50,501,376 bytes
+# before array connections (a7e84fd44), 50,522,096 with arrays (d6a927d34)
+# and 50,517,984 with comma separators. Keep room for release metadata.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50523000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -337,7 +340,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50501000}
 # 20,941,676 bytes on aafc470e8 and 20,948,340 here.
 # The matching libdeflate-gzip 1.26 archives measure 20,952,428 bytes on
 # d8b000ff0 and 20,964,535 here.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20969000}
+# The matching libdeflate-gzip 1.26 archives measure 20,967,083 bytes
+# on a7e84fd44, 20,971,712 on d6a927d34 and 20,973,844 with commas.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20979000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
