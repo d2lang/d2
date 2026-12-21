@@ -1,6 +1,7 @@
 package d2ir
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -1967,12 +1968,14 @@ func (c *compiler) ensureGlobContext(refctx *RefContext) *globContext {
 	return gctx
 }
 
-// Expand once, before glob registration. Each pair is an independent
-// declaration, so a wildcard in one item cannot replay its literal siblings.
-// Keep the original AST intact for formatting and source locations.
+// Observe the written selector once, then compile each pair independently.
+// A wildcard in one item must not replay its literal siblings.
 func (c *compiler) compileMapKey(refctx *RefContext) {
+	if c.globWarnings != nil && refctx.Key.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && refctx.Key.HasGlob() {
+		c.globWarnings.register(refctx.Key, refctx.ScopeMap)
+	}
 	if !refctx.Key.HasEndpointArray() {
-		c.compileWrittenKey(refctx)
+		c.compileKey(refctx)
 		return
 	}
 	c.hasConnectionArrays = true
@@ -1985,21 +1988,14 @@ func (c *compiler) compileMapKey(refctx *RefContext) {
 			return
 		}
 		pair := *refctx
-		pair.FromArray = true
+		pair.ArrayKey = refctx.Key
 		pair.Key = refctx.Key.Copy()
 		pair.Key.Edges = []*d2ast.Edge{edge}
 		if segment.HasEndpointArray() && !c.reserveArrayPair(segment, pair.Key) {
 			return
 		}
-		c.compileWrittenKey(&pair)
+		c.compileKey(&pair)
 	}
-}
-
-func (c *compiler) compileWrittenKey(refctx *RefContext) {
-	if c.globWarnings != nil && refctx.Key.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && refctx.Key.HasGlob() {
-		c.globWarnings.register(refctx.Key, refctx.ScopeMap)
-	}
-	c.compileKey(refctx)
 }
 
 func (c *compiler) compileKey(refctx *RefContext) {
@@ -2865,7 +2861,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 	}
 
 	if c.globWarnings != nil {
-		c.globWarnings.recordMatch(refctx.Key)
+		c.globWarnings.recordMatch(cmp.Or(refctx.ArrayKey, refctx.Key))
 	}
 
 	if (len(refctx.Key.Edges) == 0 || refctx.Key.EdgeKey != nil) && (refctx.Key.Primary.Null != nil || refctx.Key.Value.Null != nil) {
@@ -3509,7 +3505,7 @@ func (c *compiler) _compileEdges(refctx *RefContext) {
 				}
 
 				if c.globWarnings != nil {
-					c.globWarnings.recordMatch(refctx.Key)
+					c.globWarnings.recordMatch(cmp.Or(refctx.ArrayKey, refctx.Key))
 				}
 				matched = append(matched, e)
 				e.appendReference(&EdgeReference{

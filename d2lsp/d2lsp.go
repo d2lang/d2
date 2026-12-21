@@ -74,7 +74,7 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 		}
 		for _, edge := range edges {
 			for _, ref := range edge.References {
-				appendRange(&ranges, ref.AST(), ref.Context().FromArray || len(uses[edge]) > 0)
+				appendRange(&ranges, ref.AST(), ref.Context().ArrayKey != nil || len(uses[edge]) > 0)
 			}
 			for _, use := range uses[edge] {
 				appendRange(&ranges, use, true)
@@ -85,7 +85,7 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 		}
 	} else {
 		for _, ref := range f.References {
-			appendRange(&ranges, ref.AST(), ref.Context().FromArray || len(uses[f]) > 0)
+			appendRange(&ranges, ref.AST(), ref.Context().ArrayKey != nil || len(uses[f]) > 0)
 		}
 		for _, use := range uses[f] {
 			appendRange(&ranges, use, true)

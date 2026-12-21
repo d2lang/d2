@@ -515,7 +515,7 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 		if edge.SourceID() == "" || edge.SequenceKey != nil && variableSequenceMessage(edge) {
 			return OutsideScopeError{}
 		}
-		if slices.ContainsFunc(edge.References, func(r d2graph.EdgeReference) bool { return r.FromArray }) {
+		if slices.ContainsFunc(edge.References, func(r d2graph.EdgeReference) bool { return r.ArrayKey != nil }) {
 			// A later shared selector can override an earlier scalar. Write
 			// after it, using an explicit label to override nested labels too.
 			if mk.EdgeKey == nil {

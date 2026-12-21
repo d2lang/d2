@@ -1850,7 +1850,7 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 			return
 		}
 		r := d2graph.EdgeReference{
-			FromArray:       er.Context().FromArray,
+			ArrayKey:        er.Context().ArrayKey,
 			IsVar:           er.Context().ScopeMap != nil && d2ir.IsVar(er.Context().ScopeMap),
 			Edge:            er.Context().Edge,
 			MapKey:          er.Context().Key,

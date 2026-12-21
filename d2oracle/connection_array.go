@@ -26,7 +26,7 @@ func parseEditKey(key string) (*d2ast.Key, error) {
 func splitArrayFamilies(g *d2graph.Graph, base *d2ast.Map, key, destination *d2ast.Key) (*d2graph.Graph, error) {
 	targets := make(map[d2ast.Range]bool)
 	err := traceConnections(g, func(ref *d2ir.RefContext, e *d2ir.Edge) {
-		if !ref.FromArray || ref.ScopeAST != base || ref.Key.Range.Path != base.Range.Path {
+		if ref.ArrayKey == nil || ref.ScopeAST != base || ref.Key.Range.Path != base.Range.Path {
 			return
 		}
 		resolved := resolvedConnectionKey(e)

@@ -17,6 +17,9 @@ func TestConnectionDeclarationWarnings(t *testing.T) {
 	}{
 		{"edge glob", labeled + glob, "* -> *", "6 unlabeled connections", "(* -> *)[*]"},
 		{"parallel", labeled + second, second, "an unlabeled connection", "(a -> b)[0]"},
+		{"array label", "a -> [b; c]: send\n" + second, second, "an unlabeled connection", "(a -> b)[0]"},
+		{"array style", "a -> [b; c]: send\na -> [b; c]: {style.font-size: 28}", "a -> [b; c]: {", "2 unlabeled connections", ""},
+		{"array override", "a -> [b; c]: send\n(a -> [b; c])[0].style.font-size: 28", "", "", ""},
 		{"nested", "box: {a -> b: send; " + second + "}", second, "an unlabeled connection", "(a -> b)[0]"},
 		{"reversed prior", "b <- a: send\n" + second, second, "an unlabeled connection", "(a -> b)[0]"},
 		{"connection label field", "a -> b: {label: send}\n" + second, second, "an unlabeled connection", "(a -> b)[0]"},

@@ -1,6 +1,7 @@
 package d2compiler
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/d2lang/d2/d2ast"
@@ -59,19 +60,22 @@ func (c *compiler) warnConnectionDeclarations(g *d2graph.Graph, _ *d2ir.Map) {
 			continue
 		}
 		first := e.References[0]
-		if first.Scope == nil || !c.authoredKey(first.MapKey) || first.MapKey.EdgeIndex != nil {
+		// Count every pair under its one authored declaration.
+		start := cmp.Or(first.ArrayKey, first.MapKey)
+		if first.Scope == nil || !c.authoredKey(start) || start.EdgeIndex != nil {
 			continue
 		}
-		d := get(first.MapKey)
+		d := get(start)
 		d.created = append(d.created, e)
-		if len(d.created) == 1 && textOnlyConnectionKey(first.MapKey) {
+		if len(d.created) == 1 && textOnlyConnectionKey(start) {
 			scopes[first.Scope] = true
 		}
 		// Only use a label we can trace back to its own source declaration.
 		// An indexed assignment can add a label after the connection exists.
 		last := e.References[len(e.References)-1]
-		if last.Scope == first.Scope && e.Label.Value != "" && c.directKey(last.MapKey) && writesConnectionLabel(last.MapKey) {
-			event := get(last.MapKey)
+		end := cmp.Or(last.ArrayKey, last.MapKey)
+		if last.Scope == first.Scope && e.Label.Value != "" && c.directKey(end) && writesConnectionLabel(end) {
+			event := get(end)
 			event.labeled = append(event.labeled, e)
 		}
 	}

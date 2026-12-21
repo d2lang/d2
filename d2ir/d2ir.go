@@ -1186,8 +1186,8 @@ func (er *EdgeReference) Primary() bool {
 }
 
 type RefContext struct {
-	// FromArray identifies synthetic keys sharing one written connection.
-	FromArray            bool `json:"-"`
+	// ArrayKey is the written declaration when Key represents one expanded pair.
+	ArrayKey             *d2ast.Key `json:"-"`
 	importedPlaybackRoot bool
 	importedVarsEscape   bool
 	gridMapID            uint32
