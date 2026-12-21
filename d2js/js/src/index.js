@@ -42,7 +42,8 @@ function setConnectionSources(board, sources, path = []) {
   }
   for (const children of [board.layers, board.scenarios, board.steps]) {
     for (const child of children ?? []) {
-      if (child) setConnectionSources(child, sources?.boards?.[child.name], [...path, child.name]);
+      if (child)
+        setConnectionSources(child, sources?.boards?.[child.name], [...path, child.name]);
     }
   }
 }

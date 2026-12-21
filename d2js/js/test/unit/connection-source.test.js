@@ -16,10 +16,15 @@ a -> b: bonus${branch}`;
         const bonus = diagram.connections.find((c) => c.label === "bonus");
         expect(bonus.sourceID).toBe("(a -> b)[2]");
         expect(bonus.id).toBe(branch ? "(a -> b)[2]" : "(a -> b)[1]");
-        const edited = await d2.compile(`${source}\n${bonus.sourceID}.style.stroke: red`, options);
+        const edited = await d2.compile(
+          `${source}\n${bonus.sourceID}.style.stroke: red`,
+          options
+        );
         const red = edited.diagram.connections.filter((c) => c.stroke === "red");
         expect(red.map((c) => c.label)).toEqual(["bonus"]);
-        expect(await d2.render(diagram, renderOptions)).toBe(await d2.renderSVG(source, options));
+        expect(await d2.render(diagram, renderOptions)).toBe(
+          await d2.renderSVG(source, options)
+        );
       }
     }
   } finally {

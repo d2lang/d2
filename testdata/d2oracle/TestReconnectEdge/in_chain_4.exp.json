@@ -3,20 +3,20 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:0:0-4:0:22",
+      "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:0:0-3:0:21",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:1-1:11:12",
+            "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:0:0-0:11:11",
             "edges": [
               {
-                "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:1-1:6:7",
+                "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:0:0-0:6:6",
                 "src": {
-                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:1-1:1:2",
+                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:0:0-0:1:1",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:1-1:1:2",
+                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:0:0-0:1:1",
                         "value": [
                           {
                             "string": "c",
@@ -29,11 +29,11 @@
                 },
                 "src_arrow": "",
                 "dst": {
-                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:6-1:6:7",
+                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:5:5-0:6:6",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:6-1:6:7",
+                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:5:5-0:6:6",
                         "value": [
                           {
                             "string": "a",
@@ -47,13 +47,13 @@
                 "dst_arrow": ">"
               },
               {
-                "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:6-1:11:12",
+                "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:5:5-0:11:11",
                 "src": {
-                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:6-1:6:7",
+                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:5:5-0:6:6",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:6-1:6:7",
+                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:5:5-0:6:6",
                         "value": [
                           {
                             "string": "a",
@@ -66,11 +66,11 @@
                 },
                 "src_arrow": "",
                 "dst": {
-                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:10:11-1:11:12",
+                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:10:10-0:11:11",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:10:11-1:11:12",
+                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:10:10-0:11:11",
                         "value": [
                           {
                             "string": "c",
@@ -90,16 +90,16 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:13-2:6:19",
+            "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:12-1:6:18",
             "edges": [
               {
-                "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:13-2:6:19",
+                "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:12-1:6:18",
                 "src": {
-                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:13-2:1:14",
+                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:12-1:1:13",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:13-2:1:14",
+                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:12-1:1:13",
                         "value": [
                           {
                             "string": "a",
@@ -112,11 +112,11 @@
                 },
                 "src_arrow": "",
                 "dst": {
-                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:5:18-2:6:19",
+                  "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:17-1:6:18",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:5:18-2:6:19",
+                        "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:17-1:6:18",
                         "value": [
                           {
                             "string": "b",
@@ -136,13 +136,13 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,3:0:20-3:1:21",
+            "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:19-2:1:20",
             "key": {
-              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,3:0:20-3:1:21",
+              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:19-2:1:20",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,3:0:20-3:1:21",
+                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:19-2:1:20",
                     "value": [
                       {
                         "string": "b",
@@ -285,11 +285,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:1-1:1:2",
+              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:0:0-0:1:1",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:1-1:1:2",
+                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:0:0-0:1:1",
                     "value": [
                       {
                         "string": "c",
@@ -305,11 +305,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:10:11-1:11:12",
+              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:10:10-0:11:11",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:10:11-1:11:12",
+                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:10:10-0:11:11",
                     "value": [
                       {
                         "string": "c",
@@ -351,11 +351,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:6-1:6:7",
+              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:5:5-0:6:6",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:6-1:6:7",
+                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:5:5-0:6:6",
                     "value": [
                       {
                         "string": "a",
@@ -371,11 +371,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:6-1:6:7",
+              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:5:5-0:6:6",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:6-1:6:7",
+                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,0:5:5-0:6:6",
                     "value": [
                       {
                         "string": "a",
@@ -391,11 +391,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:13-2:1:14",
+              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:12-1:1:13",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:13-2:1:14",
+                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:0:12-1:1:13",
                     "value": [
                       {
                         "string": "a",
@@ -437,11 +437,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:5:18-2:6:19",
+              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:17-1:6:18",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:5:18-2:6:19",
+                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,1:5:17-1:6:18",
                     "value": [
                       {
                         "string": "b",
@@ -457,11 +457,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,3:0:20-3:1:21",
+              "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:19-2:1:20",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,3:0:20-3:1:21",
+                    "range": "d2/testdata/d2oracle/TestReconnectEdge/in_chain_4.d2,2:0:19-2:1:20",
                     "value": [
                       {
                         "string": "b",

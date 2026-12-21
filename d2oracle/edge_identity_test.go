@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2lsp"
 	"github.com/d2lang/d2/d2oracle"
@@ -155,4 +156,91 @@ x: {...${pair}; a -> b: local}`), nil)
 	out := d2graph.NewGraph()
 	require.NoError(t, d2graph.DeserializeGraph(data, out))
 	require.Empty(t, d2oracle.GetEdge(out, nil, template).SourceID())
+}
+
+func TestConnectionEditSourceIDs(t *testing.T) {
+	t.Parallel()
+	const parallel = "a -> b: first; b <- a: second"
+	const sparse = parallel + "; (a -> b)[0]: null; a -> b: third; (a -> b)[2].style.stroke: red"
+	for _, tc := range []struct {
+		name, src, key, target string
+		want                   map[string]string
+	}{
+		{"same line", parallel + "; a -> c: other; (a -> c)[0].style.stroke: red; (a -> b)[1].style.stroke: blue", "(a -> b)[0]", "c", map[string]string{
+			"(a -> b)[0]": "(a -> c)[0]", "(b <- a)[1]": "(b <- a)[0]", "(a -> c)[0]": "(a -> c)[1]",
+		}},
+		{"members", "a: {shape: sql-table; x: int; y: int}; a.x -> b: one; a -> b: whole; a.y -> b: two; a.x -> b: three", "(a.x -> b)[0]", "c", map[string]string{
+			"(a.x -> b)[0]": "(a.x -> c)[0]", "(a.x -> b)[1]": "(a.x -> b)[0]",
+		}},
+		{"reverse setter", parallel + "; (a -> b)[1].style.stroke: red", "(b <- a)[1]", "c", map[string]string{
+			"(b <- a)[1]": "(b <- c)[0]",
+		}},
+		{"sparse", sparse, "(b <- a)[1]", "c", map[string]string{"(b <- a)[1]": "(b <- c)[0]"}},
+		{"sequence", "layout: sequence; " + sparse, "(b <- a)[1]", "c", map[string]string{"(b <- a)[1]": "(b <- c)[0]"}},
+		{"arrow", parallel + "; (a -> b)[1].style.stroke: red; a <-> b: other", "(b <- a)[1]", "(b <-> a)[1]", map[string]string{
+			"(b <- a)[1]": "(b <-> a)[0]", "(a <-> b)[0]": "(a <-> b)[1]",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("main.d2", strings.NewReader("c; "+tc.src), nil)
+			require.NoError(t, err)
+			before := d2format.Format(g.AST)
+			var deltas map[string]string
+			arrows := strings.HasPrefix(tc.target, "(")
+			if arrows {
+				deltas, err = d2oracle.RenameIDDeltas(g, nil, tc.key, tc.target)
+			} else {
+				deltas, err = d2oracle.ReconnectEdgeIDDeltas(g, nil, tc.key, nil, &tc.target)
+			}
+			require.NoError(t, err)
+			require.Equal(t, before, d2format.Format(g.AST))
+			require.Equal(t, tc.want, deltas)
+
+			var out *d2graph.Graph
+			if arrows {
+				out, _, err = d2oracle.Rename(g, nil, tc.key, tc.target)
+			} else {
+				out, err = d2oracle.ReconnectEdge(g, nil, tc.key, nil, &tc.target)
+			}
+			require.NoError(t, err)
+			require.Len(t, out.Edges, len(g.Edges))
+			for _, e := range g.Edges {
+				id := e.SourceID()
+				if after, changed := deltas[id]; changed {
+					id = after
+				}
+				got := d2oracle.GetEdge(out, nil, id)
+				require.NotNil(t, got, id)
+				require.Equal(t, e.Label.Value, got.Label.Value, id)
+				if e.Style.Stroke == nil {
+					require.Nil(t, got.Style.Stroke, id)
+				} else {
+					require.NotNil(t, got.Style.Stroke, id)
+					require.Equal(t, e.Style.Stroke.Value, got.Style.Stroke.Value, id)
+				}
+			}
+		})
+	}
+}
+
+func TestConnectionEditHiddenTail(t *testing.T) {
+	t.Parallel()
+	const key = "(a -> b)[0]"
+	for _, end := range []string{"null", "suspend"} {
+		t.Run(end, func(t *testing.T) {
+			compile := func() *d2graph.Graph {
+				g, _, err := d2compiler.Compile("main.d2", strings.NewReader("c; a -> b: live; a -> b: hidden; (a -> b)[1]: "+end), nil)
+				require.NoError(t, err)
+				return g
+			}
+			g, err := d2oracle.Delete(compile(), nil, key)
+			require.NoError(t, err)
+			require.Empty(t, g.Edges)
+			g, err = d2oracle.ReconnectEdge(compile(), nil, key, nil, new("c"))
+			require.NoError(t, err)
+			require.Len(t, g.Edges, 1)
+			require.Equal(t, "live", g.Edges[0].Label.Value)
+			require.Equal(t, "(a -> c)[0]", g.Edges[0].SourceID())
+		})
+	}
 }

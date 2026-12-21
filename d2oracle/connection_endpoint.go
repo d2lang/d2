@@ -20,6 +20,33 @@ func sparseEdgeFamily(obj *d2graph.Object, key *d2ast.Key) bool {
 			return true
 		}
 	}
+	if len(family) == 0 {
+		return false
+	}
+
+	// A null or suspension at the tail leaves no visible gap. References
+	// on the endpoint still include that declaration. Erasing an earlier
+	// line would bring the hidden edge back or break the suspension.
+	first := family[0]
+	live := make(map[*d2ast.Edge]bool)
+	for _, edge := range obj.Graph.Edges {
+		for _, ref := range edge.References {
+			live[ref.Edge] = true
+		}
+	}
+	for _, ref := range first.Src.References {
+		if ref.MapKey == nil || ref.MapKey.EdgeIndex != nil || !ref.InEdge() || ref.ScopeObj == nil || ref.MapKeyEdgeIndex < 0 || ref.MapKeyEdgeIndex >= len(ref.MapKey.Edges) {
+			continue
+		}
+		decl := ref.MapKey.Edges[ref.MapKeyEdgeIndex]
+		if live[decl] {
+			continue
+		}
+		k := &d2ast.Key{Edges: []*d2ast.Edge{decl}, EdgeIndex: &d2ast.EdgeIndex{Int: new(first.SourceIndex())}}
+		if found, _ := ref.ScopeObj.HasEdge(k); found == first {
+			return true
+		}
+	}
 	return false
 }
 
@@ -41,12 +68,6 @@ func checkConnectionEdit(g *d2graph.Graph, old, next *d2graph.Edge) error {
 		}
 	}
 	return nil
-}
-
-func checkArrowChange(g *d2graph.Graph, edge *d2graph.Edge, target *d2ast.Edge) error {
-	next := *edge
-	next.SrcArrow, next.DstArrow = target.SrcArrow == "<", target.DstArrow == ">"
-	return checkConnectionEdit(g, edge, &next)
 }
 
 func referencesHostShape(branch *d2graph.Edge, obj *d2graph.Object) bool {
