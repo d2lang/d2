@@ -427,7 +427,7 @@ With validate, write a versioned JSON diagnostic report to standard output.
 With fmt, print a unified diff instead of writing formatted input.
 Combine with --check to fail if changes are needed.
 .It Fl -salt Ar string
-Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate id's do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output.
+Use a different salt for each inline SVG on the same page. The salt is mixed into the diagram hash used for generated IDs and styles.
 .Ns .
 .It Fl h , -help
 Print usage information and exit
@@ -442,7 +442,7 @@ Set the output format when writing to stdout. Supported formats are: png, svg, a
 Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs for direct HTML embedding
 .Ns .
 .It Fl -omit-version Ar false
-omit D2 version from generated image
+Omit the data-d2-version attribute from static and animated SVGs
 .Ns .
 .It Fl -title Ar string
 Accessible title emitted as the root SVG

@@ -5,6 +5,8 @@
 
 #### Improvements 🧹
 
+- **SVG version marker.** Animated boards now use `data-d2-version` on the outer SVG, just like single boards. When reading older animations, also check `d2Version` in XML and `d2version` in HTML. Use `--omit-version` to omit it.
+
 - **Tooltips on touch screens and keyboards.** A shape's tooltip icon can now be tapped or reached with Tab to show the tooltip, and it closes when you tap elsewhere or move focus away. Hovering still shows it as before. The box stays inside the diagram, and long lines wrap to fit. [#897](https://github.com/d2lang/d2/issues/897)
 - **Hollow arrowheads.** `circle`, `diamond`, `box`, unfilled `triangle`, `cf-one` and `cf-many` arrowheads are now see-through instead of painted with the diagram background, so they no longer leave a patch on a filled container or shape. [#635](https://github.com/d2lang/d2/issues/635)
 
@@ -24,6 +26,8 @@
 <a name="d2js"></a>
 
 #### D2.js 0.5.1
+
+- Set `omitVersion: true` in `compile()` or `render()` to omit the SVG version marker. When compiling, pass the returned `renderOptions` to `render()`.
 
 - `compile()` exposes `diagram.boardPath` and `connection.sourceID` for source edits. `connection.id` still identifies the rendered wire.
 

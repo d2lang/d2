@@ -48,7 +48,6 @@ import (
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 	"github.com/d2lang/d2/lib/textmeasure"
-	"github.com/d2lang/d2/lib/version"
 )
 
 const (
@@ -3508,10 +3507,6 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		if !UsesDefaultStylesheet() || strings.Contains(bufStr, "xlink:") || bytes.Contains(upperBuf.Bytes(), []byte("xlink:")) {
 			xlink = ` xmlns:xlink="http://www.w3.org/1999/xlink"`
 		}
-		versionAttr := ""
-		if opts.OmitVersion == nil || !*opts.OmitVersion {
-			versionAttr = ` data-d2-version="` + svg.EscapeAttribute(version.Version) + `"`
-		}
 		desc := opts.Description
 		if strings.TrimSpace(desc) == "" {
 			desc = diagram.Description
@@ -3523,7 +3518,7 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 			// closes an open focus tooltip. -1 adds no tab stop.
 			a11yAttrs = append(a11yAttrs, svg.Attr("tabindex", "-1"))
 		}
-		fitToScreenWrapperOpening = `<svg xmlns="http://www.w3.org/2000/svg"` + xlink + versionAttr +
+		fitToScreenWrapperOpening = `<svg xmlns="http://www.w3.org/2000/svg"` + xlink + svg.VersionAttribute(opts.OmitVersion) +
 			svg.RenderAttributes(a11yAttrs...) +
 			` preserveAspectRatio="` + alignment + ` meet" viewBox="0 0 ` + strconv.Itoa(w) + " " + strconv.Itoa(h) + `"` + dimensions + ">" +
 			a11yElements

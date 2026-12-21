@@ -13,7 +13,6 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/svgframe"
 	"github.com/d2lang/d2/internal/svg"
-	"github.com/d2lang/d2/lib/version"
 )
 
 // Match the existing keyframe precision and omit only insignificant zeros.
@@ -187,9 +186,7 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		buf.WriteString(`<?xml version="1.0" encoding="utf-8"?>`)
 	}
 	buf.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"`)
-	if renderOpts.OmitVersion == nil || !*renderOpts.OmitVersion {
-		buf.WriteString(svg.RenderAttributes(svg.Attr("d2Version", version.Version)))
-	}
+	buf.WriteString(svg.VersionAttribute(renderOpts.OmitVersion))
 	buf.WriteString(svg.RenderAttributes(a11yAttrs...))
 	align := "xMinYMin"
 	if renderOpts.Center != nil && *renderOpts.Center {

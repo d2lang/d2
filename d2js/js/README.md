@@ -297,7 +297,8 @@ All [RenderOptions](#renderoptions) properties in addition to:
 - `animateProgressColor`: Fill color for the elapsed part of the track, such as `"orange"` or `"#e53"`. A nonempty option overrides `vars.d2-config.animate-progress-color` for both light and dark themes. By default, D2 inverts the background color. If the inverse has less than 3:1 contrast, D2 uses whichever of black or white has higher contrast. The unplayed track uses the automatic color at 24% opacity.
 - `title`: Accessible title emitted as the root SVG `<title>` element with `role="img"` and `aria-labelledby`. A nonempty option overrides `vars.d2-config.title`.
 - `description`: Accessible description emitted as the root SVG `<desc>` element with `role="img"` and `aria-labelledby`. A nonempty option overrides `vars.d2-config.description`.
-- `salt`: Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate IDs do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output.
+- `salt`: Use a different salt for each inline SVG on the same page. The salt is mixed into the diagram hash used for generated IDs and styles.
+- `omitVersion`: Omit the `data-d2-version` attribute from static and animated SVGs.
 - `noXMLTag`: Omit XML tag `(<?xml ...?>)` from output SVG files. Useful when generating SVGs for direct HTML embedding.
 
 ### `CompileRequest`

@@ -112,6 +112,8 @@ configured.then((response) => {
 
   const renderOptions: RenderOptions = response.renderOptions;
   d2.render(response.diagram, renderOptions);
+  d2.render(response.diagram, { omitVersion: true });
+  renderOptions.omitVersion satisfies boolean | undefined;
   response.diagram.shapes[0].fillPatternColor = "white";
   response.diagram.root.fillPatternColor = "#ffffff";
   const shapeStyle = response.graph.edges[0]?.attributes?.style;

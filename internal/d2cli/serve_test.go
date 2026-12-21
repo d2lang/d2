@@ -159,6 +159,9 @@ func TestServeHandlerRenderFormatsAndOptions(t *testing.T) {
 		if !strings.Contains(body, "<svg") {
 			t.Fatalf("unexpected SVG body: %s", body)
 		}
+		if !strings.Contains(body, ` data-d2-version="`) {
+			t.Fatal("missing SVG version marker")
+		}
 		if strings.HasPrefix(body, "<?xml") {
 			t.Fatal("expected XML declaration to be omitted with no-xml-tag=1")
 		}
@@ -183,6 +186,9 @@ func TestServeHandlerRenderFormatsAndOptions(t *testing.T) {
 			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 		}
 		body := rec.Body.String()
+		if strings.Contains(body, "data-d2-version") {
+			t.Fatal("expected omit-version=1 to suppress the SVG version marker")
+		}
 		if !strings.Contains(body, "<svg") || !strings.Contains(body, "alpha") || !strings.Contains(body, "beta") {
 			t.Fatalf("unexpected SVG body: %s", body)
 		}

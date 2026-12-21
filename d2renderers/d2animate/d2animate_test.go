@@ -115,7 +115,8 @@ func TestWrapSVGDocumentOptions(t *testing.T) {
 				t.Fatal(err)
 			}
 			start, _, _ := strings.Cut(string(out), `><svg class="d2-svg"`)
-			if strings.HasPrefix(start, "<?xml") != tc.xml || strings.Contains(start, ` d2Version="`) != tc.version ||
+			if strings.HasPrefix(start, "<?xml") != tc.xml || strings.Contains(start, ` data-d2-version="`) != tc.version ||
+				strings.Contains(strings.ToLower(start), ` d2version="`) ||
 				strings.Contains(start, `preserveAspectRatio="xMidYMid meet"`) != tc.center ||
 				strings.Contains(start, `preserveAspectRatio="xMinYMin meet"`) == tc.center {
 				t.Errorf("unexpected SVG envelope: %s", start)
