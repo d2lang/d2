@@ -294,7 +294,12 @@ three: Third {shape: edge-group; style.fill: orange; a -> b}
 	require.NoError(t, err)
 	gradient, err := color.ParseGradient(frames["one"].LabelFill)
 	require.NoError(t, err)
-	require.Contains(t, string(svg), `id="`+gradient.ID+`"`)
+	_, def, found := strings.Cut(string(svg), `<linearGradient id="`)
+	require.True(t, found)
+	gradient.ID, _, found = strings.Cut(def, `"`)
+	require.True(t, found)
+	require.NotEmpty(t, gradient.ID)
+	require.Contains(t, string(svg), color.GradientToSVG(gradient))
 	require.Contains(t, html.UnescapeString(string(svg)), `url('#`+gradient.ID+`')`)
 
 	for _, src := range []string{

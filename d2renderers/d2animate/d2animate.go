@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/svgframe"
+	"github.com/d2lang/d2/internal/d2renderers/svgpaint"
 	"github.com/d2lang/d2/internal/svg"
 )
 
@@ -262,10 +263,16 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	if native == nil {
 		graphics, svgs = shareFrameGraphics(svgs, diagramHash)
 	}
+	// Resolve paint in final document order before scanning the artwork for
+	// styles. Repeated gradient stops can make up much of a long animation.
+	parts := svgpaint.Scope(diagramHash, append([][]byte{defs, graphics}, svgs...)...)
+	defs, graphics, svgs = parts[0], parts[1], parts[2:]
+
 	var styleGraphics []byte
-	if len(defs) != 0 {
-		// The static shapes already introduce references, so font selection uses
-		// the complete corpus. Scan the smaller shared artwork for theme classes.
+	if len(defs) != 0 || native != nil {
+		// Scan native motion directly. Shared static shapes already require
+		// the full font corpus, so they can also use the smaller final artwork.
+		// Other frames need the original text from before <use> substitution.
 		styleGraphics = graphics
 		styleFrames = svgs
 	}

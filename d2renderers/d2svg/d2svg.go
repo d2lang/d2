@@ -40,6 +40,7 @@ import (
 	"github.com/d2lang/d2/internal/d2renderers/d2sketch"
 	"github.com/d2lang/d2/internal/d2renderers/patternassets"
 	"github.com/d2lang/d2/internal/d2renderers/svgassets"
+	"github.com/d2lang/d2/internal/d2renderers/svgpaint"
 	"github.com/d2lang/d2/internal/d2renderers/svgstyle"
 	"github.com/d2lang/d2/internal/htmlentity"
 	"github.com/d2lang/d2/internal/svg"
@@ -3533,7 +3534,13 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 		tag,
 		fitToScreenWrapperClosing,
 	)
-	return svgposter.Images(ctx, []byte(docRendered), 512<<20)
+	// Frames retain internal paint keys until the animation planner has
+	// chosen which graphics to share. A still can finalize them now.
+	document := []byte(docRendered)
+	if opts.MasterID == "" && strings.Contains(docRendered, ` id="grad-`) {
+		document = svgpaint.Scope(diagramHash, document)[0]
+	}
+	return svgposter.Images(ctx, document, 512<<20)
 }
 
 // WriteAnimationStyles embeds the font faces and theme rules used by a complete

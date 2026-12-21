@@ -208,6 +208,29 @@ container.child -> outside
     }
   }, 20000);
 
+  test("one compiled animation can be rendered for two inline placements", async () => {
+    const d2 = new D2();
+    try {
+      const { diagram, renderOptions } = await d2.compile(
+        'a: {style.shadow: true; style.fill: "linear-gradient(red, blue)"}\na -> b\nsteps.next: { b -> c }',
+        { target: "*", animateInterval: 1000, noXMLTag: true },
+      );
+      const ids = [];
+      for (const salt of ["overview", "detail"]) {
+        const svg = await d2.render(diagram, { ...renderOptions, salt });
+        expect(svg).toStartWith("<svg ");
+        expect(svg).toContain("data-d2-animation=");
+        expect(svg).toContain("<linearGradient ");
+        expect(svg).toContain("<filter ");
+        ids.push(...Array.from(svg.matchAll(/ id="([^"]+)"/g), (match) => match[1]));
+      }
+      expect(ids.length).toBeGreaterThan(0);
+      expect(new Set(ids).size).toBe(ids.length);
+    } finally {
+      await d2.dispose();
+    }
+  }, 20000);
+
   test("force appendix works", async () => {
     const d2 = new D2();
     const result = await d2.compile("x: {tooltip: x appendix}", { forceAppendix: true });
