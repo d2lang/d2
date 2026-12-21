@@ -131,7 +131,11 @@ func TestRenameSelectiveReexport(t *testing.T) {
 }
 
 func TestRenameBesideRemovedBoardShape(t *testing.T) {
-	for _, rule := range []string{"bar.a: null", "bar: {a: suspend}", "bar: {(a -> destination)[0]: null}"} {
+	for _, rule := range []string{
+		"bar.a: null", "bar: {a: suspend}",
+		"bar: {(a -> destination)[0]: null}",
+		"bar: {([a; other] -> destination)[0]: null}",
+	} {
 		c := newTestClient(t)
 		const uri = "untitled:separate"
 		text := "foo.a\nbar.a\nscenarios.detail: {" + rule + "}"
@@ -146,6 +150,8 @@ func TestRenameRemovedEdgeEndpoints(t *testing.T) {
 	for _, source := range []string{
 		"a -> b\nscenarios.one: {(a -> b)[0]: null}",
 		"a -> b\n(a -> b)[0]: null",
+		"a -> b\nc -> b\n([a; c] -> b)[0]: null",
+		"a -> b\nc -> b\nscenarios.one: {([a; c] -> b)[0]: null}",
 		"box: {a -> b}\nscenarios.one: {box.(a -> b)[0]: null}",
 	} {
 		c := newTestClient(t)

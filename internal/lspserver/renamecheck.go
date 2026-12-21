@@ -142,6 +142,14 @@ func removedFieldConflict(ast *d2ast.Map, key *d2ast.Key, oldName, newName strin
 		if path == nil {
 			return false
 		}
+		if path.Array != nil {
+			for _, item := range path.Array.Nodes {
+				if conflicts(item.KeyPath, shared) {
+					return true
+				}
+			}
+			return false
+		}
 		if host := path.Edge; host != nil {
 			if conflicts(host.Key, shared) {
 				return true
