@@ -33,3 +33,13 @@ func TestConnectionArrayQuery(t *testing.T) {
 	_, err = m.QueryAll(tooMany)
 	require.ErrorContains(t, err, "connection array expansion exceeds limit")
 }
+
+func TestPartialConnectionArray(t *testing.T) {
+	// The language server can still use the completed part of a chain
+	// while the user is typing the last destination.
+	ast, err := d2parser.Parse("test.d2", strings.NewReader("a -> [b; c] ->"), nil)
+	require.ErrorContains(t, err, "missing destination")
+	m, _, err := Compile(ast, &CompileOptions{Partial: true})
+	require.NoError(t, err)
+	require.Len(t, m.Edges, 2)
+}

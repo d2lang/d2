@@ -61,11 +61,30 @@ func TestArrayConnectionProperties(t *testing.T) {
 (B -> D)[0]: null`
 	g, _, err := d2compiler.Compile("test.d2", strings.NewReader(src), nil)
 	require.NoError(t, err)
+	// The first written occurrence orders shapes. Expanding pairs must
+	// not move the first destination ahead of the second source.
+	require.Len(t, g.Objects, 4)
+	for i, id := range []string{"A", "B", "C", "D"} {
+		require.Equal(t, id, g.Objects[i].AbsID())
+	}
 	require.Equal(t, []string{"(A -> C)[0]", "(A -> D)[0]", "(B -> C)[0]"}, connectionIDs(g))
 	for i, e := range g.Edges {
 		require.Equal(t, "diamond", e.DstArrowhead.Shape.Value)
 		require.Equal(t, []string{"custom", "sends", "sends"}[i], e.Label.Value)
 		require.Equal(t, []string{"blue", "blue", "red"}[i], e.Style.Stroke.Value)
+	}
+}
+
+func TestArrayConnectionDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ src, message string }{
+		{"([a; b] -> [x; y])[0].style.stroke: red", "indexed edge does not exist"},
+		{"a -> [b; c]: [x; y]", "edges cannot be assigned arrays"},
+		{"a -> [b; c]: ${missing}", "could not resolve variable"},
+	} {
+		_, _, err := d2compiler.Compile("test.d2", strings.NewReader(tc.src+"\n"+tc.src), nil)
+		require.Error(t, err)
+		// Keep the diagnostic on each line without repeating it per pair.
+		require.Equal(t, 2, strings.Count(err.Error(), tc.message), err.Error())
 	}
 }
 

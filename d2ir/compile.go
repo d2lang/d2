@@ -295,6 +295,19 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 		return nil, nil, err
 	}
 	if !c.err.Empty() {
+		// One malformed label or selector can be shared by hundreds
+		// of expanded pairs. Keep each diagnostic at its source once.
+		if c.edgeExpansion.used > 0 && len(c.err.Errors) > 1 {
+			seen := make(map[d2ast.Error]bool)
+			unique := c.err.Errors[:0]
+			for _, diagnostic := range c.err.Errors {
+				if !seen[diagnostic] {
+					seen[diagnostic] = true
+					unique = append(unique, diagnostic)
+				}
+			}
+			c.err.Errors = unique
+		}
 		if opts.Partial {
 			return m, c.imports, c.err
 		}

@@ -7,11 +7,21 @@ import (
 	"github.com/d2lang/d2/d2ast"
 )
 
-func endpointItems(kp *d2ast.KeyPath) []d2ast.ArrayNodeBox {
-	if kp.Array != nil {
-		return kp.Array.Nodes
+// Filter comments once, even for a destination list reused by many sources.
+func endpointItems(kp *d2ast.KeyPath) []*d2ast.KeyPath {
+	if kp == nil { // incomplete connection in a partial editor tree
+		return nil
 	}
-	return []d2ast.ArrayNodeBox{{KeyPath: kp}}
+	if kp.Array == nil {
+		return []*d2ast.KeyPath{kp}
+	}
+	var items []*d2ast.KeyPath
+	for _, n := range kp.Array.Nodes {
+		if n.KeyPath != nil {
+			items = append(items, n.KeyPath)
+		}
+	}
+	return items
 }
 
 // EdgePairs yields the written segment and each concrete connection it
@@ -28,16 +38,10 @@ func EdgePairs(k *d2ast.Key) iter.Seq2[*d2ast.Edge, *d2ast.Edge] {
 				continue
 			}
 			src, dst := endpointItems(segment.Src), endpointItems(segment.Dst)
-			for i := range src {
-				if src[i].KeyPath == nil { // comment
-					continue
-				}
-				for j := range dst {
-					if dst[j].KeyPath == nil {
-						continue
-					}
+			for _, from := range src {
+				for _, to := range dst {
 					pair := *segment
-					pair.Src, pair.Dst = src[i].KeyPath, dst[j].KeyPath
+					pair.Src, pair.Dst = from, to
 					if !yield(segment, &pair) {
 						return
 					}

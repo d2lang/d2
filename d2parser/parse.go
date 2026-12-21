@@ -1101,6 +1101,17 @@ func (p *parser) parseEdges(mk *d2ast.Key, src *d2ast.KeyPath) {
 			return
 		}
 
+		// A valid indexed endpoint has just one edge. While looking
+		// ahead, don't scan through another possible list in a chain
+		// such as [(a -> [(b -> [(c. This keeps the probe linear.
+		if _, probing := p.reader.(groupLookahead); probing && len(mk.Edges) > 0 {
+			r, _, eof := p.peekNotSpace()
+			p.rewind()
+			if !eof && r == '[' {
+				return
+			}
+		}
+
 		before := len(p.err.Errors)
 		dst := p.parseEndpoint(false)
 		if dst == nil {
@@ -1866,7 +1877,9 @@ func (p *parser) startsEndpointArray() bool {
 			return !eof && !extra
 		}
 		switch r {
-		case ']', '}':
+		case '[', ']', '}':
+			// Never scan through the next potential list. An input
+			// such as [a -> [b -> [c must take linear work.
 			return false
 		case ';':
 			return true

@@ -51,7 +51,7 @@ func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2g
 			// Their indices must not be shared with an unrelated pair.
 			index := e.SourceIndex()
 			for _, ref := range e.References {
-				if ref.IsVar || ref.ScopeAST != base {
+				if ref.MapKey == nil || ref.IsVar || ref.ScopeAST != base {
 					continue
 				}
 				if index == *mk.EdgeIndex.Int || (index > *mk.EdgeIndex.Int && ref.MapKey.EdgeIndex != nil && ref.MapKey.EdgeIndex.Int != nil) {
@@ -61,7 +61,7 @@ func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2g
 		}
 	} else if found && mk.Key != nil {
 		for _, ref := range obj.References {
-			if !ref.IsVar && ref.ScopeAST == base && ref.InEdge() {
+			if ref.MapKey != nil && !ref.IsVar && ref.ScopeAST == base && ref.InEdge() {
 				targets[ref.MapKey.Range] = true
 			}
 		}

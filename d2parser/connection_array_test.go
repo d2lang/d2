@@ -71,7 +71,11 @@ func TestBracketedConnectionNames(t *testing.T) {
 		require.False(t, k.HasEndpointArray(), name)
 		require.Len(t, k.Edges[0].Dst.Path, 1)
 	}
-	k, err := d2parser.ParseMapKey("class: [a; b]")
+	k, err := d2parser.ParseMapKey("x -> [(a -> [canary])[0]; b]")
+	require.NoError(t, err)
+	require.True(t, k.HasEndpointArray())
+	require.NotNil(t, k.Edges[0].Dst.Array.Nodes[0].KeyPath.Edge)
+	k, err = d2parser.ParseMapKey("class: [a; b]")
 	require.NoError(t, err)
 	require.NotNil(t, k.Value.Array.Nodes[0].UnquotedString)
 }
@@ -90,6 +94,8 @@ func TestLiteralOpeningBracket(t *testing.T) {
 
 func TestInvalidConnectionArrays(t *testing.T) {
 	for src, msg := range map[string]string{
+		"a -> [(b -> c -> d)[0]; z]":      "must name a single connection",
+		"a -> [b -> c; d]":                "unexpected text after key path",
 		"a -> [;]":                        "at least one endpoint",
 		"[\n # comment\n] -> z":           "at least one endpoint",
 		"a -> [b; c":                      "terminated with ]",
@@ -102,5 +108,17 @@ func TestInvalidConnectionArrays(t *testing.T) {
 	} {
 		_, err := d2parser.Parse("test.d2", strings.NewReader(src), nil)
 		require.ErrorContains(t, err, msg, src)
+	}
+}
+
+func TestBracketedPrefixChain(t *testing.T) {
+	// Each leading bracket is a literal prefix. Array lookahead must
+	// stop before the next candidate, including inside an apparent group.
+	for _, prefix := range []string{"[node", "[(node"} {
+		const n = 4096
+		k, err := d2parser.ParseMapKey(strings.Repeat(prefix+" -> ", n) + "end")
+		require.NoError(t, err)
+		require.Len(t, k.Edges, n)
+		require.False(t, k.HasEndpointArray())
 	}
 }
