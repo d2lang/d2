@@ -213,7 +213,7 @@ container.child -> outside
     try {
       const { diagram, renderOptions } = await d2.compile(
         'a: {style.shadow: true; style.fill: "linear-gradient(red, blue)"}\na -> b\nsteps.next: { b -> c }',
-        { target: "*", animateInterval: 1000, noXMLTag: true },
+        { target: "*", animateInterval: 1000, noXMLTag: true }
       );
       const ids = [];
       for (const salt of ["overview", "detail"]) {
