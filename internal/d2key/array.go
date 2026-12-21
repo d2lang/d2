@@ -26,7 +26,7 @@ func endpointItems(kp *d2ast.KeyPath) []*d2ast.KeyPath {
 
 // EdgePairs yields the written segment and each concrete connection it
 // denotes, in source-major order. Expand adjacent pairs independently so
-// a -> [b; c] -> d produces four edges. Callers can stop at their limit
+// a -> [b, c] -> d produces four edges. Callers can stop at their limit
 // without allocating the product.
 func EdgePairs(k *d2ast.Key) iter.Seq2[*d2ast.Edge, *d2ast.Edge] {
 	return func(yield func(*d2ast.Edge, *d2ast.Edge) bool) {
