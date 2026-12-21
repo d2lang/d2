@@ -114,6 +114,19 @@ func (g *Graph) RootBoard() *Graph {
 	return g
 }
 
+// BoardPath returns the names used by d2oracle to address this board.
+// The root has an empty path. Each name is one segment, even if it contains a dot.
+func (g *Graph) BoardPath() []string {
+	path := []string{}
+	for ; g != nil && g.Parent != nil; g = g.Parent {
+		if !slices.Contains(g.Parent.TweenFrames, g) {
+			path = append(path, g.Name)
+		}
+	}
+	slices.Reverse(path)
+	return path
+}
+
 func (g *Graph) IDA() []string {
 	if g == nil {
 		return nil
@@ -1294,9 +1307,21 @@ func (obj *Object) endpointID(kp *d2ast.KeyPath) (string, bool) {
 		}
 		return host.AbsID(), true
 	}
-	scope, path, err := ResolveUnderscoreKey(graphKey(kp, false), obj)
+	ids := graphKey(kp, false)
+	// A quoted "_" is a literal object, not a parent traversal.
+	for i, part := range kp.Path {
+		if ids[i] == "_" && !part.Unbox().IsUnquoted() {
+			ids[i] = `"_"`
+		}
+	}
+	scope, path, err := ResolveUnderscoreKey(ids, obj)
 	if err != nil {
 		return "", false
+	}
+	for i, id := range path {
+		if id == `"_"` {
+			path[i] = "_"
+		}
 	}
 	id := strings.Join(path, ".")
 	if scope.Parent != nil {
@@ -1311,12 +1336,19 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 		return nil, false
 	}
 	ae := mk.Edges[0]
-	if obj.Parent == nil && mk.Key != nil && ae.HasEdgeEndpoint() {
-		var ok bool
-		obj, ok = obj.HasChild(Key(mk.Key))
+	if obj.Parent == nil && mk.Key != nil {
+		scope, ok := obj.HasChild(Key(mk.Key))
 		if !ok {
-			return nil, false
+			// A participant can have been hoisted out of this frame.
+			var messages []*Edge
+			for _, e := range obj.Graph.Edges {
+				if k := e.sequenceSourceKey(); k != nil && k.SameEdgeFamily(mk) {
+					messages = append(messages, e)
+				}
+			}
+			return messages, len(messages) > 0
 		}
+		obj = scope
 	}
 	src, ok := obj.endpointID(ae.Src)
 	if !ok {
@@ -1335,16 +1367,16 @@ func (obj *Object) FindEdges(mk *d2ast.Key) ([]*Edge, bool) {
 		sourceKey.Key, _ = d2parser.ParseKey(obj.AbsID())
 	}
 	for _, e := range obj.Graph.Edges {
-		if e.SequenceKey != nil {
-			if e.SequenceKey.SameEdgeFamily(&sourceKey) {
+		if key := e.sequenceSourceKey(); key != nil {
+			if key.SameEdgeFamily(&sourceKey) {
 				ea = append(ea, e)
 			}
 			continue
 		}
 		from, to := e.Src.AbsID(), e.Dst.AbsID()
-		if e.MemberAddress != nil {
-			from += e.MemberAddress.Src
-			to += e.MemberAddress.Dst
+		if address := e.sourceAddress(); address != nil {
+			from += address.Src
+			to += address.Dst
 		}
 		direct := strings.EqualFold(src, from) &&
 			srcArrow == e.SrcArrow &&
@@ -1794,14 +1826,16 @@ func (obj *Object) IsConstantNear() bool {
 	return isConst
 }
 
-// MemberAddress keeps the path suffixes and source index of connections to
-// table columns and class members. Layout uses the enclosing objects with
-// a shared graph index. A branch must distinguish (db.id -> b)[0] from
-// (db -> b)[0] even when both point at the same pair of graph objects.
-type MemberAddress struct {
+// EdgeAddress records the index in the source family and any member path
+// suffixes lost when connecting to an enclosing table or class.
+type EdgeAddress struct {
 	Src, Dst string
 	Index    int
 }
+
+// MemberAddress is the address retained in a graph ID for a member
+// connection referenced by a branch.
+type MemberAddress = EdgeAddress
 
 type Edge struct {
 	// For a connection endpoint, Src or Dst carries its scoped identity
@@ -1811,6 +1845,10 @@ type Edge struct {
 	SrcEdgePosition float64        `json:"srcEdgePosition,omitempty"`
 	DstEdgePosition float64        `json:"dstEdgePosition,omitempty"`
 	MemberAddress   *MemberAddress `json:"memberAddress,omitempty"`
+
+	// SourceAddress overrides the graph address for editing only. A graph can
+	// compact a sparse family or route several members via one object pair.
+	SourceAddress *EdgeAddress `json:"sourceAddress,omitempty"`
 
 	SequenceNumber      int    `json:"sequenceNumber,omitempty"`
 	SequenceNumberText  string `json:"sequenceNumberText,omitempty"`
@@ -1830,6 +1868,9 @@ type Edge struct {
 
 	// SequenceKey is the v2 source address before participant hoisting and graph indexing.
 	SequenceKey *d2ast.Key `json:"-"`
+	// A legacy group can use actors declared outside the group. Its
+	// selector retains the group, while its graph ID uses those actors.
+	LegacySequenceKey *d2ast.Key `json:"-"`
 	// SequenceGraphOrder is the insertion order that assigns graph edge indexes,
 	// before the diagram's edges are sorted by their source locations.
 	SequenceGraphOrder int `json:"-"`
@@ -1865,8 +1906,9 @@ type Edge struct {
 }
 
 type EdgeReference struct {
-	IsVar bool        `json:"-"`
-	Edge  *d2ast.Edge `json:"-"`
+	FromArray bool        `json:"-"` // Shared declaration or selector in the source.
+	IsVar     bool        `json:"isVar,omitempty"`
+	Edge      *d2ast.Edge `json:"-"`
 
 	MapKey          *d2ast.Key `json:"-"`
 	MapKeyEdgeIndex int        `json:"map_key_edge_index"`
@@ -2022,16 +2064,95 @@ func (e *Edge) Move(dx, dy float64) {
 	}
 }
 
-// SourceIndex gives the index within the address an author can use in D2.
-// Graph indexing can span multiple sequence frames that share participants.
-func (e *Edge) SourceIndex() int {
-	if e.SequenceKey != nil {
-		return *e.SequenceKey.EdgeIndex.Int
+func (e *Edge) sourceAddress() *EdgeAddress {
+	if e.SourceAddress != nil {
+		return e.SourceAddress
 	}
-	if e.MemberAddress != nil {
-		return e.MemberAddress.Index
+	return e.MemberAddress
+}
+
+func (e *Edge) sequenceSourceKey() *d2ast.Key {
+	if e.SequenceKey != nil {
+		return e.SequenceKey
+	}
+	return e.LegacySequenceKey
+}
+
+// SourceIndex gives the index within the address an author can use in D2.
+// Graph indices may compact removed edges or span multiple members or frames.
+func (e *Edge) SourceIndex() int {
+	if key := e.sequenceSourceKey(); key != nil {
+		return *key.EdgeIndex.Int
+	}
+	if address := e.sourceAddress(); address != nil {
+		return address.Index
 	}
 	return e.Index
+}
+
+// SourceID returns the indexed D2 selector for this edge within its board.
+// Use this for edits. AbsID identifies the edge in the rendered graph.
+// Generated connections and edges introduced only by variable expansion
+// have no independent declaration when indexed edits are resolved.
+func (e *Edge) SourceID() string {
+	if e.Src != nil {
+		if g := e.Src.Graph; g != nil && g.Parent != nil && slices.Contains(g.Parent.TweenFrames, g) {
+			return ""
+		}
+	}
+	for _, ref := range e.References {
+		if ref.IsVar || (ref.MapKey != nil && ref.MapKey.EdgeIndex != nil) {
+			continue
+		}
+		if key := e.sequenceSourceKey(); key != nil {
+			return sequenceSelector(key)
+		}
+		return e.absID(true)
+	}
+	return ""
+}
+
+// A materialized frame path can lose quotes around a literal keyword.
+// Never change the sequence key shared by the renderer and compiler.
+func sequenceSelector(key *d2ast.Key) string {
+	if key.Key == nil {
+		return d2format.Format(key)
+	}
+	copy := *key
+	for i, part := range key.Key.Path {
+		name := part.Unbox().ScalarString()
+		if sourceSegment(name) == name {
+			continue
+		}
+		if copy.Key == key.Key {
+			copy.Key = key.Key.Copy()
+		}
+		copy.Key.Path[i] = d2ast.MakeValueBox(d2ast.FlatDoubleQuotedString(name)).StringBox()
+	}
+	return d2format.Format(&copy)
+}
+
+func sourceSegment(id string) string {
+	if _, reserved := d2ast.ReservedKeywords[strings.ToLower(id)]; reserved || id == "_" {
+		return strconv.Quote(id)
+	}
+	return id
+}
+
+// The graph stores a connection endpoint as an object named after its
+// host's render ID. Rebuild the relative host selector for source edits.
+func sourceEndpoint(path []string, host *Edge) {
+	for i, id := range path {
+		path[i] = sourceSegment(id)
+	}
+	if host != nil {
+		last := len(path) - 1
+		ref := host.absID(true)
+		if last > 0 {
+			ref = strings.TrimPrefix(ref, strings.Join(path[:last], ".")+".")
+		}
+		path[last] = ref
+	}
 }
 
 // AbsID returns the materialized source address for v2 messages. Other edges use
@@ -2040,6 +2161,10 @@ func (e *Edge) SourceIndex() int {
 // share (compared with strings.EqualFold, spelled as in the source; each
 // path keeps at least its last ID), which form <common>, each followed by ".".
 func (e *Edge) AbsID() string {
+	return e.absID(false)
+}
+
+func (e *Edge) absID(source bool) string {
 	if e.SequenceKey != nil {
 		return d2format.Format(e.SequenceKey)
 	}
@@ -2047,9 +2172,23 @@ func (e *Edge) AbsID() string {
 	var srcBuf, dstBuf [16]string
 	srcIDA := appendAbsIDArray(srcBuf[:0], e.Src)
 	dstIDA := appendAbsIDArray(dstBuf[:0], e.Dst)
-	if e.MemberAddress != nil {
-		srcIDA[len(srcIDA)-1] += e.MemberAddress.Src
-		dstIDA[len(dstIDA)-1] += e.MemberAddress.Dst
+	address := e.MemberAddress
+	if source {
+		address = e.sourceAddress()
+		sourceEndpoint(srcIDA, e.SrcEdge)
+		sourceEndpoint(dstIDA, e.DstEdge)
+	}
+	idx := e.Index
+	if address != nil {
+		suffix := func(s string) string {
+			if source && s != "" {
+				return "." + sourceSegment(s[1:])
+			}
+			return s
+		}
+		srcIDA[len(srcIDA)-1] += suffix(address.Src)
+		dstIDA[len(dstIDA)-1] += suffix(address.Dst)
+		idx = address.Index
 	}
 
 	common := 0
@@ -2061,7 +2200,7 @@ func (e *Edge) AbsID() string {
 	}
 	arrow := e.ArrowString()
 	var indexBuf [20]byte
-	index := strconv.AppendInt(indexBuf[:0], int64(e.SourceIndex()), 10)
+	index := strconv.AppendInt(indexBuf[:0], int64(idx), 10)
 
 	size := len(arrow) + len(index) + 5
 	for _, id := range srcIDA {
@@ -2865,7 +3004,7 @@ func (g *Graph) SortEdgesByAST() {
 		a, b := e1.References[0].Edge, e2.References[0].Edge
 		// Pairs from an array share the written segment's range, even
 		// when they were compiled into different container scopes.
-		if a.Range == b.Range && a != b {
+		if a.Range == b.Range && a != b && e1.References[0].FromArray && e2.References[0].FromArray {
 			if a.Src.Range.Start == b.Src.Range.Start {
 				return a.Dst.Range.Before(b.Dst.Range)
 			}

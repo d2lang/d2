@@ -39,6 +39,22 @@ Melon
 			}
 		}
 	})
+	t.Run("override shared selector", func(t *testing.T) {
+		const src = "Fruit -> Apple: first\nFruit -> Pear\n(Fruit -> [Apple; Pear])[0]: {style.stroke: red; label: both}\n"
+		g, _, err := d2compiler.Compile("test.d2", strings.NewReader(src), nil)
+		require.NoError(t, err)
+		for _, color := range []string{"green", "blue"} {
+			g, err = d2oracle.Set(g, nil, target+".style.stroke", nil, &color)
+			require.NoError(t, err)
+		}
+		g, err = d2oracle.Set(g, nil, target, nil, new("one"))
+		require.NoError(t, err)
+		require.Equal(t, "blue", g.Edges[0].Style.Stroke.Value)
+		require.Equal(t, "one", g.Edges[0].Label.Value)
+		require.Equal(t, "red", g.Edges[1].Style.Stroke.Value)
+		require.Equal(t, "both", g.Edges[1].Label.Value)
+		require.Equal(t, src+target+".style.stroke: blue\n"+target+".label: one\n", d2format.Format(g.AST))
+	})
 	t.Run("delete", func(t *testing.T) {
 		before := compile(t)
 		g, err := d2oracle.Delete(before, nil, target)

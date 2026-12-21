@@ -1186,6 +1186,8 @@ func (er *EdgeReference) Primary() bool {
 }
 
 type RefContext struct {
+	// FromArray identifies synthetic keys sharing one written connection.
+	FromArray            bool `json:"-"`
 	importedPlaybackRoot bool
 	importedVarsEscape   bool
 	gridMapID            uint32

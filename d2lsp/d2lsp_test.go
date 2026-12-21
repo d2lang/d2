@@ -364,3 +364,13 @@ func TestArrayConnectionRanges(t *testing.T) {
 		}
 	}
 }
+
+func TestImportedConnectionArrayRanges(t *testing.T) {
+	fs := map[string]string{"index.d2": "west: @part", "part.d2": "Fruit -> [Apple; Pear]"}
+	ranges, imports, err := d2lsp.GetRefRanges("index.d2", fs, nil, "west.(Fruit -> [Apple; Pear])[0]")
+	assert.Success(t, err)
+	assert.Equal(t, 1, len(ranges))
+	assert.Equal(t, "part.d2", ranges[0].Path)
+	assert.Equal(t, 1, len(imports))
+	assert.Equal(t, "index.d2", imports[0].Path)
+}

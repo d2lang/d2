@@ -5,6 +5,7 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/internal/d2key"
 )
@@ -19,9 +20,37 @@ func parseEditKey(key string) (*d2ast.Key, error) {
 	return mk, err
 }
 
-// A structural edit can remove one pair from a product or reconnect it to
-// a different endpoint. Split just the declarations that reference the
-// target. Recompiling gives each pair its own writable label, map and index.
+// A connection can be hidden by a later null or suspension. Use the
+// same trace as index binding, so those declarations and selectors split
+// along with the visible ones, even in the destination family of a move.
+func splitArrayFamilies(g *d2graph.Graph, base *d2ast.Map, key, destination *d2ast.Key) (*d2graph.Graph, error) {
+	targets := make(map[d2ast.Range]bool)
+	err := traceConnections(g, func(ref *d2ir.RefContext, e *d2ir.Edge) {
+		if !ref.FromArray || ref.ScopeAST != base || ref.Key.Range.Path != base.Range.Path {
+			return
+		}
+		resolved := resolvedConnectionKey(e)
+		if key.SameEdgeFamily(resolved) || (destination != nil && destination.SameEdgeFamily(resolved)) {
+			targets[ref.Key.Range] = true
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return splitArrayTargets(g, targets)
+}
+
+func hasArrayConnections(m *d2ast.Map) bool {
+	for _, n := range m.Nodes {
+		if k := n.MapKey; k != nil {
+			if k.HasEndpointArray() || k.Value.Map != nil && hasArrayConnections(k.Value.Map) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2graph.Graph, error) {
 	board := GetBoardGraph(g, boardPath)
 	if board == nil {
@@ -34,32 +63,14 @@ func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2g
 			return g, nil
 		}
 	}
-	targets := make(map[d2ast.Range]bool)
-	obj, found := board.Root.HasChild(d2graph.Key(mk.Key))
 	if len(mk.Edges) > 0 {
-		if mk.EdgeIndex == nil || mk.EdgeIndex.Int == nil {
+		if mk.EdgeIndex == nil || mk.EdgeIndex.Int == nil || !hasArrayConnections(base) {
 			return g, nil
 		}
-		var family []*d2graph.Edge
-		if found {
-			family, _ = obj.FindEdges(mk)
-		} else if edge := sequenceEditEdge(board, mk); edge != nil {
-			family = []*d2graph.Edge{edge}
-		}
-		for _, e := range family {
-			// Removing a parallel edge renumbers the selectors after it.
-			// Their indices must not be shared with an unrelated pair.
-			index := e.SourceIndex()
-			for _, ref := range e.References {
-				if ref.MapKey == nil || ref.IsVar || ref.ScopeAST != base {
-					continue
-				}
-				if index == *mk.EdgeIndex.Int || (index > *mk.EdgeIndex.Int && ref.MapKey.EdgeIndex != nil && ref.MapKey.EdgeIndex.Int != nil) {
-					targets[ref.MapKey.Range] = true
-				}
-			}
-		}
-	} else if found && mk.Key != nil {
+		return splitArrayFamilies(g, base, mk, nil)
+	}
+	targets := make(map[d2ast.Range]bool)
+	if obj, found := board.Root.HasChild(d2graph.Key(mk.Key)); found && mk.Key != nil {
 		// A container can own a scoped connection (x.(a -> b)) or
 		// contain declarations that the edit will move to another scope.
 		for _, ref := range obj.References {
@@ -68,6 +79,10 @@ func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2g
 			}
 		}
 	}
+	return splitArrayTargets(g, targets)
+}
+
+func splitArrayTargets(g *d2graph.Graph, targets map[d2ast.Range]bool) (*d2graph.Graph, error) {
 	if len(targets) == 0 {
 		return g, nil
 	}

@@ -22,6 +22,7 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 	if err != nil {
 		return nil, nil, err
 	}
+	arrayQuery := mk.HasEndpointArray()
 	mk, err = d2key.QueryKey(mk, d2ir.DefaultMaxEdgeExpansion)
 	if err != nil {
 		return nil, nil, err
@@ -47,15 +48,16 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 
 	uses := board.IndexEndpointReferences()
 	seen := make(map[d2ast.Range]bool)
-	appendRange := func(node d2ast.Node) {
+	appendRange := func(dst *[]d2ast.Range, node d2ast.Node, shared bool) {
 		r := node.GetRange()
-		// Array pairs, chain middles and scoped selectors can all share
-		// a single written occurrence. Report each spelling once.
-		if seen[r] {
-			return
+		if arrayQuery || shared {
+			// Several pairs can share a single spelling or import site.
+			if seen[r] {
+				return
+			}
+			seen[r] = true
 		}
-		seen[r] = true
-		ranges = append(ranges, r)
+		*dst = append(*dst, r)
 	}
 
 	if len(mk.Edges) > 0 {
@@ -72,24 +74,24 @@ func GetRefRanges(path string, fs map[string]string, boardPath []string, key str
 		}
 		for _, edge := range edges {
 			for _, ref := range edge.References {
-				appendRange(ref.AST())
+				appendRange(&ranges, ref.AST(), ref.Context().FromArray || len(uses[edge]) > 0)
 			}
 			for _, use := range uses[edge] {
-				appendRange(use)
+				appendRange(&ranges, use, true)
 			}
 			if edge.ImportAST() != nil {
-				importRanges = append(importRanges, edge.ImportAST().GetRange())
+				appendRange(&importRanges, edge.ImportAST(), false)
 			}
 		}
 	} else {
 		for _, ref := range f.References {
-			appendRange(ref.AST())
+			appendRange(&ranges, ref.AST(), ref.Context().FromArray || len(uses[f]) > 0)
 		}
 		for _, use := range uses[f] {
-			appendRange(use)
+			appendRange(&ranges, use, true)
 		}
 		if f.ImportAST() != nil {
-			importRanges = append(importRanges, f.ImportAST().GetRange())
+			appendRange(&importRanges, f.ImportAST(), false)
 		}
 	}
 	return ranges, importRanges, nil

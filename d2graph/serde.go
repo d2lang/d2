@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
@@ -107,7 +108,11 @@ func DeserializeGraph(bytes []byte, g *Graph) error {
 			if err != nil || len(key.Edges) != 1 || key.EdgeIndex == nil || key.EdgeIndex.Int == nil {
 				return fmt.Errorf("invalid sequence message address %q", id)
 			}
-			e.SequenceKey = key
+			if legacy, _ := se["legacySequence"].(bool); legacy {
+				e.LegacySequenceKey = key
+			} else {
+				e.SequenceKey = key
+			}
 		}
 		if id, ok := se["sequenceFrame"].(string); ok {
 			if i := e.SequenceDeclarationIndex; i >= 0 && i < len(e.References) {
@@ -257,6 +262,9 @@ func ToSerializedEdge(e *Edge) (SerializedEdge, error) {
 
 	if e.SequenceKey != nil {
 		se["sequenceKey"] = e.AbsID()
+	} else if e.LegacySequenceKey != nil {
+		se["sequenceKey"] = d2format.Format(e.LegacySequenceKey)
+		se["legacySequence"] = true
 	}
 	if e.Src.OuterSequenceDiagram().IsSequenceDiagramV2() {
 		if i := e.SequenceDeclarationIndex; i >= 0 && i < len(e.References) {

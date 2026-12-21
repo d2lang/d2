@@ -31,6 +31,23 @@ function inheritCustomFonts(diagram) {
   }
 }
 
+// A selector is local to an authored board. Tween samples and legend
+// connections belong only to the render target.
+function setConnectionSources(board, sources, path = []) {
+  if (!board) return;
+  board.boardPath = path;
+  for (const connection of board.connections ?? []) {
+    const sourceID = sources?.ids?.[connection.id] ?? connection.id;
+    if (sourceID) connection.sourceID = sourceID;
+  }
+  for (const children of [board.layers, board.scenarios, board.steps]) {
+    for (const child of children ?? []) {
+      if (child)
+        setConnectionSources(child, sources?.boards?.[child.name], [...path, child.name]);
+    }
+  }
+}
+
 export class D2 {
   constructor(options = {}) {
     this.nextRequestId = 0;
@@ -155,6 +172,8 @@ export class D2 {
   async compile(input, options = {}) {
     const result = await this.sendMessage("compile", compileRequest(input, options));
     inheritCustomFonts(result?.diagram);
+    setConnectionSources(result?.diagram, result?.connectionSources);
+    delete result?.connectionSources;
     return result;
   }
 

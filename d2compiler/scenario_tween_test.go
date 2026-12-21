@@ -36,6 +36,9 @@ scenarios: {
 		if len(scenario.TweenFrames) != 2 || scenario.IsFolderOnly {
 			t.Fatalf("%s has %d samples, folder=%t", scenario.Name, len(scenario.TweenFrames), scenario.IsFolderOnly)
 		}
+		if scenario.Edges[0].SourceID() == "" || scenario.TweenFrames[0].Edges[0].SourceID() != "" {
+			t.Fatal("only the authored scenario should have an edit selector")
+		}
 	}
 }
 
