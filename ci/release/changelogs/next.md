@@ -11,7 +11,7 @@
 
 #### Bugfixes ⛑️
 
-- **Connection selectors.** `d2oracle.Create` returns the new connection’s actual key after `null` or `suspend`. Use `edge.SourceID()` with `board.BoardPath()` to edit a specific connection, including a table column or class member. `AbsID()` stays local to the rendered graph.
+- **Connection selectors.** Pass `edge.SourceID()` and `board.BoardPath()` to `d2oracle.GetEdge` and editing functions. A render ID from `AbsID()` can select a different connection after `null` or `suspend`, or omit a column or class member. `Create` and arrow changes through `Rename` now return the actual source selector. Reconnecting a wire keeps indexed styles with their original connections.
 
 - Imports: `near` keys of a shape imported into another shape (`a: @b`, `a: {...@b}`) now keep pointing at the right shape. Fixes [#1744](https://github.com/d2lang/d2/issues/1744).
 

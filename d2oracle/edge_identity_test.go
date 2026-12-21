@@ -40,6 +40,8 @@ a.x -> b.y; a -> b; b.y <- a.x; (a.x -> b.y)[0]: null`, "", nil, []string{"(a ->
 		{"nested step", `layers: {"v.2": {` + transfers + `; steps: {pay: {(a -> b)[0]: suspend; a -> b: bonus}}}}`, `layers."v.2".steps.pay.`, []string{"v.2", "pay"}, []string{"(a -> b)[1]", "(a -> b)[2]"}},
 		{"scenario", transfers + "; scenarios: {later: {(a -> b)[0]: null; a -> b: bonus}}", "scenarios.later.", []string{"later"}, []string{"(a -> b)[1]", "(a -> b)[2]"}},
 		{"dotted board", transfers + "; steps.pay: {(a -> b)[0]: null}", "steps.pay.", []string{"pay"}, []string{"(a -> b)[1]"}},
+		{"dotted path", `layers."v.2".steps.pay: {` + sparse + "}", `layers."v.2".steps.pay.`, []string{"v.2", "pay"}, []string{"(a -> b)[1]", "(a -> b)[2]"}},
+		{"implicit board", "steps.pay.a -> steps.pay.b", "steps.pay.", []string{"pay"}, []string{"(a -> b)[0]"}},
 		{"inherited chain", "x: {y: {a -> b -> c}}; steps: {show: {x: {y.a.style.fill: blue}}}", "steps.show.", []string{"show"}, []string{"x.y.(a -> b)[0]", "x.y.(b -> c)[0]"}},
 		{"legacy frames", "shape: sequence_diagram; a; b; a -> b; f: {a -> b}; h: {a -> b}", "", nil, []string{"(a -> b)[0]", "f.(a -> b)[0]", "h.(a -> b)[0]"}},
 		{"legacy spans", "shape: sequence_diagram; a: {x; y}; f: {a.x -> a.y}", "", nil, []string{"f.a.(x -> y)[0]"}},
@@ -257,4 +259,33 @@ func TestConnectionEditHiddenTail(t *testing.T) {
 			require.Equal(t, "(a -> c)[0]", g.Edges[0].SourceID())
 		})
 	}
+}
+
+func TestImplicitConnectionBoard(t *testing.T) {
+	t.Parallel()
+	const src = "steps.pay.a -> steps.pay.b: debit"
+	path := []string{"pay"}
+	compile := func(text string) *d2graph.Graph {
+		fs := fstest.MapFS{"shared.d2": {Data: []byte(src)}}
+		g, _, err := d2compiler.Compile("main.d2", strings.NewReader(text), &d2compiler.CompileOptions{FS: fs})
+		require.NoError(t, err)
+		g.FS = fs
+		return g
+	}
+	g, key, err := d2oracle.Create(compile(src), path, "a -> b")
+	require.NoError(t, err)
+	require.Equal(t, "(a -> b)[1]", key)
+	require.Len(t, g.Steps[0].Edges, 2)
+	require.Empty(t, g.Edges)
+	const first = "(a -> b)[0]"
+	g, err = d2oracle.Delete(compile(src), path, first)
+	require.NoError(t, err)
+	require.Empty(t, g.Steps[0].Edges)
+
+	imported := compile("...@shared")
+	require.NotNil(t, d2oracle.GetEdge(imported, path, first))
+	before := d2format.Format(imported.AST)
+	_, err = d2oracle.Set(imported, path, first, nil, new("credit"))
+	require.ErrorContains(t, err, "cannot be modified through this file")
+	require.Equal(t, before, d2format.Format(imported.AST))
 }

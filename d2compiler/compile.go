@@ -506,8 +506,8 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 			return
 		}
 		g2.AST = ast
-		if g.BaseAST != nil {
-			g2.BaseAST = findFieldAST(g.BaseAST, f)
+		if root := g.RootBoard(); root.BaseAST != nil {
+			g2.BaseAST = findFieldAST(root.BaseAST, f)
 		}
 		if _, authored := c.warningBoards[g]; authored {
 			c.warningBoards[g2] = m
@@ -549,17 +549,13 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 }
 
 func findFieldAST(ast *d2ast.Map, f *d2ir.Field) *d2ast.Map {
+	// The parent board need not have its own map. For example, the first
+	// declaration can be layers.page.steps.detail: {a -> b}.
 	var path []d2ast.String
-	curr := f
-	for {
-		path = append([]d2ast.String{curr.Name}, path...)
-		boardKind := d2ir.NodeBoardKind(curr)
-		if boardKind == "" {
-			break
-		}
-		curr = d2ir.ParentField(curr)
+	for curr := f; curr != nil && !curr.Root(); curr = d2ir.ParentField(curr) {
+		path = append(path, curr.Name)
 	}
-
+	slices.Reverse(path)
 	return _findFieldAST(ast, path)
 }
 
@@ -570,7 +566,7 @@ func _findFieldAST(ast *d2ast.Map, path []d2ast.String) *d2ast.Map {
 
 	for i := range ast.Nodes {
 		mk := ast.Nodes[i].MapKey
-		if mk == nil || mk.Key == nil || len(mk.Key.Path) == 0 || len(mk.Key.Path) > len(path) {
+		if mk == nil || mk.Key == nil || len(mk.Edges) != 0 || len(mk.Key.Path) == 0 || len(mk.Key.Path) > len(path) {
 			continue
 		}
 		// A board can be declared as either steps: {next: {...}}

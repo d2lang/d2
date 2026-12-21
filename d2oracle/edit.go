@@ -29,23 +29,61 @@ func (e OutsideScopeError) Error() string {
 	return "operation would modify AST outside of given scope"
 }
 
+// A board normally has a writable map in the file. A connection such as
+// steps.show.a -> steps.show.b can also introduce a local board implicitly.
+// Give that board a body for the override, leaving the caller's AST and
+// boards owned by imported files alone.
+func editableBoard(g *d2graph.Graph, path []string, key string) (root, board *d2graph.Graph, base *d2ast.Map, err error) {
+	if len(path) == 0 {
+		return g, g, g.AST, nil
+	}
+	board = GetBoardGraph(g, path)
+	if board == nil {
+		return nil, nil, nil, fmt.Errorf("board %v not found", path)
+	}
+	if board.BaseAST != nil {
+		return g, board, board.BaseAST, nil
+	}
+	mk, err := d2parser.ParseMapKey(key)
+	if err != nil || len(mk.Edges) != 1 || board.BoardRange.Path != g.AST.Range.Path {
+		return nil, nil, nil, fmt.Errorf("board %v cannot be modified through this file", path)
+	}
+	prefix := &d2ast.KeyPath{}
+	for b := board; b != g; b = b.Parent {
+		if b.Parent == nil {
+			return nil, nil, nil, fmt.Errorf("board %v AST not found", path)
+		}
+		holder := "layers"
+		if slices.Contains(b.Parent.Steps, b) {
+			holder = "steps"
+		} else if slices.Contains(b.Parent.Scenarios, b) {
+			holder = "scenarios"
+		}
+		prefix.Path = append(prefix.Path,
+			d2ast.MakeValueBox(d2ast.FlatDoubleQuotedString(b.Name)).StringBox(),
+			d2ast.MakeValueBox(d2ast.FlatUnquotedString(holder)).StringBox())
+	}
+	slices.Reverse(prefix.Path)
+	ast := *g.AST
+	ast.Nodes = slices.Clone(ast.Nodes)
+	appendMapKey(&ast, &d2ast.Key{Key: prefix, Value: d2ast.MakeValueBox(&d2ast.Map{Range: board.BoardRange})})
+	root, err = recompile(&d2graph.Graph{AST: &ast, FS: g.FS})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	board = GetBoardGraph(root, path)
+	if board == nil || board.BaseAST == nil {
+		return nil, nil, nil, fmt.Errorf("board %v AST not found", path)
+	}
+	return root, board, board.BaseAST, nil
+}
+
 func Create(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph, newKey string, err error) {
 	defer xdefer.Errorf(&err, "failed to create %#v", key)
 
-	boardG := g
-	baseAST := g.AST
-
-	if len(boardPath) > 0 {
-		// When compiling a nested board, we can read from boardG but only write to baseBoardG
-		boardG = GetBoardGraph(g, boardPath)
-		if boardG == nil {
-			return nil, "", fmt.Errorf("board %v not found", boardPath)
-		}
-		// TODO beter name
-		baseAST = boardG.BaseAST
-		if baseAST == nil {
-			return nil, "", fmt.Errorf("board %v cannot be modified through this file", boardPath)
-		}
+	g, boardG, baseAST, err := editableBoard(g, boardPath, key)
+	if err != nil {
+		return nil, "", err
 	}
 
 	newKey, edge, err := generateUniqueKey(boardG, key, nil, nil)
@@ -122,20 +160,9 @@ func Set(g *d2graph.Graph, boardPath []string, key string, tag, value *string) (
 		defer xdefer.Errorf(&err, "failed to set %#v to %#v", key, valueHelp)
 	}
 
-	boardG := g
-	baseAST := g.AST
-
-	if len(boardPath) > 0 {
-		// When compiling a nested board, we can read from boardG but only write to baseBoardG
-		boardG = GetBoardGraph(g, boardPath)
-		if boardG == nil {
-			return nil, fmt.Errorf("board %v not found", boardPath)
-		}
-		// TODO beter name
-		baseAST = boardG.BaseAST
-		if baseAST == nil {
-			return nil, fmt.Errorf("board %v cannot be modified through this file", boardPath)
-		}
+	g, boardG, baseAST, err := editableBoard(g, boardPath, key)
+	if err != nil {
+		return nil, err
 	}
 
 	defer rollbackEditOnError(g, boardPath, baseAST, &err)()
@@ -1373,20 +1400,9 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		edgeTrimCommon(mk)
 	}
 
-	boardG := g
-	baseAST := g.AST
-
-	if len(boardPath) > 0 {
-		// When compiling a nested board, we can read from boardG but only write to baseBoardG
-		boardG = GetBoardGraph(g, boardPath)
-		if boardG == nil {
-			return nil, fmt.Errorf("board %v not found", boardPath)
-		}
-		// TODO beter name
-		baseAST = boardG.BaseAST
-		if baseAST == nil {
-			return nil, fmt.Errorf("board %v cannot be modified through this file", boardPath)
-		}
+	g, boardG, baseAST, err := editableBoard(g, boardPath, key)
+	if err != nil {
+		return nil, err
 	}
 
 	if handled, err := editShapeProperty(boardG, boardPath, baseAST, mk, true); handled || err != nil {
@@ -4303,7 +4319,7 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 		if err := checkConnectionEdit(boardG, e, nil); err != nil {
 			return nil, err
 		}
-		if sparseEdgeFamily(obj, mk) || IsImportedEdge(boardG.BaseAST, e) ||
+		if boardG.BaseAST == nil || sparseEdgeFamily(obj, mk) || IsImportedEdge(boardG.BaseAST, e) ||
 			len(GetWriteableEdgeRefs(e, boardG.BaseAST)) != len(e.References) {
 			return deltas, nil
 		}

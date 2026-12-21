@@ -253,8 +253,8 @@ if (credit.sourceID) {
 A selector is local to its board. `diagram.boardPath` is `[]` at the root
 and contains one name per nested layer, scenario or step. Put the override
 inside that board's source. Re-read the selector after edits, since changing
-declarations can renumber connections. Lifelines, tween samples and edges supplied solely by a variable have no
-`sourceID`.
+declarations can renumber connections. Lifelines, tween samples and edges
+supplied solely by a variable have no `sourceID`.
 
 ### `render(diagram: Diagram, options?: RenderOptions): Promise<string>`
 

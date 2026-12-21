@@ -39,8 +39,12 @@ if id := edge.SourceID(); id != "" {
 `SourceIndex()` counts within the source family. After `(a -> b)[0]: null`,
 the surviving edge can still be `(a -> b)[1]` even if `AbsID()` is
 `(a -> b)[0]`. `SourceID()` also retains table columns, class members and
-sequence scopes. Pass it to `GetEdge`, `Set` or `Delete`. `Create` returns
-the new selector directly. An empty selector means there is no independently
+sequence scopes. Pass it to `GetEdge`, `Set` or `Delete`. If your code used
+`GetEdge(graph, path, edge.AbsID())`, switch to `edge.SourceID()`. Both IDs
+can be valid selectors for different connections. `Create` and arrow changes
+through `Rename` return the new selector directly.
+
+An empty selector means there is no independently
 editable declaration, as with a lifeline or a variable-only connection.
 
 Selectors are positional. Removing declarations or changing earlier imports can
