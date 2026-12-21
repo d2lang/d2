@@ -1906,8 +1906,9 @@ type Edge struct {
 }
 
 type EdgeReference struct {
-	IsVar bool        `json:"isVar,omitempty"`
-	Edge  *d2ast.Edge `json:"-"`
+	ArrayKey *d2ast.Key  `json:"-"` // Original array declaration or selector, if shared.
+	IsVar    bool        `json:"isVar,omitempty"`
+	Edge     *d2ast.Edge `json:"-"`
 
 	MapKey          *d2ast.Key `json:"-"`
 	MapKeyEdgeIndex int        `json:"map_key_edge_index"`
@@ -3000,7 +3001,16 @@ func (g *Graph) SortEdgesByAST() {
 		if len(e1.References) == 0 || len(e2.References) == 0 {
 			return i < j
 		}
-		return e1.References[0].Edge.Range.Before(e2.References[0].Edge.Range)
+		a, b := e1.References[0].Edge, e2.References[0].Edge
+		// Pairs from an array share the written segment's range, even
+		// when they were compiled into different container scopes.
+		if a.Range == b.Range && a != b && e1.References[0].ArrayKey != nil && e2.References[0].ArrayKey != nil {
+			if a.Src.Range.Start == b.Src.Range.Start {
+				return a.Dst.Range.Before(b.Dst.Range)
+			}
+			return a.Src.Range.Before(b.Src.Range)
+		}
+		return a.Range.Before(b.Range)
 	})
 	g.Edges = edges
 }

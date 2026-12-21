@@ -78,13 +78,17 @@ func (bindings connectionIndices) reindex(g, board *d2graph.Graph, base *d2ast.M
 		if edge == nil || edge != old && edge.SourceIndex() == *e.ID.Index {
 			return
 		}
-		key := &d2ast.Key{Edges: []*d2ast.Edge{e.ID.AST()}, EdgeIndex: &d2ast.EdgeIndex{Int: e.ID.Index}}
-		if scope := d2ir.BoardIDA(d2ir.ParentMap(e)); len(scope) != 0 {
-			key.Key = &d2ast.KeyPath{}
-			for _, part := range scope {
-				key.Key.Path = append(key.Key.Path, d2ast.MakeValueBox(part).StringBox())
-			}
-		}
-		deltas[edge.SourceID()] = d2format.Format(key)
+		deltas[edge.SourceID()] = d2format.Format(resolvedConnectionKey(e))
 	})
+}
+
+func resolvedConnectionKey(e *d2ir.Edge) *d2ast.Key {
+	key := &d2ast.Key{Edges: []*d2ast.Edge{e.ID.AST()}, EdgeIndex: &d2ast.EdgeIndex{Int: e.ID.Index}}
+	if scope := d2ir.BoardIDA(d2ir.ParentMap(e)); len(scope) != 0 {
+		key.Key = &d2ast.KeyPath{}
+		for _, part := range scope {
+			key.Key.Path = append(key.Key.Path, d2ast.MakeValueBox(part).StringBox())
+		}
+	}
+	return key
 }

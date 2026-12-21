@@ -423,6 +423,7 @@ func (s *SingleQuotedString) arrayNode() {}
 func (s *BlockString) arrayNode()        {}
 func (s *Substitution) arrayNode()       {}
 func (i *Import) arrayNode()             {}
+func (kp *KeyPath) arrayNode()           {}
 func (a *Array) arrayNode()              {}
 func (m *Map) arrayNode()                {}
 
@@ -547,6 +548,9 @@ func (k *Key) Children() []Node {
 }
 
 func (kp *KeyPath) Children() []Node {
+	if kp.Array != nil {
+		return []Node{kp.Array}
+	}
 	if kp.Edge != nil {
 		return []Node{kp.Edge}
 	}
@@ -1006,6 +1010,16 @@ func (mk *Key) SetScalar(scalar ScalarBox) {
 	}
 }
 
+// HasEndpointArray reports whether a connection has any array endpoints.
+func (mk *Key) HasEndpointArray() bool {
+	for _, e := range mk.Edges {
+		if e.HasEndpointArray() {
+			return true
+		}
+	}
+	return false
+}
+
 func (mk *Key) HasGlob() bool {
 	if mk.Key.HasGlob() {
 		return true
@@ -1080,6 +1094,10 @@ type KeyPath struct {
 	// In that case Path is nil and Edge includes the optional scope, one
 	// connection and its numeric index, e.g. net.(a -> b)[0].
 	Edge *Key `json:"edge,omitempty"`
+
+	// An endpoint array such as [api; db] contains KeyPaths and comments.
+	// Path and Edge are nil. A chain shares its middle endpoint as usual.
+	Array *Array `json:"array,omitempty"`
 }
 
 func MakeKeyPath(a []string) *KeyPath {
@@ -1135,6 +1153,13 @@ func (kp *KeyPath) HasGlob() bool {
 	if kp == nil {
 		return false
 	}
+	if kp.Array != nil {
+		for _, n := range kp.Array.Nodes {
+			if n.KeyPath.HasGlob() {
+				return true
+			}
+		}
+	}
 	for _, el := range kp.Path {
 		if el.UnquotedString != nil && len(el.UnquotedString.Pattern) > 0 {
 			return true
@@ -1159,6 +1184,13 @@ func (kp *KeyPath) HasTripleGlob() bool {
 	if kp == nil {
 		return false
 	}
+	if kp.Array != nil {
+		for _, n := range kp.Array.Nodes {
+			if n.KeyPath.HasTripleGlob() {
+				return true
+			}
+		}
+	}
 	for _, el := range kp.Path {
 		if el.UnquotedString != nil && IsTripleGlob(el.UnquotedString.Pattern) {
 			return true
@@ -1171,6 +1203,13 @@ func (kp *KeyPath) HasMultiGlob() bool {
 	if kp == nil {
 		return false
 	}
+	if kp.Array != nil {
+		for _, n := range kp.Array.Nodes {
+			if n.KeyPath.HasMultiGlob() {
+				return true
+			}
+		}
+	}
 	for _, el := range kp.Path {
 		if el.UnquotedString != nil && (IsDoubleGlob(el.UnquotedString.Pattern) || IsTripleGlob(el.UnquotedString.Pattern)) {
 			return true
@@ -1179,10 +1218,39 @@ func (kp *KeyPath) HasMultiGlob() bool {
 	return false
 }
 
+// Compare the endpoints in order. Comments and whitespace do not name shapes.
+func equalEndpoints(a, b *Array, equal func(*KeyPath, *KeyPath) bool) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	i := 0
+	next := func() *KeyPath {
+		for i < len(b.Nodes) {
+			k := b.Nodes[i].KeyPath
+			i++
+			if k != nil {
+				return k
+			}
+		}
+		return nil
+	}
+	for _, node := range a.Nodes {
+		if node.KeyPath != nil {
+			if k := next(); k == nil || !equal(node.KeyPath, k) {
+				return false
+			}
+		}
+	}
+	return next() == nil
+}
+
 // EqualFold compares identifier paths the way object and edge lookup does.
 func (kp *KeyPath) EqualFold(other *KeyPath) bool {
 	if kp == nil || other == nil {
 		return kp == other
+	}
+	if kp.Array != nil || other.Array != nil {
+		return equalEndpoints(kp.Array, other.Array, (*KeyPath).EqualFold)
 	}
 	if kp.Edge != nil || other.Edge != nil {
 		return kp.Edge != nil && other.Edge != nil && kp.Edge.EdgeIndex.Equals(other.Edge.EdgeIndex) &&
@@ -1211,6 +1279,9 @@ func (k *Key) SameEdgeFamily(other *Key) bool {
 }
 
 func (kp1 *KeyPath) Equals(kp2 *KeyPath) bool {
+	if kp1.Array != nil || kp2.Array != nil {
+		return equalEndpoints(kp1.Array, kp2.Array, (*KeyPath).Equals)
+	}
 	if kp1.Edge != nil || kp2.Edge != nil {
 		return kp1.Edge.Equals(kp2.Edge)
 	}
@@ -1235,6 +1306,10 @@ type Edge struct {
 	Dst *KeyPath `json:"dst"`
 	// empty, > or *
 	DstArrow string `json:"dst_arrow"`
+}
+
+func (e *Edge) HasEndpointArray() bool {
+	return (e.Src != nil && e.Src.Array != nil) || (e.Dst != nil && e.Dst.Array != nil)
 }
 
 func (e *Edge) HasEdgeEndpoint() bool {
@@ -1343,6 +1418,8 @@ func (mb MapNodeBox) IsBoardNode() bool {
 
 // ArrayNodeBox is used to box ArrayNode for JSON persistence.
 type ArrayNodeBox struct {
+	// KeyPath occurs only in connection endpoint arrays.
+	KeyPath            *KeyPath            `json:"key_path,omitempty"`
 	Comment            *Comment            `json:"comment,omitempty"`
 	BlockComment       *BlockComment       `json:"block_comment,omitempty"`
 	Substitution       *Substitution       `json:"substitution,omitempty"`
@@ -1362,6 +1439,8 @@ type ArrayNodeBox struct {
 func MakeArrayNodeBox(an ArrayNode) ArrayNodeBox {
 	var ab ArrayNodeBox
 	switch an := an.(type) {
+	case *KeyPath:
+		ab.KeyPath = an
 	case *Comment:
 		ab.Comment = an
 	case *BlockComment:
@@ -1396,6 +1475,8 @@ func MakeArrayNodeBox(an ArrayNode) ArrayNodeBox {
 
 func (ab ArrayNodeBox) Unbox() ArrayNode {
 	switch {
+	case ab.KeyPath != nil:
+		return ab.KeyPath
 	case ab.Comment != nil:
 		return ab.Comment
 	case ab.BlockComment != nil:

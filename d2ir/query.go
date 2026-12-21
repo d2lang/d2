@@ -4,11 +4,17 @@ import (
 	"fmt"
 
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 // QueryAll is only for tests and debugging.
 func (m *Map) QueryAll(idStr string) (na []Node, _ error) {
 	k, err := d2parser.ParseMapKey(idStr)
+	if err != nil {
+		return nil, err
+	}
+
+	k, err = d2key.QueryKey(k, DefaultMaxEdgeExpansion)
 	if err != nil {
 		return nil, err
 	}

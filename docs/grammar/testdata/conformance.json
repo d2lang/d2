@@ -126,6 +126,30 @@
     ]
   },
   {
+    "name": "connection-array",
+    "source": "Fruit -> [Apple; Pear]",
+    "nodes": [
+      {
+        "map_key": {
+          "edges": [
+            {
+              "src": {"path": [{"unquoted_string": {"value": [{"string": "Fruit"}]}}]},
+              "dst_arrow": ">",
+              "dst": {
+                "array": {
+                  "nodes": [
+                    {"key_path": {"path": [{"unquoted_string": {"value": [{"string": "Apple"}]}}]}},
+                    {"key_path": {"path": [{"unquoted_string": {"value": [{"string": "Pear"}]}}]}}
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
     "name": "edge-chain",
     "source": "a -> b <- c <-> d -- e: links",
     "nodes": [

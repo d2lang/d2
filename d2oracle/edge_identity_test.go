@@ -24,6 +24,8 @@ func TestEdgeSourceID(t *testing.T) {
 		want                   []string
 	}{
 		{"null", sparse, "", nil, []string{"(a -> b)[1]", "(a -> b)[2]"}},
+		{"array", "a -> [b; c; b]; (a -> b)[0]: null", "", nil, []string{"(a -> c)[0]", "(a -> b)[1]"}},
+		{"array in frame", "layout: sequence; f: {shape: edge-group; a -> [b; c]}", "", nil, []string{"f.(a -> b)[0]", "f.(a -> c)[0]"}},
 		{"suspend", strings.Replace(sparse, "null", "suspend", 1), "", nil, []string{"(a -> b)[1]", "(a -> b)[2]"}},
 		{"host", sparse + "; (b <- a)[1] -> receipt", "", nil, []string{"(a -> b)[1]", "(a -> b)[2]", "((a -> b)[1] -> receipt)[0]"}},
 		{"dotted scope", `"x.y": {a -> b; b <- a; (a -> b)[0]: suspend}`, "", nil, []string{`"x.y".(b <- a)[1]`}},
@@ -168,6 +170,15 @@ func TestConnectionEditSourceIDs(t *testing.T) {
 		name, src, key, target string
 		want                   map[string]string
 	}{
+		{"array siblings", "a -> [b; x]: move; a -> [b; c]: other; (a -> c)[0].style.stroke: red", "(a -> b)[0]", "c", map[string]string{
+			"(a -> b)[0]": "(a -> c)[0]", "(a -> b)[1]": "(a -> b)[0]", "(a -> c)[0]": "(a -> c)[1]",
+		}},
+		{"array selector", "a -> b: move; a -> [c; d]: stay; (a -> [c; d])[0].style.stroke: red", "(a -> b)[0]", "c", map[string]string{
+			"(a -> b)[0]": "(a -> c)[0]", "(a -> c)[0]": "(a -> c)[1]",
+		}},
+		{"array deletion", "a -> b: move; a -> [c; d]: hidden; (a -> [c; d])[0]: null; a -> c: keep; (a -> c)[0].style.stroke: red", "(a -> b)[0]", "c", map[string]string{
+			"(a -> b)[0]": "(a -> c)[0]", "(a -> c)[0]": "(a -> c)[1]",
+		}},
 		{"same line", parallel + "; a -> c: other; (a -> c)[0].style.stroke: red; (a -> b)[1].style.stroke: blue", "(a -> b)[0]", "c", map[string]string{
 			"(a -> b)[0]": "(a -> c)[0]", "(b <- a)[1]": "(b <- a)[0]", "(a -> c)[0]": "(a -> c)[1]",
 		}},

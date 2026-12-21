@@ -53,17 +53,21 @@ func writeSequenceOverride(ast *d2ast.Map, edge *d2graph.Edge, change *d2ast.Key
 		appendMapKey(ast, &key)
 		return
 	}
-	// A repeated edit can replace the last local assignment in place.
-	if change.Value.Null == nil && len(ast.Nodes) > 0 {
+	writeConnectionOverride(ast, &key)
+}
+
+// A repeated edit can replace the last local assignment in place.
+func writeConnectionOverride(ast *d2ast.Map, key *d2ast.Key) {
+	if key.Value.Null == nil && len(ast.Nodes) > 0 {
 		last := ast.Nodes[len(ast.Nodes)-1].MapKey
 		if last != nil && len(last.Edges) == 1 && last.EdgeIndex != nil && last.EdgeIndex.Int != nil &&
-			*last.EdgeIndex.Int == *key.EdgeIndex.Int && last.SameEdgeFamily(&key) &&
+			*last.EdgeIndex.Int == *key.EdgeIndex.Int && last.SameEdgeFamily(key) &&
 			last.EdgeKey.EqualFold(key.EdgeKey) {
 			last.SetScalar(key.Value.ScalarBox())
 			return
 		}
 	}
-	appendMapKey(ast, &key)
+	appendMapKey(ast, key)
 }
 
 func deleteSequenceMessage(g *d2graph.Graph, ast *d2ast.Map, edge *d2graph.Edge, key *d2ast.Key) {

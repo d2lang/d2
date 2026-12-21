@@ -788,6 +788,12 @@ func (p *parser) parseMapKey() (mk *d2ast.Key) {
 	markerEnd := p.pos
 	errorsBefore := len(p.err.Errors)
 	defer func() {
+		if mk.Key != nil && mk.Key.Array != nil {
+			if len(p.err.Errors) == errorsBefore {
+				p.errorf(mk.Key.Range.Start, mk.Key.Range.End, "an endpoint array must be part of a connection")
+			}
+			mk.Key = nil
+		}
 		if mk.Key == nil && len(mk.Edges) == 0 {
 			if (mk.Ampersand || mk.NotAmpersand) && len(p.err.Errors) == errorsBefore {
 				p.errorf(mk.Range.Start, markerEnd, "filter requires a key or connection")
@@ -897,7 +903,7 @@ func (p *parser) parseMapKeyValue(mk *d2ast.Key) {
 func (p *parser) parseEdgeBody(mk *d2ast.Key) bool {
 	groupStart := p.pos.Subtract('(', p.utf16Pos)
 	p.edgeGroupDepth++
-	src := p.parseEndpoint()
+	src := p.parseEndpoint(false)
 	p.parseEdges(mk, src)
 	p.edgeGroupDepth--
 
@@ -972,8 +978,8 @@ func (p *parser) parseEdgeGroup(mk *d2ast.Key) {
 // parseEndpoint accepts an ordinary shape path, or a reference such as
 // net.(a -> b)[0]. A grouped assignment can enclose the latter, as in
 // (x -> net.(a -> b)[0])[1].style.stroke. The host itself must join shapes.
-func (p *parser) parseEndpoint() *d2ast.KeyPath {
-	k, group := p.parseKeyPath(stringContext{beforeEdge: true}, true)
+func (p *parser) parseEndpoint(inArray bool) *d2ast.KeyPath {
+	k, group := p.parseKeyPath(stringContext{beforeEdge: true, inArray: inArray}, true)
 	if !group {
 		return k
 	}
@@ -998,6 +1004,8 @@ func (p *parser) edgeEndpoint(ref *d2ast.Key) *d2ast.KeyPath {
 	switch {
 	case len(ref.Edges) != 1:
 		p.errorf(ref.Range.Start, ref.Range.End, "a connection endpoint must name a single connection, not a chain")
+	case ref.HasEndpointArray():
+		p.errorf(ref.Range.Start, ref.Range.End, "a connection endpoint must name a single connection, not an array")
 	case ref.EdgeIndex == nil || ref.EdgeIndex.Int == nil:
 		p.errorf(ref.Range.Start, ref.Range.End, "a connection endpoint requires a numeric index, e.g. (a -> b)[0]")
 	case ref.Edges[0].HasEdgeEndpoint():
@@ -1093,8 +1101,19 @@ func (p *parser) parseEdges(mk *d2ast.Key, src *d2ast.KeyPath) {
 			return
 		}
 
+		// A valid indexed endpoint has just one edge. While looking
+		// ahead, don't scan through another possible list in a chain
+		// such as [(a -> [(b -> [(c. This keeps the probe linear.
+		if _, probing := p.reader.(groupLookahead); probing && len(mk.Edges) > 0 {
+			r, _, eof := p.peekNotSpace()
+			p.rewind()
+			if !eof && r == '[' {
+				return
+			}
+		}
+
 		before := len(p.err.Errors)
-		dst := p.parseEndpoint()
+		dst := p.parseEndpoint(false)
 		if dst == nil {
 			if len(p.err.Errors) == before {
 				p.errorf(e.Range.Start, p.pos, "connection missing destination")
@@ -1184,6 +1203,9 @@ func (p *parser) parseKeyPath(ctx stringContext, allowGroup bool) (k *d2ast.KeyP
 	}
 
 	defer func() {
+		if k.Array != nil {
+			return
+		}
 		if len(k.Path) == 0 {
 			k = nil
 		} else {
@@ -1202,6 +1224,13 @@ func (p *parser) parseKeyPath(ctx stringContext, allowGroup bool) (k *d2ast.KeyP
 	var dotEnd d2ast.Position
 	for {
 		r, newlines, eof := p.peekNotSpace()
+		if allowGroup && !ctx.inArray && len(k.Path) == 0 && !eof && newlines == 0 && r == '[' && p.startsEndpointArray() {
+			p.rewind()
+			p.readNotSpace()
+			k.Array = p.parseArray(true)
+			k.Range = k.Array.Range
+			return k, false
+		}
 		if allowGroup && !eof && newlines == 0 && r == '(' {
 			p.commit()
 			return k, true
@@ -1296,7 +1325,15 @@ func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString
 	var rawb strings.Builder
 	hasRaw := false
 	lastPatternIndex := 0
+	brackets := 0
 	defer func() {
+		if brackets > 0 {
+			if strings.HasPrefix(sb.String(), "[") {
+				p.errorf(s.Range.Start, p.pos, "connection arrays cannot be nested")
+			} else {
+				p.errorf(s.Range.Start, p.pos, "unbalanced [ in connection array, quote the shape name")
+			}
+		}
 		sv := strings.TrimRightFunc(sb.String(), unicode.IsSpace)
 		rawv := sv
 		if hasRaw {
@@ -1404,8 +1441,15 @@ func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString
 			}
 			hashPrefixed = true
 			p.peek()
+		case '[':
+			// A shape name can contain a balanced suffix such as queue[1].
+			if ctx.inArray && ctx.inKey {
+				brackets++
+			}
 		case ']':
-			if ctx.inArray {
+			if brackets > 0 {
+				brackets--
+			} else if ctx.inArray {
 				p.rewind()
 				return s
 			}
@@ -1797,14 +1841,70 @@ func (p *parser) parseBlockString() *d2ast.BlockString {
 	return bs
 }
 
-func (p *parser) parseArray() *d2ast.Array {
+// A bracketed word like [canary] is an ordinary D2 name. Only select
+// array syntax when the first item has a separator or starts on a new line.
+// Probe with the normal key parser so quotes, escapes, dots and indexed
+// connection references all delimit the first item exactly as in the list.
+func (p *parser) startsEndpointArray() bool {
+	if _, probing := p.reader.(groupLookahead); probing {
+		return false
+	}
+	probe := parser{
+		ctx: p.ctx, reader: groupLookahead{p}, err: &ParseError{},
+		pos: p.lookaheadPos, lookaheadPos: p.lookaheadPos, utf16Pos: p.utf16Pos,
+		edgeGroupDepth: p.edgeGroupDepth,
+	}
+	r, lines, eof := probe.peekNotSpace()
+	if eof || lines > 0 || r == ';' {
+		return !eof
+	}
+	if r == ']' {
+		return false
+	}
+	probe.commit()
+	item := probe.parseArrayNode(r, true)
+	// Report unterminated quoted items at their opening delimiter.
+	if item.BlockComment != nil || (!probe.err.Empty() && (r == '"' || r == '\'' || r == '|')) {
+		return true
+	}
+	// A trailing newline alone must not turn a literal like [draft
+	// into an unterminated array. Look past malformed first items
+	// (a: label; b) only up to a separator on the same line.
+	extra := false
+	for {
+		r, lines, eof := probe.peekNotSpace()
+		if eof || lines > 0 {
+			return !eof && !extra
+		}
+		switch r {
+		case '[', ']', '}':
+			// Never scan through the next potential list. An input
+			// such as [a -> [b -> [c must take linear work.
+			return false
+		case ';':
+			return true
+		case '#':
+			probe.commit()
+			probe.parseComment()
+		default:
+			probe.commit()
+			extra = true
+		}
+	}
+}
+
+func (p *parser) parseArray(endpoints bool) *d2ast.Array {
 	a := &d2ast.Array{
 		Range: d2ast.Range{
 			Path:  p.path,
 			Start: p.pos.Subtract('[', p.utf16Pos),
 		},
 	}
-	defer a.Range.End.From(&p.readerPos)
+	if endpoints {
+		defer a.Range.End.From(&p.pos)
+	} else {
+		defer a.Range.End.From(&p.readerPos)
+	}
 	if !p.enterNesting(a.Range.Start) {
 		return a
 	}
@@ -1824,10 +1924,18 @@ func (p *parser) parseArray() *d2ast.Array {
 		case ';':
 			continue
 		case ']':
+			if endpoints {
+				for _, n := range a.Nodes {
+					if n.KeyPath != nil {
+						return a
+					}
+				}
+				p.errorf(a.Range.Start, p.pos, "connection arrays need at least one endpoint")
+			}
 			return a
 		}
 
-		n := p.parseArrayNode(r)
+		n := p.parseArrayNode(r, endpoints)
 		if n.Unbox() != nil {
 			a.Nodes = append(a.Nodes, n)
 		}
@@ -1857,7 +1965,7 @@ func (p *parser) parseArray() *d2ast.Array {
 	}
 }
 
-func (p *parser) parseArrayNode(r rune) d2ast.ArrayNodeBox {
+func (p *parser) parseArrayNode(r rune, endpoints bool) d2ast.ArrayNodeBox {
 	var box d2ast.ArrayNodeBox
 
 	switch r {
@@ -1877,6 +1985,9 @@ func (p *parser) parseArrayNode(r rune) d2ast.ArrayNodeBox {
 		box.BlockComment = p.parseBlockComment()
 		return box
 	case '.':
+		if endpoints {
+			break
+		}
 		box.Substitution, box.Import = p.parseSpread(true)
 		if box.Substitution != nil || box.Import != nil {
 			return box
@@ -1884,6 +1995,10 @@ func (p *parser) parseArrayNode(r rune) d2ast.ArrayNodeBox {
 	}
 
 	p.replay(r)
+	if endpoints {
+		box.KeyPath = p.parseEndpoint(true)
+		return box
+	}
 	vbox := p.parseValue(stringContext{inArray: true})
 	if vbox.UnquotedString != nil && vbox.UnquotedString.ScalarString() == "" &&
 		!(len(vbox.UnquotedString.Value) > 0 && vbox.UnquotedString.Value[0].Substitution != nil) {
@@ -1915,7 +2030,7 @@ func (p *parser) parseValue(ctx stringContext) d2ast.ValueBox {
 
 	switch r {
 	case '[':
-		box.Array = p.parseArray()
+		box.Array = p.parseArray(false)
 		return box
 	case '{':
 		box.Map = p.parseMap(false)

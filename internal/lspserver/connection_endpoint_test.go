@@ -15,6 +15,7 @@ func TestConnectionEndpointNavigation(t *testing.T) {
 		name, source string
 		want         []lspRange
 	}{
+		{"ArrayMember", "[a; b] -> [¦c; d] -> e\n(a -> c)[0]: hi", []lspRange{lineRange(0, 11, 12), lineRange(1, 6, 7)}},
 		{"ForwardShape", "(¦a -> b)[0] -> c\na -> b", []lspRange{lineRange(1, 0, 1), lineRange(0, 1, 2)}},
 		{"HostArrow", "a -> b\na -> b\nc -> (b <¦- a)[1]", []lspRange{lineRange(1, 0, 6), lineRange(2, 6, 12)}},
 		{"RepeatedInChain", "a -> b\nx -> (a -> ¦b)[0] -> y", []lspRange{lineRange(0, 5, 6), lineRange(1, 11, 12)}},
@@ -38,6 +39,8 @@ func TestConnectionEndpointRename(t *testing.T) {
 	for _, tc := range []struct {
 		name, source, rename, want string
 	}{
+		{"Array", "[a; b] -> [¦c; d] -> e\n(a -> c)[0]: hi",
+			"out", "[a; b] -> [out; d] -> e\n(a -> out)[0]: hi"},
 		{"Declaration", "¦a -> b\n(a -> b)[0] -> c", "inlet", "inlet -> b\n(inlet -> b)[0] -> c"},
 		{"ScopedShape", "rack.a -> rack.b\na -> b\nmonitor -> rack.(¦a -> b)[0]\n((rack.b <- rack.a)[0] <- monitor)[0].style.stroke: red",
 			"style", "rack.\"style\" -> rack.b\na -> b\nmonitor -> rack.(\"style\" -> b)[0]\n((rack.b <- rack.\"style\")[0] <- monitor)[0].style.stroke: red"},

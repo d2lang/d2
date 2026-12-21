@@ -68,3 +68,21 @@ test("only addressable connections on authored boards have selectors", async () 
     await d2.dispose();
   }
 });
+
+test("an array keeps the surviving parallel connection's source index", async () => {
+  const d2 = new D2();
+  try {
+    const source = "Fruit -> [Apple; Pear; Apple]\n(Fruit -> Apple)[0]: null";
+    const { diagram } = await d2.compile(source);
+    expect(diagram.connections.map((c) => c.sourceID)).toEqual([
+      "(Fruit -> Pear)[0]",
+      "(Fruit -> Apple)[1]",
+    ]);
+    const key = diagram.connections[1].sourceID;
+    const edited = await d2.compile(`${source}\n${key}.style.stroke: red`);
+    const red = edited.diagram.connections.filter((c) => c.stroke === "red");
+    expect(red.map((c) => c.sourceID)).toEqual([key]);
+  } finally {
+    await d2.dispose();
+  }
+});

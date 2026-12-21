@@ -6,16 +6,16 @@ import (
 	"github.com/d2lang/d2/d2ast"
 )
 
-// DefaultMaxEdgeExpansion is the maximum number of distinct edge-segment and
-// endpoint combinations that edge globs may consider during one compilation.
-// Explicit edges do not consume this budget because their work is proportional
+// DefaultMaxEdgeExpansion bounds the sum of endpoint pairs from arrays and
+// distinct edge-segment and endpoint combinations considered by edge globs.
+// Ordinary edges do not consume this budget because their work is proportional
 // to the input size. The limit is calibrated so a sparse star at the boundary
 // remains bounded in the built-in Dagre and ELK layouts, while larger wildcard
 // fanout stops before layout.
 const DefaultMaxEdgeExpansion int64 = 1_024
 
 // DefaultMaxEdgeExpansionWork is the maximum number of endpoint-pair
-// examinations edge globs may perform, including repeated lazy replays.
+// examinations arrays and edge globs may perform, including lazy replays.
 const DefaultMaxEdgeExpansionWork int64 = 65_536
 
 type edgeExpansionPair struct {
@@ -94,6 +94,24 @@ func (b *edgeExpansionWorkBudget) reserve() error {
 	}
 	b.used++
 	return nil
+}
+
+// Every pair in an array is a separate declaration, including duplicates.
+func (c *compiler) reserveArrayPair(segment *d2ast.Edge, pair *d2ast.Key) bool {
+	if err := c.edgeExpansion.reserve(); err != nil {
+		return c.rejectEdgeExpansion(segment, fmt.Errorf("connection array expansion exceeds limit of %d endpoint pairs", c.edgeExpansion.limit))
+	}
+	if err := c.edgeExpansionWork.reserve(); err != nil {
+		return c.rejectEdgeExpansion(segment, fmt.Errorf("connection array expansion exceeds work limit of %d endpoint-pair examinations", c.edgeExpansionWork.limit))
+	}
+	// Long paths, labels and nested properties can also be repeated.
+	// Use the same copy allowance as imported declarations.
+	return c.reserveASTCopy(segment, pair, func(units int64) error {
+		if err := c.variableExpansion.reserveImportAndClass(units); err != nil {
+			return fmt.Errorf("connection array expansion exceeds the shared copy limit")
+		}
+		return nil
+	})
 }
 
 func (c *compiler) reserveEdgeExpansion(segment *d2ast.Edge, glob *globContext, src, dst *Field, selector bool) bool {

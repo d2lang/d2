@@ -28,9 +28,17 @@ EdgeChain   = Endpoint spaces FirstArrow EdgeTargets .
 EdgeGroup   = "(" spaces Endpoint spaces Arrow EdgeTargets spaces ")"
               [ spaces "[" spaces EdgeIndex spaces "]" [ spaces "." spaces keyPath ] ] .
 EdgeTargets = spaces Endpoint { spaces Arrow spaces Endpoint } .
-// A connection endpoint identifies just one connection between shapes.
+// A semicolon or line break distinguishes an endpoint array from a
+// bracketed name like [canary]. Each adjacent pair of endpoints expands
+// independently, in source order and then destination order.
+Endpoint    = SingleEndpoint | EndpointArray .
+EndpointArray = "[" spaces ( ( Boundary | blockComment ) Padding EndpointList
+              | SingleEndpoint spaces Boundary Padding [ EndpointList ] ) "]" .
+EndpointList = SingleEndpoint spaces { Boundary Padding SingleEndpoint spaces }
+               [ Boundary Padding ] .
+// A connection reference identifies just one connection between shapes.
 // Wildcards in the referenced paths or arrowheads are forbidden.
-Endpoint    = keyPath | [ keyPath spaces "." spaces ] EdgeReference .
+SingleEndpoint = keyPath | [ keyPath spaces "." spaces ] EdgeReference .
 EdgeReference = "(" spaces keyPath spaces FirstArrow spaces keyPath spaces ")"
                 spaces "[" spaces NumericIndex spaces "]" .
 // Numeric indices must fit the reference implementation's nonnegative int range.

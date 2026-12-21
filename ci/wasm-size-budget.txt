@@ -271,5 +271,9 @@
 # Reuse TALA crossings and filter obstacles during placement. Paired
 # TinyGo d2.3 / Binaryen 133 builds with the same linked versions measure
 # 14,058,022 / 4,760,550 on d8b000ff0 and 14,065,111 / 4,764,506 here.
-raw 14067500
-brotli 4767500
+# Parse, format, expand and look up connection arrays. Paired TinyGo
+# d2.3 / Binaryen 133 builds with the same linked versions measure
+# 14,064,450 / 4,765,739 on a7e84fd44 and 14,075,200 / 4,768,299 here.
+# Keep room for version metadata after the 10,750 / 2,560 byte increase.
+raw 14077500
+brotli 4771500
