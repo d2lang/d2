@@ -92,9 +92,9 @@ test("commas inside quotes belong to the endpoint", async () => {
   try {
     const { diagram } = await d2.compile('Origin -> ["0,1", "1,0"]');
     expect(diagram.connections.map((c) => c.dst)).toEqual(["0,1", "1,0"]);
-    await expect(d2.compile("Fruit -> [Apple; Pear]")).rejects.toThrow(
-      "use a comma or newline"
-    );
+    const error = await d2.compile("Fruit -> [Apple; Pear]").catch((err) => err);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain("use a comma or newline");
   } finally {
     await d2.dispose();
   }
