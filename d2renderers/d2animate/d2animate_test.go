@@ -143,9 +143,9 @@ func TestWrapAccessibleSVGMetadata(t *testing.T) {
 	wantTitleID := hash + "-title"
 	wantDescID := hash + "-desc"
 	svgStr := string(out)
-	wantRole := ` role="img" aria-labelledby="` + wantTitleID + " " + wantDescID + `"`
+	wantRole := ` role="img" aria-labelledby="` + wantTitleID + `" aria-describedby="` + wantDescID + `"`
 	if !strings.Contains(svgStr, wantRole) {
-		t.Fatalf("missing role/aria-labelledby %q in:\n%s", wantRole, svgStr)
+		t.Fatalf("missing root accessibility attributes %q", wantRole)
 	}
 	wantChildren := `><title id="` + wantTitleID + `">Cache Stampede</title><desc id="` + wantDescID + `">Six edge nodes coalesce through a shield cache.</desc><svg class="d2-svg"`
 	if !strings.Contains(svgStr, wantChildren) {

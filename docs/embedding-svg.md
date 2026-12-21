@@ -8,6 +8,9 @@ Serve the bundled file as `image/svg+xml`. You can use the same URL more than on
 <img src="/diagrams/orders.svg" alt="Checkout sends orders to the warehouse.">
 ```
 
+Write the text alternative in the page's `alt` attribute, even when the SVG has
+a title and description.
+
 This keeps the SVG and page styles separate. The page must allow the image URL
 under its Content Security Policy (CSP). Check the SVG response's own policy too.
 An [SVG used as an image](https://developer.mozilla.org/en-US/docs/Web/SVG/Guides/SVG_as_an_image)
@@ -57,6 +60,25 @@ blocks [style attributes](https://developer.mozilla.org/en-US/docs/Web/HTTP/Refe
 [style blocks](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/style-src-elem)
 or [embedded fonts](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/font-src),
 use an image for reliable appearance.
+
+## Name and describe the diagram
+
+Give a standalone or inline SVG a short title. Use the description to explain
+what a reader should take away from the diagram.
+
+```d2
+vars.d2-config: {
+  title: Order fulfillment
+  description: Checkout sends each order to the warehouse for shipping.
+}
+Checkout -> Warehouse: Ship order
+```
+
+With both fields set, D2 marks static and animated SVGs as `role="img"` and points
+`aria-labelledby` at the title and `aria-describedby` at the description.
+A description on its own names the image. For some titled sequence diagrams,
+D2 can generate a description from the messages. Your own description takes
+precedence. You can also set these fields with `--title` and `--description`.
 
 ## Find diagrams and target shapes
 

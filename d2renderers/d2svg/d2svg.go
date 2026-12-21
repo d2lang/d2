@@ -95,10 +95,11 @@ type RenderOpts struct {
 	AnimateProgress *bool
 	// AnimateProgressColor overrides the color of an enabled progress line.
 	AnimateProgressColor string
-	// Title sets the root SVG <title> and enables role="img" with aria-labelledby.
+	// Title sets the root SVG <title> as the accessible name.
 	// When empty, Render inherits diagram.Config.Title.
 	Title string
-	// Description sets the root SVG <desc> and enables role="img" with aria-labelledby.
+	// Description sets the root SVG <desc> as the accessible description.
+	// Without a title, the description supplies the accessible name.
 	// When empty, Render inherits diagram.Config.Description, then diagram.Description.
 	Description string
 	Font        string
@@ -2534,6 +2535,8 @@ func writeFocusTooltips(w io.Writer, tips []focusTip) {
 			svg.Attr("tabindex", "0"),
 			svg.Attr("role", "button"),
 			svg.Attr("aria-label", tip.label),
+			// Keep the hover title from repeating the button name as a description.
+			svg.Attr("aria-description", ""),
 		))
 		fmt.Fprint(w, "<title>"+svg.EscapeText(tip.label)+"</title>")
 		fmt.Fprint(w, tip.open, svg.EmptyElement("circle",

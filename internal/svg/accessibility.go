@@ -1,6 +1,9 @@
 package svg
 
-import "strings"
+import (
+	"cmp"
+	"strings"
+)
 
 // AccessibleMetadata returns root <svg> accessibility attributes and leading
 // <title>/<desc> child elements for a diagram figure. When neither title nor
@@ -18,8 +21,7 @@ func AccessibleMetadata(idPrefix, title, description string) ([]Attribute, strin
 func AccessibleFigure(idPrefix, title, description, fallback string) ([]Attribute, string) {
 	title = strings.TrimSpace(title)
 	description = strings.TrimSpace(description)
-	separate := description == "" && title != "" && strings.TrimSpace(fallback) != ""
-	if separate {
+	if title != "" && description == "" && strings.TrimSpace(fallback) != "" {
 		description = fallback
 	}
 	if title == "" && description == "" {
@@ -29,29 +31,28 @@ func AccessibleFigure(idPrefix, title, description, fallback string) ([]Attribut
 		idPrefix = "d2"
 	}
 
-	var ids []string
-	var elements strings.Builder
-	if title != "" {
-		titleID := ScopedID("", idPrefix, "-title").String()
-		ids = append(ids, titleID)
-		elements.WriteString(OpenElement("title", Attr("id", titleID)))
-		elements.WriteString(EscapeText(title))
-		elements.WriteString(CloseElement("title"))
-	}
-	if description != "" {
-		descID := ScopedID("", idPrefix, "-desc").String()
-		ids = append(ids, descID)
-		elements.WriteString(OpenElement("desc", Attr("id", descID)))
-		elements.WriteString(EscapeText(description))
-		elements.WriteString(CloseElement("desc"))
-	}
-
-	if separate {
-		return []Attribute{Attr("role", "img"), Attr("aria-labelledby", ids[0]), Attr("aria-describedby", ids[1])}, elements.String()
+	titleID, titleElement := accessibleElement(idPrefix, "title", title)
+	descID, descElement := accessibleElement(idPrefix, "desc", description)
+	var descAttr Attribute
+	if titleID != "" && descID != "" {
+		descAttr = Attr("aria-describedby", descID)
+	} else {
+		// The only text already names the image. Without an explicit empty
+		// description, Chromium also exposes that text as the description.
+		descAttr = Attr("aria-description", "")
 	}
 	attrs := []Attribute{
 		Attr("role", "img"),
-		Attr("aria-labelledby", strings.Join(ids, " ")),
+		Attr("aria-labelledby", cmp.Or(titleID, descID)),
+		descAttr,
 	}
-	return attrs, elements.String()
+	return attrs, titleElement + descElement
+}
+
+func accessibleElement(prefix, tag, text string) (id, element string) {
+	if text == "" {
+		return "", ""
+	}
+	id = ScopedID("", prefix, "-"+tag).String()
+	return id, OpenElement(tag, Attr("id", id)) + EscapeText(text) + CloseElement(tag)
 }

@@ -15,13 +15,14 @@ import (
 )
 
 type parsedRootSVG struct {
-	Role           string
-	AriaLabelledBy string
-	FirstChildren  []string
-	TitleID        string
-	TitleText      string
-	DescID         string
-	DescText       string
+	Role            string
+	AriaLabelledBy  string
+	AriaDescribedBy string
+	FirstChildren   []string
+	TitleID         string
+	TitleText       string
+	DescID          string
+	DescText        string
 }
 
 func parseRootSVG(t *testing.T, data []byte) parsedRootSVG {
@@ -50,6 +51,8 @@ func parseRootSVG(t *testing.T, data []byte) parsedRootSVG {
 						out.Role = attr.Value
 					case "aria-labelledby":
 						out.AriaLabelledBy = attr.Value
+					case "aria-describedby":
+						out.AriaDescribedBy = attr.Value
 					}
 				}
 			} else if depth == 2 {
@@ -119,7 +122,7 @@ func TestAccessibleSVGContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := parseRootSVG(t, out)
-		if got.Role != "" || got.AriaLabelledBy != "" || got.TitleID != "" || got.DescID != "" {
+		if got.Role != "" || got.AriaLabelledBy != "" || got.AriaDescribedBy != "" || got.TitleID != "" || got.DescID != "" {
 			t.Fatalf("unexpected accessibility metadata on unlabeled diagram: %+v", got)
 		}
 		if len(got.FirstChildren) == 0 || got.FirstChildren[0] != "svg" {
@@ -127,7 +130,7 @@ func TestAccessibleSVGContract(t *testing.T) {
 		}
 	})
 
-	t.Run("title and description emit role, aria-labelledby, and leading children", func(t *testing.T) {
+	t.Run("title names the image and description describes it", func(t *testing.T) {
 		d := simpleAccessibleDiagram()
 		d.Config = &d2target.Config{
 			Title:       "Order Fulfilment Flow",
@@ -147,8 +150,11 @@ func TestAccessibleSVGContract(t *testing.T) {
 		if got.Role != "img" {
 			t.Fatalf("role = %q, want img", got.Role)
 		}
-		if got.AriaLabelledBy != wantTitleID+" "+wantDescID {
-			t.Fatalf("aria-labelledby = %q, want %q", got.AriaLabelledBy, wantTitleID+" "+wantDescID)
+		if got.AriaLabelledBy != wantTitleID {
+			t.Fatalf("aria-labelledby = %q, want %q", got.AriaLabelledBy, wantTitleID)
+		}
+		if got.AriaDescribedBy != wantDescID {
+			t.Fatalf("aria-describedby = %q, want %q", got.AriaDescribedBy, wantDescID)
 		}
 		if len(got.FirstChildren) < 3 || got.FirstChildren[0] != "title" || got.FirstChildren[1] != "desc" || got.FirstChildren[2] != "svg" {
 			t.Fatalf("root children order = %v, want [title desc svg]", got.FirstChildren)
@@ -167,7 +173,7 @@ func TestAccessibleSVGContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		gotTitle := parseRootSVG(t, outTitle)
-		if gotTitle.Role != "img" || gotTitle.AriaLabelledBy != gotTitle.TitleID || gotTitle.DescID != "" {
+		if gotTitle.Role != "img" || gotTitle.AriaLabelledBy != gotTitle.TitleID || gotTitle.AriaDescribedBy != "" || gotTitle.DescID != "" {
 			t.Fatalf("title-only metadata = %+v", gotTitle)
 		}
 		if gotTitle.FirstChildren[0] != "title" {
@@ -179,7 +185,7 @@ func TestAccessibleSVGContract(t *testing.T) {
 			t.Fatal(err)
 		}
 		gotDesc := parseRootSVG(t, outDesc)
-		if gotDesc.Role != "img" || gotDesc.AriaLabelledBy != gotDesc.DescID || gotDesc.TitleID != "" {
+		if gotDesc.Role != "img" || gotDesc.AriaLabelledBy != gotDesc.DescID || gotDesc.AriaDescribedBy != "" || gotDesc.TitleID != "" {
 			t.Fatalf("desc-only metadata = %+v", gotDesc)
 		}
 		if gotDesc.FirstChildren[0] != "desc" {

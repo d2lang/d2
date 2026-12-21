@@ -784,6 +784,22 @@ async function checkInlineSVG(page, still, animation) {
   assert.ok(result.before.every(Boolean));
   assert.deepEqual(result.after, result.before, "inline diagrams changed host strokes");
   assert.equal(result.duplicates, 0);
+
+  // A long description must not become part of the image name.
+  for (const [name, description] of [
+    ["Linked cells", "A and B share a border."],
+    ["API request", "The client sends a request and then confirms it."],
+  ]) {
+    const image = page.getByRole("img", { name, exact: true });
+    assert.equal(await image.count(), 1, `expected one image named ${name}`);
+    assert.equal(
+      await image.evaluate((svg) => {
+        const desc = document.getElementById(svg.getAttribute("aria-describedby"));
+        return desc?.parentElement === svg ? desc.textContent : null;
+      }),
+      description
+    );
+  }
 }
 
 // The inline SVG has no script. Focus alone should open the right box,

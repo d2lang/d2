@@ -74,11 +74,12 @@ func TestTooltipOpensOnFocus(t *testing.T) {
 	}
 	trigger := triggers.First()
 	for name, want := range map[string]string{
-		"tabindex":   "0",
-		"role":       "button",
-		"aria-label": "Line one & \"two\"\nLine three",
+		"tabindex":         "0",
+		"role":             "button",
+		"aria-description": "",
+		"aria-label":       "Line one & \"two\"\nLine three",
 	} {
-		if got, _ := trigger.Attr(name); got != want {
+		if got, ok := trigger.Attr(name); !ok || got != want {
 			t.Fatalf("trigger %s = %q, want %q", name, got, want)
 		}
 	}

@@ -26,7 +26,7 @@ func TestAccessibleMetadata(t *testing.T) {
 	t.Run("title and description with prefixed IDs", func(t *testing.T) {
 		attrs, elements := AccessibleMetadata("d2-42", "  Order Flow  ", "  Checkout sends orders to Postgres.  ")
 		gotAttrs := RenderAttributes(attrs...)
-		wantAttrs := ` role="img" aria-labelledby="d2-42-title d2-42-desc"`
+		wantAttrs := ` role="img" aria-labelledby="d2-42-title" aria-describedby="d2-42-desc"`
 		if gotAttrs != wantAttrs {
 			t.Fatalf("attrs = %q, want %q", gotAttrs, wantAttrs)
 		}
@@ -38,7 +38,7 @@ func TestAccessibleMetadata(t *testing.T) {
 
 	t.Run("title only", func(t *testing.T) {
 		attrs, elements := AccessibleMetadata("d2-42", "Order Flow", "")
-		if got, want := RenderAttributes(attrs...), ` role="img" aria-labelledby="d2-42-title"`; got != want {
+		if got, want := RenderAttributes(attrs...), ` role="img" aria-labelledby="d2-42-title" aria-description=""`; got != want {
 			t.Fatalf("attrs = %q, want %q", got, want)
 		}
 		if want := `<title id="d2-42-title">Order Flow</title>`; elements != want {
@@ -48,7 +48,7 @@ func TestAccessibleMetadata(t *testing.T) {
 
 	t.Run("description only", func(t *testing.T) {
 		attrs, elements := AccessibleMetadata("d2-42", "", "A short description.")
-		if got, want := RenderAttributes(attrs...), ` role="img" aria-labelledby="d2-42-desc"`; got != want {
+		if got, want := RenderAttributes(attrs...), ` role="img" aria-labelledby="d2-42-desc" aria-description=""`; got != want {
 			t.Fatalf("attrs = %q, want %q", got, want)
 		}
 		if want := `<desc id="d2-42-desc">A short description.</desc>`; elements != want {
@@ -58,7 +58,7 @@ func TestAccessibleMetadata(t *testing.T) {
 
 	t.Run("empty prefix never emits bare title or desc IDs", func(t *testing.T) {
 		attrs, elements := AccessibleMetadata("", "Title", "Desc")
-		if got, want := RenderAttributes(attrs...), ` role="img" aria-labelledby="d2-title d2-desc"`; got != want {
+		if got, want := RenderAttributes(attrs...), ` role="img" aria-labelledby="d2-title" aria-describedby="d2-desc"`; got != want {
 			t.Fatalf("attrs = %q, want %q", got, want)
 		}
 		if strings.Contains(elements, `id="title"`) || strings.Contains(elements, `id="desc"`) {
@@ -70,9 +70,10 @@ func TestAccessibleMetadata(t *testing.T) {
 		attrs, elements := AccessibleMetadata(`bad id"<>`, `<script>a & "b"</script>`, `viewBox="0 0 1 1" & 'c'`)
 		doc := `<svg xmlns="http://www.w3.org/2000/svg"` + RenderAttributes(attrs...) + `>` + elements + `</svg>`
 		var parsed struct {
-			Role       string `xml:"role,attr"`
-			LabelledBy string `xml:"aria-labelledby,attr"`
-			Title      struct {
+			Role        string `xml:"role,attr"`
+			LabelledBy  string `xml:"aria-labelledby,attr"`
+			DescribedBy string `xml:"aria-describedby,attr"`
+			Title       struct {
 				ID   string `xml:"id,attr"`
 				Text string `xml:",chardata"`
 			} `xml:"title"`
@@ -87,8 +88,11 @@ func TestAccessibleMetadata(t *testing.T) {
 		if parsed.Role != "img" {
 			t.Fatalf("role = %q, want img", parsed.Role)
 		}
-		if want := parsed.Title.ID + " " + parsed.Desc.ID; parsed.LabelledBy != want {
+		if want := parsed.Title.ID; want == "" || parsed.LabelledBy != want {
 			t.Fatalf("aria-labelledby = %q, want %q", parsed.LabelledBy, want)
+		}
+		if want := parsed.Desc.ID; want == "" || parsed.DescribedBy != want {
+			t.Fatalf("aria-describedby = %q, want %q", parsed.DescribedBy, want)
 		}
 		if parsed.Title.Text != `<script>a & "b"</script>` {
 			t.Fatalf("title text = %q", parsed.Title.Text)

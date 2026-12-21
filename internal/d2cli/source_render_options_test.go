@@ -105,9 +105,10 @@ a -> b`
 				t.Fatal(err)
 			}
 			var doc struct {
-				Role       string `xml:"role,attr"`
-				LabelledBy string `xml:"aria-labelledby,attr"`
-				Title      struct {
+				Role        string `xml:"role,attr"`
+				LabelledBy  string `xml:"aria-labelledby,attr"`
+				DescribedBy string `xml:"aria-describedby,attr"`
+				Title       struct {
 					ID   string `xml:"id,attr"`
 					Text string `xml:",chardata"`
 				} `xml:"title"`
@@ -119,7 +120,7 @@ a -> b`
 			if err := xml.Unmarshal(out, &doc); err != nil {
 				t.Fatal(err)
 			}
-			if doc.Role != "img" || doc.LabelledBy != doc.Title.ID+" "+doc.Desc.ID {
+			if doc.Role != "img" || doc.Title.ID == "" || doc.Desc.ID == "" || doc.LabelledBy != doc.Title.ID || doc.DescribedBy != doc.Desc.ID {
 				t.Fatalf("unexpected root accessibility attrs: %+v", doc)
 			}
 			if doc.Title.Text != tc.wantTitle || doc.Desc.Text != tc.wantDesc {

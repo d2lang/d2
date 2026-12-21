@@ -100,9 +100,9 @@ export interface RenderOptions {
   animateProgress?: boolean;
   /** Fill color for elapsed playback time. Accepts an opaque named color, #RGB, or #RRGGBB. Overrides the diagram's animate-progress-color setting. The unplayed track uses the automatic color. */
   animateProgressColor?: string;
-  /** Accessible title emitted as a root SVG <title> element with role="img" and aria-labelledby. Overrides vars.d2-config.title. */
+  /** Sets the SVG accessible name via <title>. Overrides vars.d2-config.title. */
   title?: string;
-  /** Accessible description emitted as a root SVG <desc> element with role="img" and aria-labelledby. Overrides vars.d2-config.description. */
+  /** Sets the SVG description via <desc>. Without a title, this text supplies the accessible name. Overrides vars.d2-config.description. */
   description?: string;
   /** Use a different salt for each inline SVG on the same page. The salt is mixed into the diagram hash used for generated IDs and styles. */
   salt?: string;
