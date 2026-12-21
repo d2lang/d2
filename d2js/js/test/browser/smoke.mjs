@@ -746,6 +746,46 @@ async function checkSharedBorder(page, svg, fixture) {
   }
 }
 
+// Exercise the version reader from the embedding guide in both XML and HTML.
+// A legacy animation has a mixed-case XML attribute that HTML lowercases.
+async function checkInlineSVG(page, still, animation) {
+  await page.goto(origin);
+  const result = await page.evaluate((sources) => {
+    const legacy = '<svg xmlns="http://www.w3.org/2000/svg" d2Version="v0.12.0"></svg>';
+    const version = (svg) => svg.getAttribute("data-d2-version")
+      ?? svg.getAttribute("d2Version")
+      ?? svg.getAttribute("d2version");
+    const xml = new DOMParser();
+    document.body.innerHTML = '<svg><path class="shape connection"/></svg>';
+    const host = document.querySelector("path");
+    const styles = () => {
+      const css = getComputedStyle(host);
+      return [css.getPropertyValue("stroke-linejoin"), css.getPropertyValue("stroke-linecap")];
+    };
+    const before = styles();
+    const versions = [...sources, legacy].map((source) => {
+      const root = xml.parseFromString(source, "image/svg+xml").documentElement;
+      const container = document.createElement("div");
+      document.body.append(container);
+      container.innerHTML = source;
+      const inline = container.querySelector("svg");
+      return [version(root), version(inline), inline.getAttribute("data-d2-version")];
+    });
+    const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+    return { versions, before, after: styles(), duplicates: ids.length - new Set(ids).size };
+  }, [still, animation]);
+  const current = result.versions[0][0];
+  assert.ok(current);
+  assert.deepEqual(result.versions, [
+    [current, current, current],
+    [current, current, current],
+    ["v0.12.0", "v0.12.0", null],
+  ]);
+  assert.ok(result.before.every(Boolean));
+  assert.deepEqual(result.after, result.before, "inline diagrams changed host strokes");
+  assert.equal(result.duplicates, 0);
+}
+
 // The inline SVG has no script. Focus alone should open the right box,
 // and a tap inside the diagram must dismiss it even on mobile WebKit.
 async function checkTooltipFocus(browser, page, svg) {
@@ -874,6 +914,11 @@ for (const engine of [chromium, webkit]) {
         });
       }
     }
+    await checkInlineSVG(
+      page,
+      assets.get("/shared-border.svg").body.toString(),
+      assets.get("/playback.svg").body.toString()
+    );
     await checkTooltipFocus(browser, page, assets.get("/tooltip-focus.svg").body.toString());
     const linkedCells = assets.get("/shared-border.svg").body.toString();
     for (const fixture of Object.keys(sharedBorderFixtures)) {

@@ -5,6 +5,8 @@
 
 #### Improvements 🧹
 
+- **Inline SVGs.** Use a different `--salt` for each placement to keep IDs, styles, fonts and animations separate. Built-in styles no longer change unrelated page elements. D2 also shortens gradient IDs and reuses identical definitions across animation frames.
+
 - **SVG version marker.** Animated boards now use `data-d2-version` on the outer SVG, just like single boards. When reading older animations, also check `d2Version` in XML and `d2version` in HTML. Use `--omit-version` to omit it.
 
 - **Tooltips on touch screens and keyboards.** A shape's tooltip icon can now be tapped or reached with Tab to show the tooltip, and it closes when you tap elsewhere or move focus away. Hovering still shows it as before. The box stays inside the diagram, and long lines wrap to fit. [#897](https://github.com/d2lang/d2/issues/897)
@@ -13,6 +15,8 @@
 - TALA uses less memory to route dense diagrams. It skips distant shapes when testing routes and reuses crossing counts when a group moves together. [#3309](https://github.com/d2lang/d2/issues/3309)
 
 #### Bugfixes ⛑️
+
+- **Animated sketches.** Reused shapes and arrows keep their colors and rounded strokes in browsers that isolate styles inside SVG `<use>` instances.
 
 - **Connection selectors.** Pass `edge.SourceID()` and `board.BoardPath()` to `d2oracle.GetEdge` and editing functions. A render ID from `AbsID()` can select a different connection after `null` or `suspend`, or omit a column or class member. `Create` and arrow changes through `Rename` now return the actual source selector. Reconnecting a wire keeps indexed styles with their original connections.
 

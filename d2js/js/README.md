@@ -90,6 +90,10 @@ try {
 Reuse the same instance for multiple diagrams before calling `dispose()`. Pass
 options as the second argument, for example `d2.renderSVG('x -> y', { sketch: true })`.
 
+For inline HTML, pass `noXMLTag: true` and a different `salt` for each placement.
+See [Embedding SVGs](https://github.com/d2lang/d2/blob/master/docs/embedding-svg.md)
+for an example that compiles once and renders two copies.
+
 On runtimes with explicit resource management support, such as Node.js 24,
 `await using` waits for worker cleanup when the block exits, including when
 rendering throws.
