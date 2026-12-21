@@ -104,3 +104,23 @@ func TestArrayConnectionScenarioEdit(t *testing.T) {
 	require.Equal(t, "Pear", g.Scenarios[0].Edges[0].Dst.AbsID())
 	require.Contains(t, d2format.Format(g.AST), "Fruit -> [Apple; Pear]")
 }
+
+func TestDeleteArrayConnectionContainer(t *testing.T) {
+	for _, tc := range []struct{ src, want string }{
+		{"x.([a; b] -> [c; d])", "a -> c\na -> d\nb -> c\nb -> d"},
+		{"x: {[a; b] -> [c; d]}", "a -> c\na -> d\nb -> c\nb -> d"},
+		{"x: {a -> [_.b; _.c]}", "a -> b\na -> c"},
+		{"x: {a -> [b; c]}\na\nc", "a 2 -> b\na 2 -> c 2\na\nc"},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			const unrelated = "\nOther -> [Apple; Pear]\n"
+			g, _, err := d2compiler.Compile("test.d2", strings.NewReader(tc.src+unrelated), nil)
+			require.NoError(t, err)
+			before := d2format.Format(g.AST)
+			edited, err := d2oracle.Delete(g, nil, "x")
+			require.NoError(t, err)
+			require.Equal(t, tc.want+unrelated, d2format.Format(edited.AST))
+			require.Equal(t, before, d2format.Format(g.AST))
+		})
+	}
+}

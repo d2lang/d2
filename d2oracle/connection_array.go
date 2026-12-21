@@ -60,8 +60,10 @@ func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2g
 			}
 		}
 	} else if found && mk.Key != nil {
+		// A container can own a scoped connection (x.(a -> b)) or
+		// contain declarations that the edit will move to another scope.
 		for _, ref := range obj.References {
-			if ref.MapKey != nil && !ref.IsVar && ref.ScopeAST == base && ref.InEdge() {
+			if ref.MapKey != nil && !ref.IsVar && ref.ScopeAST == base {
 				targets[ref.MapKey.Range] = true
 			}
 		}
@@ -69,7 +71,7 @@ func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2g
 	if len(targets) == 0 {
 		return g, nil
 	}
-	ast := splitArrayDeclarations(g.AST, targets)
+	ast := splitArrayDeclarations(g.AST, targets, false)
 	if ast == g.AST {
 		return g, nil
 	}
@@ -77,7 +79,7 @@ func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2g
 }
 
 // Copy only changed scopes. A failed edit must leave the source intact.
-func splitArrayDeclarations(m *d2ast.Map, targets map[d2ast.Range]bool) *d2ast.Map {
+func splitArrayDeclarations(m *d2ast.Map, targets map[d2ast.Range]bool, inTarget bool) *d2ast.Map {
 	var nodes []d2ast.MapNodeBox
 	start := 0
 	for i, n := range m.Nodes {
@@ -85,7 +87,8 @@ func splitArrayDeclarations(m *d2ast.Map, targets map[d2ast.Range]bool) *d2ast.M
 		if k == nil {
 			continue
 		}
-		if targets[k.Range] && k.HasEndpointArray() {
+		affected := inTarget || targets[k.Range]
+		if affected && k.HasEndpointArray() {
 			nodes = append(nodes, m.Nodes[start:i]...)
 			start = i + 1
 			// Keep comments once, before the expanded declaration.
@@ -107,7 +110,7 @@ func splitArrayDeclarations(m *d2ast.Map, targets map[d2ast.Range]bool) *d2ast.M
 				nodes = append(nodes, d2ast.MakeMapNodeBox(pair))
 			}
 		} else if k.Value.Map != nil {
-			child := splitArrayDeclarations(k.Value.Map, targets)
+			child := splitArrayDeclarations(k.Value.Map, targets, affected)
 			if child != k.Value.Map {
 				nodes = append(nodes, m.Nodes[start:i]...)
 				start = i + 1

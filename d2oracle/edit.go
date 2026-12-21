@@ -1757,6 +1757,10 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 				}
 			}
 			for _, k := range mapKeys {
+				if len(k.Path) == 0 {
+					// Only shape paths introduce child names that can collide.
+					continue
+				}
 				absKey, err := d2parser.ParseKey(ref.ScopeObj.AbsID())
 				if err != nil {
 					absKey = &d2ast.KeyPath{}
