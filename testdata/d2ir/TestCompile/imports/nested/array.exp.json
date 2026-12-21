@@ -14,13 +14,16 @@
         "values": [
           {
             "value": {
-              "range": "x.d2,0:4:4-0:8:8",
-              "value": [
-                {
-                  "string": "1, 2",
-                  "raw_string": "1, 2"
-                }
-              ]
+              "range": "x.d2,0:4:4-0:5:5",
+              "raw": "1",
+              "value": "1"
+            }
+          },
+          {
+            "value": {
+              "range": "x.d2,0:7:7-0:8:8",
+              "raw": "2",
+              "value": "2"
             }
           }
         ]

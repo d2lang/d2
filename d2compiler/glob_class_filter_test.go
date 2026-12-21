@@ -16,8 +16,8 @@ classes.cache: {shape: oval; style.stroke: pink}
 db.class: store
 direct: {shape: cylinder; style.fill: blue; label: storage}
 override: custom {class: store; shape: rectangle; style.fill: red}
-mixed.class: [cache; store]
-other.class: [store; cache]
+mixed.class: [cache, store]
+other.class: [store, cache]
 `
 	const filters = `
 *: {&shape: cylinder; &style.fill: blue; &label: storage; tooltip: matched}
@@ -148,7 +148,7 @@ func TestGlobFilterClassPartialOverrides(t *testing.T) {
 	g := compileImplicit(t, `
 classes.tree: {shape: hierarchy; label: tree}
 classes.position: {shape.orthogonal: false; label.near: outside-top-center}
-a.class: [tree; position]
+a.class: [tree, position]
 *: {&shape: hierarchy; &label: tree; &shape.orthogonal: false; tooltip: matched}
 classes.pin: {shape: port; label: ""}
 gateway: {

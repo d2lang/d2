@@ -88,7 +88,7 @@ func TestUnquotedReservedEdgeEndpoint(t *testing.T) {
 func TestReservedGlobFilterRequiresScalar(t *testing.T) {
 	t.Parallel()
 
-	const source = "Worker\n*: {&LaBeL: [one; two]; style.fill: red}"
+	const source = "Worker\n*: {&LaBeL: [one, two]; style.fill: red}"
 	ast, err := d2parser.Parse("filter.d2", strings.NewReader(source), nil)
 	assert.Success(t, err)
 	for _, input := range []string{source, d2format.Format(ast)} {

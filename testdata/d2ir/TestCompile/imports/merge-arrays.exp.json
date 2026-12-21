@@ -109,7 +109,7 @@
                     "primary": {},
                     "value": {
                       "array": {
-                        "range": "index.d2,0:9:9-1:0:13",
+                        "range": "index.d2,0:9:9-0:12:12",
                         "nodes": [
                           {
                             "unquoted_string": {
@@ -299,7 +299,7 @@
               "primary": {},
               "value": {
                 "array": {
-                  "range": "index.d2,0:9:9-1:0:13",
+                  "range": "index.d2,0:9:9-0:12:12",
                   "nodes": [
                     {
                       "unquoted_string": {

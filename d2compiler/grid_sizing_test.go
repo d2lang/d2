@@ -96,7 +96,7 @@ func TestGridSizingDiagnostics(t *testing.T) {
 		{"layout: grid {widths: 2.5 1}", "positive integer"},
 		{"layout: grid {heights: fit auto}", "entry 2"},
 		{"layout: grid {widths: 1 2147483648}", "entry 2"},
-		{"layout: grid {widths: [1; 2]}", "single value"},
+		{"layout: grid {widths: [1, 2]}", "single value"},
 		{"layout: grid {widths: 1 2; columns: 3}", "2 entries for 3 columns"},
 		{"layout: grid {heights: 1 2; map: | a b |}", "2 entries for 1 row"},
 		{"layout: grid {widths: 1 2; heights: 1 2}; a;b;c;d;e", "more cells than layout.heights"},

@@ -100,7 +100,7 @@
             "primary": {},
             "value": {
               "array": {
-                "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/multi-part-array.d2,4:9:28-4:25:44",
+                "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/multi-part-array.d2,4:9:28-4:26:45",
                 "nodes": [
                   {
                     "unquoted_string": {

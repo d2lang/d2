@@ -614,11 +614,11 @@ classes.styled_img: { shape: image { src: https://example.com/art.png; fit: cove
 
 mixin_before_shape: { class: rounded; shape: image { src: https://example.com/art.png } }
 field_before_shape: { icon.style.border-radius: 7; shape: image { src: https://example.com/art.png } }
-multi_class: { class: [rounded; img] }
-multi_class_override: { class: [rounded; rounded12; img] }
-instance_override: { class: [rounded; img]; icon.style.border-radius: 15 }
-interleaved_primary: { class: [rounded; art]; shape: image { src: https://example.com/new.png } }
-interleaved_after_primary: { class: [rounded; art; rounded12]; shape: image { src: https://example.com/new.png } }
+multi_class: { class: [rounded, img] }
+multi_class_override: { class: [rounded, rounded12, img] }
+instance_override: { class: [rounded, img]; icon.style.border-radius: 15 }
+interleaved_primary: { class: [rounded, art]; shape: image { src: https://example.com/new.png } }
+interleaved_after_primary: { class: [rounded, art, rounded12]; shape: image { src: https://example.com/new.png } }
 image_with_icon: { class: rounded; shape: image; icon: https://example.com/art.png }
 non_image_no_icon: { class: rounded }
 non_image_with_icon: { class: rounded; icon: https://example.com/art.png }
@@ -727,8 +727,8 @@ keep_default: { class: poster; icon: ./override.png }
 reset_opts: { class: poster; shape.fit: null; shape.position: null }
 case_insensitive: { class: poster; shape.SRC: null; shape.Fit: null; shape.POSITION: null; icon: ./upper.png }
 quoted_does_not_clear: { class: poster; shape."src": null; icon: ./override.png }
-multi_clear: { class: [poster; clear_src]; icon: ./override.png }
-multi_reoverride: { class: [poster; clear_src; set_c]; icon: ./override.png }
+multi_clear: { class: [poster, clear_src]; icon: ./override.png }
+multi_reoverride: { class: [poster, clear_src, set_c]; icon: ./override.png }
 reset_then_set: { class: poster; shape.src: null; shape.src: ./later.png }
 local_clear: { shape: image { src: ./a.png }; shape.src: null; icon: ./b.png }
 glob_target: { class: poster; icon: ./globbed.png }
@@ -756,7 +756,7 @@ steps: {
 
 vars.d2-legend: {
   from_class_null: Pic { class: poster; shape.src: null; shape.fit: null; icon: ./legend.png }
-  from_multi_class: Pic2 { class: [poster; clear_src]; icon: ./legend2.png }
+  from_multi_class: Pic2 { class: [poster, clear_src]; icon: ./legend2.png }
 }
 `
 		g, _, err := d2compiler.Compile("nulls.d2", strings.NewReader(source), nil)
@@ -1064,7 +1064,7 @@ box_pre_null: { class: poster; shape.src: null; shape: rectangle }
 		const source = `
 classes.tbl: { shape: sql_table { primary-key: [id] } }
 classes.rounded: { icon.style.border-radius: 7 }
-box: { class: [tbl; rounded]; shape: image { src: ./a.png } }
+box: { class: [tbl, rounded]; shape: image { src: ./a.png } }
 `
 		g, _, err := d2compiler.Compile("override.d2", strings.NewReader(source), nil)
 		if err != nil {

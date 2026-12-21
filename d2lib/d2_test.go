@@ -110,7 +110,7 @@ func TestCompilePropagatesIndependentConfigDataToEveryBoard(t *testing.T) {
   d2-config: {
     layout-engine: tala
     data: {
-      tala-seeds: [7; 11]
+      tala-seeds: [7, 11]
     }
   }
 }

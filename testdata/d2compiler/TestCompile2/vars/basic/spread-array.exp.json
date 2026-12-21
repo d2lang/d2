@@ -51,7 +51,7 @@
                       "primary": {},
                       "value": {
                         "array": {
-                          "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/spread-array.d2,2:19:28-2:33:42",
+                          "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/spread-array.d2,2:19:28-2:34:43",
                           "nodes": [
                             {
                               "unquoted_string": {
@@ -198,7 +198,7 @@
                                 "primary": {},
                                 "value": {
                                   "array": {
-                                    "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/spread-array.d2,6:21:91-6:48:118",
+                                    "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/spread-array.d2,6:21:91-6:49:119",
                                     "nodes": [
                                       {
                                         "unquoted_string": {

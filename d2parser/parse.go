@@ -1178,7 +1178,7 @@ func (p *parser) parseEdge(e *d2ast.Edge) (ok bool) {
 type stringContext struct {
 	link       bool // value of an unquoted link field
 	inKey      bool
-	inArray    bool // a closing bracket ends this array element
+	inArray    bool // an unescaped comma or closing bracket ends this element
 	beforeEdge bool // an edge operator can follow this endpoint
 }
 
@@ -1391,7 +1391,8 @@ func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString
 			return s
 		}
 
-		if p.edgeGroupDepth > 0 && r == ')' {
+		// Inside a list, the outer group cannot end until after its ].
+		if p.edgeGroupDepth > 0 && r == ')' && !ctx.inArray {
 			if p.endsEdgeGroup() {
 				p.rewind()
 				return s
@@ -1411,6 +1412,11 @@ func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString
 		case '\n', ';', '{', '}':
 			p.rewind()
 			return s
+		case ',':
+			if ctx.inArray {
+				p.rewind()
+				return s
+			}
 		case '#':
 			if ctx.link && len(s.Value) == 0 && isHTTPLinkPrefix(sb.String()) {
 				ctx.link = false // Subsequent unescaped hashes can introduce comments.
@@ -1461,7 +1467,7 @@ func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString
 				return s
 			case '<':
 				if ctx.beforeEdge {
-					edge := p.startsLeftArrow(sb.Len() != 0)
+					edge := p.startsLeftArrow(sb.Len() != 0, ctx.inArray)
 					p.rewind()
 					if edge {
 						return s
@@ -1585,7 +1591,7 @@ func (r groupLookahead) ReadRune() (rune, int, error) {
 // A bare '<' is also a valid left-pointing connection when there are
 // endpoints on either side. Explicit arrowheads and shafts still start an
 // operator even if an endpoint is missing.
-func (p *parser) startsLeftArrow(hasSource bool) bool {
+func (p *parser) startsLeftArrow(hasSource, inArray bool) bool {
 	next, eof := p.peek()
 	if !eof && next == '\\' {
 		// A backslash continues an arrow only across a line break. Other
@@ -1609,7 +1615,10 @@ func (p *parser) startsLeftArrow(hasSource bool) bool {
 	for !eof && next != '\n' && unicode.IsSpace(next) {
 		next, eof = p.peek()
 	}
-	if !eof && p.edgeGroupDepth > 0 && next == ')' {
+	if inArray && (next == ',' || next == ']') {
+		return false
+	}
+	if !eof && !inArray && p.edgeGroupDepth > 0 && next == ')' {
 		return !p.endsEdgeGroup()
 	}
 	// A bare '<' before a parenthesis can be a comparison in a shape
@@ -1855,7 +1864,8 @@ func (p *parser) startsEndpointArray() bool {
 		edgeGroupDepth: p.edgeGroupDepth,
 	}
 	r, lines, eof := probe.peekNotSpace()
-	if eof || lines > 0 || r == ';' {
+	// Recognize obsolete semicolons too so parseArray can explain the fix.
+	if eof || lines > 0 || r == ',' || r == ';' {
 		return !eof
 	}
 	if r == ']' {
@@ -1881,7 +1891,7 @@ func (p *parser) startsEndpointArray() bool {
 			// Never scan through the next potential list. An input
 			// such as [a -> [b -> [c must take linear work.
 			return false
-		case ';':
+		case ',', ';':
 			return true
 		case '#':
 			probe.commit()
@@ -1900,11 +1910,9 @@ func (p *parser) parseArray(endpoints bool) *d2ast.Array {
 			Start: p.pos.Subtract('[', p.utf16Pos),
 		},
 	}
-	if endpoints {
-		defer a.Range.End.From(&p.pos)
-	} else {
-		defer a.Range.End.From(&p.readerPos)
-	}
+	// Lookahead may read beyond ] into the next line. The formatter
+	// uses this range to distinguish inline and multiline arrays.
+	defer a.Range.End.From(&p.pos)
 	if !p.enterNesting(a.Range.Start) {
 		return a
 	}
@@ -1913,6 +1921,7 @@ func (p *parser) parseArray(endpoints bool) *d2ast.Array {
 	p.depth++
 	defer dec(&p.depth)
 
+	reportedSemicolon := false
 	for {
 		r, eof := p.readNotSpace()
 		if eof {
@@ -1921,7 +1930,13 @@ func (p *parser) parseArray(endpoints bool) *d2ast.Array {
 		}
 
 		switch r {
+		case ',':
+			continue
 		case ';':
+			if !reportedSemicolon {
+				p.errorf(p.pos.Subtract(r, p.utf16Pos), p.pos, "use a comma or newline instead of a semicolon to separate array items")
+				reportedSemicolon = true
+			}
 			continue
 		case ']':
 			if endpoints {
@@ -1948,7 +1963,7 @@ func (p *parser) parseArray(endpoints bool) *d2ast.Array {
 		after := p.pos
 		for {
 			r, newlines, eof := p.peekNotSpace()
-			if eof || newlines != 0 || r == ';' || r == ']' || r == '#' {
+			if eof || newlines != 0 || r == ',' || r == ';' || r == ']' || r == '#' {
 				p.rewind()
 				break
 			}

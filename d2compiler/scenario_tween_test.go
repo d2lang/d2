@@ -22,10 +22,10 @@ classes: {
   down.style.fill: red
 }
 checkout; api; primary; relay; broker; worker; ledger: "${pending}"
-*.class: [service; healthy]
+*.class: [service, healthy]
 checkout -> api -> primary -> relay -> broker -> worker -> ledger
 scenarios: {
-  offline: {broker.class: [service; down]; vars.pending: 100}
+  offline: {broker.class: [service, down]; vars.pending: 100}
   normal: {}
 }`
 	graph, _, err := Compile("checkout.d2", strings.NewReader(source), &CompileOptions{MaxVariableExpansion: 12_000})

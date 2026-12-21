@@ -10,7 +10,7 @@ func TestHierarchyConditionalBranchesKeepDistinctPorts(t *testing.T) {
 	for _, direction := range []string{"down", "up", "right", "left"} {
 		t.Run(direction, func(t *testing.T) {
 			source := "shape: hierarchy\ndirection: " + direction + `
-vars: {d2-config: {data: {tala-seeds: [1;2;3]}}}
+vars: {d2-config: {data: {tala-seeds: [1,2,3]}}}
 Request -> Check: plain
 Request -> Check: signed
 Check -> Store: accepted

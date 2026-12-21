@@ -136,9 +136,10 @@ func escapeRawInContext(raw string, pos tokenPosition, valueStart, last bool) st
 		raw = `\` + raw
 	}
 	brackets := pos == arrayItem && strings.Contains(raw, "]")
+	commas := (pos == arrayItem || pos == arrayKey) && strings.ContainsRune(raw, ',')
 	dollar := pos&beforeMap != 0 && last && strings.HasSuffix(raw, "$")
 	hash := strings.IndexByte(raw, '#') > 0 && (pos&linkValue == 0 || (pos&beforeMap != 0 && last && strings.HasSuffix(raw, "#")))
-	if !brackets && !dollar && !hash {
+	if !brackets && !commas && !dollar && !hash {
 		return raw
 	}
 	var b strings.Builder
@@ -148,7 +149,7 @@ func escapeRawInContext(raw string, pos tokenPosition, valueStart, last bool) st
 			i++
 			continue
 		}
-		if (brackets && raw[i] == ']') || (dollar && i == len(raw)-1) || (hash && i > 0 && raw[i] == '#') {
+		if (brackets && raw[i] == ']') || (commas && raw[i] == ',') || (dollar && i == len(raw)-1) || (hash && i > 0 && raw[i] == '#') {
 			b.WriteString(raw[start:i])
 			b.WriteByte('\\')
 			start = i

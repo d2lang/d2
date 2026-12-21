@@ -106,7 +106,7 @@ func TestCycleErrors(t *testing.T) {
 		{"layout: cycle {center: C}; A -> B", "must name a direct child"},
 		{"layout: cycle {center: C}; A.C", "must name a direct child"},
 		{"net: {layout: cycle {center: p}; p.shape: port; A}", "other than a port"},
-		{"layout: cycle {center: [A; B]}; A; B", "must name a direct child"},
+		{"layout: cycle {center: [A, B]}; A; B", "must name a direct child"},
 		{"layout: cycle {center: {A}}; A", "must name a direct child"},
 		{`layout: cycle {center: ""}; A`, "must name a direct child"},
 		{"layout: cycle {start: east}; A", "layout.start"},

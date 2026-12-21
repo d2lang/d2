@@ -23,7 +23,7 @@ var parserBufferLegacyDigests = map[string]string{
 	"comments_blocks":      "1e6b1ef546b96b5610539a9bb1798ad0eafd279cf32b83c9ffd700abd2aee174",
 	"long_lookahead":       "65abb11ed91104d93b6db7f66d49182adc6b9d9651d8f60a8fdaca716f52a27c",
 	"whitespace_rewind":    "626491e527a15730d0efb035e3353501bcd5bb9c870d8c957ed0caa2ca616a78",
-	"delimiters":           "2efaf241d24752caf8e79b3213a75ca84e3e4d3f4e9b6c620642f0c78ae14ea8",
+	"delimiters":           "8cba06aa59d7d3ed07ad58d49662c9ada449dd89e7ab46537530cc31668b7fa0",
 	"reader_error_initial": "569e1dd11f2b25f688662fc6062445e6bf052f0068fec8781a69f36d07984b11",
 	"reader_error_prefix":  "9f91836eb59cae16969478390311c9ab8b07dc6a6a9bfcf34dc10b774ca4c0a7",
 	"reader_error_escape":  "c717d9044912b6ece4a4230c9fdf7f56b564d0d5830ab87525df1d3fbcbbf111",

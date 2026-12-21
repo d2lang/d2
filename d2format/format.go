@@ -50,6 +50,7 @@ const (
 	arrayItem
 	beforeMap
 	linkValue tokenPosition = 4 // can combine with beforeMap
+	arrayKey  tokenPosition = 8 // endpoint paths allow balanced brackets, unlike array values
 )
 
 func (p *printer) nodeAt(n d2ast.Node, pos tokenPosition) {
@@ -96,7 +97,7 @@ func (p *printer) nodeAt(n d2ast.Node, pos tokenPosition) {
 	case *d2ast.Key:
 		p.mapKey(n)
 	case *d2ast.KeyPath:
-		p.key(n)
+		p.key(n, pos)
 	case *d2ast.Edge:
 		p.mapKey(&d2ast.Key{Edges: []*d2ast.Edge{n}})
 	case *d2ast.EdgeIndex:
@@ -173,6 +174,9 @@ func (p *printer) interpolationBoxes(boxes []d2ast.InterpolationBox, isDoubleStr
 			}
 		default:
 			text = escapeUnquotedValue(*b.String, p.inKey, wholeToken)
+			if pos == arrayItem || pos == arrayKey {
+				text = escapeRawInContext(text, pos, false, i == len(boxes)-1)
+			}
 		}
 		// A separator after a literal leading bracket can look like the
 		// start of an endpoint array when a key is moved to another line.
@@ -261,7 +265,7 @@ func (p *printer) _import(i *d2ast.Import, pos tokenPosition) {
 	}
 	filename := path.Clean(i.Path[0].ScalarString())
 	selectsD2 := len(i.Path) > 1 && i.Path[1].UnquotedString != nil && i.Path[1].ScalarString() == "d2"
-	if selectsD2 || strings.EqualFold(filename, "null") {
+	if selectsD2 || strings.EqualFold(filename, "null") || (pos == arrayItem && strings.ContainsRune(filename, ',')) {
 		// Quoting preserves filename case and distinguishes a .d2 field from a file extension.
 		p.node(d2ast.FlatDoubleQuotedString(filename))
 	} else {
@@ -301,7 +305,7 @@ func (p *printer) array(a *d2ast.Array) {
 			}
 			p.newline()
 		} else if i > 0 {
-			p.sb.WriteString("; ")
+			p.sb.WriteString(", ")
 		}
 
 		p.nodeAt(n, arrayItem)
@@ -310,7 +314,7 @@ func (p *printer) array(a *d2ast.Array) {
 
 	// Keep a singleton endpoint array distinct from a literal [name].
 	if a.Range.OneLine() && len(a.Nodes) == 1 && a.Nodes[0].KeyPath != nil {
-		p.sb.WriteByte(';')
+		p.sb.WriteByte(',')
 	}
 	if !a.Range.OneLine() {
 		p.deindent()
@@ -402,7 +406,7 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		parent := p.keyScope
 		p.keyScope = d2key.ShapeFields
 		if mk.Edges[0].Src != nil {
-			p.key(mk.Edges[0].Src)
+			p.key(mk.Edges[0].Src, standalone)
 			p.sb.WriteByte(' ')
 		}
 		for i, e := range mk.Edges {
@@ -421,7 +425,7 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		}
 		if mk.EdgeKey != nil {
 			p.sb.WriteByte('.')
-			p.key(mk.EdgeKey)
+			p.key(mk.EdgeKey, standalone)
 		}
 	}
 
@@ -482,7 +486,7 @@ func (p *printer) fieldPath(k *d2ast.KeyPath) (layout, gridMap bool) {
 	return layout, gridMap
 }
 
-func (p *printer) key(k *d2ast.KeyPath) {
+func (p *printer) key(k *d2ast.KeyPath, pos tokenPosition) {
 	if k != nil && k.Array != nil {
 		p.array(k.Array)
 		return
@@ -493,7 +497,10 @@ func (p *printer) key(k *d2ast.KeyPath) {
 	}
 	p.inKey = true
 	if k != nil {
-		p.path(k.Path, standalone)
+		if pos == arrayItem {
+			pos = arrayKey
+		}
+		p.path(k.Path, pos)
 	}
 	p.inKey = false
 }
@@ -514,7 +521,7 @@ func (p *printer) edgeArrowAndDst(e *d2ast.Edge) {
 	}
 	if e.Dst != nil {
 		p.sb.WriteByte(' ')
-		p.key(e.Dst)
+		p.key(e.Dst, standalone)
 	}
 }
 

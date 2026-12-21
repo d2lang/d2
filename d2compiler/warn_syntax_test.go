@@ -21,9 +21,8 @@ func TestClassSyntaxWarnings(t *testing.T) {
 		{"superseded list", classes + "a -> b: {class: [hot, heavy]}\n(a -> b)[0].class: [hot]", "", ""},
 		{"unknown class with map", "user.class: entity {id: string}", "", ""},
 		{"class with map from glob", "classes.entity: {shape: class}\na\n*.class: entity {id: string}", "", ""},
-		{"implicit class array separator", classes + "a -> b: {class: [hot, heavy]}", "[hot; heavy]", ","},
-		{"indexed connection", classes + "a -> b\n(a -> b)[0].class: [hot, heavy]", "[hot; heavy]", ","},
-		{"correct separator", classes + "a -> b: {class: [hot; heavy]}", "", ""},
+		{"indexed connection", classes + "a -> b\n(a -> b)[0].class: [hot, heavy]", "", ""},
+		{"correct separator", classes + "a -> b: {class: [hot, heavy]}", "", ""},
 		{"quoted tag", classes + "a -> b: {class: [\"hot, heavy\"]}", "", ""},
 		{"missing class", classes + "a -> b: {class: [hot, external]}", "", ""},
 		{"existing class", classes + "classes.\"hot, heavy\": {style.stroke: blue}\na -> b: {class: [hot, heavy]}", "", ""},
@@ -63,26 +62,5 @@ func TestClassSyntaxWarnings(t *testing.T) {
 				t.Errorf("unexpected warning location %s", r)
 			}
 		})
-	}
-}
-
-func TestUnicodeConnectionClassSeparatorLocation(t *testing.T) {
-	const src = "classes: {濃: {style.stroke: red}; 薄: {style.stroke: green}}\na -> b: {class: [濃, 薄]}"
-	for _, pos := range []struct {
-		utf16  bool
-		column int
-	}{{false, 20}, {true, 18}} {
-		var warnings []d2ast.Error
-		ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
-		_, _, err := d2compiler.Compile("unicode.d2", strings.NewReader(src), &d2compiler.CompileOptions{
-			Context: ctx, UTF16Pos: pos.utf16, CheckSourceWarnings: true,
-		})
-		if err != nil || len(warnings) != 1 {
-			t.Fatalf("UTF16=%v warnings=%v err=%v", pos.utf16, warnings, err)
-		}
-		r := warnings[0].Range
-		if r.Start.Line != 1 || r.Start.Column != pos.column || r.End.Column != pos.column+1 {
-			t.Errorf("UTF16=%v unexpected range %s–%s", pos.utf16, r.Start, r.End)
-		}
 	}
 }

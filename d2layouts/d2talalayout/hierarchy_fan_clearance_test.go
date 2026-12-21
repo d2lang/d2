@@ -53,7 +53,7 @@ func TestHierarchyFanDistinctArrivalsAndCapacity(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%s-%d-join-%t", tc.direction, tc.count, tc.join), func(t *testing.T) {
 			var src strings.Builder
-			fmt.Fprintf(&src, "shape: hierarchy\ndirection: %s\nvars: {d2-config: {data: {tala-seeds: [1;2;3]}}}\n", tc.direction)
+			fmt.Fprintf(&src, "shape: hierarchy\ndirection: %s\nvars: {d2-config: {data: {tala-seeds: [1,2,3]}}}\n", tc.direction)
 			if tc.count == 68 {
 				src.WriteString("start: Stage {width: 96; height: 52}\n")
 				for i := 0; i < tc.count; i++ {
@@ -101,7 +101,7 @@ func TestHierarchyFanDistinctArrivalsAndCapacity(t *testing.T) {
 func TestMoveStraightLaneToClearDuplicateReceiverPort(t *testing.T) {
 	const source = `shape: hierarchy
 direction: down
-vars: {d2-config: {data: {tala-seeds: [1;2;3]}}}
+vars: {d2-config: {data: {tala-seeds: [1,2,3]}}}
 a: {width: 104; height: 64}
 b: {width: 104; height: 64}
 c: {width: 104; height: 64}

@@ -35,7 +35,7 @@ shape: sequence-diagram {
 }
 tbl: {
   shape: sql-table {
-    primary-key: [a; b]
+    primary-key: [a, b]
   }
   a: int
   b: int

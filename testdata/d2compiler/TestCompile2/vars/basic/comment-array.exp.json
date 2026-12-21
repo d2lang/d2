@@ -51,7 +51,7 @@
                       "primary": {},
                       "value": {
                         "array": {
-                          "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/comment-array.d2,2:8:17-8:2:64",
+                          "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/comment-array.d2,2:8:17-8:3:65",
                           "nodes": [
                             {
                               "double_quoted_string": {

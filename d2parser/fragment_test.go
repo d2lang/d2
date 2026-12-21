@@ -24,7 +24,7 @@ func TestStandaloneParsersConsumeInput(t *testing.T) {
 			[]string{"a: x", "(a -> b)[0].label: yep \n", "node: {a; b}\u2003"},
 			[][2]string{{"a", "; b"}, {"(a -> b)[0]", "]"}, {"a\n ", "b"}}},
 		{"value", func(s string) error { _, err := d2parser.ParseValue(s); return err },
-			[]string{"[one; two]\n", "{one; two}\u2003", "a -> b", "12: 90", "one two"},
+			[]string{"[one, two]\n", "{one; two}\u2003", "a -> b", "12: 90", "one two"},
 			[][2]string{{"\"one\"  ", "β"}, {"[one] ", "extra"}, {"12", "; 90"}, {"{one}\n ", "two"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

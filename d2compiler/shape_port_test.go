@@ -310,7 +310,7 @@ func TestInvalidPorts(t *testing.T) {
 		{"svc.p.shape: port {icon: tab {near: top-left}}", "port shape.icon must be"},
 		{"svc.p.shape: port {marker: tab}", `unknown port shape option "marker" (available: side, icon)`},
 		{"svc.p: {shape: port; icon: tab}", "Use shape.icon"},
-		{"svc.p.shape: port {side: [left; right]}", "port shape.side must be"},
+		{"svc.p.shape: port {side: [left, right]}", "port shape.side must be"},
 		{"svc.p.shape: port {face: up}", "unknown port shape option"},
 		{"svc.p.shape: port {a -> b}", "port shape options cannot contain connections"},
 		{"a -> b: {shape: port}", "cannot be ports"},

@@ -301,7 +301,7 @@ func TestCompositeVariableSpreadsRemainValid(t *testing.T) {
   children: {
     child
   }
-  tags: [one; two]
+  tags: [one, two]
 }
 a: {
   ...${children}
@@ -2407,7 +2407,7 @@ steps: {
 
 			text: `
 *: {
-  &shape: [a; b]
+  &shape: [a, b]
 }
 k
 `,
@@ -3748,7 +3748,7 @@ ok: {shape: edge-group
 			text: `x: {
   shape: sql-table
   a: int {constraint: primary-key}
-  b: int {constraint: [primary-key; foreign-key]}
+  b: int {constraint: [primary-key, foreign-key]}
 }`,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				table := g.Objects[0].SQLTable
@@ -4357,10 +4357,10 @@ cont_target
     style.stroke-width: 2
 	}
 }
-nostar: { class: [dragon_ball; path] }
-1star: { class: [path; dragon_ball] }
+nostar: { class: [dragon_ball, path] }
+1star: { class: [path, dragon_ball] }
 
-nostar -> 1star: { class: [path; path2] }
+nostar -> 1star: { class: [path, path2] }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				tassert.Equal(t, "then", g.Objects[0].Label.Value)
@@ -4369,23 +4369,6 @@ nostar -> 1star: { class: [path; path2] }
 				tassert.Equal(t, "circle", g.Objects[1].Shape.Value)
 				tassert.Equal(t, "2", g.Edges[0].Style.StrokeWidth.Value)
 			},
-		},
-		{
-			name: "comma-array-class",
-
-			text: `classes: {
-  dragon_ball: {
-    label: ""
-    shape: circle
-    style.fill: orange
-  }
-  path: {
-    label: "then"
-    style.stroke-width: 4
-  }
-}
-nostar: { class: [dragon_ball, path] }`,
-			expErr: `d2/testdata/d2compiler/TestCompile/comma-array-class.d2:12:11: class "dragon_ball, path" not found. Did you mean to use ";" to separate array items?`,
 		},
 		{
 			name: "reordered-classes",
@@ -4413,8 +4396,8 @@ classes.x.shape: diamond
 	}
 }
 
-a -> b: { class: [one target; association] }
-a -> b: { class: [association; one target] }
+a -> b: { class: [one target, association] }
+a -> b: { class: [association, one target] }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
 				// They have the same, regardless of order of class application
@@ -5936,7 +5919,7 @@ z: {
 				run: func(t *testing.T) {
 					g, _ := assertCompile(t, `
 vars: {
-	base-constraints: [UNQ; NOT NULL]
+	base-constraints: [UNQ, NOT NULL]
 }
 a: {
   shape: sql-table
@@ -5953,9 +5936,9 @@ a: {
 					assertCompile(t, `
 vars: {
   list: [
-    "a";
-    "b";
-    "c";
+    "a",
+    "b",
+    "c",
     "d"
     # e
   ]
@@ -5970,11 +5953,11 @@ a
 				run: func(t *testing.T) {
 					g, _ := assertCompile(t, `
 vars: {
-	base-constraints: [UNQ; NOT NULL]
+	base-constraints: [UNQ, NOT NULL]
 }
 a: {
   shape: sql-table
-	b: int {constraint: [PK; ...${base-constraints}]}
+	b: int {constraint: [PK, ...${base-constraints}]}
 }
 `, "")
 					assert.Equal(t, "a", g.Objects[0].ID)
@@ -5988,7 +5971,7 @@ a: {
 vars: {
 	x: all
 }
-z.class: [a; ${x}]
+z.class: [a, ${x}]
 `, "")
 					assert.Equal(t, "z", g.Objects[0].ID)
 					assert.Equal(t, "all", g.Objects[0].Attributes.Classes[1])
@@ -6001,7 +5984,7 @@ z.class: [a; ${x}]
 vars: {
 	x: all
 }
-z.class: [a; ${x}together]
+z.class: [a, ${x}together]
 `, "")
 					assert.Equal(t, "z", g.Objects[0].ID)
 					assert.Equal(t, "alltogether", g.Objects[0].Attributes.Classes[1])
@@ -6391,7 +6374,7 @@ vars: {
 	d2-config: {
 		data: {
       cat: hat
-      later: [1;5;2]
+      later: [1,5,2]
     }
   }
 }

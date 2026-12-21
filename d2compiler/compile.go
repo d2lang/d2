@@ -838,8 +838,6 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 					c.endClass(classMap)
 					m = m.WithoutClassOverrides(classMap)
 				}
-			} else if c.commaSeparatedClasses(m, className) != nil {
-				c.errorf(class.LastRef().AST(), `class "%s" not found. Did you mean to use ";" to separate array items?`, className)
 			}
 		}
 	}
@@ -1883,9 +1881,6 @@ func (c *compiler) compileEdgeMap(edge *d2graph.Edge, m *d2ir.Map) {
 	}
 	class := m.GetField(d2ast.FlatUnquotedString("class"))
 	if class != nil {
-		if c.authored != nil {
-			c.warnCommaInEdgeClassList(m, class)
-		}
 		var classNames []string
 		if class.Primary() != nil {
 			classNames = append(classNames, class.Primary().String())

@@ -56,7 +56,7 @@ a.shape: rectangle
 		t.Parallel()
 		m := compileIRTest(t, `
 a: { shape: image { src: ./a.png; fit: cover } }
-a.shape: sql_table { primary-key: [x; y] }
+a.shape: sql_table { primary-key: [x, y] }
 `, nil)
 		shape := fieldAt(m, "a", "shape")
 		if shape == nil || shape.Primary() == nil || shape.Primary().Value.ScalarString() != "sql_table" {
@@ -105,7 +105,7 @@ configured: {
 a: { shape: image { src: ./a.png; fit: cover } }
 scenarios.s1: { a.shape: rectangle }
 scenarios.s2: { a.shape: null }
-steps.1: { a.shape: sql_table { primary-key: [x; y] } }
+steps.1: { a.shape: sql_table { primary-key: [x, y] } }
 steps.2: { a.shape: circle }
 `, nil)
 		baseShape := fieldAt(m, "a", "shape")
@@ -139,7 +139,7 @@ vars: {
 }
 a: { shape: image { src: ./a.png; fit: cover }; shape: ${rect} }
 b: { shape: image { src: ./b.png; fit: cover }; shape: ${img} }
-c: { shape: sql_table { primary-key: [x; y] }; shape: ${img_with_pos} }
+c: { shape: sql_table { primary-key: [x, y] }; shape: ${img_with_pos} }
 d: { shape: image { src: ./d.png; fit: cover }; shape: ${img_with_pos} }
 `, nil)
 		if shape := fieldAt(m, "a", "shape"); shape.Primary().Value.ScalarString() != "rectangle" || shape.Composite != nil {
@@ -166,7 +166,7 @@ vars: {
 }
 a: { ...${base_img}; shape: rectangle }
 b: { shape: image { src: ./a.png; fit: cover }; ...${to_rect} }
-c: { shape: image { src: ./a.png; fit: cover }; ...${to_sql}; shape.primary-key: [x; y] }
+c: { shape: image { src: ./a.png; fit: cover }; ...${to_sql}; shape.primary-key: [x, y] }
 d: { ...${base_img}; shape: rectangle; shape: image { src: ./d.png } }
 e: { ...${base_img}; shape.fit: contain; shape: rectangle }
 `, nil)
@@ -326,7 +326,7 @@ spread_middle: {
 	t.Run("field imports preserve shape resets and deferred shapeChanges", func(t *testing.T) {
 		t.Parallel()
 		fs := fstest.MapFS{
-			"sql.d2": {Data: []byte(`x: { shape: sql_table { primary-key: [a; b] } }`)},
+			"sql.d2": {Data: []byte(`x: { shape: sql_table { primary-key: [a, b] } }`)},
 			"mod.d2": {Data: []byte(`
 vars.s: image
 x: {

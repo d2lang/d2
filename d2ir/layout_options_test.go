@@ -105,7 +105,7 @@ g.shape: sequence-diagram
 h: {shape: package; layout: auto}
 i: {layout: sequence {numbered: filled; gap: 12}; layout: grid}
 j: {class: timeline; layout.gap: 12; layout: grid}
-k: {class: [timeline; cells]; layout: sequence}
+k: {class: [timeline, cells]; layout: sequence}
 l: {class: timeline; layout: grid; layout: sequence}
 `, nil)
 
@@ -136,9 +136,9 @@ func TestSequenceLayoutFrameGlobs(t *testing.T) {
 	}{
 		{"package", "shape: package; layout: sequence", true},
 		{"variable", "layout: ${mode}", true},
-		{"classes", "class: [timeline; box]", true},
+		{"classes", "class: [timeline, box]", true},
 		{"class override", "class: timeline; layout: auto", false},
-		{"class switch", "class: [timeline; normal]", false},
+		{"class switch", "class: [timeline, normal]", false},
 		{"glob", "_.s*.layout: sequence", true},
 		{"legacy", "shape: sequence-diagram", true},
 		{"quoted", `"layout": sequence`, false},

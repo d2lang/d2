@@ -39,7 +39,7 @@ three: @library.component
 			library: `group: {
   number: 42
   text: hello
-  values: [one; two; [3; true]; { nested: yes }]
+  values: [one, two, [3, true], { nested: yes }]
 }
 `,
 			source: `a: @library.group.number
@@ -97,9 +97,9 @@ b: @library.group.missing
 		{
 			name: "imports inside arrays",
 			library: `vars: { item: { value: library } }
-item: [one; two]
+item: [one, two]
 `,
-			source: `items: [@library.vars.item; @library.vars.item; @library.item]
+			source: `items: [@library.vars.item, @library.vars.item, @library.item]
 `,
 		},
 		{
@@ -199,7 +199,7 @@ func TestCloneImportFieldIsolatesMutableValuesAndReferences(t *testing.T) {
   first: { label: original }
   second
   first -> second: original
-  values: [1; two; { label: nested }]
+  values: [1, two, { label: nested }]
 }
 `)
 	original := template.getFieldIndexed(d2ast.FlatUnquotedString("component"))
@@ -335,8 +335,8 @@ func TestSelectiveImportEligibilityKeepsScalarArrays(t *testing.T) {
 		source string
 		want   bool
 	}{
-		{"item: { class: [base; component] }", true},
-		{"item: [one; [two; 3]]", true},
+		{"item: { class: [base, component] }", true},
+		{"item: [one, [two, 3]]", true},
 		{"item: [{ value: nested }]", false},
 		{"item: [[{ value: nested }]]", false},
 		{"**.style.fill: red\nitem", false},

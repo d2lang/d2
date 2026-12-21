@@ -10,7 +10,7 @@ func TestWorkerConnectionArrays(t *testing.T) {
 	// The worker returns the editable source alongside the expanded diagram.
 	// Changing one item should also invalidate the right layout cache entry.
 	for _, fruit := range []string{"Pear", "Plum", "Pear"} {
-		source := "Fruit -> [Apple; " + fruit + "]\n"
+		source := "Fruit -> [Apple, " + fruit + "]\n"
 		request := CompileRequest{FS: map[string]string{"index": source}, Opts: &CompileOptions{Layout: &engine, LayoutCache: true}}
 		out, err := api.Compile(wasmJSONArgument(t, request))
 		if err != nil {

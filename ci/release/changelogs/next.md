@@ -1,6 +1,10 @@
+#### Breaking changes
+
+- **Array separators.** Separate array items with commas or newlines. Change `class: [hot; cold]` to `class: [hot, cold]`. Quote an item that contains a comma, as in `Origin -> ["0,1", "1,0"]`. An unquoted comma in an existing array now splits the item in two. Semicolons still separate map entries, as in `{class: [hot, cold]; label: Hi}`.
+
 #### Features 🚀
 
-- **Array connections.** Write `Fruit -> [Apple; Pear]` to connect Fruit to both shapes. Arrays work on either side and in chains. `[A; B] -> [X; Y]` creates four connections. [#742](https://github.com/d2lang/d2/issues/742)
+- **Array connections.** Write `Fruit -> [Apple, Pear]` to connect Fruit to both shapes. Arrays work on either side and in chains. `[A, B] -> [X, Y]` creates four connections. [#742](https://github.com/d2lang/d2/issues/742)
 - Export animations as APNG with `d2 input.d2 out.apng` or `--stdout-format=apng`. APNG plays 60fps motion with lossless full-color frames and loops like a GIF. It needs no FFmpeg and accepts `--video-duration` and `--video-size`. `d2 serve` also renders it at `/render/apng`. Each frame stores only the pixels that changed, so APNGs are often smaller than the equivalent GIF. [#3286](https://github.com/d2lang/d2/issues/3286)
 
 #### Improvements 🧹

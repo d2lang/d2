@@ -109,7 +109,7 @@ func TestInputsThatPanicked(t *testing.T) {
 			// A block comment in an array is skipped like a line comment;
 			// it was a nil value.
 			name:    "block_comment_in_array",
-			text:    "d: {class: [a; \"\"\" note \"\"\"; b]}\n",
+			text:    "d: {class: [a, \"\"\" note \"\"\", b]}\n",
 			objects: "d",
 		},
 		{

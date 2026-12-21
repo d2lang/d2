@@ -38,7 +38,7 @@ func TestVariableExpansionLimits(t *testing.T) {
 		},
 		{
 			name:  "array members",
-			dsl:   "vars: {x: [a; b; c; d]}\nout.class: [...${x}; ...${x}; ...${x}]",
+			dsl:   "vars: {x: [a, b, c, d]}\nout.class: [...${x}, ...${x}, ...${x}]",
 			limit: 8,
 		},
 		{

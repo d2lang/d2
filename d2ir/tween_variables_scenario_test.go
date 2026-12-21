@@ -86,7 +86,7 @@ scenarios: {
 }
 
 func TestScenarioFallbackAcrossIncompatibleVariableTypes(t *testing.T) {
-	for _, scalarOrArray := range []string{"45", "[x; y]"} {
+	for _, scalarOrArray := range []string{"45", "[x, y]"} {
 		const src = `vars: {counter: 10; d2-config: {animate-interval: 1s; animate-duration: 32ms}; palette.fill: blue}
 panel: {
   swatch.style.fill: ${palette.fill}

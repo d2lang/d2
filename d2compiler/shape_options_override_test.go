@@ -27,7 +27,7 @@ func TestShapeOverrideClassToScalar(t *testing.T) {
 	const src = `
 classes: {
   poster: { shape: image { src: ./a.png; fit: cover; position: top-left } }
-  tbl: { shape: sql_table { primary-key: [id; tenant_id] } }
+  tbl: { shape: sql_table { primary-key: [id, tenant_id] } }
   seq: { shape: sequence-diagram { numbered: true; mirrored: true } }
   grp: { shape: edge-group { branched: true } }
 }
@@ -71,13 +71,13 @@ func TestShapeOverrideClassCompositeToComposite(t *testing.T) {
 	const src = `
 classes: {
   poster: { shape: image { src: ./a.png; fit: cover } }
-  tbl: { shape: sql_table { primary-key: [a; b] } }
+  tbl: { shape: sql_table { primary-key: [a, b] } }
   seq: { shape: sequence-diagram { numbered: true } }
 }
 tbl_to_img: { class: tbl; shape: image { src: ./b.png; fit: contain } }
 img_to_tbl: {
   class: poster
-  shape: sql_table { primary-key: [x; y] }
+  shape: sql_table { primary-key: [x, y] }
   x: int
   y: int
 }
@@ -120,17 +120,17 @@ func TestShapeOverrideMultiClass(t *testing.T) {
 classes: {
   poster: { shape: image { src: ./a.png; fit: cover; position: top-left } }
   rect: { shape: rectangle }
-  tbl: { shape: sql_table { primary-key: [x; y] } }
+  tbl: { shape: sql_table { primary-key: [x, y] } }
   other_img: { shape: image { src: ./b.png } }
   branched_grp: { shape: edge-group { branched: true } }
   plain_grp: { shape: edge-group }
 }
-to_rect: { class: [poster; rect] }
-to_tbl: { class: [poster; tbl]; x: int; y: int }
-roundtrip: { class: [poster; rect; other_img] }
+to_rect: { class: [poster, rect] }
+to_tbl: { class: [poster, tbl]; x: int; y: int }
+roundtrip: { class: [poster, rect, other_img] }
 seq: {
   shape: sequence-diagram
-  frame: { class: [branched_grp; rect; plain_grp]; a -> b }
+  frame: { class: [branched_grp, rect, plain_grp]; a -> b }
 }
 `
 	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
@@ -181,10 +181,10 @@ scenarios: {
     d.shape: rectangle
   }
   s2: {
-    a.shape: sql_table { primary-key: [k1; k2] }
+    a.shape: sql_table { primary-key: [k1, k2] }
     a.k1: int
     a.k2: int
-    d.shape: sql_table { primary-key: [k1; k2] }
+    d.shape: sql_table { primary-key: [k1, k2] }
     d.k1: int
     d.k2: int
   }
@@ -280,7 +280,7 @@ func TestShapeSameTypeMergePreserved(t *testing.T) {
 	const src = `
 classes: {
   poster: { shape: image { src: ./a.png; fit: cover } }
-  tbl: { shape: sql_table { primary-key: [a; b] } }
+  tbl: { shape: sql_table { primary-key: [a, b] } }
   seq: { shape: sequence-diagram { numbered: filled } }
 }
 
@@ -505,7 +505,7 @@ func TestShapeOverrideReviewRegressions(t *testing.T) {
 vars: {
   img: image { src: ./a.png; fit: cover }
 }
-classes.tbl: { shape: sql_table { primary-key: [x; y] } }
+classes.tbl: { shape: sql_table { primary-key: [x, y] } }
 from_rect: { shape: rectangle; shape: ${img} }
 from_class_tbl: { class: tbl; shape: ${img} }
 `
@@ -570,7 +570,7 @@ seq2b: {
 	t.Run("sequence actor reset preserves merged options across frames", func(t *testing.T) {
 		t.Parallel()
 		const src = `
-classes.tbl: { shape: sql_table { primary-key: [x; y] } }
+classes.tbl: { shape: sql_table { primary-key: [x, y] } }
 
 repro1: {
   shape: sequence-diagram
@@ -690,7 +690,7 @@ spread_box: {
 	t.Run("4A, 4B, and 5 field imports and module-local variable bindings", func(t *testing.T) {
 		t.Parallel()
 		files := fstest.MapFS{
-			"sql.d2": {Data: []byte(`x: { shape: sql_table { primary-key: [a; b] } }`)},
+			"sql.d2": {Data: []byte(`x: { shape: sql_table { primary-key: [a, b] } }`)},
 			"mod.d2": {Data: []byte(`
 vars.s: image
 x: {

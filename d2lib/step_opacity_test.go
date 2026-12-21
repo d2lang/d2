@@ -17,7 +17,7 @@ classes: {
 }
 plain
 a.style.opacity: 0.8
-card: {class: [bright; muted]; style.opacity: 0.2}
+card: {class: [bright, muted]; style.opacity: 0.2}
 alias: {style.opacity: ${alpha}}
 a -> b
 a -> b: {style.opacity: 0.6}

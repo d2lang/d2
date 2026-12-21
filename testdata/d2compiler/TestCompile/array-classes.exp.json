@@ -385,7 +385,7 @@
                       "primary": {},
                       "value": {
                         "array": {
-                          "range": "d2/testdata/d2compiler/TestCompile/array-classes.d2,14:17:203-14:35:221",
+                          "range": "d2/testdata/d2compiler/TestCompile/array-classes.d2,14:17:203-14:36:222",
                           "nodes": [
                             {
                               "unquoted_string": {
@@ -465,7 +465,7 @@
                       "primary": {},
                       "value": {
                         "array": {
-                          "range": "d2/testdata/d2compiler/TestCompile/array-classes.d2,15:16:241-15:34:259",
+                          "range": "d2/testdata/d2compiler/TestCompile/array-classes.d2,15:16:241-15:35:260",
                           "nodes": [
                             {
                               "unquoted_string": {
@@ -568,7 +568,7 @@
                       "primary": {},
                       "value": {
                         "array": {
-                          "range": "d2/testdata/d2compiler/TestCompile/array-classes.d2,17:26:290-17:38:302",
+                          "range": "d2/testdata/d2compiler/TestCompile/array-classes.d2,17:26:290-17:39:303",
                           "nodes": [
                             {
                               "unquoted_string": {

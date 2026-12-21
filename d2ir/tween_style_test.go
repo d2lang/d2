@@ -62,7 +62,7 @@ vars: {
   values: {style.fill: blue}
 }
 classes: {base: {style.fill: blue}; other: {style.stroke: black}}
-node.class: [base; other]
+node.class: [base, other]
 group.style.stroke: "linear-gradient(to right, red, blue)"
 swatch.style.fill: "#${digit}00"
 steps: {change: {
@@ -176,7 +176,7 @@ b: {class: rail}
 a -> b: {class: pulse}
 scenarios: {
   diversion: {a: {width: 100; style: {fill: red; stroke-width: 4}}; (a -> b)[0].style.stroke-width: 2}
-  limited: {a.class: [rail; pulse]}
+  limited: {a.class: [rail, pulse]}
 }`, d2ir.CompileOptions{})
 	if err != nil {
 		t.Fatal(err)

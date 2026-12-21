@@ -15,7 +15,7 @@ import (
 func TestArraySuspensionValues(t *testing.T) {
 	t.Parallel()
 
-	const source = "values: [suspend; ['suspend'; unsuspend]; null]\n"
+	const source = "values: [suspend, ['suspend', unsuspend], null]\n"
 	ast, err := d2parser.Parse("array.d2", strings.NewReader(source), nil)
 	assert.Success(t, err)
 	assert.String(t, source, d2format.Format(ast))

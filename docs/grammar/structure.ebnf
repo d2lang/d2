@@ -2,12 +2,14 @@
 File     = MapBody .
 Map      = "{" MapBody "}" .
 MapBody  = Padding [ MapEntry spaces { Boundary Padding MapEntry spaces } [ Boundary Padding ] ] .
-Array    = "[" Padding [ ArrayEntry spaces { Boundary Padding ArrayEntry spaces } [ Boundary Padding ] ] "]" .
+Array    = "[" ArrayPadding [ ArrayEntry spaces { ArrayBoundary ArrayPadding ArrayEntry spaces } [ ArrayBoundary ArrayPadding ] ] "]" .
 
 // A line comment includes the remainder of its line. A block comment can
 // precede an entry without a separator. After an entry it needs a boundary.
 Padding  = { horizontalSpace | newline | ";" | lineComment | blockComment } .
 Boundary = newline | ";" | lineComment .
+ArrayPadding  = { horizontalSpace | newline | "," | lineComment | blockComment } .
+ArrayBoundary = newline | "," | lineComment .
 spaces   = { horizontalSpace } .
 
 MapEntry   = Spread | [ Filter spaces ] EntryKey [ spaces Assignment ] .
@@ -28,14 +30,16 @@ EdgeChain   = Endpoint spaces FirstArrow EdgeTargets .
 EdgeGroup   = "(" spaces Endpoint spaces Arrow EdgeTargets spaces ")"
               [ spaces "[" spaces EdgeIndex spaces "]" [ spaces "." spaces keyPath ] ] .
 EdgeTargets = spaces Endpoint { spaces Arrow spaces Endpoint } .
-// A semicolon or line break distinguishes an endpoint array from a
+// At endpoint start, a comma or line break distinguishes an array from a
 // bracketed name like [canary]. Each adjacent pair of endpoints expands
 // independently, in source order and then destination order.
+// A semicolon here is a syntax error, even when the same text could
+// otherwise be scanned as two separate map entries.
 Endpoint    = SingleEndpoint | EndpointArray .
-EndpointArray = "[" spaces ( ( Boundary | blockComment ) Padding EndpointList
-              | SingleEndpoint spaces Boundary Padding [ EndpointList ] ) "]" .
-EndpointList = SingleEndpoint spaces { Boundary Padding SingleEndpoint spaces }
-               [ Boundary Padding ] .
+EndpointArray = "[" spaces ( ( ArrayBoundary | blockComment ) ArrayPadding EndpointList
+              | SingleEndpoint spaces ArrayBoundary ArrayPadding [ EndpointList ] ) "]" .
+EndpointList = SingleEndpoint spaces { ArrayBoundary ArrayPadding SingleEndpoint spaces }
+               [ ArrayBoundary ArrayPadding ] .
 // A connection reference identifies just one connection between shapes.
 // Wildcards in the referenced paths or arrowheads are forbidden.
 SingleEndpoint = keyPath | [ keyPath spaces "." spaces ] EdgeReference .

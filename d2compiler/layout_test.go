@@ -66,7 +66,7 @@ classes: {
   tree.layout: hierarchical {orthogonal: false}
   regular.layout: orthogonal
 }
-a: {class: [tiles; tree; regular]; layout: grid {columns: 3}}
+a: {class: [tiles, tree, regular]; layout: grid {columns: 3}}
 b: {class: tiles; layout.rows: null; layout.columns: 2; layout.flow: null}
 c: {class: tree; layout.orthogonal: true}
 d: {class: tiles; layout: auto}

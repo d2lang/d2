@@ -13,7 +13,7 @@ import (
 // drawing shows the order the ranks got when they were placed.
 func keywordScopeSource(names []string, links [][2]int, order []int, inContainer, tooltip bool) string {
 	var source strings.Builder
-	source.WriteString("vars: {d2-config: {data: {tala-seeds: [1;2;3]}}}\n")
+	source.WriteString("vars: {d2-config: {data: {tala-seeds: [1,2,3]}}}\n")
 	indent := ""
 	if inContainer {
 		source.WriteString("team: {\n  shape: hierarchy\n")

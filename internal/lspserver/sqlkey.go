@@ -191,7 +191,7 @@ func idOptionRename(name string) string {
 	// A name valid as a map key can be parsed as a typed option value. Keep
 	// its exact spelling in that case, including values like `01`.
 	if name[0] >= '0' && name[0] <= '9' || name[0] == '+' || name[0] == '-' || name[0] == '.' || name == "_" ||
-		strings.EqualFold(name, "true") || strings.EqualFold(name, "false") {
+		strings.EqualFold(name, "true") || strings.EqualFold(name, "false") || strings.ContainsRune(name, ',') {
 		return d2format.Format(d2ast.FlatDoubleQuotedString(name))
 	}
 	return d2format.Format(d2ast.RawString(name, false))

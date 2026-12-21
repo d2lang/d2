@@ -32,7 +32,7 @@ Scan -> Build
 Build -> Ship`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			source := "shape: hierarchy\ndirection: down\nvars: {d2-config: {data: {tala-seeds: [1;2;3]}}}\n" + links
+			source := "shape: hierarchy\ndirection: down\nvars: {d2-config: {data: {tala-seeds: [1,2,3]}}}\n" + links
 			diagram := compileRoutingDiagram(t, t.Context(), source, 1, nil)
 			shapes := make(map[string]d2target.Shape, len(diagram.Shapes))
 			for _, n := range diagram.Shapes {

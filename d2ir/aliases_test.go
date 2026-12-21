@@ -16,7 +16,7 @@ func TestGlobFilterShapeAndConstraintAliases(t *testing.T) {
 	const src = `
 t_old: {shape: sql_table; id: int {constraint: primary_key}}
 t_new: {shape: sql-table; id: int {constraint: primary-key}}
-t_cap: {shape: SQL_TABLE; id: int {constraint: [foreign_key; unique]}}
+t_cap: {shape: SQL_TABLE; id: int {constraint: [foreign_key, unique]}}
 s_old: {shape: stored_data}
 s_new: {shape: stored-data}
 seq_old: {shape: sequence_diagram}
@@ -147,8 +147,8 @@ func TestShapeOptionPreservedAcrossAliasSpelling(t *testing.T) {
 
 	const src = `
 vars: { old_s: sql_table; new_s: sql-table }
-direct: { shape: sql_table { primary-key: [a; b] }; shape: sql-table }
-deferred: { shape: ${old_s} { primary-key: [a; b] }; shape: ${new_s} }
+direct: { shape: sql_table { primary-key: [a, b] }; shape: sql-table }
+deferred: { shape: ${old_s} { primary-key: [a, b] }; shape: ${new_s} }
 `
 	ast, err := d2parser.Parse("in.d2", strings.NewReader(src), nil)
 	if err != nil {

@@ -49,8 +49,8 @@ func TestRenderConfigValues(t *testing.T) {
 	for _, field := range []string{
 		"scale: 0", "scale: -2", "scale: NaN", "scale: +Inf", "scale: 1e1000",
 		"scale: 2 {subkey: 1}", "force-appendix: yes", "force-appendix: true {subkey: 1}",
-		"title: {nested: 1}", "title: [a; b]", `title: "ok" {nested: 1}`,
-		"description: {nested: 1}", "description: [a; b]", `description: "ok" {nested: 1}`,
+		"title: {nested: 1}", "title: [a, b]", `title: "ok" {nested: 1}`,
+		"description: {nested: 1}", "description: [a, b]", `description: "ok" {nested: 1}`,
 	} {
 		t.Run(field, func(t *testing.T) {
 			input := "vars: {d2-config: {" + field + "}}"

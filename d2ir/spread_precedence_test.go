@@ -15,9 +15,9 @@ import (
 // Compare against writing those same values there directly, including the
 // other fields in the map so a winning scalar cannot discard any siblings.
 func TestMapSpreadAssignmentOrder(t *testing.T) {
-	const defaults = "grid-rows: 1; node: template {style.fill: red; child: retained}; values: [old; items]"
+	const defaults = "grid-rows: 1; node: template {style.fill: red; child: retained}; values: [old, items]"
 	const changes = "grid-rows: 3; node.style.stroke: orange; values: [new]"
-	const override = "grid-rows: 2; node: local; node.style.fill: blue; values: [local; items]"
+	const override = "grid-rows: 2; node: local; node.style.fill: blue; values: [local, items]"
 	const vars = "vars: {defaults: {" + defaults + "}; changes: {" + changes + "}; nested: {...${defaults}; node.style.fill: pink}}\n"
 	const file = "grid-rows: 4; node.style.fill: green; values: [file]"
 	for _, tc := range []struct {
@@ -29,10 +29,10 @@ func TestMapSpreadAssignmentOrder(t *testing.T) {
 		{"reference after assignment", "node: earlier; ...${defaults}; node -> other"},
 		{"later assignment after early reference", "node -> other; ...${defaults}; node: later"},
 		{"nested overlapping scopes", "group.node.style.fill: yellow; group: {\n...${defaults}\n}; group.node.style.fill: green"},
-		{"array replaces map", "...${defaults}; node: [a; b]"},
+		{"array replaces map", "...${defaults}; node: [a, b]"},
 		{"map replaces array", "...${defaults}; values: {item: current}"},
 		{"array replaces earlier map", "values: {item: old}; ...${defaults}"},
-		{"replace then reopen map", "...${defaults}; node: [a; b]; node: {style.fill: green}"},
+		{"replace then reopen map", "...${defaults}; node: [a, b]; node: {style.fill: green}"},
 		{"later scalar substitution", "...${defaults}; node.style.fill: ${changes.grid-rows}"},
 		{"later map substitution", "...${defaults}; node: ${changes.node}"},
 		{"later array substitution", "...${defaults}; node: ${changes.values}"},

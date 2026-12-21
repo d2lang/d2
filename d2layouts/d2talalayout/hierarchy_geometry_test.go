@@ -150,7 +150,7 @@ func compactBranchGeometry(t *testing.T, source string) map[string]d2target.Shap
 }
 
 func TestCompactHierarchyBranchSpacing(t *testing.T) {
-	for _, seeds := range []string{"1", "1;2;3"} {
+	for _, seeds := range []string{"1", "1,2,3"} {
 		for _, direction := range []string{"down", "right"} {
 			t.Run(direction+"/"+seeds, func(t *testing.T) {
 				prefix := fmt.Sprintf("vars: {d2-config: {data: {tala-seeds: [%s]}}}\nshape: hierarchy\ndirection: %s\n", seeds, direction)
@@ -211,7 +211,7 @@ func TestSingleEdgeRankClearance(t *testing.T) {
 func TestCompactHierarchyPreservesCrossingFreeRoutes(t *testing.T) {
 	const source = `shape: hierarchy
  direction: right
- vars: {d2-config: {data: {tala-seeds: [1;2;3]}}}
+ vars: {d2-config: {data: {tala-seeds: [1,2,3]}}}
  n0; n1; n2; n3; n4; n5; n6; n7; n8
  n0 -> n1
  n1 -> n2: upstream session restart

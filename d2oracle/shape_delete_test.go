@@ -111,7 +111,7 @@ func TestDeleteShape(t *testing.T) {
 		},
 		{
 			name:    "sql_table_shape_and_primary_key",
-			source:  "t: {\n  shape: sql_table {primary-key: [tenant_id; project_id]}\n  tenant_id: uuid\n  project_id: uuid\n}\n",
+			source:  "t: {\n  shape: sql_table {primary-key: [tenant_id, project_id]}\n  tenant_id: uuid\n  project_id: uuid\n}\n",
 			key:     "t.shape",
 			wantAST: "t: {\n  tenant_id: uuid\n  project_id: uuid\n}\n",
 			check: func(t *testing.T, g *d2graph.Graph) {
@@ -436,7 +436,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 			name: "sql_table_block_primary_key",
 			source: `projects: {
   shape: sql_table {
-    primary-key: [tenant_id; project_id]
+    primary-key: [tenant_id, project_id]
   }
   tenant_id: uuid
   project_id: uuid
@@ -460,7 +460,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 			name: "sql_table_nested_dotted_primary_key",
 			source: `projects: {
   shape: sql_table
-  shape.primary-key: [tenant_id; project_id]
+  shape.primary-key: [tenant_id, project_id]
   tenant_id: uuid
   project_id: uuid
 }
@@ -482,7 +482,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 		},
 		{
 			name:    "sql_table_flat_dotted_primary_key",
-			source:  "projects.shape: sql_table\nprojects.shape.primary-key: [tenant_id; project_id]\nprojects.tenant_id: uuid\nprojects.project_id: uuid\n",
+			source:  "projects.shape: sql_table\nprojects.shape.primary-key: [tenant_id, project_id]\nprojects.tenant_id: uuid\nprojects.project_id: uuid\n",
 			key:     "projects.shape.primary-key",
 			wantAST: "projects.shape: sql_table\n\nprojects.tenant_id: uuid\nprojects.project_id: uuid\n",
 			check: func(t *testing.T, g *d2graph.Graph) {
@@ -508,7 +508,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 		{
 			name:    "imported_sql_table_primary_key_appends_null",
 			source:  "...@base\n",
-			fs:      fstest.MapFS{"base.d2": {Data: []byte("t: {shape: sql_table {primary-key: [a; b]}; a: uuid; b: uuid}\n")}},
+			fs:      fstest.MapFS{"base.d2": {Data: []byte("t: {shape: sql_table {primary-key: [a, b]}; a: uuid; b: uuid}\n")}},
 			key:     "t.shape.primary-key",
 			wantAST: "...@base\nt.shape.primary-key: null\n",
 			check: func(t *testing.T, g *d2graph.Graph) {
@@ -551,7 +551,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 		{
 			name: "sql_table_column_named_primary_key_preserved_when_deleting_option",
 			source: `projects: {
-  shape: sql_table {primary-key: [tenant_id; project_id]}
+  shape: sql_table {primary-key: [tenant_id, project_id]}
   tenant_id: uuid
   project_id: uuid
   primary-key: text

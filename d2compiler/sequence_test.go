@@ -354,7 +354,7 @@ func TestSequenceV2ClassShapes(t *testing.T) {
  messages: {shape: edge-group}
  participants: {shape: actor-group}
 }
-class: [diagram; numbered]
+class: [diagram, numbered]
 shape.mirrored: false
 team: {class: participants; a}
 handshake: {class: messages; team.a -> b}
@@ -607,8 +607,8 @@ func TestSequenceV2InheritedBranchOptions(t *testing.T) {
   ordinary: {shape.branched: false}
 }
 shape: sequence-diagram
-branchedFrame: {class: [frame; colored; split]; yes: {a -> b}}
-plainFrame: {class: [frame; split; ordinary]; c -> d}
+branchedFrame: {class: [frame, colored, split]; yes: {a -> b}}
+plainFrame: {class: [frame, split, ordinary]; c -> d}
 `)
 	require.True(t, sequenceObject(t, g, "branchedFrame.yes").IsSequenceDiagramBranch())
 	require.False(t, sequenceObject(t, g, "plainFrame").Sequence.Branched)

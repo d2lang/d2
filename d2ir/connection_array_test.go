@@ -10,8 +10,8 @@ import (
 )
 
 func TestConnectionArrayQuery(t *testing.T) {
-	m := compileIRTest(t, "[A; B] -> [X; Y]", nil)
-	const query = "([B; A] -> [Y; X])[0]"
+	m := compileIRTest(t, "[A, B] -> [X, Y]", nil)
+	const query = "([B, A] -> [Y, X])[0]"
 	k, err := d2parser.ParseMapKey(query)
 	require.NoError(t, err)
 	ids := NewEdgeIDs(k)
@@ -25,7 +25,7 @@ func TestConnectionArrayQuery(t *testing.T) {
 	}
 	require.Len(t, k.Edges, 1)
 
-	list := "[" + strings.Repeat("A;", 33) + "]"
+	list := "[" + strings.Repeat("A,", 33) + "]"
 	tooMany := list + " -> " + list
 	k, err = d2parser.ParseMapKey(tooMany)
 	require.NoError(t, err)
@@ -37,7 +37,7 @@ func TestConnectionArrayQuery(t *testing.T) {
 func TestPartialConnectionArray(t *testing.T) {
 	// The language server can still use the completed part of a chain
 	// while the user is typing the last destination.
-	ast, err := d2parser.Parse("test.d2", strings.NewReader("a -> [b; c] ->"), nil)
+	ast, err := d2parser.Parse("test.d2", strings.NewReader("a -> [b, c] ->"), nil)
 	require.ErrorContains(t, err, "missing destination")
 	m, _, err := Compile(ast, &CompileOptions{Partial: true})
 	require.NoError(t, err)

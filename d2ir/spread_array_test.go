@@ -9,7 +9,7 @@ import (
 )
 
 func TestSpreadArrayReplacesEarlierMap(t *testing.T) {
-	const prefix = "vars: {defaults: {node: [a; b]}; reopened: {node: {first}}}\n"
+	const prefix = "vars: {defaults: {node: [a, b]}; reopened: {node: {first}}}\n"
 	for _, tc := range []struct {
 		name, before, after string
 	}{
@@ -39,7 +39,7 @@ func TestSpreadArrayReplacesEarlierMap(t *testing.T) {
 				}
 				return root.String()
 			}
-			if got, want := compile("...${defaults}", "...${reopened}"), compile("node: [a; b]", "node: {first}"); got != want {
+			if got, want := compile("...${defaults}", "...${reopened}"), compile("node: [a, b]", "node: {first}"); got != want {
 				t.Fatalf("spread:\n%s\ninline:\n%s", got, want)
 			}
 		})
@@ -47,8 +47,8 @@ func TestSpreadArrayReplacesEarlierMap(t *testing.T) {
 }
 
 func TestArraySpreadOrderAndScope(t *testing.T) {
-	const vars = `vars: {color: red; empty: []; base: [${color}; green]; theme: [...${base}; ...${empty}]}`
-	const use = `app: {vars.color: wrong; class: [first; ...${theme}; middle; ...${theme}; ...${empty}; last]}`
+	const vars = `vars: {color: red; empty: []; base: [${color}, green]; theme: [...${base}, ...${empty}]}`
+	const use = `app: {vars.color: wrong; class: [first, ...${theme}, middle, ...${theme}, ...${empty}, last]}`
 	for _, source := range []string{vars + "\n" + use, use + "\n" + vars} {
 		ast, err := d2parser.Parse("array.d2", strings.NewReader(source), nil)
 		if err != nil {

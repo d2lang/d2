@@ -190,7 +190,7 @@
                                 "primary": {},
                                 "value": {
                                   "array": {
-                                    "range": "d2/testdata/d2compiler/TestCompile/sql-constraints.d2,3:22:81-3:47:106",
+                                    "range": "d2/testdata/d2compiler/TestCompile/sql-constraints.d2,3:22:81-3:48:107",
                                     "nodes": [
                                       {
                                         "unquoted_string": {

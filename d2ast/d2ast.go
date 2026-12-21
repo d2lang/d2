@@ -1095,7 +1095,7 @@ type KeyPath struct {
 	// connection and its numeric index, e.g. net.(a -> b)[0].
 	Edge *Key `json:"edge,omitempty"`
 
-	// An endpoint array such as [api; db] contains KeyPaths and comments.
+	// An endpoint array such as [api, db] contains KeyPaths and comments.
 	// Path and Edge are nil. A chain shares its middle endpoint as usual.
 	Array *Array `json:"array,omitempty"`
 }

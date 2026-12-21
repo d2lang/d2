@@ -127,7 +127,7 @@
   },
   {
     "name": "connection-array",
-    "source": "Fruit -> [Apple; Pear]",
+    "source": "Fruit -> [Apple, Pear]",
     "nodes": [
       {
         "map_key": {
@@ -254,7 +254,7 @@
   },
   {
     "name": "nested-array",
-    "source": "items: [one; [two; three]; {key: four}]",
+    "source": "items: [one, [two, three], {key: four}]",
     "nodes": [
       {
         "map_key": {
@@ -437,7 +437,7 @@
   },
   {
     "name": "spread-in-map-and-array",
-    "source": "...${group}\nitems: [...${list}; ...@more.d2]",
+    "source": "...${group}\nitems: [...${list}, ...@more.d2]",
     "nodes": [
       {
         "substitution": {"spread": true, "path": [{"unquoted_string": {"value": [{"string": "group"}]}}]}
@@ -627,7 +627,7 @@
   },
   {
     "name": "fraction-and-text",
-    "source": "parts: [1/2; 1/0; \"1/2\"]",
+    "source": "parts: [1/2, 1/0, \"1/2\"]",
     "nodes": [
       {
         "map_key": {
@@ -686,6 +686,8 @@
   {"name": "newline-after-colon", "source": "a:\n  b", "reject": true},
   {"name": "unexpected-map-close", "source": "}", "reject": true},
   {"name": "unterminated-map", "source": "a: {b", "reject": true},
+  {"name": "semicolon-in-value-array", "source": "x: [a; b]", "reject": true},
+  {"name": "semicolon-in-connection-array", "source": "Fruit -> [Apple; Pear]", "reject": true, "lexicalConstraint": "EndpointArray"},
   {"name": "unterminated-array", "source": "a: [b", "reject": true},
   {"name": "unterminated-double-quote", "source": "a: \"b", "reject": true},
   {"name": "unterminated-single-quote", "source": "a: 'b", "reject": true},

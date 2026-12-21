@@ -35,7 +35,9 @@ keyStart = commonBareStart | bareKeyPunctuation | escape | continuedLine .
 keyUnit = commonBareChar | bareKeyPunctuation | escape | continuedLine .
 bareKeyPunctuation = "$" | "*" | "-" | "&" | "<" | ">" | "[" | "]" .
 // The raw prefix "...@" is reserved for a spread and cannot start a bare value.
-// At value start "[" opens an array. A "]" terminates a direct array element.
+// At value start "[" opens an array. An unescaped "," or "]" terminates a
+// direct bare array element (including a key in a connection array).
+// Commas remain literal in quoted strings and outside arrays.
 // In values "$" begins a substitution only before its opening brace (possibly
 // separated by horizontal whitespace). A malformed substitution is an error.
 unquotedValue = valueStart { valueUnit } .

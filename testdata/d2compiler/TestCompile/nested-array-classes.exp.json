@@ -245,7 +245,7 @@
                       "primary": {},
                       "value": {
                         "array": {
-                          "range": "d2/testdata/d2compiler/TestCompile/nested-array-classes.d2,9:17:130-9:41:154",
+                          "range": "d2/testdata/d2compiler/TestCompile/nested-array-classes.d2,9:17:130-9:42:155",
                           "nodes": [
                             {
                               "unquoted_string": {
@@ -348,7 +348,7 @@
                       "primary": {},
                       "value": {
                         "array": {
-                          "range": "d2/testdata/d2compiler/TestCompile/nested-array-classes.d2,10:17:175-10:41:199",
+                          "range": "d2/testdata/d2compiler/TestCompile/nested-array-classes.d2,10:17:175-10:42:200",
                           "nodes": [
                             {
                               "unquoted_string": {

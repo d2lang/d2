@@ -905,7 +905,7 @@ func getShapeOptionValueCompletions(owner, name string) []CompletionItem {
 			return []CompletionItem{{
 				Label:  "(array of column names)",
 				Kind:   KeywordCompletion,
-				Detail: "e.g. [col_a; col_b] or []",
+				Detail: "e.g. [col_a, col_b] or []",
 			}}
 		}
 		return nil

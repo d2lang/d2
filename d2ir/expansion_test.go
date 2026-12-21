@@ -190,7 +190,7 @@ func TestCompileBoundsNestedCopyCostOfArraySpreadAliases(t *testing.T) {
 	var source strings.Builder
 	fmt.Fprintf(&source, "vars: {items: [{number: %s}]}\nout: [", strings.Repeat("9", 256))
 	for i := 0; i < 8; i++ {
-		source.WriteString("...${items}; ")
+		source.WriteString("...${items}, ")
 	}
 	source.WriteString("]\n")
 	ast, err := d2parser.Parse("array-alias.d2", strings.NewReader(source.String()), nil)
@@ -210,7 +210,7 @@ func TestCompileRechecksArrayAliasesAfterForwardScalarGrowth(t *testing.T) {
 		var source strings.Builder
 		source.WriteString("vars: {\n  seed: ${bomb}\n  values: [${seed}]\n  copies: [")
 		for i := 0; i < 8; i++ {
-			source.WriteString("...${values}; ")
+			source.WriteString("...${values}, ")
 		}
 		fmt.Fprintf(&source, "]\n  bomb: ${payload}${payload}\n  payload: %s\n}\n", payload)
 		ast, err := d2parser.Parse("forward-array-alias.d2", strings.NewReader(source.String()), nil)
@@ -279,7 +279,7 @@ func TestCompileCancellationDuringIRConstruction(t *testing.T) {
 func TestCompileArrayStopsOnCancellation(t *testing.T) {
 	t.Parallel()
 
-	values := strings.Repeat("value; ", 128)
+	values := strings.Repeat("value, ", 128)
 	ast, err := d2parser.Parse("array-canceled.d2", strings.NewReader("items: ["+values+"]"), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -324,7 +324,7 @@ func TestCachedImportASTCloneStopsOnCancellation(t *testing.T) {
 func TestCachedImportASTArrayCloneCancellationNeverReturnsPartialValues(t *testing.T) {
 	t.Parallel()
 
-	ast, err := d2parser.Parse("array-clone-canceled.d2", strings.NewReader("items: [1; 2; 3; 4; 5; 6; 7; 8]"), nil)
+	ast, err := d2parser.Parse("array-clone-canceled.d2", strings.NewReader("items: [1, 2, 3, 4, 5, 6, 7, 8]"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestImportedArraySpreadChargesInsertedMembers(t *testing.T) {
 	t.Parallel()
 
 	files, err := mapfs.New(map[string]string{
-		"library.d2": "items: [a; b; c; d]",
+		"library.d2": "items: [a, b, c, d]",
 	})
 	if err != nil {
 		t.Fatal(err)

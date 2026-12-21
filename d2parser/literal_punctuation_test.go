@@ -84,7 +84,7 @@ func TestLiteralDollar(t *testing.T) {
 }
 
 func TestPunctuationInArrayElements(t *testing.T) {
-	v, err := d2parser.ParseValue(`[...$10; before[; {arr[0]: value]}; [$5]; ...${vars}; @file]`)
+	v, err := d2parser.ParseValue(`[...$10, before[, {arr[0]: value]}, [$5], ...${vars}, @file]`)
 	if err != nil {
 		t.Fatal(err)
 	}

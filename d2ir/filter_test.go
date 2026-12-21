@@ -53,13 +53,13 @@ jeremy: {
 			name: "array",
 			run: func(t testing.TB) {
 				m, err := compile(t, `the-little-cannon: {
-	class: [server; deployed]
+	class: [server, deployed]
 }
 dino: {
-	class: [internal; deployed]
+	class: [internal, deployed]
 }
 catapult: {
-	class: [jacob; server]
+	class: [jacob, server]
 }
 
 *: {

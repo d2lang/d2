@@ -184,7 +184,7 @@
                                 "primary": {},
                                 "value": {
                                   "array": {
-                                    "range": "d2/testdata/d2compiler/TestCompile/sql-null-constraint.d2,3:22:74-3:27:79",
+                                    "range": "d2/testdata/d2compiler/TestCompile/sql-null-constraint.d2,3:22:74-3:28:80",
                                     "nodes": [
                                       {
                                         "null": {

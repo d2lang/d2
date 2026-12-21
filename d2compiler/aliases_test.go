@@ -26,7 +26,7 @@ b: @legacy
 c: {class: storage}
 d: {
   shape: ${tbl}
-  id: int {constraint: [primary_key; foreign_key; unique; PRIMARY_KEY]}
+  id: int {constraint: [primary_key, foreign_key, unique, PRIMARY_KEY]}
 }
 e: {
   shape: sql-table
@@ -101,10 +101,10 @@ func TestDeprecatedAliasEquivalence(t *testing.T) {
 users: {
   shape: sql_table
   id: int {constraint: primary_key}
-  org_id: int {constraint: [foreign_key; unique]}
+  org_id: int {constraint: [foreign_key, unique]}
 }
 projects: {
-  shape: sql_table {primary-key: [tenant_id; project_id]}
+  shape: sql_table {primary-key: [tenant_id, project_id]}
   tenant_id: uuid
   project_id: uuid
 }
@@ -117,10 +117,10 @@ users.org_id -> bucket
 users: {
   shape: sql-table
   id: int {constraint: primary-key}
-  org_id: int {constraint: [foreign-key; unique]}
+  org_id: int {constraint: [foreign-key, unique]}
 }
 projects: {
-  shape: sql-table {primary-key: [tenant_id; project_id]}
+  shape: sql-table {primary-key: [tenant_id, project_id]}
   tenant_id: uuid
   project_id: uuid
 }
@@ -212,7 +212,7 @@ func TestDeprecatedWarningsWithErrors(t *testing.T) {
 	})
 
 	t.Run("composite primary-key rejects primary_key column", func(t *testing.T) {
-		const src = `t: {shape: sql_table {primary-key: [a; b]}; a: int {constraint: primary_key}; b: int}`
+		const src = `t: {shape: sql_table {primary-key: [a, b]}; a: int {constraint: primary_key}; b: int}`
 		_, _, err := d2compiler.Compile("err.d2", strings.NewReader(src), nil)
 		if err == nil || !strings.Contains(err.Error(), "cannot be used with a primary-key constraint") {
 			t.Fatalf("err = %v, want composite primary-key conflict", err)
@@ -229,16 +229,16 @@ vars: {
   new_tbl: sql-table
 }
 classes: {
-  tbl: {shape: sql_table {primary-key: [a; b]}}
+  tbl: {shape: sql_table {primary-key: [a, b]}}
 }
 direct: {
-  shape: sql_table {primary-key: [a; b]}
+  shape: sql_table {primary-key: [a, b]}
   shape: sql-table
   a: uuid
   b: uuid
 }
 via_var: {
-  shape: ${old_tbl} {primary-key: [a; b]}
+  shape: ${old_tbl} {primary-key: [a, b]}
   shape: ${new_tbl}
   a: uuid
   b: uuid

@@ -416,7 +416,7 @@
           "primary": {},
           "value": {
             "array": {
-              "range": "d2/testdata/d2parser/TestParse/errs.d2,26:3:191-26:4:192",
+              "range": "d2/testdata/d2parser/TestParse/errs.d2,26:3:191-26:5:193",
               "nodes": null
             }
           }

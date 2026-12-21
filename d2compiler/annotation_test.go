@@ -303,7 +303,7 @@ func TestAnnotationErrors(t *testing.T) {
 		{"bad stroke", `x.annotation: note {style.stroke: notacolor}`, `expected "stroke" to be a valid named color`},
 		{"bad font color", `x.annotation: note {style.font-color: notacolor}`, `expected "font-color" to be a valid named color`},
 		{"gradient pen", `x.annotation: note {style.stroke: "linear-gradient(#f00, #00f)"}`, `expected "stroke" to be a valid named color ("orange") or a hex code`},
-		{"list", `x.annotation: [1; 2]`, `not a list`},
+		{"list", `x.annotation: [1, 2]`, `not a list`},
 		{"composite shape", `x.annotation.shape: {a: b}`, `annotation shape must be a single value`},
 		{"arrowhead", `x -> y: {target-arrowhead.annotation: tip}`, `an arrowhead cannot be annotated`},
 		{"edge in map", `x.annotation: {a -> b}`, `unexpected edges in map`},

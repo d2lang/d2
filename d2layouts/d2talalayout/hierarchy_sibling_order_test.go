@@ -72,7 +72,7 @@ func TestBranchOrderPreservesRoutedGeometry(t *testing.T) {
 		for _, kind := range []string{"detached legend", "split and rejoin", "fanin with arrowhead label"} {
 			t.Run(direction+"/"+kind, func(t *testing.T) {
 				var source strings.Builder
-				fmt.Fprintf(&source, "shape: hierarchy\ndirection: %s\nvars: {d2-config: {data: {tala-seeds: [1;2;3]}}}\nstart: Hub\n", direction)
+				fmt.Fprintf(&source, "shape: hierarchy\ndirection: %s\nvars: {d2-config: {data: {tala-seeds: [1,2,3]}}}\nstart: Hub\n", direction)
 				if kind == "split and rejoin" {
 					source.WriteString("end: Sink\n")
 				}

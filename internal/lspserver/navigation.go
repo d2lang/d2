@@ -237,7 +237,8 @@ func (s *Server) rename(ctx context.Context, doc document, snap *snapshot, pos l
 
 	name := d2ast.RawString(newName, true)
 	_, reserved := d2ast.ReservedKeywords[strings.ToLower(newName)]
-	if reserved || newName == "_" || strings.EqualFold(newName, "null") {
+	if reserved || newName == "_" || strings.EqualFold(newName, "null") || strings.ContainsRune(newName, ',') {
+		// A comma separates items in an endpoint array.
 		// A bare underscore selects a parent. The formatter canonicalizes
 		// an unquoted null to lowercase, even when used as a shape name.
 		name = d2ast.FlatDoubleQuotedString(newName)

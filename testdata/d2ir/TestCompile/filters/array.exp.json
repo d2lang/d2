@@ -98,7 +98,7 @@
                     "primary": {},
                     "value": {
                       "array": {
-                        "range": "TestCompile/filters/array.d2,1:8:29-1:25:46",
+                        "range": "TestCompile/filters/array.d2,1:8:29-1:26:47",
                         "nodes": [
                           {
                             "unquoted_string": {
@@ -534,7 +534,7 @@
                         "primary": {},
                         "value": {
                           "array": {
-                            "range": "TestCompile/filters/array.d2,1:8:29-1:25:46",
+                            "range": "TestCompile/filters/array.d2,1:8:29-1:26:47",
                             "nodes": [
                               {
                                 "unquoted_string": {
@@ -671,7 +671,7 @@
                     "primary": {},
                     "value": {
                       "array": {
-                        "range": "TestCompile/filters/array.d2,4:8:66-4:27:85",
+                        "range": "TestCompile/filters/array.d2,4:8:66-4:28:86",
                         "nodes": [
                           {
                             "unquoted_string": {
@@ -846,7 +846,7 @@
                         "primary": {},
                         "value": {
                           "array": {
-                            "range": "TestCompile/filters/array.d2,4:8:66-4:27:85",
+                            "range": "TestCompile/filters/array.d2,4:8:66-4:28:86",
                             "nodes": [
                               {
                                 "unquoted_string": {
@@ -983,7 +983,7 @@
                     "primary": {},
                     "value": {
                       "array": {
-                        "range": "TestCompile/filters/array.d2,7:8:109-7:22:123",
+                        "range": "TestCompile/filters/array.d2,7:8:109-7:23:124",
                         "nodes": [
                           {
                             "unquoted_string": {
@@ -1419,7 +1419,7 @@
                         "primary": {},
                         "value": {
                           "array": {
-                            "range": "TestCompile/filters/array.d2,7:8:109-7:22:123",
+                            "range": "TestCompile/filters/array.d2,7:8:109-7:23:124",
                             "nodes": [
                               {
                                 "unquoted_string": {

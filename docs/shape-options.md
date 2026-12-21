@@ -32,7 +32,7 @@ mirrored headers across the whole diagram.
 
 Other shapes use the same convention with different value types. An image
 accepts `shape.src`, `shape.fit` and `shape.position`. A SQL table accepts an
-ordered list of columns, such as `shape.primary-key: [tenant_id; project_id]`.
+ordered list of columns, such as `shape.primary-key: [tenant_id, project_id]`.
 See the [image sizing example](examples/image-shape-options/diagram.d2) and
 the [composite primary key example](examples/composite-primary-keys.d2).
 

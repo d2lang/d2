@@ -17,7 +17,7 @@ func TestClassAndGlobSpecificity(t *testing.T) {
   wire: {label: class wire; style.stroke: blue; target-arrowhead: {shape: diamond; style.filled: true}}
 }
 `
-	const shapes = `card: named {class: [base; accent]; style.stroke: purple}
+	const shapes = `card: named {class: [base, accent]; style.stroke: purple}
 plain
 a -> b: message {class: wire}
 a -> b: {class: wire}

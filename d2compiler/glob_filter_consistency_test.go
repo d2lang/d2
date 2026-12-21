@@ -154,11 +154,11 @@ a -> b
 
 func TestGlobClassArrayMatches(t *testing.T) {
 	t.Parallel()
-	const src = `vars: {role: worker; roles: [${role}; urgent]; alias: ${roles}; prefix: work}
+	const src = `vars: {role: worker; roles: [${role}, urgent]; alias: ${roles}; prefix: work}
 box: {
   vars.role: local
   scalar.class: worker
-  list.class: [urgent; worker]
+  list.class: [urgent, worker]
   variable.class: ${alias}
   spread.class: [...${roles}]
   other.class: [urgent]

@@ -11,14 +11,14 @@ import (
 func TestCompositePrimaryKey(t *testing.T) {
 	t.Parallel()
 	const input = `projects: {
-  shape: sql-table {primary-key: [tenant_id; project_id]}
+  shape: sql-table {primary-key: [tenant_id, project_id]}
   tenant_id: uuid
   title: text
   project_id: uuid
 }
 ref -> projects.project_id
 scenarios: {
-  reverse: {projects.shape.primary-key: [project_id; tenant_id]}
+  reverse: {projects.shape.primary-key: [project_id, tenant_id]}
   clear: {projects.shape.primary-key: []}
 }`
 	g, _, err := d2compiler.Compile("composite.d2", strings.NewReader(input), nil)
@@ -42,7 +42,7 @@ scenarios: {
 
 func TestCompositePrimaryKeyClearClassDefault(t *testing.T) {
 	t.Parallel()
-	const input = `classes: {records: {shape: sql-table {primary-key: [a; b]}}}
+	const input = `classes: {records: {shape: sql-table {primary-key: [a, b]}}}
 record: {
   class: records
   shape.primary-key: []
@@ -63,10 +63,10 @@ func TestCompositePrimaryKeyClassAndGlob(t *testing.T) {
 	for _, tc := range []struct {
 		name, input string
 	}{
-		{"class override", `classes: {records: {shape: sql-table {primary-key: [a; b]}}}
+		{"class override", `classes: {records: {shape: sql-table {primary-key: [a, b]}}}
 record: {
   class: records
-  shape.primary-key: ["project id"; TENANT_ID]
+  shape.primary-key: ["project id", TENANT_ID]
   "Project ID": uuid
   tenant_id: uuid
 }`},
@@ -77,7 +77,7 @@ record: {
 }
 *: {
   &shape: sql-table
-  shape.primary-key: ["project id"; TENANT_ID]
+  shape.primary-key: ["project id", TENANT_ID]
 }`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,11 +100,11 @@ func TestCompositePrimaryKeyErrors(t *testing.T) {
 	}{
 		{"scalar", "primary-key: tenant_id", "uuid", "array of at least two column names"},
 		{"one column", "primary-key: [tenant_id]", "uuid", "array of at least two column names"},
-		{"missing", "primary-key: [missing; project_id]", "uuid", `column "missing" in shape.primary-key does not exist`},
-		{"duplicate", "primary-key: [tenant_id; TENANT_ID]", "uuid", "appears more than once in shape.primary-key"},
-		{"null member", "primary-key: [null; project_id]", "uuid", "entries must be column names"},
-		{"unknown option", "primary: [tenant_id; project_id]", "uuid", `unknown sql-table shape option "primary"`},
-		{"legacy primary key", "primary-key: [tenant_id; project_id]", "uuid {constraint: [primary-key; unique]}", "cannot be used with a primary-key constraint"},
+		{"missing", "primary-key: [missing, project_id]", "uuid", `column "missing" in shape.primary-key does not exist`},
+		{"duplicate", "primary-key: [tenant_id, TENANT_ID]", "uuid", "appears more than once in shape.primary-key"},
+		{"null member", "primary-key: [null, project_id]", "uuid", "entries must be column names"},
+		{"unknown option", "primary: [tenant_id, project_id]", "uuid", `unknown sql-table shape option "primary"`},
+		{"legacy primary key", "primary-key: [tenant_id, project_id]", "uuid {constraint: [primary-key, unique]}", "cannot be used with a primary-key constraint"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

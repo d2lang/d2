@@ -132,7 +132,7 @@
                                           "primary": {},
                                           "value": {
                                             "array": {
-                                              "range": "d2/testdata/d2compiler/TestCompile2/vars/config/data.d2,5:13:61-6:0:69",
+                                              "range": "d2/testdata/d2compiler/TestCompile2/vars/config/data.d2,5:13:61-5:20:68",
                                               "nodes": [
                                                 {
                                                   "number": {

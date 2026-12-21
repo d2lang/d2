@@ -64,7 +64,7 @@ alice -> bob: hi
 **.style.border-radius: 8
 t: {
   shape: sql-table {
-    primary-key: [a; b]
+    primary-key: [a, b]
   }
   a: int
   b: int
@@ -152,7 +152,7 @@ r1 -> r2: { class: poster }
 	t.Run("implicit sql primary-key ignored when column already has primary_key", func(t *testing.T) {
 		t.Parallel()
 		g := compileImplicit(t, `
-*.shape.primary-key: [a; b]
+*.shape.primary-key: [a, b]
 t1: {
   shape: sql_table
   a: int { constraint: primary-key }
@@ -292,7 +292,7 @@ scenarios: {
 		t.Parallel()
 		g := compileImplicit(t, `
 classes: {
-  pk: { constraint: [primary-key; unique] }
+  pk: { constraint: [primary-key, unique] }
 }
 *.constraint: primary-key
 a: { shape: rectangle }
@@ -443,9 +443,9 @@ vars: {
   }
 }
 ...${root_attrs}
-a: { class: [edge_style; layered]; icon: https://example.com/a.svg }
+a: { class: [edge_style, layered]; icon: https://example.com/a.svg }
 b: { icon: https://example.com/b.svg }
-a -> b: { class: [edge_style; layered] }
+a -> b: { class: [edge_style, layered] }
 b -> a: { icon: https://example.com/c.svg }
 (* -> *)[*].icon.shape: circle
 (* -> *)[*].icon.near: top-left

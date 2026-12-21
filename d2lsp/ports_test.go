@@ -41,7 +41,7 @@ func TestPortCompletions(t *testing.T) {
 		{"layers: {l1: {svc.base.shape: port; scenarios: {s1: {x -> svc.|}}}}", []string{"base"}},
 		// Same-file classes (both owner class and port class) and wildcard globs.
 		{"classes: {api: {in.shape: port; out.shape: port}}\nsvc.class: api\nx -> svc.|", []string{"in", "out"}},
-		{"classes: {pin: {shape: port}; accent: {style.stroke: blue}}\nsvc: {rx: {class: [pin; accent]}; tx.class: pin}\nx -> svc.|", []string{"rx", "tx"}},
+		{"classes: {pin: {shape: port}; accent: {style.stroke: blue}}\nsvc: {rx: {class: [pin, accent]}; tx.class: pin}\nx -> svc.|", []string{"rx", "tx"}},
 		{"classes: {a: {class: b; p.shape: port}; b: {class: a; q.shape: port}}\nsvc.class: a\nx -> svc.|", []string{"p", "q"}},
 		{"svc: {in; out; *: {shape: port}}\nx -> svc.|", []string{"in", "out"}},
 		{"svc: {in; out; *.shape: port}\nx -> svc.o|", []string{"out"}},

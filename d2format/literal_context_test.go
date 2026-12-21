@@ -45,6 +45,11 @@ func TestLiteralDollarBeforeStyleMap(t *testing.T) {
 
 func TestMoveParsedValueIntoArray(t *testing.T) {
 	for _, tc := range []struct{ source, element string }{
+		{`0,1`, `0\,1`},
+		{`a\,b,c`, `a\,b\,c`},
+		{`a,${v},b`, `a\,${v}\,b`},
+		{`@file,name`, `@"file,name"`},
+		{`@file.a,b`, `@file.a\,b`},
 		{"#AbC", `\#AbC`},
 		{`already\] and bare]`, `already\] and bare\]`},
 		{`backslash\\]`, `backslash\\\]`},
@@ -62,7 +67,7 @@ func TestMoveParsedValueIntoArray(t *testing.T) {
 			d2ast.MakeArrayNodeBox(d2ast.FlatUnquotedString("next")),
 		}}
 		got := d2format.Format(array)
-		if want := "[" + tc.element + "; next]"; got != want {
+		if want := "[" + tc.element + ", next]"; got != want {
 			t.Errorf("moved %q into array: got %q, want %q", tc.source, got, want)
 		}
 		again, err := d2parser.ParseValue(got)

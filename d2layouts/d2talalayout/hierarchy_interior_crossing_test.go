@@ -11,7 +11,7 @@ import (
 func TestCompactHierarchyKeepsSharedRouteDeparture(t *testing.T) {
 	const source = `shape: hierarchy
 direction: up
-vars: {d2-config: {data: {tala-seeds: [1;2;3]}}}
+vars: {d2-config: {data: {tala-seeds: [1,2,3]}}}
 n0 -> n2
 n1 -> n2
 n1 -> n3

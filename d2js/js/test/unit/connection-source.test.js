@@ -72,7 +72,7 @@ test("only addressable connections on authored boards have selectors", async () 
 test("an array keeps the surviving parallel connection's source index", async () => {
   const d2 = new D2();
   try {
-    const source = "Fruit -> [Apple; Pear; Apple]\n(Fruit -> Apple)[0]: null";
+    const source = "Fruit -> [Apple, Pear, Apple]\n(Fruit -> Apple)[0]: null";
     const { diagram } = await d2.compile(source);
     expect(diagram.connections.map((c) => c.sourceID)).toEqual([
       "(Fruit -> Pear)[0]",
@@ -82,6 +82,19 @@ test("an array keeps the surviving parallel connection's source index", async ()
     const edited = await d2.compile(`${source}\n${key}.style.stroke: red`);
     const red = edited.diagram.connections.filter((c) => c.stroke === "red");
     expect(red.map((c) => c.sourceID)).toEqual([key]);
+  } finally {
+    await d2.dispose();
+  }
+});
+
+test("commas inside quotes belong to the endpoint", async () => {
+  const d2 = new D2();
+  try {
+    const { diagram } = await d2.compile('Origin -> ["0,1", "1,0"]');
+    expect(diagram.connections.map((c) => c.dst)).toEqual(["0,1", "1,0"]);
+    await expect(d2.compile("Fruit -> [Apple; Pear]")).rejects.toThrow(
+      "use a comma or newline"
+    );
   } finally {
     await d2.dispose();
   }

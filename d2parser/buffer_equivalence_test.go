@@ -39,7 +39,7 @@ func parserBufferCases() []parserBufferCase {
 		{name: "comments_blocks", source: "# comment\na: |md\n  **bold**\n|\n\"\"\" block comment \"\"\"\n"},
 		{name: "long_lookahead", source: "a" + strings.Repeat(" ", 2048) + ".b: label" + strings.Repeat("\t", 2048) + "\nnext: value"},
 		{name: "whitespace_rewind", source: "a: \"value\"" + strings.Repeat(" ", 2048) + "\n" + strings.Repeat("\t", 2048) + "b: other"},
-		{name: "delimiters", source: "a: [first; second; ${x}; last]\n# end\nb -> c: label; d: another\n"},
+		{name: "delimiters", source: "a: [first, second, ${x}, last]\n# end\nb -> c: label; d: another\n"},
 		{name: "reader_error_initial", source: "a: value", readerError: true},
 		{name: "reader_error_prefix", source: "α: value", readerLimit: 3, readerError: true},
 		{name: "reader_error_escape", source: "a: before\\tafter", readerLimit: 10, readerError: true},

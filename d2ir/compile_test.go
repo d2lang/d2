@@ -203,12 +203,12 @@ func testCompileFields(t *testing.T) {
 		{
 			name: "array",
 			run: func(t testing.TB) {
-				m, err := compile(t, `x: [1;2;3;4]`)
+				m, err := compile(t, `x: [1,2,3,4]`)
 				assert.Success(t, err)
 				assertQuery(t, m, 1, 0, nil, "")
 
 				f := assertQuery(t, m, 0, 0, nil, "x").(*d2ir.Field)
-				assert.String(t, `[1; 2; 3; 4]`, f.Composite.String())
+				assert.String(t, `[1, 2, 3, 4]`, f.Composite.String())
 			},
 		},
 		{

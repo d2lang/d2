@@ -10,10 +10,10 @@ import (
 
 func TestArrayCommentBoundaries(t *testing.T) {
 	for _, tc := range []struct{ name, source, want string }{
-		{"bare-item", `x: [one; """ note """two]`, `x: [one; """ note """; two]`},
-		{"quoted-item", `x: ["one"; """ note """; two]`, `x: ["one"; """ note """; two]`},
-		{"last-item", `x: [one; """ note """]`, `x: [one; """ note """]`},
-		{"multiline", "x: [\n  one; \"\"\" note \"\"\"\n  two\n]", "x: [\n  one\n  \"\"\" note \"\"\"\n  two\n]"},
+		{"bare-item", `x: [one, """ note """two]`, `x: [one, """ note """, two]`},
+		{"quoted-item", `x: ["one", """ note """, two]`, `x: ["one", """ note """, two]`},
+		{"last-item", `x: [one, """ note """]`, `x: [one, """ note """]`},
+		{"multiline", "x: [\n  one, \"\"\" note \"\"\"\n  two\n]", "x: [\n  one\n  \"\"\" note \"\"\"\n  two\n]"},
 		{"line-comment", "x: [one # note\n two]", "x: [\n  one # note\n  two\n]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

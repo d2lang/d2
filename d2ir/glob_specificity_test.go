@@ -35,16 +35,16 @@ b -> c
 
 func TestClassAssignmentSpecificity(t *testing.T) {
 	for _, pair := range []struct{ direct, rule, want string }{
-		{"a.class: [x; y]", "*.class: z", "[x; y]"},
-		{"a.class: x", "*.class: [y; z]", "x"},
-		{"a: {...${classes1}}", "*.class: [y; z]", "x"},
-		{"a: {...${classes2}}", "*.class: z", "[x; y]"},
-		{"a.class: [x; y]", "*: {...${classes1}}", "[x; y]"},
+		{"a.class: [x, y]", "*.class: z", "[x, y]"},
+		{"a.class: x", "*.class: [y, z]", "x"},
+		{"a: {...${classes1}}", "*.class: [y, z]", "x"},
+		{"a: {...${classes2}}", "*.class: z", "[x, y]"},
+		{"a.class: [x, y]", "*: {...${classes1}}", "[x, y]"},
 		{"a.class: x", "*: {...${classes2}}", "x"},
 	} {
 		for _, order := range []string{pair.direct + "; " + pair.rule, pair.rule + "; " + pair.direct} {
 			t.Run(order, func(t *testing.T) {
-				root := compileIndexTestSource(t, "vars.classes1: {class: x}; vars.classes2: {class: [x; y]}\n"+order)
+				root := compileIndexTestSource(t, "vars.classes1: {class: x}; vars.classes2: {class: [x, y]}\n"+order)
 				c := root.GetField(d2ast.FlatUnquotedString("a"), d2ast.FlatUnquotedString("class"))
 				got := ""
 				if c.Primary() != nil {

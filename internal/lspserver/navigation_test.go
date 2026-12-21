@@ -32,7 +32,7 @@ func TestDefinitions(t *testing.T) {
 		{"L47_Nested", "a: {b}\na.b¦ -> c", lineRange(0, 4, 5)},
 		{"L48_Parent", "y\na: {x -> _.y¦}", lineRange(0, 0, 1)},
 		{"L51_Class", "classes: {service: {shape: page}}\nx.class: serv¦ice", lineRange(0, 10, 17)},
-		{"L51_ClassArray", "classes: {a: {}; b: {}}\nx.class: [a; ¦b]", lineRange(0, 17, 18)},
+		{"L51_ClassArray", "classes: {a: {}; b: {}}\nx.class: [a, ¦b]", lineRange(0, 17, 18)},
 		{"L52_Variable", "vars: {env: prod}\nx: ${e¦nv}", lineRange(0, 7, 10)},
 		{"L52_NestedVariable", "vars: {a: {b: value}}\nx: ${a.¦b}", lineRange(0, 11, 12)},
 		{"L54_Partial", "x\nbroken: @missing\nx¦ -> y", lineRange(0, 0, 1)},
