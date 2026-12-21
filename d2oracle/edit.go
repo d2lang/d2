@@ -277,6 +277,10 @@ func editConnection(g *d2graph.Graph, boardPath []string, edgeKey string, change
 			return nil, OutsideScopeError{}
 		}
 	}
+	bindings, err := bindConnectionIndices(g, baseAST)
+	if err != nil {
+		return nil, err
+	}
 	ref := refs[0]
 	defer rollbackEditOnError(g, boardPath, baseAST, &err)()
 
@@ -295,20 +299,6 @@ func editConnection(g *d2graph.Graph, boardPath []string, edgeKey string, change
 		}
 	}
 
-	// In a sparse family removing a declaration can change which sibling a
-	// later null or suspend targets. Leave an unstyled slot at the original
-	// position and remove it at the end of this board, just as Delete does.
-	if !edge.IsEquivalent(next.Src, next.SrcArrow, next.Dst, next.DstArrow) && sparseEdgeFamily(boardG.Root, mk) {
-		for _, r := range refs {
-			if r.MapKey.EdgeIndex == nil && r.ScopeAST == baseAST && !r.IsVar && !r.MapKey.HasGlob() {
-				slot := *r.Edge
-				r.Scope.InsertBefore(r.MapKey, &d2ast.Key{Key: r.MapKey.Key, Edges: []*d2ast.Edge{&slot}})
-				mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
-				appendMapKey(baseAST, mk)
-				break
-			}
-		}
-	}
 	for i := range refs {
 		ref := refs[i]
 		if ref.MapKey.HasGlob() || ref.IsVar {
@@ -381,7 +371,7 @@ func editConnection(g *d2graph.Graph, boardPath []string, edgeKey string, change
 			*end.path = &d2ast.KeyPath{Path: path}
 		}
 	}
-	if err := reindexConnections(g, boardG, baseAST, edge, &next, deltas); err != nil {
+	if err := bindings.reindex(g, boardG, baseAST, edge, deltas); err != nil {
 		return nil, err
 	}
 	return recompile(g)
@@ -405,15 +395,15 @@ func pathFromScopeKey(g *d2graph.Graph, key *d2ast.Key, scopeak []string) ([]*d2
 
 func pathFromScopeObj(g *d2graph.Graph, key *d2ast.Key, fromScope *d2graph.Object) ([]*d2ast.StringBox, error) {
 	// We don't want this to be underscore-resolved scope. We want to ignore underscores
-	var scopeak []string
+	var base []*d2ast.StringBox
 	if fromScope != g.Root {
 		scopek, err := d2parser.ParseKey(fromScope.AbsID())
 		if err != nil {
 			return nil, err
 		}
-		scopeak = d2graph.Key(scopek)
+		base = scopek.Path
 	}
-	return pathFromScopeKey(g, key, scopeak)
+	return relativePath(nil, base, key.Key), nil
 }
 
 func recompile(g *d2graph.Graph) (*d2graph.Graph, error) {
@@ -2926,37 +2916,48 @@ func Rename(g *d2graph.Graph, boardPath []string, key, newName string) (_ *d2gra
 	}
 
 	if len(mk.Edges) > 0 && mk.EdgeKey == nil {
-		// TODO: Not a fan of this dual interpretation depending on mk.Edges.
-		// Maybe we remove Rename and just have Move.
-		mk2, err := d2parser.ParseMapKey(newName)
+		target, err := d2parser.ParseMapKey(newName)
 		if err != nil {
 			return nil, "", err
 		}
-
-		mk2.Key = mk.Key
-		mk = mk2
-	} else {
-		if reservedField(newName, mk.Key == nil || len(mk.Key.Path) == 1) {
-			return nil, "", fmt.Errorf("cannot rename to reserved keyword: %#v", newName)
+		if len(target.Edges) != 1 {
+			return nil, "", errors.New("expected one connection")
 		}
-		if mk.Key != nil {
-			obj, ok := boardG.Root.HasChild(d2graph.Key(mk.Key))
-			if !ok {
-				return nil, "", fmt.Errorf("key does not exist")
-			}
-			// Resolve conflicts with siblings in the object's own scope.
-			last := len(mk.Key.Path) - 1
-			mk.Key.Path[last] = d2ast.MakeValueBox(d2ast.RawString(newName, true)).StringBox()
-			generated, _, err := generateUniqueKey(boardG, d2format.Format(&d2ast.Key{Key: mk.Key}), obj, nil)
-			if err != nil {
-				return nil, "", err
-			}
-			mk.Key, err = d2parser.ParseKey(generated)
-			if err != nil {
-				return nil, "", err
-			}
-			newName = mk.Key.Path[last].Unbox().ScalarString()
+		edgeTrimCommon(mk)
+		edge, ok := boardG.Root.HasEdge(mk)
+		if !ok {
+			return nil, "", errors.New("edge not found")
 		}
+		// The new arrow family can start at zero or contain other
+		// declarations. Return the actual selector, as Create does.
+		old := edge.SourceID()
+		deltas := make(map[string]string)
+		result, err := editConnection(g, boardPath, key, connectionChange{arrows: target.Edges[0]}, deltas)
+		if err != nil {
+			return nil, "", err
+		}
+		return result, deltas[old], nil
+	}
+	if reservedField(newName, mk.Key == nil || len(mk.Key.Path) == 1) {
+		return nil, "", fmt.Errorf("cannot rename to reserved keyword: %#v", newName)
+	}
+	if mk.Key != nil {
+		obj, ok := boardG.Root.HasChild(d2graph.Key(mk.Key))
+		if !ok {
+			return nil, "", fmt.Errorf("key does not exist")
+		}
+		// Resolve conflicts with siblings in the object's own scope.
+		last := len(mk.Key.Path) - 1
+		mk.Key.Path[last] = d2ast.MakeValueBox(d2ast.RawString(newName, true)).StringBox()
+		generated, _, err := generateUniqueKey(boardG, d2format.Format(&d2ast.Key{Key: mk.Key}), obj, nil)
+		if err != nil {
+			return nil, "", err
+		}
+		mk.Key, err = d2parser.ParseKey(generated)
+		if err != nil {
+			return nil, "", err
+		}
+		newName = mk.Key.Path[last].Unbox().ScalarString()
 	}
 
 	g, err = move(g, boardPath, key, d2format.Format(mk), false)

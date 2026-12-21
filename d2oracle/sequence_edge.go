@@ -145,16 +145,22 @@ func replaceSequencePath(path, oldKey, newKey *d2ast.KeyPath) *d2ast.KeyPath {
 	// to the new participant or activation.
 	n := matchingSequenceSuffix(path, oldKey)
 	base := oldKey.Path[:len(oldKey.Path)-n]
+	return &d2ast.KeyPath{Path: relativePath(path.Path[:len(path.Path)-n], base, newKey)}
+}
+
+// Compare identifier values so a quoted keyword and its graph object share
+// a scope. Always retain the final component when targeting an ancestor.
+func relativePath(prefix, base []*d2ast.StringBox, newKey *d2ast.KeyPath) []*d2ast.StringBox {
 	common := 0
 	for common < len(base) && common < len(newKey.Path)-1 &&
 		strings.EqualFold(base[common].Unbox().ScalarString(), newKey.Path[common].Unbox().ScalarString()) {
 		common++
 	}
-	out := slices.Clone(path.Path[:len(path.Path)-n])
+	out := slices.Clone(prefix)
 	for i := common; i < len(base); i++ {
 		out = append(out, d2ast.MakeValueBox(d2ast.FlatUnquotedString("_")).StringBox())
 	}
-	return &d2ast.KeyPath{Path: append(out, newKey.Path[common:]...)}
+	return append(out, newKey.Path[common:]...)
 }
 
 func matchingSequenceSuffix(a, b *d2ast.KeyPath) int {

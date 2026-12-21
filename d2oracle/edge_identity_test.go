@@ -175,8 +175,18 @@ func TestConnectionEditSourceIDs(t *testing.T) {
 		{"reverse setter", parallel + "; (a -> b)[1].style.stroke: red", "(b <- a)[1]", "c", map[string]string{
 			"(b <- a)[1]": "(b <- c)[0]",
 		}},
-		{"sparse", sparse, "(b <- a)[1]", "c", map[string]string{"(b <- a)[1]": "(b <- c)[0]"}},
-		{"sequence", "layout: sequence; " + sparse, "(b <- a)[1]", "c", map[string]string{"(b <- a)[1]": "(b <- c)[0]"}},
+		{"sparse", sparse, "(b <- a)[1]", "c", map[string]string{
+			"(b <- a)[1]": "(b <- c)[0]", "(a -> b)[2]": "(a -> b)[0]",
+		}},
+		{"sequence", "layout: sequence; " + sparse, "(b <- a)[1]", "c", map[string]string{
+			"(b <- a)[1]": "(b <- c)[0]", "(a -> b)[2]": "(a -> b)[0]",
+		}},
+		{"quoted scope", `"shape": {c; a -> b: first; a -> b: second; (a -> b)[0]: null}; "shape".(a -> b)[1].style.stroke: blue`, `"shape".(a -> b)[1]`, `"shape".c`, map[string]string{
+			`"shape".(a -> b)[1]`: `"shape".(a -> c)[0]`,
+		}},
+		{"deleted destination", "a -> b: move; a -> c: hidden; (a -> c)[0]: null; a -> c: keep; (a -> c)[0].style.stroke: red", "(a -> b)[0]", "c", map[string]string{
+			"(a -> b)[0]": "(a -> c)[0]", "(a -> c)[0]": "(a -> c)[1]",
+		}},
 		{"arrow", parallel + "; (a -> b)[1].style.stroke: red; a <-> b: other", "(b <- a)[1]", "(b <-> a)[1]", map[string]string{
 			"(b <- a)[1]": "(b <-> a)[0]", "(a <-> b)[0]": "(a <-> b)[1]",
 		}},
@@ -198,7 +208,10 @@ func TestConnectionEditSourceIDs(t *testing.T) {
 
 			var out *d2graph.Graph
 			if arrows {
-				out, _, err = d2oracle.Rename(g, nil, tc.key, tc.target)
+				var renamed string
+				out, renamed, err = d2oracle.Rename(g, nil, tc.key, tc.target)
+				require.NoError(t, err)
+				require.Equal(t, deltas[tc.key], renamed)
 			} else {
 				out, err = d2oracle.ReconnectEdge(g, nil, tc.key, nil, &tc.target)
 			}
@@ -211,6 +224,7 @@ func TestConnectionEditSourceIDs(t *testing.T) {
 				}
 				got := d2oracle.GetEdge(out, nil, id)
 				require.NotNil(t, got, id)
+				require.Equal(t, id, got.SourceID())
 				require.Equal(t, e.Label.Value, got.Label.Value, id)
 				if e.Style.Stroke == nil {
 					require.Nil(t, got.Style.Stroke, id)
