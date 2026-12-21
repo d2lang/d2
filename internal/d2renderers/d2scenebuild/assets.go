@@ -9,12 +9,14 @@ import (
 	"sort"
 
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2renderers/d2image"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
 	"github.com/d2lang/d2/internal/imageasset"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 var defaultImageAspect = d2scene.AspectRatio{
@@ -455,19 +457,92 @@ func (b *builder) buildShapeIcon(targetShape d2target.Shape, structured bool) (*
 func (b *builder) connectionIcon(c d2target.Connection, id string, center geo.Point, fill d2scene.Paint) (*d2scene.Node, error) {
 	size := float64(c.IconSize())
 	if c.Icon == nil {
+		object := fmt.Sprintf("connection %q", c.ID)
+		labeled := c.IconLabel != ""
+		shapeFill := fill
+		if labeled {
+			var err error
+			shapeFill, err = b.paint(color.B6, object+" icon fill")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if c.IconFill != "" {
+			var err error
+			shapeFill, err = b.paint(c.IconFill, object+" icon fill")
+			if err != nil {
+				return nil, err
+			}
+		}
+		strokeWidth := c.IconBadgeStrokeWidth()
+		strokeRaw := ""
+		if labeled {
+			strokeRaw = color.B1
+		}
+		if c.IconStroke != "" {
+			strokeRaw = c.IconStroke
+			if strokeWidth == 0 {
+				strokeWidth = 1.5
+			}
+		}
+		var shapeStroke *d2scene.Stroke
+		if strokeWidth > 0 && strokeRaw != "" {
+			strokePaint, err := b.paint(strokeRaw, object+" icon stroke")
+			if err != nil {
+				return nil, err
+			}
+			if strokePaint != nil {
+				shapeStroke = &d2scene.Stroke{
+					Paint: strokePaint, Width: strokeWidth,
+					Cap: d2scene.CapButt, Join: d2scene.JoinRound, MiterLimit: 4,
+				}
+			}
+		}
 		var artwork d2scene.Primitive
 		if vertices := c.IconPolygon(center); len(vertices) != 0 {
 			points := make([]d2scene.Point, len(vertices))
 			for i, vertex := range vertices {
 				points[i] = d2scene.Point(vertex)
 			}
-			artwork = polygonPath(points, fill, nil)
+			artwork = polygonPath(points, shapeFill, shapeStroke)
 		} else {
-			artwork = d2scene.Ellipse{Center: d2scene.Point(center), RadiusX: size / 2, RadiusY: size / 2, Fill: fill}
+			radius := c.IconCircleRadius()
+			artwork = d2scene.Ellipse{Center: d2scene.Point(center), RadiusX: radius, RadiusY: radius, Fill: shapeFill, Stroke: shapeStroke}
 		}
-		node := d2scene.NewNode(artwork)
-		node.ID = id
-		return node, nil
+		if !labeled {
+			node := d2scene.NewNode(artwork)
+			node.ID = id
+			return node, nil
+		}
+		fontRaw := color.N1
+		if c.IconFontColor != "" {
+			fontRaw = c.IconFontColor
+		}
+		fontPaint, err := b.paint(fontRaw, object+" icon font color")
+		if err != nil {
+			return nil, err
+		}
+		font, err := b.markdownFont(textmeasure.MarkdownFontSemibold, b.diagram.ResolveFontFamily("default"), b.diagram.ResolveFontFamily("mono"), float64(c.IconLabelFontSize()))
+		if err != nil {
+			return nil, fmt.Errorf("scene: %s icon label font: %w", object, err)
+		}
+		shapeNode := d2scene.NewNode(artwork)
+		shapeNode.ID = id + ":shape"
+		textCenter := c.IconLabelCenter(center)
+		half := size / 2
+		textNode := d2scene.NewNode(d2scene.TextRun{
+			Text:   c.IconLabel,
+			Origin: d2scene.Point{X: textCenter.X, Y: c.IconLabelBaseline(center)},
+			Anchor: d2scene.AnchorMiddle,
+			Font:   font,
+			Fill:   fontPaint,
+			Ink:    d2scene.NewBounds(center.X-half, center.Y-half, center.X+half, center.Y+half),
+		})
+		textNode.ID = id + ":label"
+		group := d2scene.NewNode(nil)
+		group.ID = id
+		group.Children = []*d2scene.Node{shapeNode, textNode}
+		return group, nil
 	}
 	return b.buildImageNode(fmt.Sprintf("connection %q", c.ID), id, c.Icon.String(), d2scene.Box{
 		X: center.X - size/2, Y: center.Y - size/2, Width: size, Height: size,

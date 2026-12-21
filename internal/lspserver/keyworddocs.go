@@ -8,7 +8,7 @@ type keywordDoc struct {
 var keywordDocs = map[string]keywordDoc{
 	"label":                {"attribute", "Text shown on the shape or connection. Also holds `label.near` to position it."},
 	"shape":                {"attribute", "Choose the node's appearance, such as `package`, `person`, `image`, or `sql-table`. The default is `rectangle`. Images accept `shape.src`, `shape.fit`, and `shape.position`. Tables accept `shape.primary-key`. A sequence `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.icon`. For D2 1.0, replace `shape: hierarchy` with `layout: hierarchical` and `shape: sequence-diagram` with `layout: sequence`. The legacy `sequence_diagram` uses different rules."},
-	"icon":                 {"attribute", "URL or local path of an image on a shape or connection. Use `icon.near` to position it. On a connection, `icon.shape` accepts `circle`, `square`, `triangle`, or `diamond`. Use `icon.style.animated` to send icons along its route."},
+	"icon":                 {"attribute", "URL or local path of an image on a shape or connection. Use `icon.near` to position it. On a connection, `icon.shape` accepts `circle`, `square`, `triangle`, or `diamond`, `icon.label` adds a single letter or one or two digits inside the shape, and `icon.style` supports `fill`, `stroke`, `font-color`, and `animated`."},
 	"style":                {"attribute", "Holds style keywords such as `fill`, `stroke`, `opacity` and `font-size`."},
 	"class":                {"attribute", "Name of a class from `classes` to apply, or an array of names."},
 	"classes":              {"board", "Map of reusable sets of attributes. Apply one with `class`."},

@@ -172,3 +172,46 @@ func TestConnectionIconStreamUsesNeighborLabelMask(t *testing.T) {
 		}
 	}
 }
+
+func TestLabeledConnectionIconSVG(t *testing.T) {
+	for _, shape := range []string{d2target.ShapeCircle, d2target.ShapeSquare, d2target.ConnectionIconTriangle, d2target.ShapeDiamond} {
+		t.Run(shape, func(t *testing.T) {
+			c := *d2target.BaseConnection()
+			c.ID, c.Stroke, c.IconShape, c.IconLabel = "badge", "#0D32B2", shape, "12"
+			c.IconPosition = "INSIDE_MIDDLE_CENTER"
+			c.Route = []*geo.Point{{X: 0, Y: 0}, {X: 180, Y: 0}}
+			d := d2target.NewDiagram()
+			d.Connections = []d2target.Connection{c}
+			out, err := d2svg.Render(d, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			svg := string(out)
+			if !strings.Contains(svg, ">12</text>") || !strings.Contains(svg, "fill-B6") || !strings.Contains(svg, "stroke-B1") || !strings.Contains(svg, "fill-N1") || !strings.Contains(svg, "text-semibold") {
+				t.Fatalf("expected themed labeled badge for %s, got:\n%s", shape, svg)
+			}
+		})
+	}
+	c := *d2target.BaseConnection()
+	c.ID, c.Stroke, c.IconShape, c.IconLabel = "styled", "#0D32B2", d2target.ShapeCircle, "A"
+	c.IconFill, c.IconStroke, c.IconFontColor = "#ffeedd", "#cc3300", "#112233"
+	c.IconPosition = "INSIDE_MIDDLE_CENTER"
+	c.Route = []*geo.Point{{X: 0, Y: 0}, {X: 180, Y: 0}}
+	d := d2target.NewDiagram()
+	d.Connections = []d2target.Connection{c}
+	out, err := d2svg.Render(d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svg := string(out)
+	for _, want := range []string{`fill="#ffeedd"`, `stroke="#cc3300"`, `fill="#112233"`, ">A</text>"} {
+		if !strings.Contains(svg, want) {
+			t.Fatalf("styled badge missing %s:\n%s", want, svg)
+		}
+	}
+	c.IconFill = "javascript:alert(1)"
+	d.Connections = []d2target.Connection{c}
+	if _, err := d2svg.Render(d, nil); err == nil {
+		t.Fatal("expected paint validation to reject unsafe iconFill")
+	}
+}

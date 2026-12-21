@@ -504,6 +504,10 @@ export interface Connection extends Text {
   tooltip: string;
   icon?: IconURL | null;
   iconShape?: "circle" | "square" | "triangle" | "diamond";
+  iconLabel?: string;
+  iconFill?: string;
+  iconStroke?: string;
+  iconFontColor?: string;
   iconBorderRadius?: number;
   iconAnimation?: {
     /** Predecessor in the previous step when parallel connections are renumbered. */
@@ -677,6 +681,7 @@ export interface Edge {
   sequenceReplyInset?: number;
   sequenceLabelOffsetY?: number;
   iconShape?: Scalar;
+  iconLabel?: Scalar;
   index: number /* int */;
   srcTableColumnIndex?: number /* int */;
   dstTableColumnIndex?: number /* int */;

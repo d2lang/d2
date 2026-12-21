@@ -955,6 +955,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 	}
 	for _, c := range diagram.Connections {
 		corpus.WriteString(SequenceCaption(c.SequenceOrdinal(), c.Label))
+		corpus.WriteString(c.IconLabel)
 		if c.Annotation != nil {
 			corpus.WriteString(c.Annotation.Label)
 		}
@@ -980,6 +981,7 @@ func (diagram Diagram) appendCorpus(corpus *strings.Builder) {
 		}
 		for _, c := range diagram.Legend.Connections {
 			corpus.WriteString(SequenceCaption(c.SequenceOrdinal(), c.Label))
+			corpus.WriteString(c.IconLabel)
 		}
 	}
 }
@@ -1593,6 +1595,10 @@ type Connection struct {
 	IconPosition     string                   `json:"iconPosition,omitempty"`
 	IconBorderRadius float64                  `json:"iconBorderRadius,omitempty"`
 	IconShape        string                   `json:"iconShape,omitempty"`
+	IconLabel        string                   `json:"iconLabel,omitempty"`
+	IconFill         string                   `json:"iconFill,omitempty"`
+	IconStroke       string                   `json:"iconStroke,omitempty"`
+	IconFontColor    string                   `json:"iconFontColor,omitempty"`
 	IconAnimation    *ConnectionIconAnimation `json:"iconAnimation,omitempty"`
 	// IconLabelInsets is derived from the current board's endpoint stroke widths.
 	IconLabelInsets [2]float64 `json:"-"`
@@ -1656,7 +1662,7 @@ const ConnectionIconTriangle = "triangle"
 var ConnectionIconShapes = []string{ShapeCircle, ShapeSquare, ConnectionIconTriangle, ShapeDiamond}
 
 func (c *Connection) HasStaticIcon() bool {
-	return c.IconAnimation == nil && (c.Icon != nil || c.IconShape != "")
+	return c.IconAnimation == nil && (c.Icon != nil || c.IconShape != "" || c.IconLabel != "")
 }
 
 func (c *Connection) IconSize() int {

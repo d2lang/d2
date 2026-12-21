@@ -46,7 +46,7 @@ func ParseConnectionIconAnimation(value string) (*d2target.ConnectionIconAnimati
 
 // HasIcon includes native artwork and the default dot of an animated stream.
 func (e *Edge) HasIcon() bool {
-	return e.Icon != nil || e.IconShape != nil || e.iconAnimation() != nil
+	return e.Icon != nil || e.IconShape != nil || e.IconLabel != nil || e.iconAnimation() != nil
 }
 
 func (e *Edge) iconAnimation() *d2target.ConnectionIconAnimation {
@@ -63,8 +63,11 @@ func (e *Edge) ExportIcon(connection *d2target.Connection) {
 	if e.IconShape != nil {
 		connection.IconShape = e.IconShape.Value
 	}
+	if e.IconLabel != nil {
+		connection.IconLabel = e.IconLabel.Value
+	}
 	connection.IconAnimation = e.iconAnimation()
-	if connection.IconAnimation != nil && connection.Icon == nil && connection.IconShape == "" {
+	if (connection.IconAnimation != nil || connection.IconLabel != "") && connection.Icon == nil && connection.IconShape == "" {
 		connection.IconShape = d2target.ShapeCircle
 	}
 	if connection.Icon != nil || connection.IconShape != "" {
@@ -77,5 +80,14 @@ func (e *Edge) ExportIcon(connection *d2target.Connection) {
 
 	if e.IconStyle.BorderRadius != nil {
 		connection.IconBorderRadius, _ = strconv.ParseFloat(e.IconStyle.BorderRadius.Value, 64)
+	}
+	if e.IconStyle.Fill != nil {
+		connection.IconFill = e.IconStyle.Fill.Value
+	}
+	if e.IconStyle.Stroke != nil {
+		connection.IconStroke = e.IconStyle.Stroke.Value
+	}
+	if e.IconStyle.FontColor != nil {
+		connection.IconFontColor = e.IconStyle.FontColor.Value
 	}
 }

@@ -23,6 +23,9 @@ const (
 	movingImage
 	movingPolygon
 	movingTallPolygon
+	movingLabeledCircle
+	movingLabeledPolygon
+	movingLabeledTallPolygon
 )
 
 func (c *Connection) MovingIconFootprint() MovingIconFootprint {
@@ -38,6 +41,16 @@ func (c *Connection) MovingIconFootprint() MovingIconFootprint {
 func (c *Connection) iconFootprint() MovingIconFootprint {
 	if c.Icon != nil {
 		return movingImage
+	}
+	if c.IconLabel != "" {
+		switch c.IconShape {
+		case ConnectionIconTriangle, ShapeDiamond:
+			return movingLabeledTallPolygon
+		case ShapeSquare:
+			return movingLabeledPolygon
+		default:
+			return movingLabeledCircle
+		}
 	}
 	switch c.IconShape {
 	case ConnectionIconTriangle, ShapeDiamond:
@@ -59,6 +72,10 @@ func (icon MovingIconFootprint) size() int {
 		return connectionIconShapeSize
 	case movingTallPolygon:
 		return connectionTallIconSize
+	case movingLabeledCircle, movingLabeledPolygon:
+		return connectionLabeledIconSize
+	case movingLabeledTallPolygon:
+		return connectionLabeledTallIconSize
 	default:
 		return DEFAULT_ICON_SIZE
 	}
@@ -134,7 +151,7 @@ func (icon MovingIconFootprint) LabelTopLeft(c *Connection, pos label.Position, 
 	extent := func(x, y float64) float64 {
 		x, y = math.Abs(x), math.Abs(y)
 		radius := halfIcon
-		if icon != movingCircle {
+		if icon != movingCircle && icon != movingLabeledCircle {
 			// Images and polygons stay upright inside their reserved square.
 			radius *= x + y
 		}

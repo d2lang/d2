@@ -576,6 +576,14 @@ func (connection *Connection) ValidateIconMotion(path string) error {
 			return invalidRenderField(path, "iconShape", connection.IconShape, "cannot be combined with an image URL")
 		}
 	}
+	if connection.IconLabel != "" {
+		if err := ValidateConnectionIconLabel(connection.IconLabel); err != nil {
+			return invalidRenderField(path, "iconLabel", connection.IconLabel, "must be a single letter or one or two digits")
+		}
+		if connection.Icon != nil {
+			return invalidRenderField(path, "iconLabel", connection.IconLabel, "cannot be combined with an image URL")
+		}
+	}
 	if connection.HasStaticIcon() && connection.Label == "" && !label.FromString(connection.IconPosition).IsEdgePosition() {
 		return invalidRenderField(path, "iconPosition", connection.IconPosition, "must identify a connection icon position")
 	}

@@ -3,6 +3,7 @@ package d2target
 import (
 	"math"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/lib/geo"
@@ -199,5 +200,40 @@ func TestSlantedCaptionAnchors(t *testing.T) {
 		if p := c.MovingIconFootprint().LabelTopLeft(c, label.InsideTopLeft, .5, 64, 18, nil); p != nil {
 			t.Fatalf("a shape-only position produced a route label at %v", p)
 		}
+	}
+}
+
+func TestLabeledConnectionIconGeometryAndCorpus(t *testing.T) {
+	for _, tc := range []struct {
+		shape string
+		size  int
+	}{
+		{ShapeCircle, 24},
+		{ShapeSquare, 24},
+		{ConnectionIconTriangle, 32},
+		{ShapeDiamond, 32},
+	} {
+		c := BaseConnection()
+		c.IconShape = tc.shape
+		c.IconLabel = "88"
+		if got := c.IconSize(); got != tc.size {
+			t.Fatalf("labeled %s size = %d, want %d", tc.shape, got, tc.size)
+		}
+		if c.IconBadgeStrokeWidth() != 1.5 {
+			t.Fatalf("labeled %s stroke width = %g, want 1.5", tc.shape, c.IconBadgeStrokeWidth())
+		}
+		center := geo.Point{X: 40, Y: 50}
+		for _, v := range c.IconPolygon(center) {
+			if max(math.Abs(v.X-center.X), math.Abs(v.Y-center.Y)) > float64(tc.size)/2 {
+				t.Fatalf("labeled %s vertex %v exceeds %d-unit box around %v", tc.shape, v, tc.size, center)
+			}
+		}
+	}
+	d := NewDiagram()
+	c := *BaseConnection()
+	c.IconLabel = "W"
+	d.Connections = []Connection{c}
+	if corpus := d.GetCorpus(); !strings.Contains(corpus, "W") {
+		t.Fatalf("diagram corpus %q missing icon label W", corpus)
 	}
 }

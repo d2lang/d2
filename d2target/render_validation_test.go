@@ -61,6 +61,23 @@ func TestValidateConnectionIconShapes(t *testing.T) {
 	if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "image URL") {
 		t.Errorf("shape and image: %v", err)
 	}
+	c.IconShape, c.Icon = ShapeCircle, nil
+	for _, valid := range []string{"0", "1", "9", "12", "99", "A", "z", "W"} {
+		c.IconLabel = valid
+		if err := c.ValidateIconMotion("edge"); err != nil {
+			t.Errorf("valid icon label %q: %v", valid, err)
+		}
+	}
+	for _, invalid := range []string{"100", "AB", "1a", "#1", " ", "中"} {
+		c.IconLabel = invalid
+		if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "iconLabel") {
+			t.Errorf("invalid icon label %q: %v", invalid, err)
+		}
+	}
+	c.IconLabel, c.Icon = "1", &url.URL{Path: "image.svg"}
+	if err := c.ValidateIconMotion("edge"); err == nil || !strings.Contains(err.Error(), "image URL") {
+		t.Errorf("label and image: %v", err)
+	}
 }
 
 func TestValidateSerializedPortMarker(t *testing.T) {

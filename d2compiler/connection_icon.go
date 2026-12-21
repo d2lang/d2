@@ -11,8 +11,8 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-// A connection's icon URL and icon.shape are alternative sources for a
-// single icon. They can arrive through separate class and object maps.
+// A connection's icon URL and icon.shape/icon.label are alternative sources for
+// a single icon. They can arrive through separate class and object maps.
 func (c *compiler) acceptIconSource(edge *d2graph.Edge, value *d2ir.Scalar) bool {
 	if edge == nil {
 		return true
@@ -37,6 +37,7 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 			attrs.Icon = nil
 			if edge != nil {
 				edge.IconShape = nil
+				edge.IconLabel = nil
 				attrs.IconStyle = d2graph.Style{Animated: attrs.IconStyle.Animated}
 			} else {
 				attrs.IconStyle = d2graph.Style{}
@@ -54,6 +55,7 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 			hasPrimary = true
 			if edge != nil {
 				edge.IconShape = nil
+				edge.IconLabel = nil
 			}
 		}
 	}
@@ -119,6 +121,53 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 			attrs.Icon = nil
 			edge.IconShape = &d2graph.Scalar{Value: shape, MapKey: child.PrimarySourceKey()}
 			c.markImplicitScalar(edge.IconShape, c.isImplicitPrimary(child))
+		case "label":
+			if edge == nil {
+				if !c.isImplicitField(child) {
+					c.errorf(fieldErrorNode(child), "icon.label is only supported on connections")
+					continue
+				}
+				if child.Primary() != nil && child.Composite == nil {
+					if _, ok := child.Primary().Value.(*d2ast.Null); ok {
+						continue
+					}
+					if err := d2target.ValidateConnectionIconLabel(child.Primary().Value.ScalarString()); err == nil {
+						continue
+					} else {
+						c.errorf(child.Primary().Value, "%s", err)
+						continue
+					}
+				}
+				c.errorf(fieldErrorNode(child), "connection icon.label requires a single value")
+				continue
+			}
+			if child.Primary() == nil || child.Composite != nil {
+				c.errorf(fieldErrorNode(child), "connection icon.label requires a single value")
+				continue
+			}
+			if !c.acceptIconSource(edge, child.Primary()) {
+				continue
+			}
+			if _, ok := child.Primary().Value.(*d2ast.Null); ok {
+				edge.IconLabel = nil
+				continue
+			}
+			if hasPrimary && !f.PrimaryImplicit() && !child.Implicit() {
+				c.errorf(fieldErrorNode(child), "connection icon cannot specify both an image URL and a label")
+				continue
+			}
+			labelText := child.Primary().Value.ScalarString()
+			if err := d2target.ValidateConnectionIconLabel(labelText); err != nil {
+				c.errorf(child.Primary().Value, "%s", err)
+				continue
+			}
+			if hasPrimary && !f.PrimaryImplicit() && child.Implicit() {
+				// Explicit image URL takes precedence over an implicit icon.label.
+				continue
+			}
+			attrs.Icon = nil
+			edge.IconLabel = &d2graph.Scalar{Value: labelText, MapKey: child.PrimarySourceKey()}
+			c.markImplicitScalar(edge.IconLabel, c.isImplicitPrimary(child))
 		case "style":
 			if child.Map() == nil || len(child.Map().Fields) == 0 {
 				c.errorf(fieldErrorNode(child), "icon.style requires a map of styles")
@@ -148,7 +197,8 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 				if c.stopped() {
 					return
 				}
-				if edge == nil && d2ast.Keyword(style.Name) == "animated" && c.isImplicitPrimary(style) && style.Primary() != nil && style.Composite == nil {
+				keyword := d2ast.Keyword(style.Name)
+				if edge == nil && keyword == "animated" && c.isImplicitPrimary(style) && style.Primary() != nil && style.Composite == nil {
 					value := style.Primary().Value.ScalarString()
 					if !strings.EqualFold(value, "true") && !strings.EqualFold(value, "false") {
 						if _, err := d2graph.ParseConnectionIconAnimation(value); err == nil {
@@ -157,7 +207,11 @@ func (c *compiler) compileIcon(attrs *d2graph.Attributes, edge *d2graph.Edge, f 
 						}
 					}
 				}
-				if edge == nil || d2ast.Keyword(style.Name) != "animated" {
+				if edge != nil && !isNull && (keyword == "fill" || keyword == "stroke" || keyword == "font-color") {
+					c.compileStyleFieldTargets(style, &edge.IconStyle)
+					continue
+				}
+				if edge == nil || keyword != "animated" {
 					c.compileStyleFieldTargets(style, styleTargets...)
 					continue
 				}

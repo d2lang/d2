@@ -191,3 +191,114 @@ func TestStaticConnectionIconPlacement(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionIconLabelsAndStyles(t *testing.T) {
+	const input = `
+classes.step: {
+  icon: {
+    shape: square
+    style: {
+      fill: "#fff3cd"
+      stroke: "#856404"
+      font-color: "#533f03"
+    }
+  }
+}
+a -> b: {icon: {shape: circle; label: 1}}
+a -> c: {icon: {label: 42}}
+a -> d: {icon: {shape: triangle; label: W}}
+a -> e: {class: step; icon.label: A}
+a -> f: {
+  class: step
+  icon: {
+    shape: diamond
+    label: 88
+    style: {
+      fill: "#112233"
+      stroke: "#445566"
+      font-color: "#ffffff"
+    }
+  }
+}
+a -> g: {icon: {shape: circle; label: 0; style.animated: 2/s}}
+a -> h: {icon: {shape: diamond; label: 9; style: {fill: "#112233"; stroke: "#445566"; font-color: "#ffffff"}}}
+(a -> h)[0]: {icon: null}
+steps: {
+  clearLabel: {(a -> e)[0].icon.label: null}
+  revertClass: {(a -> f)[0].icon: null}
+  clearNonClass: {(a -> d)[0].icon: null}
+  overrideURL: {(a -> e)[0].icon: ./badge.svg}
+}
+`
+	g, _, err := d2compiler.Compile("labels.d2", strings.NewReader(input), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := func(board *d2graph.Graph, i int) d2target.Connection {
+		return d2exporter.ToConnection(board.Edges[i], nil)
+	}
+	ab := conn(g, 0)
+	if ab.IconShape != d2target.ShapeCircle || ab.IconLabel != "1" || !ab.HasStaticIcon() {
+		t.Fatalf("expected static labeled circle 1, got %+v", ab)
+	}
+	ac := conn(g, 1)
+	if ac.IconShape != d2target.ShapeCircle || ac.IconLabel != "42" {
+		t.Fatalf("expected default circle shape for label 42, got %+v", ac)
+	}
+	ad := conn(g, 2)
+	if ad.IconShape != d2target.ConnectionIconTriangle || ad.IconLabel != "W" {
+		t.Fatalf("expected labeled triangle W, got %+v", ad)
+	}
+	ae := conn(g, 3)
+	if ae.IconShape != d2target.ShapeSquare || ae.IconLabel != "A" || ae.IconFill != "#fff3cd" || ae.IconStroke != "#856404" || ae.IconFontColor != "#533f03" {
+		t.Fatalf("expected class-composed labeled square A with styles, got %+v", ae)
+	}
+	af := conn(g, 4)
+	if af.IconShape != d2target.ShapeDiamond || af.IconLabel != "88" || af.IconFill != "#112233" || af.IconStroke != "#445566" || af.IconFontColor != "#ffffff" {
+		t.Fatalf("expected overridden labeled diamond 88 with styles, got %+v", af)
+	}
+	ag := conn(g, 5)
+	if ag.IconShape != d2target.ShapeCircle || ag.IconLabel != "0" || ag.IconAnimation == nil || ag.IconAnimation.Rate == nil || *ag.IconAnimation.Rate != 2 || ag.HasStaticIcon() {
+		t.Fatalf("expected moving labeled circle 0, got %+v", ag)
+	}
+	ah := conn(g, 6)
+	if ah.HasStaticIcon() || ah.IconLabel != "" || ah.IconShape != "" || ah.IconFill != "" || ah.IconStroke != "" || ah.IconFontColor != "" {
+		t.Fatalf("explicit icon: null should clear shape, label, and styles, got %+v", ah)
+	}
+	if cleared := conn(g.Steps[0], 3); cleared.IconLabel != "" || cleared.IconShape != d2target.ShapeSquare {
+		t.Fatalf("clearing icon.label should keep shape, got %+v", cleared)
+	}
+	if reverted := conn(g.Steps[1], 4); reverted.IconShape != d2target.ShapeSquare || reverted.IconLabel != "" || reverted.IconFill != "#fff3cd" || reverted.IconStroke != "#856404" || reverted.IconFontColor != "#533f03" {
+		t.Fatalf("nulling edge icon map in a step should revert to class: step, got %+v", reverted)
+	}
+	if cleared := conn(g.Steps[2], 2); cleared.HasStaticIcon() || cleared.IconLabel != "" || cleared.IconShape != "" || cleared.IconFill != "" || cleared.IconStroke != "" || cleared.IconFontColor != "" {
+		t.Fatalf("clearing non-class icon in a step should remove shape and label, got %+v", cleared)
+	}
+	if urlIcon := conn(g.Steps[3], 3); urlIcon.Icon == nil || urlIcon.Icon.Path != "./badge.svg" || urlIcon.IconLabel != "" || urlIcon.IconShape != "" {
+		t.Fatalf("overriding with image URL should clear shape and label, got %+v", urlIcon)
+	}
+}
+
+func TestInvalidConnectionIconLabels(t *testing.T) {
+	for _, src := range []string{
+		`a -> b: {icon: {shape: circle; label: ""}}`,
+		`a -> b: {icon: {shape: circle; label: " "}}`,
+		`a -> b: {icon: {shape: circle; label: 100}}`,
+		`a -> b: {icon: {shape: circle; label: 123}}`,
+		`a -> b: {icon: {shape: circle; label: AB}}`,
+		`a -> b: {icon: {shape: circle; label: 1A}}`,
+		`a -> b: {icon: {shape: circle; label: a1}}`,
+		`a -> b: {icon: {shape: circle; label: "#1"}}`,
+		`a -> b: {icon: {shape: circle; label: hello}}`,
+		`a -> b: {icon: {shape: circle; label: 中}}`,
+		`a -> b: {icon: {shape: circle; label: [1]}}`,
+		`a -> b: {icon: {shape: circle; label: 1 {width: 10}}}`,
+		`a: {icon.label: 1}`,
+		`a -> b: {icon: ./test.svg; icon.label: 1}`,
+		`a -> b: {icon: {shape: circle; label: 1; style.fill: not-a-color}}`,
+	} {
+		if _, _, err := d2compiler.Compile("invalid_label.d2", strings.NewReader(src), nil); err == nil {
+			t.Errorf("compiled invalid icon declaration %q", src)
+		}
+	}
+}

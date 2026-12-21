@@ -377,7 +377,7 @@ func crossedJunctionLane(branch, host, peer *d2graph.Edge) bool {
 	// arrowhead, isn't interchangeable. Respect explicit label placement.
 	for _, e := range [2]*d2graph.Edge{host, peer} {
 		if len(e.Route) < 2 || e.IsCurve || e.MemberAddress != nil || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil ||
-			e.Attributes.LabelPosition != nil || e.Icon != nil || e.IconShape != nil {
+			e.Attributes.LabelPosition != nil || e.Icon != nil || e.IconShape != nil || e.IconLabel != nil {
 			return false
 		}
 	}

@@ -95,6 +95,9 @@ func validateConnectionPaints(connection *d2target.Connection, object string) er
 		{name: "stroke", value: connection.Stroke},
 		{name: "fill", value: connection.Fill},
 		{name: "font color", value: connection.Color},
+		{name: "icon fill", value: connection.IconFill},
+		{name: "icon stroke", value: connection.IconStroke},
+		{name: "icon font color", value: connection.IconFontColor},
 	} {
 		if err := validatePaint(field.value, object+" "+field.name); err != nil {
 			return err

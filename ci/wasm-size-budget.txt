@@ -283,5 +283,8 @@
 # Parse, compile and edit arrays of shape keys. Paired TinyGo d2.3 /
 # Binaryen 133 builds with the same linked versions measure
 # 14,077,955 / 4,772,665 on 14c73e93c and 14,083,698 / 4,775,313 here.
-raw 14086500
-brotli 4778500
+# Short labels inside connection icon shapes added ~18,518 raw / ~7,704
+# Brotli bytes in CI on 2668c9dba (14,088,521 / 4,776,695 vs 14,070,003 /
+# 4,768,991). Keep ~3 KB raw / ~3.8 KB Brotli headroom over f32f68667 budget.
+raw 14108000
+brotli 4790000

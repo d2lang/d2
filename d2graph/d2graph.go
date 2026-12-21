@@ -1891,6 +1891,7 @@ type Edge struct {
 	SequenceGraphOrder int `json:"-"`
 
 	IconShape *Scalar `json:"iconShape,omitempty"`
+	IconLabel *Scalar `json:"iconLabel,omitempty"`
 	Index     int     `json:"index"`
 
 	SrcTableColumnIndex *int `json:"srcTableColumnIndex,omitempty"`

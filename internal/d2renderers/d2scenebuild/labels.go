@@ -73,8 +73,13 @@ func (b *builder) buildConnectionMask(viewBox d2scene.Box) (*d2scene.Mask, error
 				height += 2
 			}
 			if connection.HasStaticIcon() {
-				x -= float64(d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize())
-				width += d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize()
+				iconSize := connection.IconSize()
+				x -= float64(d2target.CONNECTION_ICON_LABEL_GAP + iconSize)
+				width += d2target.CONNECTION_ICON_LABEL_GAP + iconSize
+				if connection.IconLabel != "" && iconSize > height {
+					y -= float64(iconSize-height) / 2
+					height = iconSize
+				}
 			}
 			holeBox = d2scene.Box{
 				X: x, Y: y,

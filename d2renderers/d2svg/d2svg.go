@@ -1075,8 +1075,13 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		}
 		maskPosition = connection.LabelPosition
 		if connection.HasStaticIcon() {
-			maskWidth += d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize()
-			maskTL.X -= float64(d2target.CONNECTION_ICON_LABEL_GAP + connection.IconSize())
+			iconSize := connection.IconSize()
+			maskWidth += d2target.CONNECTION_ICON_LABEL_GAP + iconSize
+			maskTL.X -= float64(d2target.CONNECTION_ICON_LABEL_GAP + iconSize)
+			if connection.IconLabel != "" && iconSize > maskHeight {
+				maskTL.Y -= float64(iconSize-maskHeight) / 2
+				maskHeight = iconSize
+			}
 		}
 	} else if iconPos := connection.GetIconPosition(); iconPos != nil {
 		maskTL = &geo.Point{X: iconPos.X, Y: iconPos.Y}

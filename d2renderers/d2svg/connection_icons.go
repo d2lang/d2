@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/d2lang/d2/internal/color"
 	"github.com/d2lang/d2/internal/d2renderers/svgtheme"
 
 	"github.com/d2lang/d2/d2target"
@@ -19,19 +20,66 @@ func drawConnectionIcon(w *objectWriter, c *d2target.Connection, center geo.Poin
 	size := c.IconSize()
 	radius := float64(size) / 2
 	if c.Icon == nil {
+		labeled := c.IconLabel != ""
+		shapeFill := fill
+		shapeStroke := ""
+		strokeWidth := 0.0
+		if labeled {
+			shapeFill = color.B6
+			shapeStroke = color.B1
+			strokeWidth = c.IconBadgeStrokeWidth()
+		}
+		if c.IconFill != "" {
+			shapeFill = c.IconFill
+		}
+		if c.IconStroke != "" {
+			shapeStroke = c.IconStroke
+			if strokeWidth == 0 {
+				strokeWidth = 1.5
+			}
+		}
+		shapeStyle := ""
+		if strokeWidth > 0 && shapeStroke != "" {
+			shapeStyle = "stroke-width:" + svg.FormatFloat(strokeWidth) + ";stroke-linejoin:round"
+		}
 		if vertices := c.IconPolygon(center); len(vertices) != 0 {
 			polygon := svgtheme.NewThemableElement("polygon", theme)
 			points := make([]string, len(vertices))
 			for i, pt := range vertices {
 				points[i] = svg.FormatFloat(pt.X) + "," + svg.FormatFloat(pt.Y)
 			}
-			polygon.Points, polygon.Fill = strings.Join(points, " "), fill
+			polygon.Points, polygon.Fill = strings.Join(points, " "), shapeFill
+			if shapeStroke != "" {
+				polygon.Stroke = shapeStroke
+			}
+			if shapeStyle != "" {
+				polygon.Style = shapeStyle
+			}
 			w.element(polygon)
-			return
+		} else {
+			dot := svgtheme.NewThemableElement("circle", theme)
+			dot.Cx, dot.Cy, dot.R, dot.Fill = center.X, center.Y, c.IconCircleRadius(), shapeFill
+			if shapeStroke != "" {
+				dot.Stroke = shapeStroke
+			}
+			if shapeStyle != "" {
+				dot.Style = shapeStyle
+			}
+			w.element(dot)
 		}
-		dot := svgtheme.NewThemableElement("circle", theme)
-		dot.Cx, dot.Cy, dot.R, dot.Fill = center.X, center.Y, radius, fill
-		w.element(dot)
+		if labeled {
+			fontColor := color.N1
+			if c.IconFontColor != "" {
+				fontColor = c.IconFontColor
+			}
+			labelEl := svgtheme.NewThemableElement("text", theme)
+			labelEl.X = c.IconLabelCenter(center).X
+			labelEl.Y = c.IconLabelBaseline(center)
+			labelEl.Fill = fontColor
+			labelEl.ClassName = "text-semibold"
+			labelEl.Style = fmt.Sprintf("text-anchor:middle;font-size:%dpx", c.IconLabelFontSize())
+			w.label(labelEl, c.IconLabel, float64(c.IconLabelFontSize()))
+		}
 		return
 	}
 	attrs := []svg.Attribute{

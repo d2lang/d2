@@ -227,6 +227,10 @@ configured.then((response) => {
     edge.motionTip satisfies "source" | "destination" | undefined;
     edge.codeFontColor satisfies boolean | undefined;
     edge.iconShape satisfies "circle" | "square" | "triangle" | "diamond" | undefined;
+    edge.iconLabel satisfies string | undefined;
+    edge.iconFill satisfies string | undefined;
+    edge.iconStroke satisfies string | undefined;
+    edge.iconFontColor satisfies string | undefined;
     edge.iconAnimation?.rate satisfies number | undefined;
     edge.iconAnimation?.durationMs satisfies number | undefined;
     edge.iconAnimation?.previousID satisfies string | undefined;
@@ -310,6 +314,7 @@ configured.then((response) => {
   branch?.memberAddress?.Dst satisfies string | undefined;
   branch?.memberAddress?.Index satisfies number | undefined;
   response.graph.edges[0]?.iconShape?.value satisfies string | undefined;
+  response.graph.edges[0]?.iconLabel?.value satisfies string | undefined;
   response.graph.edges[0]?.attributes?.iconStyle?.animated?.value satisfies
     | string
     | undefined;

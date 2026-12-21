@@ -313,3 +313,35 @@ func checkConnectionScheduledFrames(t *testing.T, durations [3]int64) {
 		}
 	}
 }
+
+func TestLabeledConnectionIconScene(t *testing.T) {
+	for _, shape := range []string{d2target.ShapeCircle, d2target.ShapeSquare, d2target.ConnectionIconTriangle, d2target.ShapeDiamond} {
+		t.Run(shape, func(t *testing.T) {
+			d := validDiagram()
+			c := &d.Connections[0]
+			c.IconShape, c.IconLabel, c.IconPosition = shape, "88", "INSIDE_MIDDLE_CENTER"
+			c.IconFill, c.IconStroke, c.IconFontColor = "#fff3cd", "#856404", "#533f03"
+			doc, err := Build(context.Background(), d, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			labelNode := findSceneNode(t, doc.Root, "a-b:icon:label")
+			run, ok := labelNode.Primitive.(d2scene.TextRun)
+			if !ok || run.Text != "88" || run.Anchor != d2scene.AnchorMiddle || run.Font.Weight != 600 {
+				t.Fatalf("unexpected scene icon label node: %+v", labelNode.Primitive)
+			}
+			shapeNode := findSceneNode(t, doc.Root, "a-b:icon:shape")
+			if shape == d2target.ShapeCircle {
+				el, ok := shapeNode.Primitive.(d2scene.Ellipse)
+				if !ok || el.Stroke == nil || el.Stroke.Width != 1.5 {
+					t.Fatalf("unexpected circle badge primitive: %+v", shapeNode.Primitive)
+				}
+			} else {
+				path, ok := shapeNode.Primitive.(d2scene.Path)
+				if !ok || path.Stroke == nil || path.Stroke.Width != 1.5 {
+					t.Fatalf("unexpected polygon badge primitive: %+v", shapeNode.Primitive)
+				}
+			}
+		})
+	}
+}
