@@ -216,9 +216,9 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		return err
 	}
 
-	saltFlag := ms.Opts.String("", "salt", "", "", "Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate IDs do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output.")
+	saltFlag := ms.Opts.String("", "salt", "", "", "Use a different salt for each inline SVG on the same page. The salt is mixed into the diagram hash used for generated IDs and styles.")
 
-	omitVersionFlag, err := ms.Opts.Bool("OMIT_VERSION", "omit-version", "", false, "omit D2 version from generated image")
+	omitVersionFlag, err := ms.Opts.Bool("OMIT_VERSION", "omit-version", "", false, "Omit the data-d2-version attribute from static and animated SVGs")
 	if err != nil {
 		return err
 	}

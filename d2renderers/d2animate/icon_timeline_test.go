@@ -174,7 +174,7 @@ func TestIconTourClockAndLayerLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`href="#d2-layer-link-`, `--d2-icon-private-clock:d2-icon-layer 900ms`, `animation:d2-icon-free var(--d2-icon-free-duration)`, `--d2-icon-film-ms:1750ms`, `class="d2-still-icon"`} {
+	for _, want := range []string{`href="#d2-layer-link-`, `--d2-icon-private-clock:d2-icon-layer-` + hash + ` 900ms`, `animation:d2-icon-free-` + hash + ` var(--d2-icon-free-duration)`, `--d2-icon-film-ms:1750ms`, `class="d2-still-icon"`} {
 		if !bytes.Contains(out, []byte(want)) {
 			t.Errorf("animated linked tour is missing %q", want)
 		}
@@ -222,7 +222,10 @@ func TestIconTourClockAndLayerLinksZeroZoom(t *testing.T) {
 	}
 	for _, want := range []string{
 		`href="#d2-layer-link-`,
-		`--d2-icon-private-clock:d2-icon-layer 900ms linear 0ms infinite both`,
+		`--d2-icon-private-clock:d2-icon-layer-` + hash + ` 900ms linear 0ms infinite both`,
+		`var(--d2-icon-layer-phase-` + hash + `)`,
+		`@property --d2-icon-layer-phase-` + hash + `{`,
+		`.` + hash + ` .d2-icon-tour-clock{animation:d2-icon-tour-` + hash + ` `,
 		`animation:var(--d2-slot) 0ms infinite;animation-play-state:var(--d2-step-play,running)`,
 		`@keyframes d2LayerStep-` + hash + `-1{`,
 		`@keyframes d2LayerStep-` + hash + `-2{`,
@@ -260,7 +263,11 @@ func TestPlainLinkToStoppedStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := bytes.Count(data, []byte("--d2-icon-alive:max(0,sign(1 - var(--d2-icon-free-phase)))")); n != len(s.Carried) {
+	scope, err := frames[1].Picture().HashID(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(data, []byte("--d2-icon-alive:max(0,sign(1 - var(--d2-icon-free-phase-"+scope+")))")); n != len(s.Carried) {
 		t.Fatalf("only %d of %d carried copies disappear at the endpoint", n, len(s.Carried))
 	}
 	nav := NewLayerNavigation(root, nil)

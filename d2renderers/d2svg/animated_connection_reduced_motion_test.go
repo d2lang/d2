@@ -102,10 +102,10 @@ func TestAnimatedConnectionReducedMotion(t *testing.T) {
 			)
 			const unscopedReducedMotionSelector = "{.animated-connection{"
 			if tc.animated {
-				if !strings.Contains(svg, "@keyframes dashdraw") {
+				if !strings.Contains(svg, "@keyframes dashdraw-"+diagramHash+"{") {
 					t.Fatal("animated connection missing @keyframes dashdraw")
 				}
-				if !strings.Contains(svg, "animation: dashdraw") {
+				if !strings.Contains(svg, "animation: dashdraw-"+diagramHash+" ") {
 					t.Fatal("animated connection missing inline dashdraw animation")
 				}
 				if !strings.Contains(svg, reducedMotionRule) {
@@ -184,6 +184,10 @@ steps: {
 	for _, selector := range []string{
 		"svg[data-d2-animation=" + masterID + "]>g,.d2-footer-" + masterID + ">*{animation-play-state:paused!important}",
 		"." + masterID + " .animated-shape{animation:none}",
+		"@keyframes shapeappear-" + masterID + "{",
+		"." + masterID + " .animated-shape{animation:shapeappear-" + masterID + " ",
+		"@keyframes dashdraw-" + masterID + "{",
+		"animation: dashdraw-" + masterID + " ",
 	} {
 		if !strings.Contains(svg, selector) {
 			t.Errorf("missing reduced-motion rule %q", selector)

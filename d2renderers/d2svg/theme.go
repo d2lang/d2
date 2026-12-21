@@ -131,44 +131,24 @@ func themeRuleSelector(stylesheet string, open int) (start int, class string, ok
 		return 0, "", false
 	}
 	class = stylesheet[start:open]
+	// D2 emits the same ".scope .class" selector for all theme rules.
+	// Remove the whole selector when pruning, including the scope.
+	if start < 3 || stylesheet[start-2] != ' ' {
+		return 0, "", false
+	}
+	end := start - 2
+	start = end
+	for start > 0 && themeRuleWord(stylesheet[start-1]) {
+		start--
+	}
+	if start == end || start == 0 || stylesheet[start-1] != '.' {
+		return 0, "", false
+	}
 	switch class {
 	case "md", "light-code", "dark-code":
 		return start - 1, class, true
 	}
-	value := ""
-	if strings.HasPrefix(class, "sketch-overlay-") {
-		value = class[len("sketch-overlay-"):]
-		start--
-	} else {
-		for _, prefix := range []string{"fill-", "stroke-", "background-color-", "color-"} {
-			if strings.HasPrefix(class, prefix) {
-				value = class[len(prefix):]
-				break
-			}
-		}
-		// The scoped form has exactly one space between its two classes.
-		if start < 3 || stylesheet[start-2] != ' ' {
-			return 0, "", false
-		}
-		end := start - 2
-		start = end
-		for start > 0 && themeRuleWord(stylesheet[start-1]) {
-			start--
-		}
-		if start == end || start == 0 || stylesheet[start-1] != '.' {
-			return 0, "", false
-		}
-		start--
-	}
-	if value == "" {
-		return 0, "", false
-	}
-	for i := range value {
-		if c := value[i]; !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
-			return 0, "", false
-		}
-	}
-	return start, class, isPaletteClass(class)
+	return start - 1, class, isPaletteClass(class)
 }
 
 func themeRuleWord(c byte) bool {

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/internal/svg"
 )
 
 // Only geometry is instanced. Text, frame groups, links, and clocks remain in
@@ -469,6 +470,7 @@ func pathData(markup string) (start, end int) {
 type graphics struct {
 	index  map[string]*graphic
 	prefix string
+	scope  string
 	defs   []string
 }
 
@@ -524,12 +526,24 @@ func (g *graphics) reference(item *graphic, replaced int) string {
 	}
 	id := g.prefix + strconv.FormatInt(int64(len(g.defs)), 36)
 	useLen := len(`<use href="#" xlink:href="#"/>`) + 2*len(id)
-	if int64(item.count)*int64(replaced-useLen) <= int64(len(item.markup)+len(` id=""`)+len(id)) {
+	// A use clones the referenced subtree, leaving the ancestors of the
+	// target behind. Keep the scope inside the clone for class-based paint,
+	// including connection caps and sketch fills. Bare paths need no wrapper.
+	markup := item.markup
+	if strings.Contains(markup, ` class="`) {
+		open := svg.OpenElement("g", svg.Attr("class", g.scope))
+		if children, group := strings.CutPrefix(markup, "<g>"); group {
+			markup = open + children
+		} else {
+			markup = open + markup + "</g>"
+		}
+	}
+	if int64(item.count)*int64(replaced-useLen) <= int64(len(markup)+len(` id=""`)+len(id)) {
 		return ""
 	}
 	item.id = id
-	i := strings.IndexAny(item.markup, " />")
-	g.defs = append(g.defs, item.markup[:i]+` id="`+id+`"`+item.markup[i:])
+	i := strings.IndexAny(markup, " />")
+	g.defs = append(g.defs, markup[:i]+` id="`+id+`"`+markup[i:])
 	return id
 }
 
@@ -643,7 +657,7 @@ func shareFrameGraphics(frames [][]byte, hash string) (defs []byte, reduced [][]
 		prefix = "d2x" + strconv.FormatUint(h, 36)
 	}
 	res := paintResources{prefix: prefix + "r", ids: map[string]*paintResource{}, bodies: map[paintKey]string{}}
-	g := graphics{index: map[string]*graphic{}, prefix: prefix + "u"}
+	g := graphics{index: map[string]*graphic{}, prefix: prefix + "u", scope: hash}
 	roots := make([]*paintNode, len(frames))
 	sourceSize := 0
 	for i, frame := range frames {
@@ -677,11 +691,11 @@ func shareFrameGraphics(frames [][]byte, hash string) (defs []byte, reduced [][]
 	}
 	var b strings.Builder
 	if len(g.defs) > 0 {
-		b.WriteString(`<defs><g class="` + hash + `">`)
+		b.WriteString("<defs>")
 		for _, d := range g.defs {
 			b.WriteString(d)
 		}
-		b.WriteString("</g></defs>")
+		b.WriteString("</defs>")
 	}
 	if b.Len()+outputSize >= sourceSize {
 		return nil, frames

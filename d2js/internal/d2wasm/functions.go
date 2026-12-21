@@ -540,6 +540,7 @@ func (api *D2API) compile(input *CompileRequest, animateTweens *bool) (*CompileR
 			Description:          cfg.Description,
 			Salt:                 input.Opts.Salt,
 			NoXMLTag:             input.Opts.NoXMLTag,
+			OmitVersion:          input.Opts.OmitVersion,
 			ASCII:                input.Opts.ASCII,
 			ASCIIMode:            input.Opts.ASCIIMode,
 		},
@@ -713,6 +714,7 @@ func render(input RenderRequest) ([]byte, error) {
 		ThemeOverrides:       input.Opts.ThemeOverrides,
 		DarkThemeOverrides:   input.Opts.DarkThemeOverrides,
 		NoXMLTag:             input.Opts.NoXMLTag,
+		OmitVersion:          input.Opts.OmitVersion,
 	}
 
 	if input.Opts.ASCII != nil && *input.Opts.ASCII {

@@ -33,11 +33,9 @@ var rawSVGFormatAllowlist = map[string]int{
 	"d2renderers/d2svg/d2svg.go:\"<g transform=\\\"translate(%d, %d) scale(%s)\\\">\"":                                                                                  2,
 	"d2renderers/d2svg/d2svg.go:\"<g transform=\\\"translate(%s %s)\\\" class=\\\"%s\\\"%s>\"":                                                                          1,
 	"d2renderers/d2svg/d2svg.go:\"<g transform=\\\"translate(%s %s)\\\">\"":                                                                                             1,
-	"d2renderers/d2svg/d2svg.go:\"<path d=\\\"M %s %s L %s %s S %s %s %s %s \"":                                                                                         1,
 	"d2renderers/d2svg/d2svg.go:\"<title>%s</title>\"":                                                                                                                  1,
 	"d2renderers/d2svg/d2svg.go:\"<tspan %s>%s</tspan>\"":                                                                                                               1,
 	"internal/d2renderers/svgassets/svgassets.go:\"<tspan x=\\\"%s\\\" dy=\\\"%s\\\">%s</tspan>\"":                                                                      1,
-	"d2renderers/d2svg/table.go:\"<path d=\\\"M %s %s L %s %s S %s %s %s %s \"":                                                                                         1,
 }
 
 func TestSVGSerializationRatchet(t *testing.T) {

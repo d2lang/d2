@@ -12,7 +12,7 @@ import (
 )
 
 // Match the palette, sketch, Markdown and code rules emitted by ThemeCSS.
-var legacyThemePaletteRule = regexp.MustCompile(`\s*(?:\.[\w-]+ \.((?:fill|stroke|background-color|color)-[A-Z0-9]+)|\.(sketch-overlay-[A-Z0-9]+|md|light-code|dark-code))\{[^{}]*\}`)
+var legacyThemePaletteRule = regexp.MustCompile(`\s*\.[\w-]+ \.((?:fill|stroke|background-color|color|sketch-overlay)-[A-Z0-9]+|md|light-code|dark-code)\{[^{}]*\}`)
 
 // The independent regexp and XML checks form an exact-output oracle.
 func legacyPruneThemeCSS(stylesheet string, sources ...string) string {
@@ -67,9 +67,6 @@ func legacyPruneThemeCSS(stylesheet string, sources ...string) string {
 	return legacyThemePaletteRule.ReplaceAllStringFunc(stylesheet, func(rule string) string {
 		match := legacyThemePaletteRule.FindStringSubmatch(rule)
 		class := match[1]
-		if class == "" {
-			class = match[2]
-		}
 		if isThemeClass(class) && !used[class] {
 			return ""
 		}
@@ -107,7 +104,7 @@ func TestPruneThemeRulesLegacyOracle(t *testing.T) {
 	fragments := []string{
 		".d2-x .fill-N1{fill:red;}", ".d2-x .fill-N2{fill:blue;}",
 		".d2-x .stroke-B2{stroke:red;}", ".d2-x .background-color-N7{background-color:white;}",
-		".d2-x .color-AA2{color:yellow;}", ".sketch-overlay-N1{fill:url(#streaks-dark);}",
+		".d2-x .color-AA2{color:yellow;}", ".d2-x .sketch-overlay-N1{fill:url(#streaks-dark);}", ".d2-x .md{color:red}",
 		".d2-x .fill-CUSTOM{fill:red;}", ".d2-x .fill-N10{fill:red;}", ".d2-x .fill-n1{fill:red;}",
 		".fill-N1{fill:red;}", ".d2-x  .fill-N1{fill:red;}", ".d2-x\t.fill-N1{fill:red;}",
 		".word.- .fill-N1{fill:red;}", "._-09azAZ .fill-N1{fill:red;}", ".é .fill-N1{fill:red;}",
@@ -120,9 +117,6 @@ func TestPruneThemeRulesLegacyOracle(t *testing.T) {
 		return legacyThemePaletteRule.ReplaceAllStringFunc(stylesheet, func(rule string) string {
 			match := legacyThemePaletteRule.FindStringSubmatch(rule)
 			class := match[1]
-			if class == "" {
-				class = match[2]
-			}
 			if isThemeClass(class) && !used[class] {
 				return ""
 			}

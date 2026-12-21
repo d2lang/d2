@@ -180,6 +180,57 @@ container.child -> outside
     await d2.dispose();
   }, 20000);
 
+  test("SVG version is independent of the XML declaration on stills and animations", async () => {
+    const d2 = new D2();
+    try {
+      for (const animateInterval of [0, 1000]) {
+        const source = animateInterval ? "x -> y\nsteps.next: { y -> z }" : "x -> y";
+        const { diagram, renderOptions } = await d2.compile(source, {
+          animateInterval,
+          target: animateInterval ? "*" : undefined,
+          omitVersion: true,
+        });
+        expect(renderOptions.omitVersion).toBe(true);
+        const omitted = await d2.render(diagram, renderOptions);
+        expect(omitted).toStartWith("<?xml");
+        expect(omitted).not.toMatch(/ (data-d2-version|d2version)=/i);
+        const marked = await d2.render(diagram, {
+          ...renderOptions,
+          omitVersion: false,
+          noXMLTag: true,
+        });
+        expect(marked).toMatch(/^<svg [^>]* data-d2-version="[^"]+"/);
+        expect(marked).not.toMatch(/ d2version=/i);
+        expect(marked.includes("data-d2-animation=")).toBe(animateInterval > 0);
+      }
+    } finally {
+      await d2.dispose();
+    }
+  }, 20000);
+
+  test("one compiled animation can be rendered for two inline placements", async () => {
+    const d2 = new D2();
+    try {
+      const { diagram, renderOptions } = await d2.compile(
+        'a: {style.shadow: true; style.fill: "linear-gradient(red, blue)"}\na -> b\nsteps.next: { b -> c }',
+        { target: "*", animateInterval: 1000, noXMLTag: true }
+      );
+      const ids = [];
+      for (const salt of ["overview", "detail"]) {
+        const svg = await d2.render(diagram, { ...renderOptions, salt });
+        expect(svg).toStartWith("<svg ");
+        expect(svg).toContain("data-d2-animation=");
+        expect(svg).toContain("<linearGradient ");
+        expect(svg).toContain("<filter ");
+        ids.push(...Array.from(svg.matchAll(/ id="([^"]+)"/g), (match) => match[1]));
+      }
+      expect(ids.length).toBeGreaterThan(0);
+      expect(new Set(ids).size).toBe(ids.length);
+    } finally {
+      await d2.dispose();
+    }
+  }, 20000);
+
   test("force appendix works", async () => {
     const d2 = new D2();
     const result = await d2.compile("x: {tooltip: x appendix}", { forceAppendix: true });

@@ -74,7 +74,7 @@ You can render diagrams from Go with `d2lib` or from JavaScript and TypeScript w
 `@d2lang/d2`. To check source without rendering, call `d2compiler.Validate(path, reader, opts)`
 in Go or `await d2.validate(source)` in JavaScript. Both return a report with source ranges and rule codes.
 
-[Go examples](./docs/examples/lib) · [D2.js usage guide](./d2js/js/README.md#usage)
+[Go examples](./docs/examples/lib) · [D2.js usage guide](./d2js/js/README.md#usage) · [Embedding SVGs](./docs/embedding-svg.md)
 
 ## AI agents
 

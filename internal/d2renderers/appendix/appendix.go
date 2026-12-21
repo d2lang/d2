@@ -256,7 +256,7 @@ func appendToStandaloneSVG(svg, appendix string, w, h, inset int, scale float64,
 			} else {
 				uri = primary.Font(0, f.style).GetEncodedFull()
 			}
-			fontCSS.WriteString(svgstyle.FontFace("", f.class, family, uri))
+			fontCSS.WriteString(svgstyle.FontFace(fontScope, f.class, fontScope+"-"+family, uri))
 		}
 	}
 	if fontCSS.Len() != 0 {

@@ -30,6 +30,7 @@ type glyphRun struct {
 }
 
 type objectWriter struct {
+	scope              string           // Stylesheet namespace, shared by all boards in an animation.
 	sharedStrokeThemes []d2themes.Theme // Eligible palettes for sharing static stroke paint.
 	// Only standalone default exports use compact marker IDs. Frames and
 	// legends keep the IDs used by animation compaction and custom CSS.

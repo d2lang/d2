@@ -212,7 +212,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # build from 50,442,816 bytes on aafc470e8 to 50,463,504.
 # TALA's placement optimizations take the macOS/amd64 v0.12.1 build
 # from 50,467,616 bytes on d8b000ff0 to 50,497,232.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50501000}
+# With connection arrays, macOS/amd64 measures 50,522,096 bytes on
+# d6a927d34. Scoping SVG resources and preserving paint across boards
+# brings the same v0.0.0-pr.3521 build to 50,530,912 bytes.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50535000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -337,7 +340,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50501000}
 # 20,941,676 bytes on aafc470e8 and 20,948,340 here.
 # The matching libdeflate-gzip 1.26 archives measure 20,952,428 bytes on
 # d8b000ff0 and 20,964,535 here.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20969000}
+# The paired macOS/amd64 archives with libdeflate-gzip 1.26 measure
+# 20,971,712 bytes on d6a927d34 and 20,980,985 with scoped SVG paint.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20986000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \

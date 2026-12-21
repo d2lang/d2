@@ -104,10 +104,12 @@ export interface RenderOptions {
   title?: string;
   /** Accessible description emitted as a root SVG <desc> element with role="img" and aria-labelledby. Overrides vars.d2-config.description. */
   description?: string;
-  /** Add a salt value to ensure the output uses unique IDs. This is useful when generating multiple identical diagrams to be included in the same HTML doc, so that duplicate IDs do not cause invalid HTML. The salt value is a string that will be appended to IDs in the output. */
+  /** Use a different salt for each inline SVG on the same page. The salt is mixed into the diagram hash used for generated IDs and styles. */
   salt?: string;
   /** Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs for direct HTML embedding. */
   noXMLTag?: boolean;
+  /** Omit the data-d2-version attribute from static and animated SVGs. */
+  omitVersion?: boolean;
   /** Render as ASCII instead of SVG [default: false] */
   ascii?: boolean;
   /** ASCII rendering mode for text outputs. Options: 'standard' (basic ASCII chars) or 'extended' (Unicode chars) [default: 'extended'] */

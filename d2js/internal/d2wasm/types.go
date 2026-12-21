@@ -56,6 +56,7 @@ type RenderOptions struct {
 	Description          string                   `json:"description,omitempty"`
 	Salt                 *string                  `json:"salt"`
 	NoXMLTag             *bool                    `json:"noXMLTag"`
+	OmitVersion          *bool                    `json:"omitVersion,omitempty"`
 	ASCII                *bool                    `json:"ascii"`
 	ASCIIMode            *string                  `json:"asciiMode"`
 }

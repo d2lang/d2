@@ -118,6 +118,10 @@ func TestAnimatedBidirectionalGapPreservesDashPathsAndCaption(t *testing.T) {
 	diagram := d2target.NewDiagram()
 	diagram.Connections = []d2target.Connection{back}
 	const strokes = ".test-back path.animated-connection"
+	originalID, err := diagram.HashID(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	original := renderCrossingSVG(t, diagram, &d2svg.RenderOpts{}).Find(strokes)
 	diagram.Connections = append(diagram.Connections, front)
 	doc := renderCrossingSVG(t, diagram, &d2svg.RenderOpts{})
@@ -136,7 +140,8 @@ func TestAnimatedBidirectionalGapPreservesDashPathsAndCaption(t *testing.T) {
 			t.Fatalf("animated half %d lost its crossing clip or caption mask", i)
 		}
 		for _, attr := range []string{"d", "style"} {
-			if got, want := path.AttrOr(attr, ""), original.Eq(i).AttrOr(attr, ""); got == "" || got != want {
+			want := strings.Replace(original.Eq(i).AttrOr(attr, ""), "dashdraw-"+originalID, "dashdraw-"+boardID, 1)
+			if got := path.AttrOr(attr, ""); got == "" || got != want {
 				t.Errorf("animated half %d changed %s: got %q, want %q", i, attr, got, want)
 			}
 		}

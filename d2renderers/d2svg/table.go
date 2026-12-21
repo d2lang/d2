@@ -14,35 +14,6 @@ import (
 	"github.com/d2lang/util-go/go2"
 )
 
-// this func helps define a clipPath for shape class and sql_table to draw border-radius
-func clipPathForBorderRadius(diagramHash string, shape d2target.Shape) string {
-	box := geo.NewBox(
-		geo.NewPoint(float64(shape.Pos.X), float64(shape.Pos.Y)),
-		float64(shape.Width),
-		float64(shape.Height),
-	)
-	topX, topY := box.TopLeft.X+box.Width, box.TopLeft.Y
-	radius := svgtheme.ClampBorderRadius(float64(shape.BorderRadius), box.Width, box.Height)
-
-	id := borderRadiusClipPathID(diagramHash, shape.ID)
-	out := svg.OpenElement("clipPath", svg.Attr("id", id.String()))
-	out += fmt.Sprintf(`<path d="M %s %s L %s %s S %s %s %s %s `, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+radius), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+radius), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y), svg.FormatFloat(box.TopLeft.X+radius), svg.FormatFloat(box.TopLeft.Y))
-	out += fmt.Sprintf(`L %s %s L %s %s `, svg.FormatFloat(box.TopLeft.X+box.Width-radius), svg.FormatFloat(box.TopLeft.Y), svg.FormatFloat(topX-radius), svg.FormatFloat(topY))
-
-	out += fmt.Sprintf(`S %s %s %s %s `, svg.FormatFloat(topX), svg.FormatFloat(topY), svg.FormatFloat(topX), svg.FormatFloat(topY+radius))
-	out += fmt.Sprintf(`L %s %s `, svg.FormatFloat(topX), svg.FormatFloat(topY+box.Height-radius))
-
-	if len(shape.Columns) != 0 {
-		out += fmt.Sprintf(`L %s %s L %s %s`, svg.FormatFloat(topX), svg.FormatFloat(topY+box.Height), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+box.Height))
-	} else {
-		out += fmt.Sprintf(`S %s  %s %s %s `, svg.FormatFloat(topX), svg.FormatFloat(topY+box.Height), svg.FormatFloat(topX-radius), svg.FormatFloat(topY+box.Height))
-		out += fmt.Sprintf(`L %s %s `, svg.FormatFloat(box.TopLeft.X+radius), svg.FormatFloat(box.TopLeft.Y+box.Height))
-		out += fmt.Sprintf(`S %s %s %s %s`, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+box.Height), svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+box.Height-radius))
-		out += fmt.Sprintf(`L %s %s`, svg.FormatFloat(box.TopLeft.X), svg.FormatFloat(box.TopLeft.Y+radius))
-	}
-	return out + `Z" fill="none"/></clipPath>`
-}
-
 func borderRadiusClipPathID(diagramHash, shapeID string) svg.ID {
 	return svg.LiteralID(fmt.Sprintf("%s-%s", diagramHash, svg.SVGID(shapeID)))
 }

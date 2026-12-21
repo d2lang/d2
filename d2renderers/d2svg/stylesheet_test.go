@@ -156,7 +156,11 @@ func TestFillPatternAfterDarkTheme(t *testing.T) {
 		t.Fatal(err)
 	}
 	styles := readStyles(t, out)
-	if len(styles) != 1 || !strings.Contains(styles[0], "}} .dots-overlay{") {
+	scope, err := diagram.HashID(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(styles) != 1 || !strings.Contains(styles[0], "}} ."+scope+" .dots-overlay{") {
 		t.Fatal("ImageIO requires whitespace between the dark media query and the fill pattern")
 	}
 }
@@ -190,5 +194,36 @@ func TestRegisteredFontStylesheetURL(t *testing.T) {
 	styles := readStyles(t, buf.Bytes())
 	if len(styles) != 1 || !strings.Contains(styles[0], `url("`+uri+`")`) {
 		t.Fatal("registered font URL must round-trip XML and stay quoted in CSS")
+	}
+}
+
+func TestBuiltinStylesStayInsideDiagram(t *testing.T) {
+	const scope = "d2-876"
+	const source = `<g class="shape connection blend edge-label-wash text-link text-underline appendix-icon animated-shape animated-connection md dark-code light-code sketch-overlay-B1 sketch-overlay-bright"/>`
+	var buf bytes.Buffer
+	dark := int64(200)
+	if err := WriteAnimationStyles(&buf, scope, source, d2target.NewDiagram(), RenderOpts{DarkThemeID: &dark}); err != nil {
+		t.Fatal(err)
+	}
+	css := strings.Join(readStyles(t, buf.Bytes()), "")
+	for _, selector := range []string{
+		".shape", ".connection", ".blend", ".edge-label-wash", ".text-link", ".text-link:visited",
+		".text-underline", ".appendix-icon", ".appendix text.text", ".animated-shape", ".animated-connection",
+		".md", ".dark-code", ".light-code", ".sketch-overlay-B1", ".sketch-overlay-bright",
+	} {
+		prefix := "." + scope + " "
+		switch selector {
+		case ".shape", ".connection", ".blend", ".edge-label-wash", ".appendix text.text":
+			prefix = `[class~="d2-876"] `
+		}
+		scoped := strings.Count(css, prefix+selector+"{")
+		if scoped == 0 || scoped != strings.Count(css, selector+"{") {
+			t.Errorf("expected every %s rule to be present and scoped", selector)
+		}
+	}
+	for _, name := range []string{"dashdraw", "shapeappear"} {
+		if !strings.Contains(css, "@keyframes "+name+"-"+scope+"{") || strings.Contains(css, "@keyframes "+name+"{") {
+			t.Errorf("keyframes %s escaped the diagram scope", name)
+		}
 	}
 }
