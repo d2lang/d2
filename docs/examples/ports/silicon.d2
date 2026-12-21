@@ -44,123 +44,123 @@ s2: "PARALLAX S2    /    VISION PROCESSOR" {
   label.near: top-center
   style: {font: mono; font-size: 19; bold: true; fill: "#EFF2F8"; stroke: "#5A6A88"; font-color: "#273B5A"; border-radius: 24; stroke-width: 2}
 
-  camL: "CSI0" {class: [pad; pixels]; shape.side: left; style.font-color: "#FFFFFF"}
-  syncL: "FS0" {class: [pad; timing]; shape.side: left; style.font-color: "#FFFFFF"}
-  ref: "REF" {class: [pad; timing]; shape.side: left; style.font-color: "#FFFFFF"}
-  syncR: "FS1" {class: [pad; timing]; shape.side: left; style.font-color: "#FFFFFF"}
-  camR: "CSI1" {class: [pad; pixels]; shape.side: left; style.font-color: "#FFFFFF"}
-  display: "DSI" {class: [pad; pixels]; shape.side: right; style.font-color: "#FFFFFF"}
-  usbPad: "USB3" {class: [pad; metric]; shape.side: right; style.font-color: "#FFFFFF"}
-  mem: "DDR" {class: [pad; store]; shape.side: right; style.font-color: "#FFFFFF"}
+  camL: "CSI0" {class: [pad, pixels]; shape.side: left; style.font-color: "#FFFFFF"}
+  syncL: "FS0" {class: [pad, timing]; shape.side: left; style.font-color: "#FFFFFF"}
+  ref: "REF" {class: [pad, timing]; shape.side: left; style.font-color: "#FFFFFF"}
+  syncR: "FS1" {class: [pad, timing]; shape.side: left; style.font-color: "#FFFFFF"}
+  camR: "CSI1" {class: [pad, pixels]; shape.side: left; style.font-color: "#FFFFFF"}
+  display: "DSI" {class: [pad, pixels]; shape.side: right; style.font-color: "#FFFFFF"}
+  usbPad: "USB3" {class: [pad, metric]; shape.side: right; style.font-color: "#FFFFFF"}
+  mem: "DDR" {class: [pad, store]; shape.side: right; style.font-color: "#FFFFFF"}
 
   ispL: "Left ISP" {
-    class: [block; video]
+    class: [block, video]
     left: 0
     top: 0
-    raw: "RAW10" {class: [pin; pixels]; shape.side: left}
-    out: "RGB" {class: [pin; pixels]; shape.side: right}
-    gate: "FS" {class: [pin; timing]; shape.side: bottom}
+    raw: "RAW10" {class: [pin, pixels]; shape.side: left}
+    out: "RGB" {class: [pin, pixels]; shape.side: right}
+    gate: "FS" {class: [pin, timing]; shape.side: bottom}
   }
 
   sync: "Frame sync" {
-    class: [block; clock]
+    class: [block, clock]
     left: 0
     top: 316
-    first: "FS0" {class: [pin; timing]; shape.side: top}
-    clk: "CLK" {class: [pin; timing]; shape.side: left}
-    second: "FS1" {class: [pin; timing]; shape.side: bottom}
-    start: "SOF" {class: [pin; timing]; shape.side: right}
+    first: "FS0" {class: [pin, timing]; shape.side: top}
+    clk: "CLK" {class: [pin, timing]; shape.side: left}
+    second: "FS1" {class: [pin, timing]; shape.side: bottom}
+    start: "SOF" {class: [pin, timing]; shape.side: right}
   }
 
   ispR: "Right ISP" {
-    class: [block; video]
+    class: [block, video]
     left: 0
     top: 632
-    raw: "RAW10" {class: [pin; pixels]; shape.side: left}
-    out: "RGB" {class: [pin; pixels]; shape.side: right}
-    gate: "FS" {class: [pin; timing]; shape.side: top}
+    raw: "RAW10" {class: [pin, pixels]; shape.side: left}
+    out: "RGB" {class: [pin, pixels]; shape.side: right}
+    gate: "FS" {class: [pin, timing]; shape.side: top}
   }
 
   warpL: "Rectify L" {
-    class: [block; video]
+    class: [block, video]
     left: 353
     top: 0
-    in: "RGB" {class: [pin; pixels]; shape.side: left}
-    out: "RGB" {class: [pin; pixels]; shape.side: right}
-    luma: "Y₀" {class: [pin; metric]; shape.side: bottom}
+    in: "RGB" {class: [pin, pixels]; shape.side: left}
+    out: "RGB" {class: [pin, pixels]; shape.side: right}
+    luma: "Y₀" {class: [pin, metric]; shape.side: bottom}
   }
 
   match: "Stereo SGM" {
-    class: [block; stereo]
+    class: [block, stereo]
     left: 353
     top: 316
-    first: "Y₀" {class: [pin; metric]; shape.side: top}
-    start: "SOF" {class: [pin; timing]; shape.side: left}
-    out: "DISP" {class: [pin; metric]; shape.side: right}
-    second: "Y₁" {class: [pin; metric]; shape.side: bottom}
+    first: "Y₀" {class: [pin, metric]; shape.side: top}
+    start: "SOF" {class: [pin, timing]; shape.side: left}
+    out: "DISP" {class: [pin, metric]; shape.side: right}
+    second: "Y₁" {class: [pin, metric]; shape.side: bottom}
   }
 
   warpR: "Rectify R" {
-    class: [block; video]
+    class: [block, video]
     left: 353
     top: 632
-    in: "RGB" {class: [pin; pixels]; shape.side: left}
-    luma: "Y₁" {class: [pin; metric]; shape.side: top}
+    in: "RGB" {class: [pin, pixels]; shape.side: left}
+    luma: "Y₁" {class: [pin, metric]; shape.side: top}
   }
 
   crop: "Scaler" {
-    class: [block; video]
+    class: [block, video]
     left: 706
     top: 0
-    in: "RGB" {class: [pin; pixels]; shape.side: left}
-    out: "RGB24" {class: [pin; pixels]; shape.side: right}
-    guide: "Y" {class: [pin; pixels]; shape.side: bottom}
-    out2: "YUV" {class: [pin; pixels]; shape.side: bottom}
+    in: "RGB" {class: [pin, pixels]; shape.side: left}
+    out: "RGB24" {class: [pin, pixels]; shape.side: right}
+    guide: "Y" {class: [pin, pixels]; shape.side: bottom}
+    out2: "YUV" {class: [pin, pixels]; shape.side: bottom}
   }
 
   depth: "Depth map" {
-    class: [block; stereo]
+    class: [block, stereo]
     left: 706
     top: 316
-    guide: "Y" {class: [pin; pixels]; shape.side: top}
-    in: "DISP" {class: [pin; metric]; shape.side: left}
-    out: "Z16" {class: [pin; metric]; shape.side: right}
-    port: "AXI" {class: [pin; store]; shape.side: bottom}
+    guide: "Y" {class: [pin, pixels]; shape.side: top}
+    in: "DISP" {class: [pin, metric]; shape.side: left}
+    out: "Z16" {class: [pin, metric]; shape.side: right}
+    port: "AXI" {class: [pin, store]; shape.side: bottom}
   }
 
   arb: "Frame DMA" {
-    class: [block; memory]
+    class: [block, memory]
     left: 706
     top: 632
-    surface: "AXI" {class: [pin; store]; shape.side: top}
-    out: "AXI" {class: [pin; store]; shape.side: right}
+    surface: "AXI" {class: [pin, store]; shape.side: top}
+    out: "AXI" {class: [pin, store]; shape.side: right}
   }
 
   dsi: "DSI host" {
-    class: [block; video]
+    class: [block, video]
     left: 1059
     top: 0
-    in: "RGB24" {class: [pin; pixels]; shape.side: left}
-    tx: "TX" {class: [pin; pixels]; shape.side: right}
+    in: "RGB24" {class: [pin, pixels]; shape.side: left}
+    tx: "TX" {class: [pin, pixels]; shape.side: right}
   }
 
   usb: "USB device" {
-    class: [block; stereo]
+    class: [block, stereo]
     left: 1059
     top: 316
-    rgb: "YUV" {class: [pin; pixels]; shape.side: top}
-    in: "Z16" {class: [pin; metric]; shape.side: left}
-    tx: "TX" {class: [pin; metric]; shape.side: right}
-    port: "AXI" {class: [pin; store]; shape.side: bottom}
+    rgb: "YUV" {class: [pin, pixels]; shape.side: top}
+    in: "Z16" {class: [pin, metric]; shape.side: left}
+    tx: "TX" {class: [pin, metric]; shape.side: right}
+    port: "AXI" {class: [pin, store]; shape.side: bottom}
   }
 
   memblock: "DRAM ctrl" {
-    class: [block; memory]
+    class: [block, memory]
     left: 1059
     top: 632
-    in: "AXI" {class: [pin; store]; shape.side: left}
-    port: "AXI" {class: [pin; store]; shape.side: top}
-    ddr: "DQ" {class: [pin; store]; shape.side: right}
+    in: "AXI" {class: [pin, store]; shape.side: left}
+    port: "AXI" {class: [pin, store]; shape.side: top}
+    ddr: "DQ" {class: [pin, store]; shape.side: right}
   }
 
   bayerIcon0: "" {shape: image; icon: ${bayer}; left: 119; top: 41; width: 42; height: 42}
@@ -228,8 +228,8 @@ leftCam: "Left camera" {
   top: 207
   icon: ${camera}
   icon.near: top-center
-  raw: "TX" {class: [pin; pixels]; shape.side: right}
-  trigger: "FS" {class: [pin; timing]; shape.side: right}
+  raw: "TX" {class: [pin, pixels]; shape.side: right}
+  trigger: "FS" {class: [pin, timing]; shape.side: right}
 }
 
 clockRef: "24 MHz" {
@@ -238,7 +238,7 @@ clockRef: "24 MHz" {
   top: 500
   icon: ${oscillator}
   icon.near: top-center
-  trigger: "OUT" {class: [pin; timing]; shape.side: right}
+  trigger: "OUT" {class: [pin, timing]; shape.side: right}
 }
 
 rightCam: "Right camera" {
@@ -247,8 +247,8 @@ rightCam: "Right camera" {
   top: 839
   icon: ${camera}
   icon.near: top-center
-  trigger: "FS" {class: [pin; timing]; shape.side: right}
-  raw: "TX" {class: [pin; pixels]; shape.side: right}
+  trigger: "FS" {class: [pin, timing]; shape.side: right}
+  raw: "TX" {class: [pin, pixels]; shape.side: right}
 }
 
 panel: "Viewfinder" {
@@ -257,7 +257,7 @@ panel: "Viewfinder" {
   top: 207
   icon: ${screen}
   icon.near: top-center
-  rx: "RX" {class: [pin; pixels]; shape.side: left}
+  rx: "RX" {class: [pin, pixels]; shape.side: left}
 }
 
 host: "Host PC" {
@@ -266,7 +266,7 @@ host: "Host PC" {
   top: 500
   icon: ${processor}
   icon.near: top-center
-  rx: "RX" {class: [pin; metric]; shape.side: left}
+  rx: "RX" {class: [pin, metric]; shape.side: left}
 }
 
 ram: "LPDDR4" {
@@ -275,7 +275,7 @@ ram: "LPDDR4" {
   top: 831
   icon: ${dram}
   icon.near: top-center
-  dq: "DQ" {class: [pin; store]; shape.side: left}
+  dq: "DQ" {class: [pin, store]; shape.side: left}
 }
 
 leftCamNote: "2-lane CSI-2" {class: detail; left: 81; top: 350}

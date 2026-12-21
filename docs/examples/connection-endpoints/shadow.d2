@@ -10,11 +10,11 @@ classes: {
   watch.style: {stroke: "#B14F29"; stroke-width: 2; font-color: "#9A4729"; fill: transparent; font-size: 18}
   trial.style: {stroke: "#5D54B5"; stroke-width: 2.5; font-color: "#51438C"; fill: transparent; font-size: 18; stroke-dash: 5}
 }
-gateway: "Checkout\ncard payment" {class: [box; input]}
+gateway: "Checkout\ncard payment" {class: [box, input]}
 enrich: "Feature lookup\naccount + device" {class: box}
 current: "Risk model\nv18   •   live" {class: box; style.fill: "#D7F3DB"}
 decision: "Policy engine\napply thresholds" {class: box}
-reply: "Approve, decline\nor request 3DS" {class: [box; input]}
+reply: "Approve, decline\nor request 3DS" {class: [box, input]}
 gateway -> enrich -> current -> decision -> reply: {class: live}
 candidate: "Risk model\nv19   •   shadow" {class: box; style: {stroke: "#6654B5"; fill: "#EDE9FF"}}
 compare: "Compare scores\nby payment ID" {class: box; style: {stroke: "#6654B5"; fill: "#EDE9FF"}}

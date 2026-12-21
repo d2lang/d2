@@ -35,9 +35,9 @@ main_key: "●  HOUSE" {class: small; left: 1790; top: 42; style: {font-color: $
 cast_key: "●  BROADCAST" {class: small; left: 2005; top: 42; style: {font-color: ${cast}; font-size: 21; bold: true}}
 
 # Inputs
-drums: Drums {class: [panel; device]; left: 0; top: 212}
-band: Instruments {class: [panel; device]; left: 0; top: 316}
-vox: Vocals + room {class: [panel; device]; left: 0; top: 420}
+drums: Drums {class: [panel, device]; left: 0; top: 212}
+band: Instruments {class: [panel, device]; left: 0; top: 316}
+vox: Vocals + room {class: [panel, device]; left: 0; top: 420}
 
 stage: "" {
   class: panel
@@ -45,25 +45,25 @@ stage: "" {
   top: 200
   width: 220
   height: 312
-  kit: 01–08 {class: [socket; dry]; shape.side: left}
-  band: 09–16 {class: [socket; dry]; shape.side: left}
-  vox: 17–24 {class: [socket; dry]; shape.side: left}
-  out: TX {class: [socket; dry]; shape.side: right}
+  kit: 01–08 {class: [socket, dry]; shape.side: left}
+  band: 09–16 {class: [socket, dry]; shape.side: left}
+  vox: 17–24 {class: [socket, dry]; shape.side: left}
+  out: TX {class: [socket, dry]; shape.side: right}
 }
 stage_title: Stage rack {class: label_text; left: 329; top: 280}
 stage_detail: 24 PREAMPS {class: small; left: 332; top: 406; style.font-color: ${live}}
 
-primary: Playback A {class: [panel; device]; left: 0; top: 608}
-backup: Playback B {class: [panel; device]; left: 0; top: 760}
+primary: Playback A {class: [panel, device]; left: 0; top: 608}
+backup: Playback B {class: [panel, device]; left: 0; top: 760}
 switcher: "" {
   class: panel
   left: 275
   top: 572
   width: 220
   height: 304
-  a: A {class: [socket; tape]; shape.side: left}
-  b: B {class: [socket; tape]; shape.side: left}
-  out: TX {class: [socket; tape]; shape.side: right}
+  a: A {class: [socket, tape]; shape.side: left}
+  b: B {class: [socket, tape]; shape.side: left}
+  out: TX {class: [socket, tape]; shape.side: right}
 }
 sw_title: Auto switch {class: label_text; left: 323; top: 670}
 sw_detail: 8 STEMS {class: small; left: 348; top: 748; style.font-color: ${stems}}
@@ -76,10 +76,10 @@ desk: "" {
   width: 320
   height: 736
   style: {fill: "#202F43"; stroke: "#5A708D"}
-  stage: 01–24 {class: [socket; dry]; shape.side: left}
-  pb: 25–32 {class: [socket; tape]; shape.side: left}
-  main: MAIN L/R {class: [socket; house]; shape.side: right}
-  stream: AUX 7/8 {class: [socket; web]; shape.side: right}
+  stage: 01–24 {class: [socket, dry]; shape.side: left}
+  pb: 25–32 {class: [socket, tape]; shape.side: left}
+  main: MAIN L/R {class: [socket, house]; shape.side: right}
+  stream: AUX 7/8 {class: [socket, web]; shape.side: right}
 }
 desk_title: "Front of house" {class: label_text; left: 1006; top: 217; style.font-size: 30}
 desk_id: "MIX DESK / 32 CH" {class: small; left: 993; top: 271}
@@ -102,16 +102,16 @@ pa: "" {
   top: 200
   width: 220
   height: 312
-  main: RX {class: [socket; house]; shape.side: left}
-  lr: 1/2 {class: [socket; house]; shape.side: right}
-  sub: 3 {class: [socket; house]; shape.side: right}
-  fill_out: 4/5 {class: [socket; house]; shape.side: right}
+  main: RX {class: [socket, house]; shape.side: left}
+  lr: 1/2 {class: [socket, house]; shape.side: right}
+  sub: 3 {class: [socket, house]; shape.side: right}
+  fill_out: 4/5 {class: [socket, house]; shape.side: right}
 }
 pa_title: PA matrix {class: label_text; left: 1764; top: 280}
 pa_detail: "DSP / 5 OUT" {class: small; left: 1734; top: 406; style.font-color: ${room}}
-mains: Main arrays {class: [panel; device]; left: 2000; top: 212}
-subs: Subwoofers {class: [panel; device]; left: 2000; top: 316}
-fills: Front fills {class: [panel; device]; left: 2000; top: 420}
+mains: Main arrays {class: [panel, device]; left: 2000; top: 212}
+subs: Subwoofers {class: [panel, device]; left: 2000; top: 316}
+fills: Front fills {class: [panel, device]; left: 2000; top: 420}
 
 limit: "" {
   class: panel
@@ -119,39 +119,39 @@ limit: "" {
   top: 572
   width: 220
   height: 304
-  in: RX {class: [socket; web]; shape.side: left}
-  a: A {class: [socket; web]; shape.side: right}
-  b: B {class: [socket; web]; shape.side: right}
+  in: RX {class: [socket, web]; shape.side: left}
+  a: A {class: [socket, web]; shape.side: right}
+  b: B {class: [socket, web]; shape.side: right}
 }
 lim_title: Peak limiter {class: label_text; left: 1751; top: 670}
 lim_detail: "−1 dBTP" {class: small; left: 1778; top: 748; style.font-color: ${cast}}
-enc1: Encoder A {class: [panel; device]; left: 2000; top: 608}
-enc2: Encoder B {class: [panel; device]; left: 2000; top: 760}
+enc1: Encoder A {class: [panel, device]; left: 2000; top: 608}
+enc2: Encoder B {class: [panel, device]; left: 2000; top: 760}
 
 # A second console takes both source banks. The engineer monitors the
 # two stereo mixes separately, before either goes through processing.
 monitor: In-ear console {
-  class: [panel; device]
+  class: [panel, device]
   left: 665
   top: 452
   width: 235
   height: 176
-  inputs: LIVE {class: [socket; dry]; shape.side: top}
-  backing: STEMS {class: [socket; tape]; shape.side: bottom}
+  inputs: LIVE {class: [socket, dry]; shape.side: top}
+  backing: STEMS {class: [socket, tape]; shape.side: bottom}
 }
 listen: A/B monitor {
-  class: [panel; device]
+  class: [panel, device]
   left: 1300
   top: 452
   width: 235
   height: 176
-  house: MAIN {class: [socket; house]; shape.side: top}
-  air: STREAM {class: [socket; web]; shape.side: bottom}
+  house: MAIN {class: [socket, house]; shape.side: top}
+  air: STREAM {class: [socket, web]; shape.side: bottom}
 }
-isolated: 24-track ISO {class: [panel; device]; left: 522; top: 194}
-cues: Cue mixer {class: [panel; device]; left: 522; top: 803}
-print: 2-track print {class: [panel; device]; left: 1478; top: 194}
-meter: LUFS meter {class: [panel; device]; left: 1478; top: 803}
+isolated: 24-track ISO {class: [panel, device]; left: 522; top: 194}
+cues: Cue mixer {class: [panel, device]; left: 522; top: 803}
+print: 2-track print {class: [panel, device]; left: 1478; top: 194}
+meter: LUFS meter {class: [panel, device]; left: 1478; top: 803}
 
 # The four signal paths. Each branch below references an existing feed.
 drums -> stage.kit: {class: live_wire}

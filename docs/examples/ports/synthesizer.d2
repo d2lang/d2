@@ -45,11 +45,11 @@ osc: Oscillator {
   top: 92
   icon: ${osc_icon}
   icon.near: top-center
-  sine: SIN {class: [jack; empty]; shape.side: right}
-  saw: SAW {class: [jack; audio]; shape.side: right}
-  pwm: PULSE {class: [jack; empty]; shape.side: right}
-  fm: FM {class: [jack; empty]; shape.side: left}
-  pitch: 1V/OCT {class: [jack; cv]; shape.side: bottom}
+  sine: SIN {class: [jack, empty]; shape.side: right}
+  saw: SAW {class: [jack, audio]; shape.side: right}
+  pwm: PULSE {class: [jack, empty]; shape.side: right}
+  fm: FM {class: [jack, empty]; shape.side: left}
+  pitch: 1V/OCT {class: [jack, cv]; shape.side: bottom}
 }
 
 filter: Multimode filter {
@@ -58,11 +58,11 @@ filter: Multimode filter {
   top: 92
   icon: ${filter_icon}
   icon.near: top-center
-  in: IN {class: [jack; audio]; shape.side: left}
-  hp: HP {class: [jack; empty]; shape.side: right}
-  lp: LP {class: [jack; audio]; shape.side: right}
-  bp: BP {class: [jack; empty]; shape.side: right}
-  mod: CUTOFF {class: [jack; cv]; shape.side: bottom}
+  in: IN {class: [jack, audio]; shape.side: left}
+  hp: HP {class: [jack, empty]; shape.side: right}
+  lp: LP {class: [jack, audio]; shape.side: right}
+  bp: BP {class: [jack, empty]; shape.side: right}
+  mod: CUTOFF {class: [jack, cv]; shape.side: bottom}
 }
 
 amp: Amplifier {
@@ -71,9 +71,9 @@ amp: Amplifier {
   top: 92
   icon: ${amp_icon}
   icon.near: top-center
-  in: IN {class: [jack; audio]; shape.side: left}
-  out: OUT {class: [jack; audio]; shape.side: right}
-  gain: GAIN {class: [jack; cv]; shape.side: bottom}
+  in: IN {class: [jack, audio]; shape.side: left}
+  out: OUT {class: [jack, audio]; shape.side: right}
+  gain: GAIN {class: [jack, cv]; shape.side: bottom}
 }
 
 delay: Stereo delay {
@@ -82,11 +82,11 @@ delay: Stereo delay {
   top: 92
   icon: ${delay_icon}
   icon.near: top-center
-  in: MONO {class: [jack; audio]; shape.side: left}
-  tap: TAP {class: [jack; empty]; shape.side: right}
-  clock: CLOCK {class: [jack; empty]; shape.side: right}
-  l: L {class: [jack; audio]; shape.side: bottom}
-  r: R {class: [jack; audio]; shape.side: bottom}
+  in: MONO {class: [jack, audio]; shape.side: left}
+  tap: TAP {class: [jack, empty]; shape.side: right}
+  clock: CLOCK {class: [jack, empty]; shape.side: right}
+  l: L {class: [jack, audio]; shape.side: bottom}
+  r: R {class: [jack, audio]; shape.side: bottom}
 }
 
 # Controller, envelopes and output
@@ -96,10 +96,10 @@ midi: MIDI to CV {
   top: 376
   icon: ${midi_icon}
   icon.near: bottom-center
-  pitch: PITCH {class: [jack; cv]; shape.side: top}
-  reset: RESET {class: [jack; empty]; shape.side: left}
-  gate: GATE {class: [jack; gate]; shape.side: right}
-  vel: VEL {class: [jack; cv]; shape.side: right}
+  pitch: PITCH {class: [jack, cv]; shape.side: top}
+  reset: RESET {class: [jack, empty]; shape.side: left}
+  gate: GATE {class: [jack, gate]; shape.side: right}
+  vel: VEL {class: [jack, cv]; shape.side: right}
 }
 
 tone: Filter envelope {
@@ -108,11 +108,11 @@ tone: Filter envelope {
   top: 376
   icon: ${tone_icon}
   icon.near: bottom-center
-  out: ENV {class: [jack; cv]; shape.side: top}
-  gate: GATE {class: [jack; gate]; shape.side: left}
-  level: LEVEL {class: [jack; cv]; shape.side: left}
-  thru: THRU {class: [jack; gate]; shape.side: right}
-  inv: INV {class: [jack; empty]; shape.side: right}
+  out: ENV {class: [jack, cv]; shape.side: top}
+  gate: GATE {class: [jack, gate]; shape.side: left}
+  level: LEVEL {class: [jack, cv]; shape.side: left}
+  thru: THRU {class: [jack, gate]; shape.side: right}
+  inv: INV {class: [jack, empty]; shape.side: right}
 }
 
 ampenv: Amp envelope {
@@ -121,10 +121,10 @@ ampenv: Amp envelope {
   top: 376
   icon: ${ampenv_icon}
   icon.near: bottom-center
-  out: ENV {class: [jack; cv]; shape.side: top}
-  gate: GATE {class: [jack; gate]; shape.side: left}
-  retrig: RETRIG {class: [jack; empty]; shape.side: left}
-  inv: INV {class: [jack; empty]; shape.side: right}
+  out: ENV {class: [jack, cv]; shape.side: top}
+  gate: GATE {class: [jack, gate]; shape.side: left}
+  retrig: RETRIG {class: [jack, empty]; shape.side: left}
+  inv: INV {class: [jack, empty]; shape.side: right}
 }
 
 line: Line output {
@@ -133,10 +133,10 @@ line: Line output {
   top: 376
   icon: ${line_icon}
   icon.near: bottom-center
-  l: L {class: [jack; audio]; shape.side: top}
-  r: R {class: [jack; audio]; shape.side: top}
-  line: LINE {class: [jack; empty]; shape.side: right}
-  phones: PHONES {class: [jack; empty]; shape.side: right}
+  l: L {class: [jack, audio]; shape.side: top}
+  r: R {class: [jack, audio]; shape.side: top}
+  line: LINE {class: [jack, empty]; shape.side: right}
+  phones: PHONES {class: [jack, empty]; shape.side: right}
 }
 
 # Patch cables

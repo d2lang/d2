@@ -47,66 +47,66 @@ s4: "04   DESTINATIONS" {class: section; left: 1730}
 captures: Captures {
   icon: ${captures_icon}
   icon.near: center-left
-  class: [table; raw]
+  class: [table, raw]
   top: 219
   batch: payout_id {class: field}
   seller: seller_id {class: field}
   state: status {class: field}
-  amount: amount_cents {class: [field; sales]}
+  amount: amount_cents {class: [field, sales]}
 }
 refunds: Refunds {
   icon: ${refunds_icon}
   icon.near: center-left
-  class: [table; raw]
+  class: [table, raw]
   top: 561
   batch: payout_id {class: field}
   ref: refund_id {class: field}
   state: status {class: field}
-  amount: amount_cents {class: [field; costs]}
+  amount: amount_cents {class: [field, costs]}
 }
 fees: Fee entries {
   icon: ${fees_icon}
   icon.near: center-left
-  class: [table; raw]
+  class: [table, raw]
   top: 903
   batch: payout_id {class: field}
   ref: fee_id {class: field}
   state: status {class: field}
-  amount: amount_cents {class: [field; costs]}
+  amount: amount_cents {class: [field, costs]}
 }
 
 gross: Captured sales {
-  class: [table; agg]
+  class: [table, agg]
   top: 219
   by: "GROUP BY payout_id" {class: field}
   seller: "GROUP BY seller_id" {class: field}
   status: "= 'captured'" {class: field}
-  value: "SUM(amount_cents)" {class: [field; sales]}
+  value: "SUM(amount_cents)" {class: [field, sales]}
   batch: payout_id {class: field}
   owner: seller_id {class: field}
-  amount: gross_cents {class: [field; sales; tag]}
+  amount: gross_cents {class: [field, sales, tag]}
 }
 returned: Completed refunds {
-  class: [table; agg]
+  class: [table, agg]
   top: 561
   by: "GROUP BY payout_id" {class: field}
   count: "COUNT(refund_id)" {class: field}
   status: "= 'succeeded'" {class: field}
-  value: "SUM(amount_cents)" {class: [field; costs]}
+  value: "SUM(amount_cents)" {class: [field, costs]}
   batch: payout_id {class: field}
   qty: refund_count {class: field}
-  amount: refund_cents {class: [field; costs; tag]}
+  amount: refund_cents {class: [field, costs, tag]}
 }
 charged: Posted fees {
-  class: [table; agg]
+  class: [table, agg]
   top: 903
   by: "GROUP BY payout_id" {class: field}
   count: "COUNT(fee_id)" {class: field}
   status: "= 'posted'" {class: field}
-  value: "SUM(amount_cents)" {class: [field; costs]}
+  value: "SUM(amount_cents)" {class: [field, costs]}
   batch: payout_id {class: field}
   qty: fee_count {class: field}
-  amount: fee_cents {class: [field; costs; tag]}
+  amount: fee_cents {class: [field, costs, tag]}
 }
 
 ledger: Seller settlement {
@@ -117,19 +117,19 @@ ledger: Seller settlement {
   style: {font-size: 26; font-color: "#FFFDF7"; bold: true; fill: "#123D33"; stroke: "#123D33"; stroke-width: 2; border-radius: 9}
   base: sales.payout_id {class: ledger_field}
   owner: seller_id {class: ledger_field}
-  plus: gross_cents {class: [ledger_field; lsales]}
+  plus: gross_cents {class: [ledger_field, lsales]}
   refund_key: refunds.payout_id {class: ledger_field}
   refund_qty: refund_count {class: ledger_field}
-  refunded: refund_cents {class: [ledger_field; lcosts]}
+  refunded: refund_cents {class: [ledger_field, lcosts]}
   fee_key: fees.payout_id {class: ledger_field}
   fee_qty: fee_count {class: ledger_field}
-  billed: fee_cents {class: [ledger_field; lcosts]}
+  billed: fee_cents {class: [ledger_field, lcosts]}
   seller: seller_id {class: ledger_field}
   id: payout_id {class: ledger_field}
-  net: net_cents {class: [ledger_field; money; tag]; style.stroke: "#F8F6ED"}
-  gross: gross_cents {class: [ledger_field; lsales]}
-  refunds: refund_cents {class: [ledger_field; lcosts]}
-  fees: fee_cents {class: [ledger_field; lcosts]}
+  net: net_cents {class: [ledger_field, money, tag]; style.stroke: "#F8F6ED"}
+  gross: gross_cents {class: [ledger_field, lsales]}
+  refunds: refund_cents {class: [ledger_field, lcosts]}
+  fees: fee_cents {class: [ledger_field, lcosts]}
   refunds_n: refund_count {class: ledger_field}
   fees_n: fee_count {class: ledger_field}
 }
@@ -137,32 +137,32 @@ ledger: Seller settlement {
 transfer: Transfer instruction {
   icon: ${transfer_icon}
   icon.near: center-right
-  class: [table; destination]
+  class: [table, destination]
   top: 219
   owner: recipient_id {class: field}
   id: idempotency_key {class: field}
-  usd: amount_cents {class: [field; money]}
+  usd: amount_cents {class: [field, money]}
 }
 
 statement: Seller statement {
   icon: ${statement_icon}
   icon.near: center-right
-  class: [table; destination]
+  class: [table, destination]
   top: 561
   id: payout_id {class: field}
-  balance: net_usd {class: [field; money]}
-  sales: sales_usd {class: [field; sales]}
-  credits: refunds_usd {class: [field; costs]}
-  costs: fees_usd {class: [field; costs]}
+  balance: net_usd {class: [field, money]}
+  sales: sales_usd {class: [field, sales]}
+  credits: refunds_usd {class: [field, costs]}
+  costs: fees_usd {class: [field, costs]}
 }
 
 control: Reconciliation {
   icon: ${control_icon}
   icon.near: center-right
-  class: [table; destination]
+  class: [table, destination]
   top: 903
   id: payout_id {class: field}
-  balance: expected_cents {class: [field; money]}
+  balance: expected_cents {class: [field, money]}
   ref: expected_refunds {class: field}
   fee: expected_fees {class: field}
 }

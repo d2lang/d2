@@ -36,12 +36,12 @@ payments: Payments API {
   class: box
   width: 364
   height: 426
-  pay: "POST /charges" {class: [pin; sale]}
-  reverse: "POST /refunds" {class: [pin; refund]}
-  report: "GET /balance" {class: [pin; read]}
-  paid: "charge.paid" {class: [pin; sale]}
-  returned: "refund.sent" {class: [pin; refund]}
-  balance: "balance.json" {class: [pin; read]}
+  pay: "POST /charges" {class: [pin, sale]}
+  reverse: "POST /refunds" {class: [pin, refund]}
+  report: "GET /balance" {class: [pin, read]}
+  paid: "charge.paid" {class: [pin, sale]}
+  returned: "refund.sent" {class: [pin, refund]}
+  balance: "balance.json" {class: [pin, read]}
 }
 
 web -> payments.pay: {class: sale}
@@ -66,12 +66,12 @@ steps: {
         width: 222
         height: 422
         style: {fill: "#F1F5FB"; stroke: "#9AAECE"; font-size: 19}
-        debit: Debit {class: [pin; sale]}
-        credit: Credit {class: [pin; refund]}
-        read: Query {class: [pin; read]}
-        booked: Posted {class: [pin; sale]}
-        reversed: Reversed {class: [pin; refund]}
-        result: Result {class: [pin; read]}
+        debit: Debit {class: [pin, sale]}
+        credit: Credit {class: [pin, refund]}
+        read: Query {class: [pin, read]}
+        booked: Posted {class: [pin, sale]}
+        reversed: Reversed {class: [pin, refund]}
+        result: Result {class: [pin, read]}
       }
       pay -> risk -> ledger.debit: {class: sale}
       reverse -> lookup -> ledger.credit: {class: refund}

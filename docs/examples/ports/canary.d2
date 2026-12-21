@@ -49,16 +49,16 @@ ingress: Ingress controller {
   class: controller
   style: {fill: "#543593"; stroke: "#543593"}
   http: HTTPS {class: input}
-  stable: 95% {class: [output; traffic]}
-  candidate: 5% {class: [output; traffic]}
+  stable: 95% {class: [output, traffic]}
+  candidate: 5% {class: [output, traffic]}
 }
 stable: Stable · v2.8.1 {class: card; width: 228; height: 82}
 
 monitor: Prometheus · 5xx rate {
-  class: [card; metrics]
+  class: [card, metrics]
   width: 368
-  stable: Stable {class: [input; metrics]}
-  canary: Canary {class: [input; metrics]}
+  stable: Stable {class: [input, metrics]}
+  canary: Canary {class: [input, metrics]}
   ratio: "" {shape: port {side: bottom}}
 }
 
@@ -70,8 +70,8 @@ gate: "Canary rate\n≤ 2× stable?" {
   pass: Yes {shape: port {side: left; icon: tab}; class: ok; style.bold: true}
   fail: No {shape: port {side: right; icon: tab}; class: fail; style.bold: true}
 }
-promote: Promote to 100% {class: [card; ok]}
-rollback: Roll back to v2.8.1 {class: [card; fail]}
+promote: Promote to 100% {class: [card, ok]}
+rollback: Roll back to v2.8.1 {class: [card, fail]}
 
 build -> deploy.image: {style.stroke: "#235DAD"}
 tests -> deploy.checks: {style.stroke: "#235DAD"}

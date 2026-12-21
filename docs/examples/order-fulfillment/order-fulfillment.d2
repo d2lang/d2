@@ -26,12 +26,12 @@ title: "From checkout to carrier scan" {class: heading; left: 0; top: 32}
 summary: "Two C17 camp lanterns for $84. Oakland is closer to the customer, but the carton ships from Reno." {class: deck; left: 0; top: 109}
 
 checkout: "Web checkout" {class: card; left: 0; top: 213}
-accept: "Order acceptance" {class: [card; portal]; left: 305; top: 213; link: layers.acceptance}
-allocate: "Stock allocation" {class: [card; portal]; left: 610; top: 213; link: layers.allocation}
-warehouse: "Warehouse dispatch" {class: [card; portal]; left: 915; top: 213; link: layers.dispatch}
-payments: "Payment gateway" {class: [card; store]; left: 305; top: 439}
-inventory: "Inventory ledger" {class: [card; store]; left: 610; top: 439}
-shipped: "Shipment tracking" {class: [card; event]; left: 915; top: 439}
+accept: "Order acceptance" {class: [card, portal]; left: 305; top: 213; link: layers.acceptance}
+allocate: "Stock allocation" {class: [card, portal]; left: 610; top: 213; link: layers.allocation}
+warehouse: "Warehouse dispatch" {class: [card, portal]; left: 915; top: 213; link: layers.dispatch}
+payments: "Payment gateway" {class: [card, store]; left: 305; top: 439}
+inventory: "Inventory ledger" {class: [card, store]; left: 610; top: 439}
+shipped: "Shipment tracking" {class: [card, event]; left: 915; top: 439}
 
 checkout -> accept
 accept -> allocate
@@ -51,10 +51,10 @@ layers: {
     request: "POST /orders" {class: card; left: 0; top: 213}
     key: "Claim checkout key" {class: card; left: 305; top: 213}
     auth: "Authorize $84" {class: card; left: 610; top: 213}
-    commit: "Commit order\n+ outbox row" {class: [card; store]; left: 915; top: 213}
-    existing: "Return original\norder ID" {class: [card; event]; left: 305; top: 439}
-    declined: "Decline checkout" {class: [card; exception]; left: 610; top: 439}
-    publish: "Publish\nOrderAccepted" {class: [card; portal]; left: 915; top: 439; link: root.layers.allocation}
+    commit: "Commit order\n+ outbox row" {class: [card, store]; left: 915; top: 213}
+    existing: "Return original\norder ID" {class: [card, event]; left: 305; top: 439}
+    declined: "Decline checkout" {class: [card, exception]; left: 610; top: 439}
+    publish: "Publish\nOrderAccepted" {class: [card, portal]; left: 915; top: 439; link: root.layers.allocation}
 
     request -> key
     key -> auth
@@ -70,13 +70,13 @@ layers: {
     summary: "Oakland ranks first on transit time. A live reservation decides whether it can actually ship." {class: deck; left: 0; top: 109}
     parent: "← Overview" {class: back; left: 943; top: 2; link: root}
 
-    accepted: "OrderAccepted" {class: [card; event]; left: 0; top: 213}
+    accepted: "OrderAccepted" {class: [card, event]; left: 0; top: 213}
     rank: "Rank candidate sites" {class: card; left: 305; top: 213}
-    reserve: "Reserve 2 × C17" {class: [card; portal]; left: 610; top: 213; link: layers.reservation}
-    release: "Release pick task" {class: [card; event]; left: 915; top: 213}
-    backorder: "Backorder queue" {class: [card; exception]; left: 0; top: 439}
-    candidates: "Availability feed\n+ transit estimates" {class: [card; store]; left: 305; top: 439}
-    retry: "Try next candidate" {class: [card; exception]; left: 610; top: 439}
+    reserve: "Reserve 2 × C17" {class: [card, portal]; left: 610; top: 213; link: layers.reservation}
+    release: "Release pick task" {class: [card, event]; left: 915; top: 213}
+    backorder: "Backorder queue" {class: [card, exception]; left: 0; top: 439}
+    candidates: "Availability feed\n+ transit estimates" {class: [card, store]; left: 305; top: 439}
+    retry: "Try next candidate" {class: [card, exception]; left: 610; top: 439}
     site: "Reno fulfillment\ncenter" {class: card; left: 915; top: 439}
 
     accepted -> rank
@@ -98,11 +98,11 @@ layers: {
 
         oak: "Try Oakland\nfeed reports 2" {class: card; left: 0; top: 213}
         rival: "Another order\nreserves 1" {class: card; left: 305; top: 213}
-        predicate: "Hold 2 only if\navailable ≥ 2" {class: [card; store]; left: 610; top: 213}
-        miss: "0 rows updated\nOakland has 1" {class: [card; exception]; left: 915; top: 213}
-        confirmed: "Release Reno pick" {class: [card; portal]; left: 0; top: 439; link: root.layers.dispatch}
-        record: "Commit hold\norder #1842 · qty 2" {class: [card; store]; left: 305; top: 439}
-        won: "1 row updated\nReno: 4 → 2" {class: [card; event]; left: 610; top: 439}
+        predicate: "Hold 2 only if\navailable ≥ 2" {class: [card, store]; left: 610; top: 213}
+        miss: "0 rows updated\nOakland has 1" {class: [card, exception]; left: 915; top: 213}
+        confirmed: "Release Reno pick" {class: [card, portal]; left: 0; top: 439; link: root.layers.dispatch}
+        record: "Commit hold\norder #1842 · qty 2" {class: [card, store]; left: 305; top: 439}
+        won: "1 row updated\nReno: 4 → 2" {class: [card, event]; left: 610; top: 439}
         reno: "Retry at Reno\nrequest 2" {class: card; left: 915; top: 439}
 
         oak -> rival
@@ -122,13 +122,13 @@ layers: {
     summary: "A printed label is reversible. The first carrier scan triggers capture and the customer’s tracking update." {class: deck; left: 0; top: 109}
     parent: "← Overview" {class: back; left: 943; top: 2; link: root}
 
-    task: "Reno pick task" {class: [card; event]; left: 0; top: 213}
+    task: "Reno pick task" {class: [card, event]; left: 0; top: 213}
     scan: "Scan 2 × C17" {class: card; left: 305; top: 213}
     pack: "Pack and weigh" {class: card; left: 610; top: 213}
     waybill: "Print carrier label" {class: card; left: 915; top: 213}
-    capture: "Capture $84" {class: [card; event]; left: 0; top: 439}
-    tracking: "Notify customer" {class: [card; event]; left: 305; top: 439}
-    outbox: "Publish\nShipmentAccepted" {class: [card; store]; left: 610; top: 439}
+    capture: "Capture $84" {class: [card, event]; left: 0; top: 439}
+    tracking: "Notify customer" {class: [card, event]; left: 305; top: 439}
+    outbox: "Publish\nShipmentAccepted" {class: [card, store]; left: 610; top: 439}
     handoff: "First carrier scan" {class: card; left: 915; top: 439}
 
     task -> scan

@@ -35,26 +35,26 @@ satNote: "Earth observation" {class: note; left: 52; top: 546}
 stationNote: "Receive & decode" {class: note; left: 770; top: 546}
 labNote: "Analysis & storage" {class: note; left: 1479; top: 546}
 
-sat -> ground: S-band · health {class: [radio; main]}
-sat -> ground: X-band · frames {class: [payload; main]}
-ground -> ops: Telemetry events {class: [radio; main]}
-ground -> ops: Raw scenes {class: [payload; main]}
+sat -> ground: S-band · health {class: [radio, main]}
+sat -> ground: X-band · frames {class: [payload, main]}
+ground -> ops: Telemetry events {class: [radio, main]}
+ground -> ops: Raw scenes {class: [payload, main]}
 
-lock: "Carrier lock\nacquisition" {class: [tap; radio]; left: 245; top: 171}
-capture: "RF recorder\nraw samples" {class: [tap; radio]; left: 540; top: 171}
-status: "Flight console\nvital signs" {class: [tap; radio]; left: 946; top: 171}
-alarms: "Alert rules\nout of range" {class: [tap; radio]; left: 1241; top: 171}
+lock: "Carrier lock\nacquisition" {class: [tap, radio]; left: 245; top: 171}
+capture: "RF recorder\nraw samples" {class: [tap, radio]; left: 540; top: 171}
+status: "Flight console\nvital signs" {class: [tap, radio]; left: 946; top: 171}
+alarms: "Alert rules\nout of range" {class: [tap, radio]; left: 1241; top: 171}
 lock -> (sat -> ground)[0]: enables {class: gate}
-(sat -> ground)[0] -> capture: mirrors {class: [radio; hook]}
-(ground -> ops)[0] -> status: updates {class: [radio; hook]}
-(ground -> ops)[0] -> alarms: evaluates {class: [radio; hook]}
+(sat -> ground)[0] -> capture: mirrors {class: [radio, hook]}
+(ground -> ops)[0] -> status: updates {class: [radio, hook]}
+(ground -> ops)[0] -> alarms: evaluates {class: [radio, hook]}
 
-window: "Pass scheduler\ncontact window" {class: [tap; payload]; left: 245; top: 688}
-gaps: "Frame counter\nmissing packets" {class: [tap; payload]; left: 540; top: 688}
-digest: "Checksum log\nobject integrity" {class: [tap; payload]; left: 946; top: 688}
-tiles: "Quicklook tiles\npreview service" {class: [tap; payload]; left: 1241; top: 688}
+window: "Pass scheduler\ncontact window" {class: [tap, payload]; left: 245; top: 688}
+gaps: "Frame counter\nmissing packets" {class: [tap, payload]; left: 540; top: 688}
+digest: "Checksum log\nobject integrity" {class: [tap, payload]; left: 946; top: 688}
+tiles: "Quicklook tiles\npreview service" {class: [tap, payload]; left: 1241; top: 688}
 window -> (sat -> ground)[1]: schedules {class: gate}
-(sat -> ground)[1] -> gaps: tracks {class: [payload; hook]}
-(ground -> ops)[1] -> digest: records {class: [payload; hook]}
-(ground -> ops)[1] -> tiles: samples {class: [payload; hook]}
+(sat -> ground)[1] -> gaps: tracks {class: [payload, hook]}
+(ground -> ops)[1] -> digest: records {class: [payload, hook]}
+(ground -> ops)[1] -> tiles: samples {class: [payload, hook]}
 (ground -> ops)[0] -> (ground -> ops)[1]: time tags {class: gate}
