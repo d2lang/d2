@@ -1,9 +1,6 @@
 package svg
 
-import (
-	"cmp"
-	"strings"
-)
+import "strings"
 
 // AccessibleMetadata returns root <svg> accessibility attributes and leading
 // <title>/<desc> child elements for a diagram figure. When neither title nor
@@ -31,28 +28,32 @@ func AccessibleFigure(idPrefix, title, description, fallback string) ([]Attribut
 		idPrefix = "d2"
 	}
 
-	titleID, titleElement := accessibleElement(idPrefix, "title", title)
-	descID, descElement := accessibleElement(idPrefix, "desc", description)
-	var descAttr Attribute
-	if titleID != "" && descID != "" {
-		descAttr = Attr("aria-describedby", descID)
-	} else {
-		// The only text already names the image. Without an explicit empty
-		// description, Chromium also exposes that text as the description.
-		descAttr = Attr("aria-description", "")
+	ids := make([]string, 0, 2)
+	var elements strings.Builder
+	if title != "" {
+		titleID := ScopedID("", idPrefix, "-title").String()
+		ids = append(ids, titleID)
+		elements.WriteString(OpenElement("title", Attr("id", titleID)))
+		elements.WriteString(EscapeText(title))
+		elements.WriteString(CloseElement("title"))
+	}
+	if description != "" {
+		descID := ScopedID("", idPrefix, "-desc").String()
+		ids = append(ids, descID)
+		elements.WriteString(OpenElement("desc", Attr("id", descID)))
+		elements.WriteString(EscapeText(description))
+		elements.WriteString(CloseElement("desc"))
+	}
+
+	if len(ids) == 2 {
+		return []Attribute{Attr("role", "img"), Attr("aria-labelledby", ids[0]), Attr("aria-describedby", ids[1])}, elements.String()
 	}
 	attrs := []Attribute{
 		Attr("role", "img"),
-		Attr("aria-labelledby", cmp.Or(titleID, descID)),
-		descAttr,
+		Attr("aria-labelledby", ids[0]),
+		// The only text already names the image. Without an explicit empty
+		// description, Chromium also exposes that text as the description.
+		Attr("aria-description", ""),
 	}
-	return attrs, titleElement + descElement
-}
-
-func accessibleElement(prefix, tag, text string) (id, element string) {
-	if text == "" {
-		return "", ""
-	}
-	id = ScopedID("", prefix, "-"+tag).String()
-	return id, OpenElement(tag, Attr("id", id)) + EscapeText(text) + CloseElement(tag)
+	return attrs, elements.String()
 }
