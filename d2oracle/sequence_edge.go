@@ -16,53 +16,6 @@ import (
 	"github.com/d2lang/d2/internal/xsort"
 )
 
-// A frame can contain materialized scopes whose participants have since been
-// hoisted. Look up their absolute source address before ordinary graph lookup.
-func sequenceEditEdge(g *d2graph.Graph, mk *d2ast.Key) *d2graph.Edge {
-	if len(mk.Edges) != 1 || mk.EdgeIndex == nil || mk.EdgeIndex.Int == nil {
-		return nil
-	}
-	scope := g.Root
-	if !scope.IsSequenceDiagramV2() {
-		if mk.Key == nil {
-			return nil
-		}
-		for _, part := range d2graph.Key(mk.Key) {
-			scope = scope.Children[strings.ToLower(part)]
-			if scope == nil {
-				return nil
-			}
-			if scope.IsSequenceDiagramV2() {
-				break
-			}
-		}
-		if !scope.IsSequenceDiagramV2() {
-			return nil
-		}
-	}
-	for _, edge := range g.Edges {
-		if key := edge.SequenceKey; key != nil && edge.SourceIndex() == *mk.EdgeIndex.Int && key.SameEdgeFamily(mk) {
-			return edge
-		}
-	}
-	return nil
-}
-
-// A scope under a hoisted participant can exist only in source. In that case
-// the enclosing board can still resolve its indexed sequence message.
-func editTargetEdge(g *d2graph.Graph, key *d2ast.Key) (*d2graph.Edge, bool) {
-	scope := g.Root
-	if key.Key != nil {
-		var ok bool
-		scope, ok = scope.HasChild(d2graph.Key(key.Key))
-		if !ok {
-			edge := sequenceEditEdge(g, key)
-			return edge, edge != nil
-		}
-	}
-	return scope.HasEdge(key)
-}
-
 // Variable substitutions and spreads refer to the same template AST. A write
 // to a template declaration would modify every occurrence of the message.
 func variableSequenceMessage(edge *d2graph.Edge) bool {

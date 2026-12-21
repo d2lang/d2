@@ -1,0 +1,158 @@
+package d2oracle_test
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2lsp"
+	"github.com/d2lang/d2/d2oracle"
+)
+
+func TestEdgeSourceID(t *testing.T) {
+	t.Parallel()
+	const transfers = "a -> b: debit; a -> b: credit"
+	const sparse = transfers + "; (a -> b)[0]: null; a -> b: bonus"
+	for _, tc := range []struct {
+		name, src, boardPrefix string
+		path                   []string
+		want                   []string
+	}{
+		{"null", sparse, "", nil, []string{"(a -> b)[1]", "(a -> b)[2]"}},
+		{"suspend", strings.Replace(sparse, "null", "suspend", 1), "", nil, []string{"(a -> b)[1]", "(a -> b)[2]"}},
+		{"host", sparse + "; (b <- a)[1] -> receipt", "", nil, []string{"(a -> b)[1]", "(a -> b)[2]", "((a -> b)[1] -> receipt)[0]"}},
+		{"dotted scope", `"x.y": {a -> b; b <- a; (a -> b)[0]: suspend}`, "", nil, []string{`"x.y".(b <- a)[1]`}},
+		{"quoted host", `"shape": {"link" -> "_"; ("link" -> "_")[0] -> c}`, "", nil, []string{`"shape".("link" -> "_")[0]`, `"shape".(("link" -> "_")[0] -> c)[0]`}},
+		{"symmetric", "a <-> b; b <-> a; (a <-> b)[0]: null; a <-> b", "", nil, []string{"(b <-> a)[1]", "(a <-> b)[2]"}},
+		{"chain", "a -> b; a -> b -> c; (a -> b)[0]: null", "", nil, []string{"(a -> b)[1]", "(b -> c)[0]"}},
+		{"chain with glob", `(** -> **)[*].style: {stroke-width: 1}
+rack: {a -> b -> c: {style: {opacity: 0.5}}}`, "", nil, []string{"rack.(a -> b)[0]", "rack.(b -> c)[0]"}},
+		{"qualified chain", "start -> rack.a -> rack.b -> end", "", nil, []string{"(start -> rack.a)[0]", "rack.(a -> b)[0]", "(rack.b -> end)[0]"}},
+		{"port", "a.out.shape: port; a.out -> b; a.out -> b; (a.out -> b)[0]: null", "", nil, []string{"(a.out -> b)[1]"}},
+		{"members", `a: {shape: sql-table; x: int}; b: {shape: sql-table; y: int}
+a.x -> b.y; a -> b; b.y <- a.x; (a.x -> b.y)[0]: null`, "", nil, []string{"(a -> b)[0]", "(b.y <- a.x)[1]"}},
+		{"import", "...@base; (a -> b)[0]: null; a -> b: bonus", "", nil, []string{"(a -> b)[1]", "(a -> b)[2]"}},
+		{"nested step", `layers: {"v.2": {` + transfers + `; steps: {pay: {(a -> b)[0]: suspend; a -> b: bonus}}}}`, `layers."v.2".steps.pay.`, []string{"v.2", "pay"}, []string{"(a -> b)[1]", "(a -> b)[2]"}},
+		{"scenario", transfers + "; scenarios: {later: {(a -> b)[0]: null; a -> b: bonus}}", "scenarios.later.", []string{"later"}, []string{"(a -> b)[1]", "(a -> b)[2]"}},
+		{"dotted board", transfers + "; steps.pay: {(a -> b)[0]: null}", "steps.pay.", []string{"pay"}, []string{"(a -> b)[1]"}},
+		{"inherited chain", "x: {y: {a -> b -> c}}; steps: {show: {x: {y.a.style.fill: blue}}}", "steps.show.", []string{"show"}, []string{"x.y.(a -> b)[0]", "x.y.(b -> c)[0]"}},
+		{"legacy frames", "shape: sequence_diagram; a; b; a -> b; f: {a -> b}; h: {a -> b}", "", nil, []string{"(a -> b)[0]", "f.(a -> b)[0]", "h.(a -> b)[0]"}},
+		{"legacy spans", "shape: sequence_diagram; a: {x; y}; f: {a.x -> a.y}", "", nil, []string{"f.a.(x -> y)[0]"}},
+		{"quoted sequence", `"filled": {layout: sequence; a -> b}`, "", nil, []string{`"filled".(a -> b)[0]`}},
+		{"frames", "layout: sequence; f: {shape: edge-group; " + sparse + "}; h: {shape: edge-group; a -> b}", "", nil, []string{"f.(a -> b)[1]", "f.(a -> b)[2]", "h.(a -> b)[0]"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			compile := func(text string) *d2graph.Graph {
+				t.Helper()
+				fs := fstest.MapFS{"base.d2": {Data: []byte(transfers)}}
+				g, _, err := d2compiler.Compile("main.d2", strings.NewReader(text), &d2compiler.CompileOptions{FS: fs})
+				require.NoError(t, err)
+				g.FS = fs
+				return g
+			}
+			g := compile(tc.src)
+			board := d2oracle.GetBoardGraph(g, tc.path)
+			require.Equal(t, append([]string{}, tc.path...), board.BoardPath())
+			require.Len(t, board.Edges, len(tc.want))
+			data, err := d2graph.SerializeGraph(board)
+			require.NoError(t, err)
+			restored := d2graph.NewGraph()
+			require.NoError(t, d2graph.DeserializeGraph(data, restored))
+			for i, edge := range board.Edges {
+				key := edge.SourceID()
+				require.Equal(t, tc.want[i], key)
+				require.Equal(t, key, restored.Edges[i].SourceID())
+				require.Same(t, edge, d2oracle.GetEdge(g, board.BoardPath(), key))
+				ranges, _, err := d2lsp.GetRefRanges("main.d2", map[string]string{"main.d2": tc.src, "base.d2": transfers}, tc.path, key)
+				require.NoError(t, err)
+				require.NotEmpty(t, ranges)
+
+				// Check the compiler and the editor independently. Compiling
+				// successfully is not enough if a different sibling changed.
+				check := func(output *d2graph.Graph) {
+					t.Helper()
+					edges := d2oracle.GetBoardGraph(output, tc.path).Edges
+					require.Len(t, edges, len(tc.want))
+					for j, got := range edges {
+						if i == j {
+							require.NotNil(t, got.Style.Stroke, key)
+							require.Equal(t, "red", got.Style.Stroke.Value)
+						} else {
+							require.Nil(t, got.Style.Stroke, key)
+						}
+					}
+				}
+				check(compile(tc.src + "\n" + tc.boardPrefix + key + ".style.stroke: red"))
+				edited, err := d2oracle.Set(compile(tc.src), tc.path, key+".style.stroke", nil, new("red"))
+				require.NoError(t, err)
+				check(edited)
+			}
+		})
+	}
+}
+
+func TestCreateEdgeSourceID(t *testing.T) {
+	t.Parallel()
+	const transfers = "a -> b: debit; a -> b: credit"
+	for _, tc := range []struct{ src, key, want string }{
+		{transfers + "; (a -> b)[0]: null", "a -> b", "(a -> b)[2]"},
+		{transfers + "; (a -> b)[0]: suspend; (a -> b)[1] -> receipt", "a -> b", "(a -> b)[2]"},
+		{transfers + "; (a -> b)[1]: suspend", "b <- a", "(b <- a)[2]"},
+		{transfers + "; (a -> b)[1]: null", "a -> b", "(a -> b)[1]"},
+		{"a -> b; (a -> b)[0]: null", "a -> b", "(a -> b)[0]"},
+		{"rack: {" + transfers + "; (a -> b)[0]: null}", "rack.a -> rack.b", "rack.(a -> b)[2]"},
+		{"a: {shape: class; id: int}; a.id -> b; a -> b", "a.id -> b", "(a.id -> b)[1]"},
+	} {
+		t.Run(tc.src, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("main.d2", strings.NewReader(tc.src), nil)
+			require.NoError(t, err)
+			g, key, err := d2oracle.Create(g, nil, tc.key)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, key)
+			created := d2oracle.GetEdge(g, nil, key)
+			require.NotNil(t, created)
+			require.Empty(t, created.Label.Value)
+			g, err = d2oracle.Set(g, nil, key, nil, new("bonus"))
+			require.NoError(t, err)
+			require.Equal(t, "bonus", d2oracle.GetEdge(g, nil, key).Label.Value)
+		})
+	}
+}
+
+func TestEdgeSourceIDAfterSparseDelete(t *testing.T) {
+	const src = "a -> b; a -> b: remove; (a -> b)[0]: null; a -> b: keep; (a -> b)[2].style.stroke: red"
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
+	require.NoError(t, err)
+	require.Nil(t, d2oracle.GetEdge(g, nil, "(a -> b)[0]"))
+	const key = "(a -> b)[1]"
+	deltas, err := d2oracle.DeleteIDDeltas(g, nil, key)
+	require.NoError(t, err)
+	require.Empty(t, deltas)
+	g, err = d2oracle.Delete(g, nil, key)
+	require.NoError(t, err)
+	require.Len(t, g.Edges, 1)
+	require.Equal(t, "(a -> b)[2]", g.Edges[0].SourceID())
+	require.Equal(t, "red", g.Edges[0].Style.Stroke.Value)
+}
+
+func TestEdgeSourceIDVariable(t *testing.T) {
+	// A spread can merge with a local declaration at index 0. Its
+	// second edge materializes too late for an indexed source edit.
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(`vars: {pair: {a -> b; a -> b}}
+x: {...${pair}; a -> b: local}`), nil)
+	require.NoError(t, err)
+	const local, template = "x.(a -> b)[0]", "x.(a -> b)[1]"
+	require.Equal(t, local, d2oracle.GetEdge(g, nil, local).SourceID())
+	require.Empty(t, d2oracle.GetEdge(g, nil, template).SourceID())
+	_, err = d2oracle.Set(g, nil, template+".style.stroke", nil, new("red"))
+	require.ErrorAs(t, err, &d2oracle.OutsideScopeError{})
+	data, err := d2graph.SerializeGraph(g)
+	require.NoError(t, err)
+	out := d2graph.NewGraph()
+	require.NoError(t, d2graph.DeserializeGraph(data, out))
+	require.Empty(t, d2oracle.GetEdge(out, nil, template).SourceID())
+}

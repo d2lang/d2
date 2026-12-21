@@ -60,7 +60,18 @@ func replaceBoardNodeInMap(ast, ast2 *d2ast.Map, boardPath []string, boardType s
 		if n.MapKey != nil && n.MapKey.Key != nil &&
 			d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()) == boardType &&
 			n.MapKey.Value.Map != nil {
-			matches = append(matches, n.MapKey.Value.Map)
+			if len(n.MapKey.Key.Path) == 2 && n.MapKey.Key.Path[1].Unbox().ScalarString() == boardPath[0] {
+				if len(boardPath) == 1 {
+					n.MapKey.Value.Map.Nodes = ast2.Nodes
+					return true
+				}
+				if ReplaceBoardNode(n.MapKey.Value.Map, ast2, boardPath[1:]) {
+					return true
+				}
+			}
+			if len(n.MapKey.Key.Path) == 1 {
+				matches = append(matches, n.MapKey.Value.Map)
+			}
 		}
 	}
 
@@ -174,23 +185,21 @@ func GetObj(g *d2graph.Graph, boardPath []string, absID string) *d2graph.Object 
 	return obj
 }
 
-func GetEdge(g *d2graph.Graph, boardPath []string, absID string) *d2graph.Edge {
+// GetEdge resolves an indexed D2 selector within a board. Use Edge.SourceID,
+// since a rendered connection's AbsID may identify a different source edge.
+func GetEdge(g *d2graph.Graph, boardPath []string, sourceID string) *d2graph.Edge {
 	g = GetBoardGraph(g, boardPath)
 	if g == nil {
 		return nil
 	}
 
-	for _, e := range g.Edges {
-		if e.AbsID() == absID {
-			return e
-		}
+	mk, err := d2parser.ParseMapKey(sourceID)
+	if err != nil {
+		return nil
 	}
-	mk, err := d2parser.ParseMapKey(absID)
-	if err == nil {
-		edgeTrimCommon(mk)
-		return sequenceEditEdge(g, mk)
-	}
-	return nil
+	edgeTrimCommon(mk)
+	edge, _ := g.Root.HasEdge(mk)
+	return edge
 }
 
 func GetObjOrder(g *d2graph.Graph, boardPath []string) ([]string, error) {

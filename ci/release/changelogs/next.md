@@ -11,6 +11,8 @@
 
 #### Bugfixes ⛑️
 
+- **Connection selectors.** `d2oracle.Create` returns the new connection’s actual key after `null` or `suspend`. Use `edge.SourceID()` with `board.BoardPath()` to edit a specific connection, including a table column or class member. `AbsID()` stays local to the rendered graph.
+
 - Imports: `near` keys of a shape imported into another shape (`a: @b`, `a: {...@b}`) now keep pointing at the right shape. Fixes [#1744](https://github.com/d2lang/d2/issues/1744).
 
 - **Line breaks in annotations and positioned tooltips.** Use `\n` in a string to start a new line, just like `<br/>`. Markdown blocks keep their usual line wrapping. [#3199](https://github.com/d2lang/d2/issues/3199)
@@ -21,5 +23,7 @@
 <a name="d2js"></a>
 
 #### D2.js 0.5.1
+
+- `compile()` exposes `diagram.boardPath` and `connection.sourceID` for source edits. `connection.id` still identifies the rendered wire.
 
 - Use `await using` to dispose of a D2.js worker automatically when its scope exits. [#3313](https://github.com/d2lang/d2/issues/3313)

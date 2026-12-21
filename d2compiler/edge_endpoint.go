@@ -37,8 +37,25 @@ func needsGraphIndex(edge *d2graph.Edge) bool {
 	return false
 }
 
-func keepMemberAddress(scope *d2graph.Object, id *d2ir.EdgeID, edge *d2graph.Edge) {
-	if id.Index == nil || !needsGraphIndex(edge) {
+func keepSourceAddress(scope *d2graph.Object, e *d2ir.Edge, edge *d2graph.Edge, resolvingBranches bool) {
+	id := e.ID
+	if id.Index == nil {
+		return
+	}
+	if diagram := edge.Src.OuterSequenceDiagram(); diagram != nil && !diagram.IsSequenceDiagramV2() {
+		// Legacy groups share graph actors. Even the ungrouped messages
+		// must compare scope when a group uses the same pair of actors.
+		key := &d2ast.Key{Edges: []*d2ast.Edge{id.AST()}, EdgeIndex: &d2ast.EdgeIndex{Int: id.Index}}
+		if path := d2ir.BoardIDA(d2ir.ParentMap(e)); len(path) != 0 {
+			key.Key = d2ast.MakeKeyPathString(path)
+		}
+		edge.LegacySequenceKey = key
+		return
+	}
+	if !needsGraphIndex(edge) {
+		if *id.Index != edge.Index {
+			edge.SourceAddress = &d2graph.EdgeAddress{Index: *id.Index}
+		}
 		return
 	}
 	suffix := func(obj *d2graph.Object, path []d2ast.String) string {
@@ -51,8 +68,13 @@ func keepMemberAddress(scope *d2graph.Object, id *d2ir.EdgeID, edge *d2graph.Edg
 		}
 		return "." + d2format.FormatKeyPath(path[n:])
 	}
-	edge.MemberAddress = &d2graph.MemberAddress{
+	address := &d2graph.EdgeAddress{
 		Src: suffix(edge.Src, id.SrcPath), Dst: suffix(edge.Dst, id.DstPath), Index: *id.Index,
+	}
+	if resolvingBranches {
+		edge.MemberAddress = address
+	} else if address.Src != "" || address.Dst != "" || address.Index != edge.Index {
+		edge.SourceAddress = address
 	}
 }
 
@@ -78,6 +100,10 @@ func restoreUnreferencedMembers(edges []*d2graph.Edge) {
 	}
 	for _, e := range edges {
 		if e.MemberAddress != nil && !e.IsBranch() && !used[family{e.Src, e.Dst, e.SrcArrow, e.DstArrow}] {
+			address := e.MemberAddress
+			if address.Src != "" || address.Dst != "" || address.Index != e.Index {
+				e.SourceAddress = address
+			}
 			e.MemberAddress = nil
 		}
 	}
@@ -91,6 +117,7 @@ func (f connectionFamily) restoreIndices() bool {
 	}
 	for index, edge := range f {
 		edge.Index = index
+		edge.SourceAddress = nil
 	}
 	return true
 }

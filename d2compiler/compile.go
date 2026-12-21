@@ -568,16 +568,18 @@ func _findFieldAST(ast *d2ast.Map, path []d2ast.String) *d2ast.Map {
 		return ast
 	}
 
-	head := path[0]
-	remainingPath := path[1:]
-
 	for i := range ast.Nodes {
-		if ast.Nodes[i].MapKey == nil || ast.Nodes[i].MapKey.Key == nil || len(ast.Nodes[i].MapKey.Key.Path) != 1 {
+		mk := ast.Nodes[i].MapKey
+		if mk == nil || mk.Key == nil || len(mk.Key.Path) == 0 || len(mk.Key.Path) > len(path) {
 			continue
 		}
-
-		head2 := ast.Nodes[i].MapKey.Key.Path[0].Unbox()
-		if strings.EqualFold(head.ScalarString(), head2.ScalarString()) && d2ast.Keyword(head) == d2ast.Keyword(head2) {
+		// A board can be declared as either steps: {next: {...}}
+		// or steps.next: {...}. Both point at the same editable body.
+		n := len(mk.Key.Path)
+		if slices.EqualFunc(path[:n], mk.Key.Path, func(want d2ast.String, got *d2ast.StringBox) bool {
+			name := got.Unbox()
+			return strings.EqualFold(want.ScalarString(), name.ScalarString()) && d2ast.Keyword(want) == d2ast.Keyword(name)
+		}) {
 			if ast.Nodes[i].MapKey.Value.Map == nil {
 				ast.Nodes[i].MapKey.Value.Map = &d2ast.Map{
 					Range: d2ast.MakeRange(",1:0:0-1:0:0"),
@@ -595,7 +597,7 @@ func _findFieldAST(ast *d2ast.Map, path []d2ast.String) *d2ast.Map {
 				}
 			}
 
-			if result := _findFieldAST(ast.Nodes[i].MapKey.Value.Map, remainingPath); result != nil {
+			if result := _findFieldAST(mk.Value.Map, path[n:]); result != nil {
 				return result
 			}
 		}
@@ -1821,9 +1823,9 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 	if edge == nil {
 		return
 	}
-	if c.connections != nil && e.SequenceKey == nil {
-		keepMemberAddress(obj, e.ID, edge)
-		if !edge.IsBranch() {
+	if e.SequenceKey == nil {
+		keepSourceAddress(obj, e, edge, c.connections != nil)
+		if c.connections != nil && !edge.IsBranch() {
 			c.registerConnection(obj, e.ID, edge)
 		}
 	}

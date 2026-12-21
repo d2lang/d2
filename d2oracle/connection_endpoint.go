@@ -10,13 +10,10 @@ import (
 )
 
 // A prior null may sit between the surviving declarations. Erasing a
-// declaration can then make that null remove a different branch, or
+// declaration can then make that null remove a different edge, or
 // restart the family's indices at zero. Append a null in this case so
 // later selectors continue to address the same connections.
-func sparseBranchFamily(obj *d2graph.Object, key *d2ast.Key, edge *d2graph.Edge) bool {
-	if !edge.IsBranch() {
-		return false
-	}
+func sparseEdgeFamily(obj *d2graph.Object, key *d2ast.Key) bool {
 	family, _ := obj.FindEdges(key)
 	for _, sibling := range family {
 		if sibling.SourceIndex() >= len(family) {
@@ -144,7 +141,10 @@ func renamedBranchDeltas(g *d2graph.Graph, obj *d2graph.Object, rename *d2ast.St
 		if !referencesHostShape(branch, obj) {
 			continue
 		}
-		id := branch.AbsID()
+		id := branch.SourceID()
+		if id == "" {
+			continue
+		}
 		key, err := d2parser.ParseMapKey(id)
 		if err != nil {
 			continue

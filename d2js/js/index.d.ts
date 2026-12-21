@@ -214,6 +214,8 @@ export interface Config
 }
 
 export interface Diagram {
+  /** Board names for source lookup, starting below the root ([]). Absent on tween samples. */
+  boardPath?: string[];
   /** Custom TrueType faces encoded as base64. Retained on the root when serializing a compiled diagram. */
   customFonts?: { regular?: string; italic?: string; bold?: string; semibold?: string };
   config?: Config;
@@ -440,6 +442,8 @@ export interface Text {
 export type SequenceNumberStyle = "paired" | "inline" | "filled" | "tinted";
 
 export interface Connection extends Text {
+  /** Indexed D2 selector within the board. Use this for edits, id for rendering. Absent on generated connections. */
+  sourceID?: string;
   /** Label with layout-only line breaks. The original text remains in label. */
   wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
@@ -648,6 +652,8 @@ export interface Edge {
   dstEdgePosition?: number;
   /** Member suffixes and source index for a table or class connection used by a branch. */
   memberAddress?: { Src: string; Dst: string; Index: number };
+  /** Source address when layout uses a different index or omits a member path. */
+  sourceAddress?: { Src: string; Dst: string; Index: number };
   /** Display-only wrapping for a sequence message. */
   wrappedLabel?: string;
   /** Ordinal of a numbered sequence message, starting at 1. */
@@ -770,6 +776,8 @@ export interface Attributes {
 }
 
 export interface EdgeReference {
+  /** This reference belongs to a variable definition. */
+  isVar?: boolean;
   map_key_edge_index: number /* int */;
 }
 

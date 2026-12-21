@@ -357,6 +357,11 @@
     },
     "edges": [
       {
+        "sourceAddress": {
+          "Src": ".id",
+          "Dst": ".dst_id",
+          "Index": 0
+        },
         "index": 0,
         "srcTableColumnIndex": 0,
         "dstTableColumnIndex": 1,

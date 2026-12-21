@@ -95,6 +95,8 @@ configured.then((response) => {
   response.diagram.shapes[0].portMarker = "dot";
   response.diagram.shapes.filter((shape) => shape.sequenceRole === "branch");
   response.diagram.shapes.filter((shape) => shape.sequenceRole === "delete");
+  response.diagram.boardPath satisfies string[] | undefined;
+  response.diagram.connections[0]?.sourceID satisfies string | undefined;
   response.diagram.connections.filter((edge) => edge.sequenceRole === "lifeline");
   response.diagram.shapes[0]?.sequenceRepeatOf satisfies string | undefined;
   response.diagram.shapes[0]?.sequenceAppendixLeft satisfies boolean | undefined;

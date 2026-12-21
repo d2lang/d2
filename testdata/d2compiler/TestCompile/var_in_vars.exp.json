@@ -573,6 +573,7 @@
         "dst_arrow": true,
         "references": [
           {
+            "isVar": true,
             "map_key_edge_index": 0
           }
         ],
