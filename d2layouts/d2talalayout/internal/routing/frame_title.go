@@ -35,6 +35,9 @@ func blockedTitle(e *layoutgraph.Edge) (*layoutgraph.Node, float64, float64) {
 			return nil, 0, 0
 		}
 	}
+	// Test the stroke against the text itself. Reserve extra padding
+	// for new paths without displacing a wire that already clears it.
+	shaft := fanShaftBounds(e.Points[0], e.Points[1])
 	left, _ := fanRankBlocks(e)
 	var inside *layoutgraph.Node
 	lo, hi := math.Inf(1), math.Inf(-1)
@@ -43,8 +46,12 @@ func blockedTitle(e *layoutgraph.Edge) (*layoutgraph.Node, float64, float64) {
 			if !hasPlacedContainerInsideTitle(frame) || frame.GridFrame {
 				continue
 			}
-			box, ok := nodeLabelObstacleBox(frame)
-			if !ok || !segmentIntersectsBox(e.Points[0], e.Points[1], &box) {
+			text := frame.Label
+			box := geo.Box{
+				TopLeft: frame.LabelTopLeft(text.Position, text.Width, text.Height),
+				Width:   text.Width, Height: text.Height,
+			}
+			if box.TopLeft == nil || !shaft.Overlaps(box) {
 				continue
 			}
 			a, b := boxInterval(box, e.Points[0].X == e.Points[1].X)

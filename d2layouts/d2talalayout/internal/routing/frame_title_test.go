@@ -167,3 +167,30 @@ func TestFrameTitleNearMiss(t *testing.T) {
 		}
 	}
 }
+
+// Only the stroke touching the lettering should trigger a detour. Nearby
+// straight wires need not give up their ports to provide extra padding.
+func TestFrameTitleStrokeContact(t *testing.T) {
+	for _, dir := range []geo.Orientation{geo.Bottom, geo.Right} {
+		for _, gap := range []float64{0.5, 2, 4, 5, 6} {
+			g, e := titleFixture(dir, 180, 180)
+			for _, p := range e.Points {
+				if dir.IsVertical() {
+					p.X = 45 + gap
+				} else {
+					p.Y = 45 + gap
+				}
+			}
+			before := slices.Clone(e.Points)
+			if got := HasBlockedTitle(g); got != (gap < 1) {
+				t.Errorf("direction %v gap %g: detected contact %v", dir, gap, got)
+			}
+			if err := ClearBlockedTitles(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			if changed := !slices.Equal(before, e.Points); changed != (gap < 1) {
+				t.Errorf("direction %v gap %g: rerouted %v", dir, gap, changed)
+			}
+		}
+	}
+}
