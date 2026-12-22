@@ -10,15 +10,15 @@ import (
 )
 
 type routeCrossings struct {
-	scored, interior, crossContainer, departures int64
+	scored, interior, crossContainer int64
 }
 
 func countNonSharedCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard) (int64, error) {
-	counts, err := countRouteCrossings(edges, guard, nil)
+	counts, err := countRouteCrossings(edges, guard, inspectionDetails{})
 	return counts.scored, err
 }
 
-func countRouteCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard, issues *LoopInspection) (routeCrossings, error) {
+func countRouteCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard, details inspectionDetails) (routeCrossings, error) {
 	var counts routeCrossings
 	for i, edge := range edges {
 		if err := guard.Step(); err != nil {
@@ -30,13 +30,13 @@ func countRouteCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard, iss
 				return routeCrossings{}, err
 			}
 			before := counts
-			if err := counts.addEdgePair(edge, other, guard); err != nil {
+			if err := counts.addEdgePair(edge, other, guard, details.departures); err != nil {
 				return routeCrossings{}, err
 			}
 			if counts.interior > before.interior && (crossesContainer(edge) || crossesContainer(other)) {
 				counts.crossContainer += counts.interior - before.interior
 			}
-			if issues != nil {
+			if issues := details.loops; issues != nil {
 				issues.add(routeItem(edge), routeItem(other), counts.scored-before.scored, false)
 				issues.add(inspectionItem{edge.ID, interiorRoute}, inspectionItem{other.ID, interiorRoute}, counts.interior-before.interior, false)
 			}
@@ -49,7 +49,7 @@ func crossesContainer(e *layoutgraph.Edge) bool {
 	return e.From != nil && e.To != nil && e.From.Container != e.To.Container
 }
 
-func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *limits.WorkGuard) error {
+func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *limits.WorkGuard, departures *int64) error {
 	for i := 1; i < len(edge.Points); i++ {
 		if err := guard.StepInline(); err != nil {
 			return err
@@ -61,8 +61,8 @@ func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *
 			scored, interior := classifyCrossing(edge.Points[i-1], edge.Points[i], other.Points[j-1], other.Points[j])
 			if scored {
 				counts.scored++
-				if !interior && sharedDeparture(edge, i, other, j) {
-					counts.departures++
+				if departures != nil && !interior && sharedDeparture(edge, i, other, j) {
+					*departures++
 				}
 			}
 			if interior && !edge.IsCurve && !other.IsCurve {

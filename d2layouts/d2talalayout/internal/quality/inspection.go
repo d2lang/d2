@@ -31,6 +31,19 @@ type NestedMetrics struct {
 	SharedDepartures float64 // Scored contacts at the fork of a common outbound stem.
 }
 
+// Request extra diagnostics only in the passes that need them. The
+// ordinary score and inspections have no use for fork classification.
+type inspectionDetails struct {
+	loops      *LoopInspection
+	departures *int64
+}
+
+func InspectNested(ctx context.Context, g *layoutgraph.Graph) (NestedMetrics, error) {
+	var forks int64
+	metrics, _, err := inspectWithIssues(ctx, g, maxEvaluationWorkUnits, inspectionDetails{departures: &forks})
+	return NestedMetrics{Metrics: metrics, SharedDepartures: float64(forks)}, err
+}
+
 // Inspect reads diagnostics without mutating the graph or influencing Score.
 func Inspect(ctx context.Context, graph *layoutgraph.Graph) (Metrics, error) {
 	metrics, _, err := inspectWithLimit(ctx, graph, maxEvaluationWorkUnits)
@@ -38,28 +51,22 @@ func Inspect(ctx context.Context, graph *layoutgraph.Graph) (Metrics, error) {
 }
 
 func inspectWithLimit(ctx context.Context, graph *layoutgraph.Graph, workLimit int64) (Metrics, int64, error) {
-	result, work, err := inspectWithIssues(ctx, graph, workLimit, nil)
-	return result.Metrics, work, err
+	return inspectWithIssues(ctx, graph, workLimit, inspectionDetails{})
 }
 
-func InspectNested(ctx context.Context, g *layoutgraph.Graph) (NestedMetrics, error) {
-	result, _, err := inspectWithIssues(ctx, g, maxEvaluationWorkUnits, nil)
-	return result, err
-}
-
-func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit int64, issues *LoopInspection) (NestedMetrics, int64, error) {
+func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit int64, details inspectionDetails) (Metrics, int64, error) {
 	if graph == nil {
-		return NestedMetrics{}, 0, fmt.Errorf("cannot evaluate a nil graph")
+		return Metrics{}, 0, fmt.Errorf("cannot evaluate a nil graph")
 	}
 	if err := layoutgraph.ValidatePositionedGraph(ctx, "Inspect", graph); err != nil {
-		return NestedMetrics{}, 0, err
+		return Metrics{}, 0, err
 	}
 	guard, err := limits.NewWorkGuard(ctx, "Inspect", workLimit)
 	if err != nil {
-		return NestedMetrics{}, 0, err
+		return Metrics{}, 0, err
 	}
 	var score Metrics
-	fail := func(err error) (NestedMetrics, int64, error) { return NestedMetrics{}, guard.Used(), err }
+	fail := func(err error) (Metrics, int64, error) { return Metrics{}, guard.Used(), err }
 	// Normalize by typical noncontainer dimensions, rather than drawing bounds:
 	// opening empty space or expanding a container cannot make wire cheaper.
 	scale, nodeCount := 0.0, 0
@@ -127,17 +134,17 @@ func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit 
 		score.Detour += math.Max(0, length-direct) / math.Max(scale, direct)
 
 	}
-	crossings, err := countRouteCrossings(visible, guard, issues)
+	crossings, err := countRouteCrossings(visible, guard, details)
 	if err != nil {
 		return fail(err)
 	}
 	score.Crossings = float64(crossings.scored)
 	score.InteriorCrossings = crossings.interior
 	score.CrossContainerCrossings = crossings.crossContainer
-	if err := measureGeometry(graph, &score, guard, issues); err != nil {
+	if err := measureGeometry(graph, &score, guard, details.loops); err != nil {
 		return fail(err)
 	}
-	if err := measureLabels(graph, &score, guard, issues); err != nil {
+	if err := measureLabels(graph, &score, guard, details.loops); err != nil {
 		return fail(err)
 	}
 	if !finite(score.RouteLength) || !finite(score.Detour) {
@@ -146,5 +153,5 @@ func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit 
 	if err := guard.Finish(); err != nil {
 		return fail(err)
 	}
-	return NestedMetrics{score, float64(crossings.departures)}, guard.Used(), nil
+	return score, guard.Used(), nil
 }

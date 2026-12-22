@@ -68,7 +68,7 @@ func inspectClearance(ctx context.Context, g *layoutgraph.Graph, bounds bool) (*
 	if bounds {
 		result.bounds = make(map[inspectionItem]geo.Box)
 	}
-	_, _, err := inspectWithIssues(ctx, g, maxEvaluationWorkUnits, result)
+	_, _, err := inspectWithIssues(ctx, g, maxEvaluationWorkUnits, inspectionDetails{loops: result})
 	return result, err
 }
 

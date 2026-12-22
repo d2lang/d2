@@ -190,10 +190,14 @@ func (edge *Edge) isUndirected() bool {
 // Edge.From and Edge.To preserve declaration order, so a source-arrow-only edge
 // points from To to From.
 func (edge *Edge) directedEndpoints() (from, to *Node, ok bool) {
-	if edge == nil || !edge.isDirected() {
+	if edge == nil {
 		return nil, nil, false
 	}
-	if edge.HasSourceArrow() {
+	hasSource, hasTarget := edge.HasSourceArrow(), edge.HasTargetArrow()
+	if hasSource == hasTarget {
+		return nil, nil, false
+	}
+	if hasSource {
 		return edge.To, edge.From, true
 	}
 	return edge.From, edge.To, true

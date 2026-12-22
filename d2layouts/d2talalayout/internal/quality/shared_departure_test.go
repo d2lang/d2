@@ -46,11 +46,16 @@ func TestSharedDeparture(t *testing.T) {
 				// Only one enumeration order scores this contact. In either
 				// order the nested check must see zero new conflicts.
 				for _, pair := range [][]*layoutgraph.Edge{{a, b}, {b, a}} {
-					var c routeCrossings
-					if err := c.addEdgePair(pair[0], pair[1], guard); err != nil {
+					var forks int64
+					c, err := countRouteCrossings(pair, guard, inspectionDetails{departures: &forks})
+					if err != nil {
 						t.Fatal(err)
 					}
-					if c.interior != 0 || c.departures != c.scored || (pair[0] == a && c.departures != 1) {
+					ordinary, err := countRouteCrossings(pair, guard, inspectionDetails{})
+					if err != nil || ordinary != c {
+						t.Fatalf("nested inspection changed ordinary crossings: got %+v, want %+v, err %v", c, ordinary, err)
+					}
+					if c.interior != 0 || forks != c.scored || (pair[0] == a && forks != 1) {
 						t.Fatalf("vertical=%v reverse=%v/%v: %+v", vertical, reverseA, reverseB, c)
 					}
 				}
@@ -83,5 +88,43 @@ func TestSharedDepartureExclusions(t *testing.T) {
 	fork.Points = append(fork.Points, p(50, 60), p(50, -50))
 	if sharedDeparture(&fork, 4, &straight, 1) {
 		t.Error("ignored a later crossing after the fork")
+	}
+}
+
+// Every pair of arrows in this fan has a contact. The ordinary scorer
+// must count it without also checking whether it is a shared departure.
+func BenchmarkSharedStemCrossings(b *testing.B) {
+	g := layoutgraph.NewGraph()
+	hub := g.AddNode(layoutgraph.NewNode(1, 20, 20))
+	for i := 1; i <= 64; i++ {
+		e := g.Connect(hub, g.AddNode(layoutgraph.NewNode(int64(i+1), 20, 20)))
+		e.TargetArrowhead = layoutgraph.TriangleArrowhead
+		x := float64(10 * i)
+		e.Points = []*geo.Point{geo.NewPoint(0, 0), geo.NewPoint(x, 0), geo.NewPoint(x, 680)}
+	}
+	for _, nested := range []bool{false, true} {
+		name := "score"
+		if nested {
+			name = "nested"
+		}
+		b.Run(name, func(b *testing.B) {
+			var details inspectionDetails
+			var forks int64
+			if nested {
+				details.departures = &forks
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				guard, err := limits.NewWorkGuard(b.Context(), "crossings", maxEvaluationWorkUnits)
+				if err != nil {
+					b.Fatal(err)
+				}
+				forks = 0
+				counts, err := countRouteCrossings(g.Edges, guard, details)
+				if err != nil || counts.scored != 64*63/2 || (nested && forks != counts.scored) {
+					b.Fatalf("crossings=%+v forks=%d err=%v", counts, forks, err)
+				}
+			}
+		})
 	}
 }
