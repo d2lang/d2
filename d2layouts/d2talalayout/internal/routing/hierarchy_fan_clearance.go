@@ -219,6 +219,9 @@ func fanFace(n *layoutgraph.Node, p, q *geo.Point) geo.Orientation {
 	return geo.NONE
 }
 
+// Keep one copy of the face-to-axis projection across the port planners.
+//
+//go:noinline
 func fanFaceSpan(n *layoutgraph.Node, face geo.Orientation) (float64, float64) {
 	return corridorSideRange(n, face.IsVertical())
 }

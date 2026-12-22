@@ -14,6 +14,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placement"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 )
 
 const (
@@ -372,6 +373,12 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	if trial.graph != nil {
 		best, err = selectAutomaticLayout(workCtx, graph, input, best, trial)
 		if err != nil {
+			return err
+		}
+	}
+	// Only the final placement knows which titles still block a connection.
+	if routing.HasBlockedTitle(best.graph) && supportsStyles(graph, false, layoutgraph.FanCornerInset) {
+		if err := routing.ClearBlockedTitles(workCtx, best.graph); err != nil {
 			return err
 		}
 	}
