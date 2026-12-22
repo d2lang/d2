@@ -170,7 +170,7 @@ func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) 
 // A fork may count as a contact in just one edge order. Keep the
 // established score for ranking. For the nested veto, an increase must
 // be entirely due to such forks, with no extra interior crossing.
-func addsNestedCrossings(before, after quality.Metrics) bool {
+func addsNestedCrossings(before, after quality.NestedMetrics) bool {
 	if after.Crossings <= before.Crossings {
 		return false
 	}
@@ -184,11 +184,11 @@ func judgeNestedPlacementMode(ctx context.Context, incumbent, candidate seedResu
 	}
 	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
 		g := candidate.graph
-		before, err := quality.Inspect(ctx, incumbent.graph)
+		before, err := quality.InspectNested(ctx, incumbent.graph)
 		if err != nil {
 			return incumbent, err
 		}
-		after, err := quality.Inspect(ctx, g)
+		after, err := quality.InspectNested(ctx, g)
 		if err != nil {
 			return incumbent, err
 		}

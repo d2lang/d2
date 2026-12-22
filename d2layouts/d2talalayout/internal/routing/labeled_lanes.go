@@ -9,7 +9,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
-	"github.com/d2lang/d2/lib/shape"
 )
 
 // Work on a single parallel bundle whose entire obstacle inventory is known.
@@ -20,7 +19,7 @@ func CanRefineLabeledLanes(g *layoutgraph.Graph) bool {
 	for _, n := range g.Nodes {
 		if n.IsContainer() || n.IsInvisible || n.Is3D || n.IsMultiple || n.Icon != nil || n.Sequence != nil ||
 			(n.Label != nil && n.Label.Position.IsOutside()) ||
-			(n.ShapeType() != "" && n.ShapeType() != shape.SQUARE_TYPE && n.ShapeType() != shape.REAL_SQUARE_TYPE) {
+			!rectangleOutline(n) {
 			return false
 		}
 	}

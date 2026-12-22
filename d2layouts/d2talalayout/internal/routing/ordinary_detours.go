@@ -9,7 +9,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/shape"
 )
 
 // RefineOrdinaryDetours repairs unnecessary wall crossings on the selected
@@ -219,8 +218,7 @@ func (env fanObstacles) detourClear(e *layoutgraph.Edge, candidate []*geo.Point,
 }
 
 func ordinaryRectangle(n *layoutgraph.Node) bool {
-	return n.TopLeft != nil && n.Hierarchy == nil && !n.IsInvisible && !n.Is3D && !n.IsMultiple &&
-		(n.ShapeType() == "" || n.ShapeType() == shape.SQUARE_TYPE || n.ShapeType() == shape.REAL_SQUARE_TYPE)
+	return n.Hierarchy == nil && fanRectangle(n)
 }
 
 func (env fanObstacles) repairCrossedDogleg(e *layoutgraph.Edge) error {

@@ -77,7 +77,7 @@ func (env fanObstacles) refineSiblingFans(interior bool, eligible map[*layoutgra
 		}
 		// Only the forward-face trial can trace new ports to an outline.
 		// Face growth and side exits assume a rectangular hub.
-		if !fanRectangle(hub) && (!interior || hub.IsContainer() || hub.IsTable()) {
+		if !rectangleOutline(hub) && (!interior || hub.IsContainer() || hub.IsTable()) {
 			continue
 		}
 		var groups [2][]*layoutgraph.Edge
@@ -116,8 +116,15 @@ func rankedFanHub(g *layoutgraph.Graph, n *layoutgraph.Node) bool {
 	return n.Hierarchy != nil || g.IsRootHierarchy
 }
 
+// Only plain rectangles have an outline coincident with all four box
+// faces. Other shapes need to trace a new port to the visible border.
+func rectangleOutline(n *layoutgraph.Node) bool {
+	st := n.ShapeType()
+	return st == "" || st == shape.SQUARE_TYPE || st == shape.REAL_SQUARE_TYPE
+}
+
 func fanRectangle(n *layoutgraph.Node) bool {
-	return n.TopLeft != nil && !n.IsInvisible && !n.Is3D && !n.IsMultiple && (n.ShapeType() == "" || n.ShapeType() == shape.SQUARE_TYPE || n.ShapeType() == shape.REAL_SQUARE_TYPE)
+	return n.TopLeft != nil && !n.IsInvisible && !n.Is3D && !n.IsMultiple && rectangleOutline(n)
 }
 
 func (env fanObstacles) refineSiblingFan(hub *layoutgraph.Node, es []*layoutgraph.Edge, interior bool, eligible map[*layoutgraph.Edge]bool, growth *siblingFaceGrowth) error {
@@ -125,7 +132,7 @@ func (env fanObstacles) refineSiblingFan(hub *layoutgraph.Node, es []*layoutgrap
 		return nil
 	}
 	peers := make(map[*layoutgraph.Node]bool, len(es))
-	traceHub := !fanRectangle(hub)
+	traceHub := !rectangleOutline(hub)
 	nested := false
 	for _, e := range es {
 		peer := hub.Adjacent(e)
@@ -473,7 +480,7 @@ func (env fanObstacles) routeForwardSiblingFan(hub *layoutgraph.Node, es []*layo
 	}
 
 	proposals := make([][]*geo.Point, n)
-	traceHub := !fanRectangle(hub)
+	traceHub := !rectangleOutline(hub)
 	oldBends, newBends := 0, 0
 	oldLen, newLen := 0.0, 0.0
 	// Count channels from the outside in on each side of the fan.
