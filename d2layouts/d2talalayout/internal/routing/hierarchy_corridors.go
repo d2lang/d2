@@ -109,6 +109,9 @@ func refineHierarchyCorridors(g *layoutgraph.Graph, guard *routeWorkGuard) error
 	return nil
 }
 
+// Keep one copy of the point construction for all corridor and detour trials.
+//
+//go:noinline
 func atCorridorCoordinate(p *geo.Point, xAxis bool, coordinate float64) *geo.Point {
 	if xAxis {
 		return geo.NewPoint(coordinate, p.Y)

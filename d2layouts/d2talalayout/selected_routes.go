@@ -3,6 +3,7 @@ package d2talalayout
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -22,24 +23,30 @@ func supportsRouteRefinements(g *d2graph.Graph) bool {
 }
 
 func supportsRefinementStyles(g *d2graph.Graph) bool {
-	return supportsStyles(g, false, false)
+	return supportsStyles(g, false, 0)
 }
 
 func supportsNestedStyles(g *d2graph.Graph) bool {
-	return supportsStyles(g, true, true)
+	return supportsStyles(g, true, 0)
 }
 
-// supportsStyles reports whether g has none of the decorations the optional
-// moves cannot see. With shapeIcons, shapes may have icons, images included:
-// the nested placement keeps their room. With shapeModifiers, leaf shapes may
-// carry style.3d or style.multiple: nested placement reserves their extrusion
-// margins, automaticFanFace excludes modifier endpoints, and nested channels
-// clear modifier sibling obstacles.
-func supportsStyles(g *d2graph.Graph, shapeIcons, shapeModifiers bool) bool {
+// Nested placement reserves room for shape icons and leaf modifiers.
+// A title detour may also use a rounded shape when all candidate ports
+// stay at least the corner radius away from its corners.
+func supportsStyles(g *d2graph.Graph, nested bool, cornerInset float64) bool {
 	for _, n := range g.Objects {
 		style := refinementShapeStyle(g, n)
-		allowModifier := shapeModifiers && len(n.ChildrenArray) == 0
-		if (n.Icon != nil && !shapeIcons) || n.Link != nil || n.Tooltip != nil || style.BorderRadius != nil ||
+		allowModifier := nested && len(n.ChildrenArray) == 0
+		if radius := style.BorderRadius; radius != nil {
+			if cornerInset == 0 || radius.TweenOffset != 0 {
+				return false
+			}
+			v, err := strconv.ParseFloat(radius.Value, 64)
+			if err != nil || !(v >= 0 && v <= cornerInset) {
+				return false
+			}
+		}
+		if (n.Icon != nil && !nested) || n.Link != nil || n.Tooltip != nil ||
 			style.DoubleBorder != nil || style.StrokeWidth != nil || style.Shadow != nil ||
 			(!allowModifier && (style.ThreeDee != nil || style.Multiple != nil)) {
 			return false

@@ -16,6 +16,8 @@
 
 #### Bugfixes ⛑️
 
+- **TALA container titles.** When a straight arrow would run through a container title, TALA looks for a clear path on either side. It can leave the side of a shape to avoid an extra bend.
+
 - **TALA flowcharts.** TALA no longer groups the outcomes of a decision on one side of a diamond when each connection can use its own corner. This avoids unnecessary bends at forks and joins.
 
 - **SVG accessibility.** The title now names the image and the description is available separately. A lone title, description or tooltip label no longer doubles as both the name and description in Chromium.
