@@ -124,7 +124,6 @@ func TestFrameTitleFallback(t *testing.T) {
 func TestFrameTitleCrowdedSides(t *testing.T) {
 	g, e := titleFixture(geo.Right, 60, 80)
 	frame := e.To.Container
-	frame.TopLeft.X = 182
 	for _, y := range []float64{-144, 44} {
 		n := layoutgraph.NewNode(int64(len(g.Nodes)+1), 60, 100)
 		n.TopLeft = geo.NewPoint(0, y)
@@ -141,6 +140,30 @@ func TestFrameTitleCrowdedSides(t *testing.T) {
 	for i := 1; i < len(e.Points); i++ {
 		if segmentIntersectsBox(e.Points[i-1], e.Points[i], &box) {
 			t.Fatal("still crosses title")
+		}
+	}
+}
+
+// A short heading and an off-center source can leave a sliver of space
+// beside the text. The elbow must turn before the frame, even if the
+// unpadded text alone would let a later turn through.
+func TestFrameTitleNearMiss(t *testing.T) {
+	g, e := titleFixture(geo.Bottom, 40, 144)
+	frame := e.To.Container
+	frame.Label.Width = 8
+	e.From.TopLeft.X += 7
+	for _, x := range []float64{-150, 35} {
+		n := layoutgraph.NewNode(int64(len(g.Nodes)+1), 110, 60)
+		n.TopLeft = geo.NewPoint(x, 0)
+		g.AddNewNodeToContainer(nil, n)
+	}
+	if err := ClearBlockedTitles(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	box, _ := nodeLabelObstacleBox(frame)
+	for i := 1; i < len(e.Points); i++ {
+		if segmentIntersectsBox(e.Points[i-1], e.Points[i], &box) {
+			t.Fatalf("turn enters title padding between %v and %v", *e.Points[i-1], *e.Points[i])
 		}
 	}
 }

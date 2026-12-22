@@ -63,6 +63,18 @@ func ClearBlockedTitles(ctx context.Context, g *layoutgraph.Graph) error {
 		if env == nil || err != nil {
 			return err
 		}
+		// Ordinary fan checks reserve the lettering. Keep the title's
+		// padding clear too, including at bends outside the chosen lane.
+		for _, n := range g.Nodes {
+			if err := guard.step(); err != nil {
+				return err
+			}
+			if hasPlacedContainerInsideTitle(n) {
+				if box, ok := nodeLabelObstacleBox(n); ok {
+					env.labels = append(env.labels, box)
+				}
+			}
+		}
 		for _, e := range g.Edges {
 			if err := guard.step(); err != nil {
 				return err
@@ -149,7 +161,13 @@ func (env fanObstacles) clearTitleApproach(e *layoutgraph.Edge, inside *layoutgr
 	outside := inside.Adjacent(e)
 	tip, other := fanEndpoint(e, inside)
 	t := nestedTrack{dir: tip.GetOrientation(other)}
-	mid := math.Round((t.face(outside, true, .5).X + t.face(inside, false, .5).X) / 2)
+	// Put the fallback turn between the two blocks in their shared
+	// parent. Halfway to the child can already be under the heading.
+	from, to := fanRankBlocks(e)
+	if e.From == inside {
+		from, to = to, from
+	}
+	mid := math.Round((t.face(from, true, .5).X + t.face(to, false, .5).X) / 2)
 	var best []*geo.Point
 	for _, sign := range []float64{-1, 1} {
 		limit := hi
