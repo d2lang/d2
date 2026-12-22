@@ -229,3 +229,21 @@ func directionTestInput(t *testing.T, source string) (*d2graph.Graph, seedInput)
 	}
 	return g, input
 }
+
+func TestNestedCrossingVeto(t *testing.T) {
+	before := quality.Metrics{Crossings: 2, SharedDepartures: 1}
+	for _, tc := range []struct {
+		name   string
+		after  quality.Metrics
+		reject bool
+	}{
+		{"only a new fork", quality.Metrics{Crossings: 3, SharedDepartures: 2}, false},
+		{"existing fork", quality.Metrics{Crossings: 3, SharedDepartures: 1}, true},
+		{"fork and unrelated contact", quality.Metrics{Crossings: 4, SharedDepartures: 2}, true},
+		{"fork and new interior crossing", quality.Metrics{Crossings: 3, SharedDepartures: 2, InteriorCrossings: 1}, true},
+	} {
+		if addsNestedCrossings(before, tc.after) != tc.reject {
+			t.Errorf("wrong decision for %s", tc.name)
+		}
+	}
+}

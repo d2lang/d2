@@ -10,7 +10,7 @@ import (
 )
 
 type routeCrossings struct {
-	scored, interior, crossContainer int64
+	scored, interior, crossContainer, departures int64
 }
 
 func countNonSharedCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard) (int64, error) {
@@ -61,6 +61,9 @@ func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *
 			scored, interior := classifyCrossing(edge.Points[i-1], edge.Points[i], other.Points[j-1], other.Points[j])
 			if scored {
 				counts.scored++
+				if !interior && sharedDeparture(edge, i, other, j) {
+					counts.departures++
+				}
 			}
 			if interior && !edge.IsCurve && !other.IsCurve {
 				counts.interior++
@@ -68,6 +71,48 @@ func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *
 		}
 	}
 	return nil
+}
+
+// sharedDeparture identifies a bend splitting off the first segment of
+// another route from the same port. Follow the arrows, including b <- a.
+// A later intersection or a shared destination is still a conflict.
+func sharedDeparture(a *layoutgraph.Edge, i int, b *layoutgraph.Edge, j int) bool {
+	if a.IsCurve || b.IsCurve {
+		return false
+	}
+	from, to, directed := a.DirectedEndpoints()
+	other, dst, ok := b.DirectedEndpoints()
+	if !directed || !ok || from == nil || from != other || to == dst || from == to || from == dst {
+		return false
+	}
+	// Index the segments in travel order, starting at 1.
+	if a.From != from {
+		i = len(a.Points) - i
+	}
+	if b.From != from {
+		j = len(b.Points) - j
+	}
+	if i == 1 && j == 2 {
+		a, b, i, j = b, a, j, i
+	}
+	if i != 2 || j != 1 {
+		return false
+	}
+	at := func(e *layoutgraph.Edge, k int) *geo.Point {
+		if e.From == from {
+			return e.Points[k]
+		}
+		return e.Points[len(e.Points)-1-k]
+	}
+	start, fork, turn, end := at(a, 0), at(a, 1), at(a, 2), at(b, 1)
+	if *start != *at(b, 0) {
+		return false
+	}
+	if start.Y == fork.Y && fork.Y == end.Y && turn.X == fork.X && turn.Y != fork.Y {
+		return min(start.X, end.X) < fork.X && fork.X < max(start.X, end.X)
+	}
+	return start.X == fork.X && fork.X == end.X && turn.Y == fork.Y && turn.X != fork.X &&
+		min(start.Y, end.Y) < fork.Y && fork.Y < max(start.Y, end.Y)
 }
 
 func classifyCrossing(a, b, c, d *geo.Point) (scored, interior bool) {
