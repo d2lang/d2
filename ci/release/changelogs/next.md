@@ -1,3 +1,5 @@
+Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/release-flowchart/), a [checkout sequence](https://d2lang.com/examples/checkout-sequence/) or a [database schema](https://d2lang.com/examples/orders-erd/).
+
 #### Features 🚀
 
 - **Array connections.** Write `Fruit -> [Apple; Pear]` to connect Fruit to both shapes. Arrays work on either side and in chains. `[A; B] -> [X; Y]` creates four connections. [#742](https://github.com/d2lang/d2/issues/742)
