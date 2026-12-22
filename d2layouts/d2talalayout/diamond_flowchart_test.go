@@ -265,3 +265,45 @@ check -> ok: Pass
 		}
 	})
 }
+
+// A cluster gives placement a single target for several edges. A diamond
+// with a free corner for each neighbor can connect straight to every one.
+func TestDiamondBranchesUseSeparateCorners(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+	}{
+		{"fork", `
+start -> d
+d: Ready? {shape: diamond}
+d -> publish: Yes
+d -> revise: No
+`},
+		{"join", `
+a -> d: Credit
+b -> d: Cash
+d: Paid? {shape: diamond}
+d -> ship
+`},
+		{"four neighbors", `
+d.shape: diamond
+d -> north
+d -> east
+d -> south
+d -> west
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			diagram := compileDefaultMode(t, tc.source)
+			if bends := routeBends(diagram); bends != 0 {
+				t.Fatalf("got %d bends, want straight connections", bends)
+			}
+			seen := make(map[string]bool)
+			for _, hit := range assertAllDiamondAttachmentsOnCorners(t, diagram)["d"] {
+				seen[hit.corner] = true
+			}
+			if len(seen) != len(diagram.Connections) {
+				t.Fatalf("got corners %v for %d connections, want a distinct corner for each", seen, len(diagram.Connections))
+			}
+		})
+	}
+}
