@@ -1,7 +1,9 @@
 package asciiroute
 
 import (
+	"cmp"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -87,21 +89,43 @@ func calculateBestLabelPosition(rd RouteDrawer, routes []*geo.Point, label strin
 	}
 }
 
-func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, labelPosition string, x, y int, sx, sy float64, routes []*geo.Point, arrowheads []Point) {
+func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label string, conn *d2target.Connection, x, y int, sx, sy float64, arrowheads []Point) {
 	canvas := rd.GetCanvas()
 	lines := strings.Split(label, "\n")
+	routes, labelPosition := conn.Route, conn.LabelPosition
 
 	if sy != 0 {
-		// Vertical segment - clear current position and draw label horizontally
-		if isInBounds(rd, x, y) {
-			canvas.Set(x, y, " ")
-		}
-		for lineIdx, line := range lines {
-			col := 0
-			for _, ch := range line {
-				if isInBounds(rd, labelPos.X+col, y+lineIdx) {
-					canvas.Set(labelPos.X+col, y+lineIdx, string(ch))
+		xPos := labelPos.X
+		if conn.SequenceRole == "" {
+			caption := asciicanvas.Caption{Text: label}
+			width, height := caption.Size()
+			boxes := captionObstacles(rd, conn)
+			if !captionFits(xPos, y, width, height, boxes) {
+				if placed, ok := nearestCaptionColumn(xPos, y, width, height, canvas.Width(), boxes); ok {
+					xPos = placed
+				} else {
+					// No slot at the crossing: insert a caption row by
+					// the nearest clear row, leaving the painted grid intact.
+					for delta := 1; delta < canvas.Height(); delta++ {
+						for _, row := range [...]int{y - delta, y + delta} {
+							if row < 0 || row >= canvas.Height() {
+								continue
+							}
+							if placed, ok := nearestCaptionColumn(xPos, row, width, height, canvas.Width(), boxes); ok {
+								canvas.DrawCaptionAbove(placed, row, caption)
+								return
+							}
+						}
+					}
+					canvas.DrawCaptionAbove(max(0, min(xPos, canvas.Width()-width)), 0, caption)
+					return
 				}
+			}
+		}
+		for row, line := range lines {
+			col := xPos
+			for _, ch := range line {
+				canvas.Set(col, y+row, string(ch))
 				col++
 			}
 		}
@@ -140,6 +164,68 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 			}
 		}
 	}
+}
+
+// Use the same terminal bounds as route drawing, rather than layout pixels.
+func captionObstacles(rd RouteDrawer, conn *d2target.Connection) []Boundary {
+	var boxes []Boundary
+	for _, shape := range rd.GetDiagram().Shapes {
+		if shape.SequenceRole == "branch" || shape.SequenceRole != "" && shape.Opacity == 0 {
+			continue
+		}
+		tl, br := rd.GetBoundaryForShape(shape)
+		if tl == br {
+			continue
+		}
+		if prefix := shape.ID + "."; strings.HasPrefix(conn.Src, prefix) && strings.HasPrefix(conn.Dst, prefix) {
+			// Wires inside a common container may use its interior, but
+			// must still preserve the container's four walls.
+			boxes = append(boxes, Boundary{TL: tl, BR: Point{tl.X, br.Y}}, Boundary{TL: Point{br.X, tl.Y}, BR: br},
+				Boundary{TL: tl, BR: Point{br.X, tl.Y}}, Boundary{TL: Point{tl.X, br.Y}, BR: br})
+		} else {
+			boxes = append(boxes, Boundary{TL: tl, BR: br})
+		}
+	}
+	return boxes
+}
+
+func captionFits(x, y, width, height int, boxes []Boundary) bool {
+	for _, box := range boxes {
+		if y <= box.BR.Y && y+height > box.TL.Y && x <= box.BR.X && x+width > box.TL.X {
+			return false
+		}
+	}
+	return true
+}
+
+// A box blocks every starting column that would put part of the caption
+// inside it. Search the gaps between those intervals for the closest fit.
+func nearestCaptionColumn(preferred, y, width, height, columns int, boxes []Boundary) (int, bool) {
+	type interval struct{ lo, hi int }
+	var blocked []interval
+	for _, box := range boxes {
+		if y <= box.BR.Y && y+height > box.TL.Y {
+			blocked = append(blocked, interval{box.TL.X - width, box.BR.X + 1})
+		}
+	}
+	slices.SortFunc(blocked, func(a, b interval) int { return cmp.Compare(a.lo, b.lo) })
+	x, found := 0, false
+	consider := func(lo, hi int) {
+		if lo > hi {
+			return
+		}
+		candidate := max(lo, min(preferred, hi))
+		if !found || absInt(candidate-preferred) < absInt(x-preferred) {
+			x, found = candidate, true
+		}
+	}
+	start, last := 0, columns-width
+	for _, span := range blocked {
+		consider(start, min(last, span.lo-1))
+		start = max(start, span.hi+1)
+	}
+	consider(start, last)
+	return x, found
 }
 
 func horizontalCaptionOffset(position string, height int) int {
