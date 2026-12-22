@@ -2,10 +2,13 @@ package d2cli
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type stagedOutputFile struct {
@@ -57,7 +60,7 @@ func stageOutputFile(outputPath, pattern string) (*stagedOutputFile, error) {
 		if !info.Mode().IsRegular() {
 			return stageTempOutputFile(pattern)
 		}
-		file, err := os.CreateTemp(filepath.Dir(outputPath), pattern)
+		file, err := createOutputTemp(filepath.Dir(outputPath), pattern)
 		if err != nil {
 			// An existing writable regular file can live in a directory that
 			// does not allow creating siblings (for example a read-only parent
@@ -76,7 +79,7 @@ func stageOutputFile(outputPath, pattern string) (*stagedOutputFile, error) {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
 			return nil, err
 		}
-		file, err := os.CreateTemp(directory, pattern)
+		file, err := createOutputTemp(directory, pattern)
 		if err != nil {
 			return nil, err
 		}
@@ -89,6 +92,30 @@ func stageOutputFile(outputPath, pattern string) (*stagedOutputFile, error) {
 	default:
 		return nil, err
 	}
+}
+
+// createOutputTemp is like os.CreateTemp, but creates the file with mode 0o666
+// instead of 0o600. A staged output is renamed into place, so its mode becomes
+// the output's mode: with 0o666 the umask decides it, as it does for any file
+// created with os.Create.
+func createOutputTemp(directory, pattern string) (*os.File, error) {
+	prefix, suffix := pattern, ""
+	if i := strings.LastIndexByte(pattern, '*'); i >= 0 {
+		prefix, suffix = pattern[:i], pattern[i+1:]
+	}
+	for range 100 {
+		var random [8]byte
+		if _, err := rand.Read(random[:]); err != nil {
+			return nil, err
+		}
+		path := filepath.Join(directory, prefix+hex.EncodeToString(random[:])+suffix)
+		file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		return file, err
+	}
+	return nil, &os.PathError{Op: "createtemp", Path: filepath.Join(directory, pattern), Err: os.ErrExist}
 }
 
 func (s *stagedOutputFile) close() error {
@@ -126,7 +153,7 @@ func (s *stagedOutputFile) publish(ctx context.Context, outputPath string) (bool
 				return false, fmt.Errorf("output path %s is a directory", outputPath)
 			}
 			if info.Mode().IsRegular() {
-				if perm := info.Mode().Perm(); perm != 0o600 && perm&0o600 == 0o600 {
+				if perm := info.Mode().Perm(); perm&0o600 == 0o600 {
 					_ = os.Chmod(s.path, perm)
 				}
 				if err := os.Rename(s.path, outputPath); err == nil {

@@ -33,6 +33,7 @@
 - **Animated crow's feet.** `style.animated: true` keeps the moving dashes on the shaft, including a sketched crow's foot. The circle, bar, and claws stay solid, and the animation starts after the arrowhead instead of running through it. [#653](https://github.com/d2lang/d2/issues/653)
 - **Crow’s feet in PNG.** The lines of a crow’s foot now stop at the shape border, just as they do in SVG.
 - **Multi-board output without an extension.** `d2 input.d2 out` for a diagram with layers, scenarios or steps now writes `out/index`, `out/<board>` and so on, the same SVG default as a single board. It used to leave every file under its temporary staging name, such as `index.d2-board-output-123`. [#3509](https://github.com/d2lang/d2/pull/3509)
+- **Output file permissions.** On Linux and macOS, a new output file now gets the permissions your umask allows (for example group-writable with `umask 002`), and an existing one keeps its permissions. Before, both ended up readable and writable by the owner only. [#2665](https://github.com/d2lang/d2/issues/2665)
 
 <a name="d2js"></a>
 

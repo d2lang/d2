@@ -1574,16 +1574,38 @@ func writeWithStatus(ms *xmain.State, path string, out []byte) (touched bool, er
 	if path == "-" {
 		return writeStdout(ms.Stdout, out)
 	}
-	err = ms.AtomicWritePath(path, out)
-	if err == nil {
-		return true, nil
+	touched, err = writeStagedWithStatus(path, out)
+	if err == nil || touched {
+		return touched, err
 	}
 	ms.Log.Debug.Printf("atomic write failed: %s, trying non-atomic write", err.Error())
 	return writeFileWithStatus(path, out)
 }
 
+// writeStagedWithStatus writes out to a file staged next to path and renames
+// it into place. Unlike xmain's AtomicWritePath, a new output gets the mode
+// the umask allows and an existing output keeps its mode.
+func writeStagedWithStatus(path string, out []byte) (touched bool, err error) {
+	staged, err := stageOutputFile(path, "."+filepath.Base(path)+".d2-*")
+	if err != nil {
+		return false, err
+	}
+	defer staged.cleanup()
+	n, err := staged.file.Write(out)
+	if err == nil && n != len(out) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := staged.close(); err != nil {
+		return false, err
+	}
+	return staged.publish(context.Background(), path)
+}
+
 func writeFileWithStatus(path string, out []byte) (touched bool, err error) {
-	output, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	output, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 	if err != nil {
 		return false, err
 	}
