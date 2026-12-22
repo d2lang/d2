@@ -72,7 +72,12 @@ func (env fanObstacles) refineSiblingFans(interior bool, eligible map[*layoutgra
 		if err := env.guard.add(uint64(1 + len(hub.Edges))); err != nil {
 			return err
 		}
-		if !rankedFanHub(env.g, hub) || !fanRectangle(hub) {
+		if !rankedFanHub(env.g, hub) || hub.TopLeft == nil || hub.IsInvisible || hub.Is3D || hub.IsMultiple {
+			continue
+		}
+		// Only the forward-face trial can trace new ports to an outline.
+		// Face growth and side exits assume a rectangular hub.
+		if !rectangleOutline(hub) && (!interior || hub.IsContainer() || hub.IsTable()) {
 			continue
 		}
 		var groups [2][]*layoutgraph.Edge
@@ -111,8 +116,15 @@ func rankedFanHub(g *layoutgraph.Graph, n *layoutgraph.Node) bool {
 	return n.Hierarchy != nil || g.IsRootHierarchy
 }
 
+// Only plain rectangles have an outline coincident with all four box
+// faces. Other shapes need to trace a new port to the visible border.
+func rectangleOutline(n *layoutgraph.Node) bool {
+	st := n.ShapeType()
+	return st == "" || st == shape.SQUARE_TYPE || st == shape.REAL_SQUARE_TYPE
+}
+
 func fanRectangle(n *layoutgraph.Node) bool {
-	return n.TopLeft != nil && !n.IsInvisible && !n.Is3D && !n.IsMultiple && (n.ShapeType() == "" || n.ShapeType() == shape.SQUARE_TYPE || n.ShapeType() == shape.REAL_SQUARE_TYPE)
+	return n.TopLeft != nil && !n.IsInvisible && !n.Is3D && !n.IsMultiple && rectangleOutline(n)
 }
 
 func (env fanObstacles) refineSiblingFan(hub *layoutgraph.Node, es []*layoutgraph.Edge, interior bool, eligible map[*layoutgraph.Edge]bool, growth *siblingFaceGrowth) error {
@@ -120,9 +132,15 @@ func (env fanObstacles) refineSiblingFan(hub *layoutgraph.Node, es []*layoutgrap
 		return nil
 	}
 	peers := make(map[*layoutgraph.Node]bool, len(es))
+	traceHub := !rectangleOutline(hub)
 	nested := false
 	for _, e := range es {
 		peer := hub.Adjacent(e)
+		// Only retrace plain departures. A marker on a sloped face
+		// would need clearance along the silhouette as well as the shaft.
+		if traceHub && (e.KeepExplicit || e.HasArrowTo(hub) || !e.HasArrowTo(peer) || hub.Container != peer.Container) {
+			return nil
+		}
 		if len(e.Points) < 2 || !fanRectangle(peer) || peers[peer] || e.IsInvisible || e.IsCurve || e.HasTableColumn() || e.Label != nil || e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil ||
 			!movableFanMarker(e.SourceArrowhead) || !movableFanMarker(e.TargetArrowhead) {
 			return nil
@@ -158,6 +176,10 @@ func (env fanObstacles) refineSiblingFan(hub *layoutgraph.Node, es []*layoutgrap
 		if nested {
 			// Handoffs already have their slots at the frame entrances.
 			return env.preferSingleElbows(hub, es, t)
+		}
+		if traceHub {
+			_, err := env.routeForwardSiblingFan(hub, es, t, true)
+			return err
 		}
 		if eligible != nil {
 			for _, e := range es {
@@ -458,6 +480,7 @@ func (env fanObstacles) routeForwardSiblingFan(hub *layoutgraph.Node, es []*layo
 	}
 
 	proposals := make([][]*geo.Point, n)
+	traceHub := !rectangleOutline(hub)
 	oldBends, newBends := 0, 0
 	oldLen, newLen := 0.0, 0.0
 	// Count channels from the outside in on each side of the fan.
@@ -487,8 +510,27 @@ func (env fanObstacles) routeForwardSiblingFan(hub *layoutgraph.Node, es []*layo
 			return false, nil
 		}
 		proposals[i] = t.branchRoute(start, ends[i], channel, e.From != hub)
+		if traceHub {
+			// Keep a clean elbow. A turn too close to the arrowhead can
+			// justify another bend, provided the fan still saves wire.
+			if len(proposals[i])-2 > bends && !crampedFanEdge(e) {
+				return false, nil
+			}
+			// The slot is on the bounding box. Measure and check the whole
+			// path from the first visible point on the actual outline.
+			port, next := routeEndpoint(proposals[i], e.From == hub)
+			hit, ok := shape.TraceBorderHit(hub.Shape.Shape, port, next)
+			if !ok || !sameRouteDirection(port, next, hit, next) {
+				return false, nil
+			}
+			*port = *hit
+		}
 		newBends += len(proposals[i]) - 2
 		newLen += shortcutLength(proposals[i])
+	}
+	// A traced fan must also save wire at the usual cost per bend.
+	if traceHub && newLen+float64(newBends-oldBends)*layoutgraph.MinPortClearance >= oldLen {
+		return false, nil
 	}
 	// Do not replace an already cleaner forward fan with more bends or excessive detour.
 	if !allFitStraight && (newBends > oldBends+2 || (oldLen > 0 && newLen > oldLen*1.25)) {

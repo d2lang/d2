@@ -14,11 +14,11 @@ type routeCrossings struct {
 }
 
 func countNonSharedCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard) (int64, error) {
-	counts, err := countRouteCrossings(edges, guard, nil)
+	counts, err := countRouteCrossings(edges, guard, inspectionDetails{})
 	return counts.scored, err
 }
 
-func countRouteCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard, issues *LoopInspection) (routeCrossings, error) {
+func countRouteCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard, details inspectionDetails) (routeCrossings, error) {
 	var counts routeCrossings
 	for i, edge := range edges {
 		if err := guard.Step(); err != nil {
@@ -30,13 +30,13 @@ func countRouteCrossings(edges []*layoutgraph.Edge, guard *limits.WorkGuard, iss
 				return routeCrossings{}, err
 			}
 			before := counts
-			if err := counts.addEdgePair(edge, other, guard); err != nil {
+			if err := counts.addEdgePair(edge, other, guard, details.departures); err != nil {
 				return routeCrossings{}, err
 			}
 			if counts.interior > before.interior && (crossesContainer(edge) || crossesContainer(other)) {
 				counts.crossContainer += counts.interior - before.interior
 			}
-			if issues != nil {
+			if issues := details.loops; issues != nil {
 				issues.add(routeItem(edge), routeItem(other), counts.scored-before.scored, false)
 				issues.add(inspectionItem{edge.ID, interiorRoute}, inspectionItem{other.ID, interiorRoute}, counts.interior-before.interior, false)
 			}
@@ -49,7 +49,7 @@ func crossesContainer(e *layoutgraph.Edge) bool {
 	return e.From != nil && e.To != nil && e.From.Container != e.To.Container
 }
 
-func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *limits.WorkGuard) error {
+func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *limits.WorkGuard, departures *int64) error {
 	for i := 1; i < len(edge.Points); i++ {
 		if err := guard.StepInline(); err != nil {
 			return err
@@ -61,6 +61,9 @@ func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *
 			scored, interior := classifyCrossing(edge.Points[i-1], edge.Points[i], other.Points[j-1], other.Points[j])
 			if scored {
 				counts.scored++
+				if departures != nil && !interior && sharedDeparture(edge, i, other, j) {
+					*departures++
+				}
 			}
 			if interior && !edge.IsCurve && !other.IsCurve {
 				counts.interior++
@@ -68,6 +71,48 @@ func (counts *routeCrossings) addEdgePair(edge, other *layoutgraph.Edge, guard *
 		}
 	}
 	return nil
+}
+
+// sharedDeparture identifies a bend splitting off the first segment of
+// another route from the same port. Follow the arrows, including b <- a.
+// A later intersection or a shared destination is still a conflict.
+func sharedDeparture(a *layoutgraph.Edge, i int, b *layoutgraph.Edge, j int) bool {
+	if a.IsCurve || b.IsCurve {
+		return false
+	}
+	from, to, directed := a.DirectedEndpoints()
+	other, dst, ok := b.DirectedEndpoints()
+	if !directed || !ok || from == nil || from != other || to == dst || from == to || from == dst {
+		return false
+	}
+	// Index the segments in travel order, starting at 1.
+	if a.From != from {
+		i = len(a.Points) - i
+	}
+	if b.From != from {
+		j = len(b.Points) - j
+	}
+	if i == 1 && j == 2 {
+		a, b, i, j = b, a, j, i
+	}
+	if i != 2 || j != 1 {
+		return false
+	}
+	at := func(e *layoutgraph.Edge, k int) *geo.Point {
+		if e.From == from {
+			return e.Points[k]
+		}
+		return e.Points[len(e.Points)-1-k]
+	}
+	start, fork, turn, end := at(a, 0), at(a, 1), at(a, 2), at(b, 1)
+	if *start != *at(b, 0) {
+		return false
+	}
+	if start.Y == fork.Y && fork.Y == end.Y && turn.X == fork.X && turn.Y != fork.Y {
+		return min(start.X, end.X) < fork.X && fork.X < max(start.X, end.X)
+	}
+	return start.X == fork.X && fork.X == end.X && turn.Y == fork.Y && turn.X != fork.X &&
+		min(start.Y, end.Y) < fork.Y && fork.Y < max(start.Y, end.Y)
 }
 
 func classifyCrossing(a, b, c, d *geo.Point) (scored, interior bool) {

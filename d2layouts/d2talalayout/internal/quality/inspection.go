@@ -23,6 +23,27 @@ type Metrics struct {
 	Crossings, Detour, RouteLength  float64
 }
 
+// NestedMetrics separates contacts along a shared stem from the ordinary
+// crossing count. Only nested placement needs that distinction. Keep it
+// out of the metrics cached and copied with every layout candidate.
+type NestedMetrics struct {
+	Metrics
+	SharedDepartures float64 // Scored contacts at the fork of a common outbound stem.
+}
+
+// Request extra diagnostics only in the passes that need them. The
+// ordinary score and inspections have no use for fork classification.
+type inspectionDetails struct {
+	loops      *LoopInspection
+	departures *int64
+}
+
+func InspectNested(ctx context.Context, g *layoutgraph.Graph) (NestedMetrics, error) {
+	var forks int64
+	metrics, _, err := inspectWithIssues(ctx, g, maxEvaluationWorkUnits, inspectionDetails{departures: &forks})
+	return NestedMetrics{Metrics: metrics, SharedDepartures: float64(forks)}, err
+}
+
 // Inspect reads diagnostics without mutating the graph or influencing Score.
 func Inspect(ctx context.Context, graph *layoutgraph.Graph) (Metrics, error) {
 	metrics, _, err := inspectWithLimit(ctx, graph, maxEvaluationWorkUnits)
@@ -30,10 +51,10 @@ func Inspect(ctx context.Context, graph *layoutgraph.Graph) (Metrics, error) {
 }
 
 func inspectWithLimit(ctx context.Context, graph *layoutgraph.Graph, workLimit int64) (Metrics, int64, error) {
-	return inspectWithIssues(ctx, graph, workLimit, nil)
+	return inspectWithIssues(ctx, graph, workLimit, inspectionDetails{})
 }
 
-func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit int64, issues *LoopInspection) (Metrics, int64, error) {
+func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit int64, details inspectionDetails) (Metrics, int64, error) {
 	if graph == nil {
 		return Metrics{}, 0, fmt.Errorf("cannot evaluate a nil graph")
 	}
@@ -113,17 +134,17 @@ func inspectWithIssues(ctx context.Context, graph *layoutgraph.Graph, workLimit 
 		score.Detour += math.Max(0, length-direct) / math.Max(scale, direct)
 
 	}
-	crossings, err := countRouteCrossings(visible, guard, issues)
+	crossings, err := countRouteCrossings(visible, guard, details)
 	if err != nil {
 		return fail(err)
 	}
 	score.Crossings = float64(crossings.scored)
 	score.InteriorCrossings = crossings.interior
 	score.CrossContainerCrossings = crossings.crossContainer
-	if err := measureGeometry(graph, &score, guard, issues); err != nil {
+	if err := measureGeometry(graph, &score, guard, details.loops); err != nil {
 		return fail(err)
 	}
-	if err := measureLabels(graph, &score, guard, issues); err != nil {
+	if err := measureLabels(graph, &score, guard, details.loops); err != nil {
 		return fail(err)
 	}
 	if !finite(score.RouteLength) || !finite(score.Detour) {

@@ -10,7 +10,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/shape"
 )
 
 // The triangle for either standard stroke is 10 by 12px. Reserve a 16px
@@ -182,8 +181,7 @@ func collectFanObstacles(g *layoutgraph.Graph, guard *routeWorkGuard, allowFixed
 }
 
 func automaticFanFace(n *layoutgraph.Node) bool {
-	return n.Hierarchy != nil && !n.IsContainer() && !n.IsInvisible && !n.Is3D && !n.IsMultiple &&
-		(n.ShapeType() == "" || n.ShapeType() == shape.SQUARE_TYPE || n.ShapeType() == shape.REAL_SQUARE_TYPE)
+	return n.Hierarchy != nil && !n.IsContainer() && !n.IsInvisible && !n.Is3D && !n.IsMultiple && rectangleOutline(n)
 }
 
 func freeFanEdge(e *layoutgraph.Edge) bool {

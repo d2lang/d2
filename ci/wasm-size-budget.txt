@@ -275,5 +275,10 @@
 # d2.3 / Binaryen 133 builds with the same linked versions measure
 # 14,064,450 / 4,765,739 on a7e84fd44 and 14,075,200 / 4,768,299 here.
 # Keep room for version metadata after the 10,750 / 2,560 byte increase.
-raw 14077500
-brotli 4771500
+# TALA routes shared branches and clears obstructed container titles.
+# Paired TinyGo d2.3 / Binaryen 133 builds with the same linked versions
+# measure 14,070,003 / 4,768,991 on 2668c9dba, 14,071,383 / 4,772,966
+# with shared stems, 14,076,582 / 4,773,191 with title clearance and
+# 14,077,962 / 4,774,937 together. Leave room for version metadata.
+raw 14080500
+brotli 4778500
