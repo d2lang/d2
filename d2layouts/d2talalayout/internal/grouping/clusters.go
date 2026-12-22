@@ -535,6 +535,14 @@ func AddClusters(ctx context.Context, graph *layoutgraph.Graph, randomSeed int64
 			if info.noClustering || node.Cluster != nil || info.toTableColumn {
 				continue
 			}
+			if len(info.neighbors) == 1 {
+				hub := info.neighbors[0]
+				if hub.IsDiamond() && !hub.IsContainer() && hub.Container == container && len(hub.Edges) <= 4 {
+					// As in tree extraction, leave room for a branch at each corner.
+					// Clustering these leaves forces them onto one side of the diamond.
+					continue
+				}
+			}
 			connectedToCluster := false
 			for _, edge := range node.Edges {
 				if err := guard.Step(); err != nil {
