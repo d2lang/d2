@@ -18,6 +18,8 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 
 #### Bugfixes ⛑️
 
+- **ASCII diagrams.** Long labels on vertical connections move aside instead of overwriting a neighboring box. [#3523](https://github.com/d2lang/d2/issues/3523)
+
 - **TALA flowcharts.** TALA no longer groups the outcomes of a decision on one side of a diamond when each connection can use its own corner. This avoids unnecessary bends at forks and joins.
 
 - **SVG accessibility.** The title now names the image and the description is available separately. A lone title, description or tooltip label no longer doubles as both the name and description in Chromium.
