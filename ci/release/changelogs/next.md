@@ -39,6 +39,7 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 - **Animated crow's feet.** `style.animated: true` keeps the moving dashes on the shaft, including a sketched crow's foot. The circle, bar, and claws stay solid, and the animation starts after the arrowhead instead of running through it. [#653](https://github.com/d2lang/d2/issues/653)
 - **Crow’s feet in PNG.** The lines of a crow’s foot now stop at the shape border, just as they do in SVG.
 - **Multi-board output without an extension.** `d2 input.d2 out` for a diagram with layers, scenarios or steps now writes `out/index`, `out/<board>` and so on, the same SVG default as a single board. It used to leave every file under its temporary staging name, such as `index.d2-board-output-123`. [#3509](https://github.com/d2lang/d2/pull/3509)
+- **d2oracle edits.** `Create`, `Set`, `Delete`, `Move`, `Rename` and `ReconnectEdge` no longer change the graph you pass in, so one base graph can be edited many times, even from several goroutines. [#2517](https://github.com/d2lang/d2/issues/2517)
 
 <a name="d2js"></a>
 

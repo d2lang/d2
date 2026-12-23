@@ -81,6 +81,10 @@ func editableBoard(g *d2graph.Graph, path []string, key string) (root, board *d2
 func Create(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph, newKey string, err error) {
 	defer xdefer.Errorf(&err, "failed to create %#v", key)
 
+	g, err = recompile(g)
+	if err != nil {
+		return nil, "", err
+	}
 	g, boardG, baseAST, err := editableBoard(g, boardPath, key)
 	if err != nil {
 		return nil, "", err
@@ -160,6 +164,10 @@ func Set(g *d2graph.Graph, boardPath []string, key string, tag, value *string) (
 		defer xdefer.Errorf(&err, "failed to set %#v to %#v", key, valueHelp)
 	}
 
+	g, err = recompile(g)
+	if err != nil {
+		return nil, err
+	}
 	g, boardG, baseAST, err := editableBoard(g, boardPath, key)
 	if err != nil {
 		return nil, err
@@ -183,6 +191,10 @@ func Set(g *d2graph.Graph, boardPath []string, key string, tag, value *string) (
 }
 
 func ReconnectEdge(g *d2graph.Graph, boardPath []string, edgeKey string, srcKey, dstKey *string) (*d2graph.Graph, error) {
+	g, err := recompile(g)
+	if err != nil {
+		return nil, err
+	}
 	return editConnection(g, boardPath, edgeKey, connectionChange{src: srcKey, dst: dstKey}, nil)
 }
 
@@ -1415,6 +1427,10 @@ func editCycleCenter(board *d2graph.Graph, boardPath []string, baseAST *d2ast.Ma
 func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph, err error) {
 	defer xdefer.Errorf(&err, "failed to delete %#v", key)
 
+	g, err = recompile(g)
+	if err != nil {
+		return nil, err
+	}
 	mk, err := parseEditKey(key)
 	if err != nil {
 		return nil, err
@@ -2955,6 +2971,10 @@ func hasOtherReference(obj *d2graph.Object, excluded []*d2ast.Edge) bool {
 func Rename(g *d2graph.Graph, boardPath []string, key, newName string) (_ *d2graph.Graph, newKey string, err error) {
 	defer xdefer.Errorf(&err, "failed to rename %#v to %#v", key, newName)
 
+	g, err = recompile(g)
+	if err != nil {
+		return nil, "", err
+	}
 	mk, err := parseEditKey(key)
 	if err != nil {
 		return nil, "", err
@@ -3030,6 +3050,10 @@ func trimReservedSuffix(path []*d2ast.StringBox) []*d2ast.StringBox {
 // Move does not handle reserved edge properties such as (a -> b)[0].style.stroke.
 func Move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDescendants bool) (_ *d2graph.Graph, err error) {
 	defer xdefer.Errorf(&err, "failed to move: %#v to %#v", key, newKey)
+	g, err = recompile(g)
+	if err != nil {
+		return nil, err
+	}
 	return move(g, boardPath, key, newKey, includeDescendants)
 }
 
