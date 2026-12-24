@@ -199,7 +199,8 @@ func TestExpansionLimitRenderAndEdgeFlags(t *testing.T) {
 }
 
 func TestExpansionLimitFlagsRejectInvalidValues(t *testing.T) {
-	for _, limit := range expansionLimits {
+	var opts expansionLimitOptions
+	for _, limit := range opts.limits() {
 		t.Run(limit.flag, func(t *testing.T) {
 			_, err := imageCLI(t, t.TempDir(), "a", "--"+limit.flag+"=-1", "--stdout-format=svg", "-")
 			var usage xmain.UsageError
@@ -213,6 +214,47 @@ func TestExpansionLimitFlagsRejectInvalidValues(t *testing.T) {
 				t.Fatalf("validate error = %v, want usage error for negative %s", err, limit.env)
 			}
 		})
+	}
+}
+
+func TestExpansionLimitInvalidEnvironment(t *testing.T) {
+	for _, raw := range []string{"many", "9223372036854775808"} {
+		env := []string{"D2_MAX_EDGE_EXPANSION=" + raw}
+		want := fmt.Sprintf("invalid environment variable D2_MAX_EDGE_EXPANSION. Expected int64. Found %q.", raw)
+		cliErr := validateCLIWithEnv(t, "a", env)
+		_, mcpErr := expansionLimitOptionsFromEnv(&xmain.State{Env: xos.NewEnv(env)})
+		for _, err := range []error{cliErr, mcpErr} {
+			var usage xmain.UsageError
+			if !errors.As(err, &usage) || !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want usage error containing %q", err, want)
+			}
+		}
+	}
+}
+
+func TestExpansionLimitBindings(t *testing.T) {
+	env := xos.NewEnv([]string{
+		"D2_MAX_VARIABLE_EXPANSION=1", "D2_MAX_GLOB_EXPANSION=2",
+		"D2_MAX_GLOB_FIELDS=3", "D2_MAX_EDGE_EXPANSION=4", "D2_MAX_EDGE_WORK=5",
+	})
+	ms := &xmain.State{Env: env, Opts: xmain.NewOpts(env, nil)}
+	want := expansionLimitOptions{
+		maxVariableExpansion: 1, maxGlobExpansion: 2, maxGlobCreatedFields: 3,
+		maxEdgeExpansion: 4, maxEdgeExpansionWork: 5,
+	}
+	if got, err := expansionLimitOptionsFromEnv(ms); err != nil || got != want {
+		t.Fatalf("environment limits = %+v, %v, want %+v", got, err, want)
+	}
+	if err := registerExpansionLimitFlags(ms); err != nil {
+		t.Fatal(err)
+	}
+	if err := ms.Opts.Flags.Parse([]string{"--max-glob-fields=0", "--max-edge-work=6"}); err != nil {
+		t.Fatal(err)
+	}
+	want.maxGlobCreatedFields = 0
+	want.maxEdgeExpansionWork = 6
+	if got, err := expansionLimitOptionsFromState(ms); err != nil || got != want {
+		t.Fatalf("CLI limits = %+v, %v, want %+v", got, err, want)
 	}
 }
 

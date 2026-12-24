@@ -253,7 +253,8 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	}
 	// Reject invalid expansion limits before any command, including validate,
 	// compiles a diagram.
-	if _, err := expansionLimitOptionsFromState(ms); err != nil {
+	limits, err := expansionLimitOptionsFromState(ms)
+	if err != nil {
 		return err
 	}
 	ctx = netpolicy.WithPolicy(ctx, netpolicy.Policy{AllowPrivateNetworks: *allowPrivateNetworkFlag})
@@ -307,17 +308,8 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		case "play":
 			return playCmd(ctx, ms, *themeArg)
 		case "validate":
-			limits, err := expansionLimitOptionsFromState(ms)
-			if err != nil {
-				return err
-			}
-			warningOpts := d2compiler.CompileOptions{
-				MaxVariableExpansion: limits.maxVariableExpansion,
-				MaxGlobExpansion:     limits.maxGlobExpansion,
-				MaxGlobCreatedFields: limits.maxGlobCreatedFields,
-				MaxEdgeExpansion:     limits.maxEdgeExpansion,
-				MaxEdgeExpansionWork: limits.maxEdgeExpansionWork,
-			}
+			var warningOpts d2compiler.CompileOptions
+			limits.applyCompiler(&warningOpts)
 			if ms.Opts.Flags.Changed("layout") || ms.Env.Getenv("D2_LAYOUT") != "" {
 				if !isBuiltinLayout(*layoutFlag) {
 					return layoutNotFound(*layoutFlag)
