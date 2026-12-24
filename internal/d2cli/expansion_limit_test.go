@@ -171,6 +171,7 @@ func TestExpansionLimitRenderAndEdgeFlags(t *testing.T) {
 		{"variable env", "vars: {x: \"abcdefghij\"}\nout: ${x}\n", []string{"D2_MAX_VARIABLE_EXPANSION=5"}, nil, "variable substitution expansion exceeds limit of 5 work units"},
 		{"edge flag", connectionArraySource(40), nil, []string{"--max-edge-expansion=8"}, "connection array expansion exceeds limit of 8 endpoint pairs"},
 		{"edge env", connectionArraySource(40), []string{"D2_MAX_EDGE_EXPANSION=8"}, nil, "connection array expansion exceeds limit of 8 endpoint pairs"},
+		{"edge work flag", "(* -> *)[*].style.opacity: 0\na\nb\nc\n", nil, []string{"--max-edge-work=2"}, "endpoint-pair examinations"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append(append([]string{}, tc.args...), "--stdout-format=svg", "-")
