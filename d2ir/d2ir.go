@@ -802,12 +802,26 @@ func (f *Field) Copy(newParent Node) Node {
 }
 
 func (f *Field) LastPrimaryRef() Reference {
+	var bare Reference
 	for i := len(f.References) - 1; i >= 0; i-- {
-		if f.References[i].Primary() {
-			return f.References[i]
+		ref := f.References[i]
+		if !ref.Primary() {
+			continue
+		}
+		if !ref.bareItem() {
+			return ref
+		}
+		if bare == nil {
+			bare = ref
 		}
 	}
-	return nil
+	return bare
+}
+
+// An array without a value, such as [a; b], only names its shapes. Edits and
+// diagnostics about a value belong to another declaration if there is one.
+func (r *FieldReference) bareItem() bool {
+	return r.context.ArrayItem != nil && r.context.Key.Primary.Unbox() == nil && r.context.Key.Value.Unbox() == nil
 }
 
 // PrimarySourceRef returns the reference that supplied f's primary value for
@@ -818,7 +832,7 @@ func (f *Field) PrimarySourceRef() Reference {
 	if f.primary != nil && f.primary.implicit&implicitGlob == 0 {
 		for i := len(f.References) - 1; i >= 0; i-- {
 			ref := f.References[i]
-			if ref.Primary() && !ref.dueToGlob {
+			if ref.Primary() && !ref.dueToGlob && !ref.bareItem() {
 				return ref
 			}
 		}
@@ -1186,8 +1200,9 @@ func (er *EdgeReference) Primary() bool {
 }
 
 type RefContext struct {
-	// ArrayKey is the written declaration when Key represents one expanded pair.
-	ArrayKey             *d2ast.Key `json:"-"`
+	// ArrayKey is the written declaration when Key is one shape or pair of an array.
+	ArrayKey             *d2ast.Key       `json:"-"`
+	ArrayItem            *d2key.ArrayItem `json:"-"`
 	importedPlaybackRoot bool
 	importedVarsEscape   bool
 	gridMapID            uint32
@@ -1213,10 +1228,19 @@ func (rc *RefContext) EdgeIndex() int {
 	return -1
 }
 
+// block returns the array item whose block contains the declaration. The
+// shapes of an array share Scope, but wildcards apply to each separately.
+func (rc *RefContext) block() *d2key.ArrayItem {
+	if rc.ArrayItem != nil && rc.ArrayItem.Key == rc.Key {
+		return rc.ArrayItem.Outer
+	}
+	return rc.ArrayItem
+}
+
 func (rc *RefContext) Equal(rc2 *RefContext) bool {
 	// We intentionally ignore edges here because the same glob can produce multiple RefContexts that should be treated  the same with only the edge as the difference.
 	// Same with ScopeMap.
-	if !(rc.Key.Equals(rc2.Key) && rc.Scope == rc2.Scope && rc.ScopeAST == rc2.ScopeAST) {
+	if !(rc.Key.Equals(rc2.Key) && rc.Scope == rc2.Scope && rc.ScopeAST == rc2.ScopeAST && rc.block().Equal(rc2.block())) {
 		return false
 	}
 
@@ -1385,7 +1409,7 @@ func astMapHasChildContent(mp *d2ast.Map) bool {
 	if mp == nil {
 		return false
 	}
-	for _, cn := range mp.Nodes {
+	for _, cn := range d2key.Nodes(mp) {
 		if cn.MapKey == nil {
 			continue
 		}
@@ -1409,7 +1433,7 @@ func (c *compiler) IsContainer(m *Map) bool {
 	f := m.Parent().(*Field)
 	for _, ref := range f.References {
 		if ref.Primary() && ref.context.Key != nil && ref.context.Key.Value.Map != nil {
-			nodes := ref.context.Key.Value.Map.Nodes
+			nodes := d2key.Nodes(ref.context.Key.Value.Map)
 			childShape := map[string]string{}
 			childPortClass := map[string]bool{}
 			hasWildcardPortGlob := false

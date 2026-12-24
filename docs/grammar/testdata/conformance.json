@@ -150,6 +150,44 @@
     ]
   },
   {
+    "name": "shape-array",
+    "source": "[apple; citrus.lime].style: {fill: red}",
+    "nodes": [
+      {
+        "map_key": {
+          "key": {
+            "array": {
+              "nodes": [
+                {"key_path": {"path": [{"unquoted_string": {"value": [{"string": "apple"}]}}]}},
+                {
+                  "key_path": {
+                    "path": [
+                      {"unquoted_string": {"value": [{"string": "citrus"}]}},
+                      {"unquoted_string": {"value": [{"string": "lime"}]}}
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "edge_key": {"path": [{"unquoted_string": {"value": [{"string": "style"}]}}]},
+          "value": {
+            "map": {
+              "nodes": [
+                {
+                  "map_key": {
+                    "key": {"path": [{"unquoted_string": {"value": [{"string": "fill"}]}}]},
+                    "value": {"unquoted_string": {"value": [{"string": "red"}]}}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
     "name": "edge-chain",
     "source": "a -> b <- c <-> d -- e: links",
     "nodes": [

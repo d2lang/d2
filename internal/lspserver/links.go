@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 func (s *Server) links(doc document, root *d2ast.Map) []documentLink {
@@ -36,10 +37,7 @@ func (s *Server) links(doc document, root *d2ast.Map) []documentLink {
 }
 
 func attributePath(key *d2ast.Key) *d2ast.KeyPath {
-	if len(key.Edges) > 0 {
-		return key.EdgeKey
-	}
-	return key.Key
+	return d2key.FieldPath(key)
 }
 
 // ScalarString on an interpolated AST value returns only its first fragment.

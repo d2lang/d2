@@ -114,7 +114,7 @@ func sequenceObjectStyle(path *d2ast.KeyPath, value *d2ast.Map) bool {
 	}
 	for _, n := range value.Nodes {
 		if k := n.MapKey; k != nil && !k.Ampersand && !k.NotAmpersand &&
-			(k.Key == nil || d2ast.Keyword(k.Key.Path[0].Unbox()) == "") {
+			(k.Key == nil || k.HasKeyArray() || d2ast.Keyword(k.Key.Path[0].Unbox()) == "") {
 			return false
 		}
 	}

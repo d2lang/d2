@@ -79,6 +79,7 @@ func (c *compiler) declareGridAreas(scope *Map, value *Scalar, ref *RefContext, 
 		r := area.Name.GetRange()
 		key := &d2ast.KeyPath{Range: r, Path: []*d2ast.StringBox{d2ast.MakeValueBox(area.Name).StringBox()}}
 		c.compileKey(&RefContext{
+			ArrayItem: ref.ArrayItem,
 			gridMapID: value.gridMapID,
 			Key:       &d2ast.Key{Range: r, Key: key},
 			Scope:     ref.Scope,

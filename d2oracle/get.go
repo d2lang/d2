@@ -54,7 +54,7 @@ func replaceBoardNodeInMap(ast, body *d2ast.Map, boardPath []string, holder bool
 nodes:
 	for _, n := range ast.Nodes {
 		k := n.MapKey
-		if k == nil || k.Key == nil || len(k.Edges) != 0 || k.Value.Map == nil {
+		if k == nil || k.Key == nil || k.HasKeyArray() || len(k.Edges) != 0 || k.Value.Map == nil {
 			continue
 		}
 		path, wantHolder := boardPath, holder
@@ -223,7 +223,7 @@ func IsLabelKeyID(key, label string) bool {
 	if len(mk.Edges) > 0 {
 		return false
 	}
-	if mk.Key == nil {
+	if mk.Key == nil || mk.HasKeyArray() {
 		return false
 	}
 
@@ -238,7 +238,7 @@ func GetID(key string) string {
 	if len(mk.Edges) > 0 {
 		return ""
 	}
-	if mk.Key == nil {
+	if mk.Key == nil || mk.HasKeyArray() {
 		return ""
 	}
 

@@ -10,7 +10,7 @@ Padding  = { horizontalSpace | newline | ";" | lineComment | blockComment } .
 Boundary = newline | ";" | lineComment .
 spaces   = { horizontalSpace } .
 
-MapEntry   = Spread | [ Filter spaces ] EntryKey [ spaces Assignment ] .
+MapEntry   = Spread | ( [ Filter spaces ] EntryKey | ShapeArray ) [ spaces Assignment ] .
 ArrayEntry = Spread | Value .
 Filter     = "&" | "!&" .
 
@@ -19,6 +19,11 @@ keyPath     = keyString { spaces "." spaces keyString } .
 Assignment  = Map | ":" spaces ( ( Scalar | hashValue | linkURL ) [ spaces Map ] | Map | Array | Import ) .
 Value       = Scalar | Map | Array | Import .
 Scalar      = valueString .
+
+// Each shape in the array gets its own copy of the declaration, in source
+// order. Items name shapes, so connection references and reserved words are
+// forbidden. The path after the array is relative to each shape.
+ShapeArray  = EndpointArray [ spaces "." spaces keyPath ] .
 
 // Inside an EdgeGroup, ")" ends an unquoted endpoint when followed, after any
 // horizontal space, by LF, end of input, or one of ";#{}[]:.".

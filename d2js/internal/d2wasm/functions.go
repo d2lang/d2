@@ -64,7 +64,7 @@ func GetParentID(args []js.Value) (interface{}, error) {
 		return "", nil
 	}
 
-	if mk.Key != nil {
+	if mk.Key != nil && !mk.HasKeyArray() {
 		if len(mk.Key.Path) == 1 {
 			return "root", nil
 		}

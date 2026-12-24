@@ -96,10 +96,9 @@ func TestInvalidConnectionArrays(t *testing.T) {
 	for src, msg := range map[string]string{
 		"a -> [(b -> c -> d)[0]; z]":      "must name a single connection",
 		"a -> [b -> c; d]":                "unexpected text after key path",
-		"a -> [;]":                        "at least one endpoint",
-		"[\n # comment\n] -> z":           "at least one endpoint",
+		"a -> [;]":                        "at least one key",
+		"[\n # comment\n] -> z":           "at least one key",
 		"a -> [b; c":                      "terminated with ]",
-		"[a; b]":                          "part of a connection",
 		"a -> [x; [b; c]]":                "cannot be nested",
 		"a -> [x: label; y]":              "unexpected text after key path",
 		"a -> [b; c -> d]":                "unexpected text after key path",

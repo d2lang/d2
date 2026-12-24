@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 // LSP SymbolKind values used in the D2 outline.
@@ -42,7 +43,7 @@ func mapSymbols(nodes []d2ast.MapNodeBox, defaultKind int, boardRoot bool) []doc
 	entries := make(map[symbolID]*entry)
 	for _, node := range nodes {
 		key := node.MapKey
-		if key == nil || key.EdgeIndex != nil || key.EdgeKey != nil {
+		if key == nil || key.EdgeIndex != nil || key.EdgeKey != nil && !key.HasKeyArray() {
 			continue
 		}
 		kind, childrenKind := defaultKind, objectSymbol
@@ -72,6 +73,13 @@ func mapSymbols(nodes []d2ast.MapNodeBox, defaultKind int, boardRoot bool) []doc
 			edge.Primary, edge.Value = d2ast.ScalarBox{}, d2ast.ValueBox{}
 			name = d2format.Format(edge)
 			kind, childrenKind = operatorSymbol, 0
+		case key.HasKeyArray():
+			shapes := arrayShapes(key)
+			name, selection = d2format.Format(shapes), shapes.Range
+			implicit = shapes.EdgeKey != key.EdgeKey
+			if implicit {
+				childrenKind = 0
+			}
 		case key.Key != nil && len(key.Key.Path) > 0:
 			keyword := d2ast.Keyword(key.Key.Path[0].Unbox())
 			if _, board := d2ast.BoardKeywords[keyword]; board && !boardRoot {
@@ -97,6 +105,9 @@ func mapSymbols(nodes []d2ast.MapNodeBox, defaultKind int, boardRoot bool) []doc
 		}
 		if path != nil && len(key.Edges) == 0 {
 			id := symbolID{kind, shapeSymbolID(path)}
+			if key.HasKeyArray() {
+				id.path = foldName(name)
+			}
 			item = entries[id]
 			if item == nil {
 				item = &entry{index: index}
@@ -201,11 +212,37 @@ func shapePrefix(path *d2ast.KeyPath) *d2ast.KeyPath {
 // Quoting and letter case do not distinguish shapes with the same path.
 // FormatKeyPath retains the distinction between a.b and a single name "a.b".
 func shapeSymbolID(path *d2ast.KeyPath) string {
+	return foldName(d2format.FormatKeyPath(path.IDA()))
+}
+
+func foldName(name string) string {
 	return strings.Map(func(r rune) rune {
 		first := r
 		for next := unicode.SimpleFold(r); next != r; next = unicode.SimpleFold(next) {
 			first = min(first, next)
 		}
 		return first
-	}, d2format.FormatKeyPath(path.IDA()))
+	}, name)
+}
+
+// arrayShapes returns an array's selector without any attributes it assigns.
+func arrayShapes(key *d2ast.Key) *d2ast.Key {
+	shapes := &d2ast.Key{Range: key.Range, Key: key.Key, EdgeKey: key.EdgeKey}
+	shapes.Range.End = key.Key.Range.End
+	if fields := key.EdgeKey; fields != nil {
+		first := d2key.Shapes(key)[0].Key
+		extra := len(first.Path) - len(shapePrefix(first).Path)
+		switch n := len(fields.Path) - extra; {
+		case n <= 0:
+			shapes.EdgeKey = nil
+			return shapes
+		case extra != 0:
+			prefix := *fields
+			prefix.Path = fields.Path[:n]
+			prefix.Range.End = prefix.Last().Unbox().GetRange().End
+			shapes.EdgeKey = &prefix
+		}
+		shapes.Range.End = shapes.EdgeKey.Range.End
+	}
+	return shapes
 }

@@ -36,11 +36,11 @@ func (scope Scope) Child(keyword string) Scope {
 	return ShapeFields
 }
 
-// Assignment follows dotted fields and indexed connection attributes. The
+// Assignment follows dotted fields, including those of connections and arrays. The
 // boolean reports whether the assigned value belongs to the link keyword.
 func (scope Scope) Assignment(mk *d2ast.Key) (Scope, bool) {
 	path := mk.Key
-	if len(mk.Edges) != 0 {
+	if len(mk.Edges) != 0 || mk.HasKeyArray() {
 		path = mk.EdgeKey
 		if scope != VariableFields {
 			scope = ShapeFields
