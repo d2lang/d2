@@ -313,6 +313,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 			}
 			warningOpts := d2compiler.CompileOptions{
 				MaxVariableExpansion: limits.maxVariableExpansion,
+				MaxGlobExpansion:     limits.maxGlobExpansion,
 			}
 			if ms.Opts.Flags.Changed("layout") || ms.Env.Getenv("D2_LAYOUT") != "" {
 				if !isBuiltinLayout(*layoutFlag) {

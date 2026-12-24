@@ -51,23 +51,25 @@ func mcpResultText(r *mcp.CallToolResult) string {
 }
 
 func TestMCPExpansionLimitEnvironment(t *testing.T) {
-	source := doublingVariablesSource(16)
+	source := boardGlobSource(40, 100)
 
 	def := newTestMCPWithEnv(t, nil)
 	for _, tool := range []string{"check", "render"} {
 		r := callMCP(t, def, tool, map[string]any{"source": source})
-		require.True(t, r.IsError, "%s should fail at the default substitution limit", tool)
-		require.Contains(t, mcpResultText(r), "variable substitution expansion exceeds limit of 65536 work units")
+		require.True(t, r.IsError, "%s should fail at the default glob limit", tool)
+		require.Contains(t, mcpResultText(r), "glob expansion exceeds limit of 65536 work units")
 	}
 
-	raised := newTestMCPWithEnv(t, []string{"D2_MAX_VARIABLE_EXPANSION=1000000"})
-	for _, tool := range []string{"check", "render"} {
-		r := callMCP(t, raised, tool, map[string]any{"source": source})
-		require.False(t, r.IsError, "%s with raised substitution limit: %s", tool, mcpResultText(r))
-	}
+	raised := newTestMCPWithEnv(t, []string{"D2_MAX_GLOB_EXPANSION=1048576"})
+	r := callMCP(t, raised, "check", map[string]any{"source": source})
+	require.False(t, r.IsError, "check with raised glob limit: %s", mcpResultText(r))
+	// The root board has no shapes, so render reports that instead. It must
+	// get past compilation without a glob expansion error.
+	r = callMCP(t, raised, "render", map[string]any{"source": source})
+	require.NotContains(t, mcpResultText(r), "expansion exceeds")
 
-	env := xos.NewEnv([]string{"D2_MAX_VARIABLE_EXPANSION=-1"})
+	env := xos.NewEnv([]string{"D2_MAX_GLOB_EXPANSION=-1"})
 	ms := &xmain.State{Name: "d2", Env: env, Opts: xmain.NewOpts(env, nil), Stderr: mcpWriteCloser{io.Discard}}
 	_, _, err := newMCPServer(context.Background(), ms, mcpConfig{timeout: time.Minute})
-	require.ErrorContains(t, err, "D2_MAX_VARIABLE_EXPANSION must be non-negative")
+	require.ErrorContains(t, err, "D2_MAX_GLOB_EXPANSION must be non-negative")
 }

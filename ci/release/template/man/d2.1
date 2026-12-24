@@ -419,6 +419,12 @@ Zero uses the compiler defaults: 65536 units for substitutions and board inherit
 A positive value sets one shared limit for all of them, so a value below 1048576 lowers the allowance for imports, classes, and connection arrays.
 Negative values are rejected.
 .Ns .
+.It Fl -max-glob-expansion Ar units
+Set the maximum work units glob matching and materialization may perform.
+Zero uses the compiler default of 65536.
+A positive value overrides the limit for large trusted diagrams.
+Negative values are rejected.
+.Ns .
 .It Fl -check Ar false
 With fmt, exit with status 1 if an input needs formatting.
 .It Fl -warn Ar rule
@@ -636,6 +642,8 @@ See --animate-progress-color flag.
 See --timeout flag.
 .It Ev D2_MAX_VARIABLE_EXPANSION
 See --max-variable-expansion flag.
+.It Ev D2_MAX_GLOB_EXPANSION
+See --max-glob-expansion flag.
 .It Ev D2_CHECK
 See --check flag.
 .It Ev D2_ASCII_MODE

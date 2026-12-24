@@ -14,6 +14,20 @@ import (
 	"github.com/d2lang/util-go/xos"
 )
 
+func boardGlobSource(scenarios, shapes int) string {
+	var b strings.Builder
+	b.WriteString("***: {style.border-radius: 5}\nscenarios: {\n")
+	for s := range scenarios {
+		fmt.Fprintf(&b, "  s%d: {\n", s)
+		for i := range shapes {
+			fmt.Fprintf(&b, "    n%d\n", i)
+		}
+		b.WriteString("  }\n")
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
+
 func classApplicationsSource(applications int) string {
 	var b strings.Builder
 	b.WriteString("classes: {\n")
@@ -38,6 +52,21 @@ func doublingVariablesSource(levels int) string {
 	return b.String()
 }
 
+func runCLI(t *testing.T, dir string, env []string, args ...string) error {
+	t.Helper()
+	state := &xmain.TestState{
+		Run:  Run,
+		Args: append([]string{"d2"}, args...),
+		PWD:  dir,
+		Env:  xos.NewEnv(append([]string{"PATH="}, env...)),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	state.Start(t, ctx)
+	defer state.Cleanup(t)
+	return state.Wait(ctx)
+}
+
 func validateCLIWithEnv(t *testing.T, source string, env []string, args ...string) error {
 	t.Helper()
 	dir := t.TempDir()
@@ -56,6 +85,19 @@ func validateCLIWithEnv(t *testing.T, source string, env []string, args ...strin
 	state.Start(t, ctx)
 	defer state.Cleanup(t)
 	return state.Wait(ctx)
+}
+
+func TestExpansionLimitBoardGlobDefaultsAndOverrides(t *testing.T) {
+	work := boardGlobSource(40, 100)
+	if err := validateCLIWithEnv(t, work, nil); err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit of 65536 work units") {
+		t.Fatalf("default glob limit error = %v, want default work limit", err)
+	}
+	if err := validateCLIWithEnv(t, work, nil, "--max-glob-expansion=1048576"); err != nil {
+		t.Fatalf("--max-glob-expansion override failed: %v", err)
+	}
+	if err := validateCLIWithEnv(t, work, []string{"D2_MAX_GLOB_EXPANSION=1048576"}); err != nil {
+		t.Fatalf("D2_MAX_GLOB_EXPANSION override failed: %v", err)
+	}
 }
 
 func TestExpansionLimitVariableAndClassBudgets(t *testing.T) {
@@ -97,6 +139,8 @@ func TestExpansionLimitRenderAndEdgeFlags(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
+		{"glob flag", "*.style.fill: red\na\n", nil, []string{"--max-glob-expansion=1"}, "glob expansion exceeds limit of 1 work units"},
+		{"glob env", "*.style.fill: red\na\n", []string{"D2_MAX_GLOB_EXPANSION=1"}, nil, "glob expansion exceeds limit of 1 work units"},
 		{"variable flag", "vars: {x: \"abcdefghij\"}\nout: ${x}\n", nil, []string{"--max-variable-expansion=5"}, "variable substitution expansion exceeds limit of 5 work units"},
 		{"variable env", "vars: {x: \"abcdefghij\"}\nout: ${x}\n", []string{"D2_MAX_VARIABLE_EXPANSION=5"}, nil, "variable substitution expansion exceeds limit of 5 work units"},
 	} {
@@ -106,6 +150,13 @@ func TestExpansionLimitRenderAndEdgeFlags(t *testing.T) {
 				t.Fatalf("error = %v, want %q", err, tc.wantErr)
 			}
 		})
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "boards.d2"), []byte(boardGlobSource(40, 100)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCLI(t, dir, nil, "boards.d2", "boards.svg", "--max-glob-expansion=1048576"); err != nil {
+		t.Fatalf("render with --max-glob-expansion failed: %v", err)
 	}
 }
 
@@ -128,14 +179,14 @@ func TestExpansionLimitFlagsRejectInvalidValues(t *testing.T) {
 }
 
 func TestExpansionLimitEnvForMCP(t *testing.T) {
-	env := xos.NewEnv([]string{"D2_MAX_VARIABLE_EXPANSION=1048576"})
+	env := xos.NewEnv([]string{"D2_MAX_GLOB_EXPANSION=1048576", "D2_MAX_VARIABLE_EXPANSION=7"})
 	ms := &xmain.State{Name: "d2", Env: env}
 	limits, err := expansionLimitOptionsFromEnv(ms)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if limits.maxVariableExpansion != 1048576 {
-		t.Fatalf("limits = %+v, want variable 1048576", limits)
+	if limits.maxGlobExpansion != 1048576 || limits.maxVariableExpansion != 7 {
+		t.Fatalf("limits = %+v, want glob 1048576, variable 7", limits)
 	}
 	ms.Env = xos.NewEnv([]string{"D2_MAX_VARIABLE_EXPANSION=-3"})
 	if _, err := expansionLimitOptionsFromEnv(ms); err == nil || !strings.Contains(err.Error(), "D2_MAX_VARIABLE_EXPANSION must be non-negative") {
