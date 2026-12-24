@@ -217,7 +217,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # brings the same v0.0.0-pr.3521 build to 50,530,912 bytes.
 # Arrays of shape keys take paired macOS/amd64 builds from 50,526,928
 # bytes on 14c73e93c to 50,547,712.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50551000}
+# The expansion-limit flags take paired macOS/amd64 v0.0.0-pr.3530
+# builds from 50,547,712 bytes on b9c64686 to 50,556,128 on 111a9e4e.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50560000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -346,7 +348,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50551000}
 # 20,971,712 bytes on d6a927d34 and 20,980,985 with scoped SVG paint.
 # With arrays of shape keys the matching archives grow from 20,978,934
 # to 20,984,999 bytes. Keep room for variation between builds.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20990000}
+# The matching libdeflate-gzip 1.26 archives with the expansion-limit
+# flags grow from 20,984,659 bytes to 20,990,180.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20995000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
