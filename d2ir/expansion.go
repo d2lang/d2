@@ -91,7 +91,7 @@ func (c *compiler) stopped() bool {
 		c.variableExpansion = defaultVariableExpansionBudget()
 	}
 	if c.globExpansion == nil {
-		c.globExpansion = &globExpansionBudget{limit: DefaultMaxGlobExpansion}
+		c.globExpansion = &globExpansionBudget{limit: DefaultMaxGlobExpansion, fieldLimit: DefaultMaxGlobCreatedFields}
 	}
 	if c.edgeExpansion == nil {
 		c.edgeExpansion = &edgeExpansionBudget{limit: DefaultMaxEdgeExpansion}

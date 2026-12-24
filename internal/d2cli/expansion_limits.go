@@ -19,6 +19,7 @@ type expansionLimit struct {
 var expansionLimits = []expansionLimit{
 	{"D2_MAX_VARIABLE_EXPANSION", "max-variable-expansion", "maximum work units for variable substitutions, imports, classes, connection arrays, and board inheritance. Zero uses the compiler defaults (65536 for substitutions and board inheritance, 1048576 for imports, classes, and connection arrays). A positive value sets one shared limit for all of them, so a value below 1048576 lowers the allowance for imports, classes, and connection arrays."},
 	{"D2_MAX_GLOB_EXPANSION", "max-glob-expansion", "maximum work units for glob matching and materialization. Zero uses the compiler default (65536). A positive value overrides the limit for large trusted diagrams."},
+	{"D2_MAX_GLOB_FIELDS", "max-glob-fields", "maximum number of fields globs may create. Zero uses the compiler default (10000). This limit is separate from --max-glob-expansion."},
 }
 
 func registerExpansionLimitFlags(ms *xmain.State) error {
@@ -36,23 +37,27 @@ func registerExpansionLimitFlags(ms *xmain.State) error {
 type expansionLimitOptions struct {
 	maxVariableExpansion int64
 	maxGlobExpansion     int64
+	maxGlobCreatedFields int64
 }
 
 func (o *expansionLimitOptions) targets() []*int64 {
 	return []*int64{
 		&o.maxVariableExpansion,
 		&o.maxGlobExpansion,
+		&o.maxGlobCreatedFields,
 	}
 }
 
 func (o expansionLimitOptions) applyCompile(opts *d2lib.CompileOptions) {
 	opts.MaxVariableExpansion = o.maxVariableExpansion
 	opts.MaxGlobExpansion = o.maxGlobExpansion
+	opts.MaxGlobCreatedFields = o.maxGlobCreatedFields
 }
 
 func (o expansionLimitOptions) applyCompiler(opts *d2compiler.CompileOptions) {
 	opts.MaxVariableExpansion = o.maxVariableExpansion
 	opts.MaxGlobExpansion = o.maxGlobExpansion
+	opts.MaxGlobCreatedFields = o.maxGlobCreatedFields
 }
 
 // expansionLimitOptionsFromState reads the limits registered by

@@ -98,6 +98,22 @@ func TestExpansionLimitBoardGlobDefaultsAndOverrides(t *testing.T) {
 	if err := validateCLIWithEnv(t, work, []string{"D2_MAX_GLOB_EXPANSION=1048576"}); err != nil {
 		t.Fatalf("D2_MAX_GLOB_EXPANSION override failed: %v", err)
 	}
+
+	fields := boardGlobSource(60, 100)
+	if err := validateCLIWithEnv(t, fields, nil, "--max-glob-expansion=16777216"); err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit of 10000 created fields") {
+		t.Fatalf("raised glob work limit error = %v, want created fields limit", err)
+	}
+	// Boards copy their content for validation, which draws on the variable
+	// expansion budget, so this diagram also needs that limit raised.
+	if err := validateCLIWithEnv(t, fields, nil, "--max-glob-expansion=16777216", "--max-glob-fields=1048576"); err == nil || !strings.Contains(err.Error(), "board AST expansion exceeds limit of 65536 work units") {
+		t.Fatalf("raised glob limits error = %v, want board AST expansion limit", err)
+	}
+	if err := validateCLIWithEnv(t, fields, nil, "--max-glob-expansion=16777216", "--max-glob-fields=1048576", "--max-variable-expansion=16777216"); err != nil {
+		t.Fatalf("--max-glob-fields override failed: %v", err)
+	}
+	if err := validateCLIWithEnv(t, fields, []string{"D2_MAX_GLOB_EXPANSION=16777216", "D2_MAX_GLOB_FIELDS=1048576", "D2_MAX_VARIABLE_EXPANSION=16777216"}); err != nil {
+		t.Fatalf("D2_MAX_GLOB_FIELDS override failed: %v", err)
+	}
 }
 
 func TestExpansionLimitVariableAndClassBudgets(t *testing.T) {
@@ -141,6 +157,7 @@ func TestExpansionLimitRenderAndEdgeFlags(t *testing.T) {
 	}{
 		{"glob flag", "*.style.fill: red\na\n", nil, []string{"--max-glob-expansion=1"}, "glob expansion exceeds limit of 1 work units"},
 		{"glob env", "*.style.fill: red\na\n", []string{"D2_MAX_GLOB_EXPANSION=1"}, nil, "glob expansion exceeds limit of 1 work units"},
+		{"created fields flag", "***: {a}\ns0: {\n  n0\n  n1\n}\n", nil, []string{"--max-glob-fields=1"}, "glob expansion exceeds limit of 1 created fields"},
 		{"variable flag", "vars: {x: \"abcdefghij\"}\nout: ${x}\n", nil, []string{"--max-variable-expansion=5"}, "variable substitution expansion exceeds limit of 5 work units"},
 		{"variable env", "vars: {x: \"abcdefghij\"}\nout: ${x}\n", []string{"D2_MAX_VARIABLE_EXPANSION=5"}, nil, "variable substitution expansion exceeds limit of 5 work units"},
 	} {
@@ -179,14 +196,14 @@ func TestExpansionLimitFlagsRejectInvalidValues(t *testing.T) {
 }
 
 func TestExpansionLimitEnvForMCP(t *testing.T) {
-	env := xos.NewEnv([]string{"D2_MAX_GLOB_EXPANSION=1048576", "D2_MAX_VARIABLE_EXPANSION=7"})
+	env := xos.NewEnv([]string{"D2_MAX_GLOB_EXPANSION=1048576", "D2_MAX_GLOB_FIELDS=7"})
 	ms := &xmain.State{Name: "d2", Env: env}
 	limits, err := expansionLimitOptionsFromEnv(ms)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if limits.maxGlobExpansion != 1048576 || limits.maxVariableExpansion != 7 {
-		t.Fatalf("limits = %+v, want glob 1048576, variable 7", limits)
+	if limits.maxGlobExpansion != 1048576 || limits.maxGlobCreatedFields != 7 || limits.maxVariableExpansion != 0 {
+		t.Fatalf("limits = %+v, want glob 1048576, created fields 7, variable 0", limits)
 	}
 	ms.Env = xos.NewEnv([]string{"D2_MAX_VARIABLE_EXPANSION=-3"})
 	if _, err := expansionLimitOptionsFromEnv(ms); err == nil || !strings.Contains(err.Error(), "D2_MAX_VARIABLE_EXPANSION must be non-negative") {

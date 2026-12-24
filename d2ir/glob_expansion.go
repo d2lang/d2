@@ -11,14 +11,16 @@ import (
 // during one compilation. Explicit source fields do not consume this budget.
 const DefaultMaxGlobExpansion int64 = 65_536
 
-// maxGlobCreatedFields independently caps retained materialization. Work is
-// normally the tighter bound for deep expansions, while this ceiling bounds
-// broad, shallow expansions even when callers raise MaxGlobExpansion.
-const maxGlobCreatedFields int64 = 10_000
+// DefaultMaxGlobCreatedFields independently caps the fields globs may create
+// during one compilation. Work is normally the tighter bound for deep
+// expansions, while this ceiling bounds broad, shallow expansions even when
+// callers raise MaxGlobExpansion.
+const DefaultMaxGlobCreatedFields int64 = 10_000
 
 type globExpansionBudget struct {
 	limit         int64
 	used          int64
+	fieldLimit    int64
 	createdFields int64
 }
 
@@ -38,14 +40,20 @@ func (e *globFieldLimitError) Error() string {
 	return fmt.Sprintf("glob expansion exceeds limit of %d created fields", e.limit)
 }
 
-func newGlobExpansionBudget(limit int64) (*globExpansionBudget, error) {
+func newGlobExpansionBudget(limit, fieldLimit int64) (*globExpansionBudget, error) {
 	if limit < 0 {
 		return nil, fmt.Errorf("MaxGlobExpansion must not be negative")
+	}
+	if fieldLimit < 0 {
+		return nil, fmt.Errorf("MaxGlobCreatedFields must not be negative")
 	}
 	if limit == 0 {
 		limit = DefaultMaxGlobExpansion
 	}
-	return &globExpansionBudget{limit: limit}, nil
+	if fieldLimit == 0 {
+		fieldLimit = DefaultMaxGlobCreatedFields
+	}
+	return &globExpansionBudget{limit: limit, fieldLimit: fieldLimit}, nil
 }
 
 func (b *globExpansionBudget) reserve(units int64) error {
@@ -57,8 +65,8 @@ func (b *globExpansionBudget) reserve(units int64) error {
 }
 
 func (b *globExpansionBudget) reserveField() error {
-	if b.createdFields >= maxGlobCreatedFields {
-		return &globFieldLimitError{limit: maxGlobCreatedFields}
+	if b.createdFields >= b.fieldLimit {
+		return &globFieldLimitError{limit: b.fieldLimit}
 	}
 	b.createdFields++
 	return nil

@@ -9,7 +9,7 @@ import (
 )
 
 func TestGlobExpansionBudgetDefault(t *testing.T) {
-	budget, err := newGlobExpansionBudget(0)
+	budget, err := newGlobExpansionBudget(0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,11 +25,11 @@ func TestGlobExpansionBudgetDefault(t *testing.T) {
 		t.Fatal("reservation beyond the default glob expansion limit succeeded")
 	}
 
-	budget, err = newGlobExpansionBudget(0)
+	budget, err = newGlobExpansionBudget(0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range maxGlobCreatedFields {
+	for range DefaultMaxGlobCreatedFields {
 		if err := budget.reserveField(); err != nil {
 			t.Fatal(err)
 		}

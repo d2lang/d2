@@ -68,6 +68,11 @@ func TestMCPExpansionLimitEnvironment(t *testing.T) {
 	r = callMCP(t, raised, "render", map[string]any{"source": source})
 	require.NotContains(t, mcpResultText(r), "expansion exceeds")
 
+	fields := newTestMCPWithEnv(t, []string{"D2_MAX_GLOB_EXPANSION=16777216", "D2_MAX_GLOB_FIELDS=5"})
+	r = callMCP(t, fields, "check", map[string]any{"source": source})
+	require.True(t, r.IsError)
+	require.Contains(t, mcpResultText(r), "glob expansion exceeds limit of 5 created fields")
+
 	env := xos.NewEnv([]string{"D2_MAX_GLOB_EXPANSION=-1"})
 	ms := &xmain.State{Name: "d2", Env: env, Opts: xmain.NewOpts(env, nil), Stderr: mcpWriteCloser{io.Discard}}
 	_, _, err := newMCPServer(context.Background(), ms, mcpConfig{timeout: time.Minute})

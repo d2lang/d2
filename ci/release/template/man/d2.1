@@ -425,6 +425,12 @@ Zero uses the compiler default of 65536.
 A positive value overrides the limit for large trusted diagrams.
 Negative values are rejected.
 .Ns .
+.It Fl -max-glob-fields Ar count
+Set the maximum number of fields globs may create.
+Zero uses the compiler default of 10000.
+This limit is separate from --max-glob-expansion.
+Negative values are rejected.
+.Ns .
 .It Fl -check Ar false
 With fmt, exit with status 1 if an input needs formatting.
 .It Fl -warn Ar rule
@@ -644,6 +650,8 @@ See --timeout flag.
 See --max-variable-expansion flag.
 .It Ev D2_MAX_GLOB_EXPANSION
 See --max-glob-expansion flag.
+.It Ev D2_MAX_GLOB_FIELDS
+See --max-glob-fields flag.
 .It Ev D2_CHECK
 See --check flag.
 .It Ev D2_ASCII_MODE

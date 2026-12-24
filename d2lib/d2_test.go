@@ -214,3 +214,12 @@ g -> b
 		})
 	}
 }
+
+func TestCompilePropagatesGlobCreatedFieldsLimit(t *testing.T) {
+	_, _, err := Compile(context.Background(), "***: {a}\ns0: {\n  n0\n  n1\n}\ns1: {\n  n0\n  n1\n}\n", &CompileOptions{
+		MaxGlobCreatedFields: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "glob expansion exceeds limit of 1 created fields") {
+		t.Fatalf("Compile() error = %v, want glob created fields limit", err)
+	}
+}
