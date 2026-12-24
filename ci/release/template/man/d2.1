@@ -413,6 +413,12 @@ In watch mode, images used in icons are cached for subsequent compilations. This
 Set the maximum render time in seconds.
 Video exports have no default timeout.
 .Ns .
+.It Fl -max-variable-expansion Ar units
+Set a shared work limit for variable substitutions, imports, classes, connection arrays, and board inheritance.
+Zero uses the compiler defaults: 65536 units for substitutions and board inheritance, and 1048576 for imports, classes, and connection arrays.
+A positive value sets one shared limit for all of them, so a value below 1048576 lowers the allowance for imports, classes, and connection arrays.
+Negative values are rejected.
+.Ns .
 .It Fl -check Ar false
 With fmt, exit with status 1 if an input needs formatting.
 .It Fl -warn Ar rule
@@ -628,6 +634,8 @@ See --animate-progress flag.
 See --animate-progress-color flag.
 .It Ev D2_TIMEOUT
 See --timeout flag.
+.It Ev D2_MAX_VARIABLE_EXPANSION
+See --max-variable-expansion flag.
 .It Ev D2_CHECK
 See --check flag.
 .It Ev D2_ASCII_MODE

@@ -31,6 +31,7 @@ func (s *mcpServer) check(ctx context.Context, _ *mcp.CallToolRequest, in *check
 		return mcpFailure(layoutNotFound(in.Layout).Error())
 	}
 	opts := d2compiler.CompileOptions{FS: s.sources, CheckSourceWarnings: true, WarningLayout: strings.ToLower(in.Layout)}
+	s.limits.applyCompiler(&opts)
 	for _, name := range in.Warn {
 		if err := opts.EnableWarning(name); err != nil {
 			return mcpFailure(err.Error())

@@ -1,0 +1,148 @@
+package d2cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/d2lang/util-go/xmain"
+	"github.com/d2lang/util-go/xos"
+)
+
+func classApplicationsSource(applications int) string {
+	var b strings.Builder
+	b.WriteString("classes: {\n")
+	for c := range 20 {
+		fmt.Fprintf(&b, "  c%d: {style.fill: red; style.stroke: blue; style.opacity: 0.5; style.border-radius: 3; style.stroke-width: 2}\n", c)
+	}
+	b.WriteString("}\n")
+	for i := range applications {
+		fmt.Fprintf(&b, "n%d.class: c%d\n", i, i%20)
+	}
+	return b.String()
+}
+
+func doublingVariablesSource(levels int) string {
+	var b strings.Builder
+	b.WriteString("vars: {\n  v0: {a: 1}\n")
+	for k := 1; k <= levels; k++ {
+		fmt.Fprintf(&b, "  v%d: {...${v%d}; ...${v%d}}\n", k, k-1, k-1)
+	}
+	b.WriteString("}\n")
+	fmt.Fprintf(&b, "out: ${v%d}\n", levels)
+	return b.String()
+}
+
+func validateCLIWithEnv(t *testing.T, source string, env []string, args ...string) error {
+	t.Helper()
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input.d2")
+	if err := os.WriteFile(input, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := &xmain.TestState{
+		Run:  Run,
+		Args: append([]string{"d2", "validate"}, append(args, input)...),
+		PWD:  dir,
+		Env:  xos.NewEnv(append([]string{"PATH="}, env...)),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	state.Start(t, ctx)
+	defer state.Cleanup(t)
+	return state.Wait(ctx)
+}
+
+func TestExpansionLimitVariableAndClassBudgets(t *testing.T) {
+	subst := doublingVariablesSource(16)
+	if err := validateCLIWithEnv(t, subst, nil); err == nil || !strings.Contains(err.Error(), "variable substitution expansion exceeds limit of 65536 work units") {
+		t.Fatalf("default substitution limit error = %v, want default limit", err)
+	}
+	if err := validateCLIWithEnv(t, subst, nil, "--max-variable-expansion=1000000"); err != nil {
+		t.Fatalf("--max-variable-expansion override failed: %v", err)
+	}
+	if err := validateCLIWithEnv(t, subst, []string{"D2_MAX_VARIABLE_EXPANSION=1000000"}); err != nil {
+		t.Fatalf("D2_MAX_VARIABLE_EXPANSION override failed: %v", err)
+	}
+
+	// A positive value is one shared cap, so it can lower the separate
+	// default allowance for class applications.
+	classes := classApplicationsSource(2000)
+	if err := validateCLIWithEnv(t, classes, nil); err != nil {
+		t.Fatalf("default class budget rejected the diagram: %v", err)
+	}
+	if err := validateCLIWithEnv(t, classes, nil, "--max-variable-expansion=100000"); err == nil || !strings.Contains(err.Error(), "variable substitution expansion exceeds limit of 100000 work units") {
+		t.Fatalf("shared limit error = %v, want shared limit of 100000", err)
+	}
+
+	many := classApplicationsSource(12000)
+	if err := validateCLIWithEnv(t, many, nil); err == nil || !strings.Contains(err.Error(), "import and class expansion exceeds limit of 1048576 work units") {
+		t.Fatalf("default import and class limit error = %v, want default limit", err)
+	}
+	if err := validateCLIWithEnv(t, many, nil, "--max-variable-expansion=2097152"); err != nil {
+		t.Fatalf("raised shared limit failed: %v", err)
+	}
+}
+
+func TestExpansionLimitRenderAndEdgeFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		source  string
+		env     []string
+		args    []string
+		wantErr string
+	}{
+		{"variable flag", "vars: {x: \"abcdefghij\"}\nout: ${x}\n", nil, []string{"--max-variable-expansion=5"}, "variable substitution expansion exceeds limit of 5 work units"},
+		{"variable env", "vars: {x: \"abcdefghij\"}\nout: ${x}\n", []string{"D2_MAX_VARIABLE_EXPANSION=5"}, nil, "variable substitution expansion exceeds limit of 5 work units"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append(append([]string{}, tc.args...), "--stdout-format=svg", "-")
+			if _, err := imageCLIWithEnv(t, t.TempDir(), tc.source, tc.env, args...); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestExpansionLimitFlagsRejectInvalidValues(t *testing.T) {
+	for _, limit := range expansionLimits {
+		t.Run(limit.flag, func(t *testing.T) {
+			_, err := imageCLI(t, t.TempDir(), "a", "--"+limit.flag+"=-1", "--stdout-format=svg", "-")
+			var usage xmain.UsageError
+			if !errors.As(err, &usage) || !strings.Contains(err.Error(), "--"+limit.flag+" must be non-negative") {
+				t.Fatalf("error = %v, want usage error for negative --%s", err, limit.flag)
+			}
+			if err := validateCLIWithEnv(t, "a", nil, "--"+limit.flag+"=-1"); err == nil || !strings.Contains(err.Error(), "--"+limit.flag+" must be non-negative") {
+				t.Fatalf("validate error = %v, want usage error for negative --%s", err, limit.flag)
+			}
+			if err := validateCLIWithEnv(t, "a", []string{limit.env + "=-1"}); err == nil || !strings.Contains(err.Error(), "--"+limit.flag+" must be non-negative") {
+				t.Fatalf("validate error = %v, want usage error for negative %s", err, limit.env)
+			}
+		})
+	}
+}
+
+func TestExpansionLimitEnvForMCP(t *testing.T) {
+	env := xos.NewEnv([]string{"D2_MAX_VARIABLE_EXPANSION=1048576"})
+	ms := &xmain.State{Name: "d2", Env: env}
+	limits, err := expansionLimitOptionsFromEnv(ms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limits.maxVariableExpansion != 1048576 {
+		t.Fatalf("limits = %+v, want variable 1048576", limits)
+	}
+	ms.Env = xos.NewEnv([]string{"D2_MAX_VARIABLE_EXPANSION=-3"})
+	if _, err := expansionLimitOptionsFromEnv(ms); err == nil || !strings.Contains(err.Error(), "D2_MAX_VARIABLE_EXPANSION must be non-negative") {
+		t.Fatalf("negative env error = %v", err)
+	}
+	ms.Env = xos.NewEnv([]string{"D2_MAX_VARIABLE_EXPANSION=many"})
+	if _, err := expansionLimitOptionsFromEnv(ms); err == nil || !strings.Contains(err.Error(), "invalid environment variable D2_MAX_VARIABLE_EXPANSION") {
+		t.Fatalf("invalid env error = %v", err)
+	}
+}

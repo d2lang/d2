@@ -194,6 +194,7 @@ func (s *mcpServer) compileForRender(ctx context.Context, path, source, layout, 
 	if layout != "" {
 		opts.Layout = &layout
 	}
+	s.limits.applyCompile(opts)
 	applyRenderOptsToCompile(opts, render)
 	diagram, graph, err := d2lib.Compile(ctx, source, opts)
 	if err != nil {

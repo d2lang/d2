@@ -164,6 +164,10 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	videoDuration := ms.Opts.Flags.Duration("video-duration", 0, "total MP4, WebM, or APNG playback duration (e.g. 10s or 250ms). By default a video plays the board sequence once. A shorter duration cuts it, and a longer duration repeats it.")
 	videoSizeFlag := ms.Opts.Flags.String("video-size", "", "MP4, WebM, or APNG canvas in pixels, e.g. 1920x1080. Fits and centers the diagram at this resolution.")
 	videoQualityFlag := ms.Opts.Flags.String("video-quality", "high", "video encoding quality: low, medium, high, or best.")
+	if err := registerExpansionLimitFlags(ms); err != nil {
+		return err
+	}
+
 	timeoutFlag, err := ms.Opts.Int64("D2_TIMEOUT", "timeout", "", 120, "the maximum number of seconds that D2 runs for before timing out and exiting. Set this option to apply a timeout to video exports.")
 	if err != nil {
 		return err
@@ -247,6 +251,11 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		help(ms)
 		return nil
 	}
+	// Reject invalid expansion limits before any command, including validate,
+	// compiles a diagram.
+	if _, err := expansionLimitOptionsFromState(ms); err != nil {
+		return err
+	}
 	ctx = netpolicy.WithPolicy(ctx, netpolicy.Policy{AllowPrivateNetworks: *allowPrivateNetworkFlag})
 	// The CLI is a trusted local application and, by default, preserves its
 	// historical ability to read arbitrary host files. --allow-local-files=false
@@ -298,7 +307,13 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		case "play":
 			return playCmd(ctx, ms, *themeArg)
 		case "validate":
-			var warningOpts d2compiler.CompileOptions
+			limits, err := expansionLimitOptionsFromState(ms)
+			if err != nil {
+				return err
+			}
+			warningOpts := d2compiler.CompileOptions{
+				MaxVariableExpansion: limits.maxVariableExpansion,
+			}
 			if ms.Opts.Flags.Changed("layout") || ms.Env.Getenv("D2_LAYOUT") != "" {
 				if !isBuiltinLayout(*layoutFlag) {
 					return layoutNotFound(*layoutFlag)
@@ -711,9 +726,13 @@ func newCLICompileOptions(ctx context.Context, ms *xmain.State, fs fs.FS, inputP
 		}
 		sequenceWidth = &width
 	}
+	limits, err := expansionLimitOptionsFromState(ms)
+	if err != nil {
+		return nil, err
+	}
 	layoutResolver := LayoutResolver(ctx, ms)
 	routerResolver := RouterResolver(ctx, ms)
-	return &d2lib.CompileOptions{
+	compileOpts := &d2lib.CompileOptions{
 		SequenceWidth:   sequenceWidth,
 		Ruler:           ruler,
 		FontFamily:      fontFamily,
@@ -728,7 +747,9 @@ func newCLICompileOptions(ctx context.Context, ms *xmain.State, fs fs.FS, inputP
 
 		LayoutContinuations: map[string]d2graph.LayoutContinuation{"tala": d2talalayout.ContinueBoard},
 		LayoutTweens:        map[string]d2graph.LayoutTween{"tala": d2talalayout.TweenResize},
-	}, nil
+	}
+	limits.applyCompile(compileOpts)
+	return compileOpts, nil
 }
 
 type videoOptions struct {

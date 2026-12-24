@@ -8,6 +8,8 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 
 #### Improvements 🧹
 
+- **Configurable expansion limits.** Large trusted diagrams can raise the compiler work limit for variable substitutions, imports, classes, connection arrays, and board inheritance with `--max-variable-expansion` or `D2_MAX_VARIABLE_EXPANSION`. `d2 mcp` reads the environment variable too. The secure defaults remain unchanged.
+
 - **Inline SVGs.** Use a different `--salt` for each placement to keep IDs, styles, fonts and animations separate. Built-in styles no longer change unrelated page elements. D2 also shortens gradient IDs and reuses identical definitions across animation frames.
 
 - **SVG version marker.** Animated boards now use `data-d2-version` on the outer SVG, just like single boards. When reading older animations, also check `d2Version` in XML and `d2version` in HTML. Use `--omit-version` to omit it.

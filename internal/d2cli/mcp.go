@@ -43,6 +43,7 @@ type mcpServer struct {
 	layouts func(string) (d2graph.LayoutGraph, error)
 	routers func(string) (d2graph.RouteEdges, error)
 	sem     chan struct{}
+	limits  expansionLimitOptions
 }
 
 func mcpCmd(ctx context.Context, ms *xmain.State, args []string) error {
@@ -103,12 +104,17 @@ func newMCPServer(ctx context.Context, ms *xmain.State, cfg mcpConfig) (*mcp.Ser
 	if ms.Stderr != nil {
 		stderr = ms.Stderr
 	}
+	limits, err := expansionLimitOptionsFromEnv(ms)
+	if err != nil {
+		return nil, nil, err
+	}
 	s := &mcpServer{
 		ms:      ms,
 		cfg:     cfg,
 		layouts: LayoutResolver(ctx, ms),
 		routers: RouterResolver(ctx, ms),
 		sem:     make(chan struct{}, 2),
+		limits:  limits,
 	}
 	cleanup := func() {}
 	if cfg.root != "" {
