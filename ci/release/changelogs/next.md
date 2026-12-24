@@ -8,7 +8,7 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 
 #### Improvements 🧹
 
-- **Configurable expansion limits.** Large trusted diagrams can raise the compiler work limits with `--max-variable-expansion`, `--max-glob-expansion`, and `--max-glob-fields`, or the matching `D2_MAX_*` environment variables. `d2 mcp` reads the environment variables too. The secure defaults remain unchanged.
+- **Configurable expansion limits.** Large trusted diagrams can raise the compiler work limits with `--max-variable-expansion`, `--max-glob-expansion`, `--max-glob-fields`, and `--max-edge-expansion`, or the matching `D2_MAX_*` environment variables. `d2 mcp` reads the environment variables too. The secure defaults remain unchanged.
 
 - **Inline SVGs.** Use a different `--salt` for each placement to keep IDs, styles, fonts and animations separate. Built-in styles no longer change unrelated page elements. D2 also shortens gradient IDs and reuses identical definitions across animation frames.
 

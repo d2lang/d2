@@ -315,6 +315,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 				MaxVariableExpansion: limits.maxVariableExpansion,
 				MaxGlobExpansion:     limits.maxGlobExpansion,
 				MaxGlobCreatedFields: limits.maxGlobCreatedFields,
+				MaxEdgeExpansion:     limits.maxEdgeExpansion,
 			}
 			if ms.Opts.Flags.Changed("layout") || ms.Env.Getenv("D2_LAYOUT") != "" {
 				if !isBuiltinLayout(*layoutFlag) {

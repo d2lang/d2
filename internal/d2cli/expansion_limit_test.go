@@ -41,6 +41,15 @@ func classApplicationsSource(applications int) string {
 	return b.String()
 }
 
+func connectionArraySource(n int) string {
+	var left, right []string
+	for i := range n {
+		left = append(left, fmt.Sprintf("a%d", i))
+		right = append(right, fmt.Sprintf("b%d", i))
+	}
+	return "[" + strings.Join(left, "; ") + "] -> [" + strings.Join(right, "; ") + "]\n"
+}
+
 func doublingVariablesSource(levels int) string {
 	var b strings.Builder
 	b.WriteString("vars: {\n  v0: {a: 1}\n")
@@ -160,6 +169,8 @@ func TestExpansionLimitRenderAndEdgeFlags(t *testing.T) {
 		{"created fields flag", "***: {a}\ns0: {\n  n0\n  n1\n}\n", nil, []string{"--max-glob-fields=1"}, "glob expansion exceeds limit of 1 created fields"},
 		{"variable flag", "vars: {x: \"abcdefghij\"}\nout: ${x}\n", nil, []string{"--max-variable-expansion=5"}, "variable substitution expansion exceeds limit of 5 work units"},
 		{"variable env", "vars: {x: \"abcdefghij\"}\nout: ${x}\n", []string{"D2_MAX_VARIABLE_EXPANSION=5"}, nil, "variable substitution expansion exceeds limit of 5 work units"},
+		{"edge flag", connectionArraySource(40), nil, []string{"--max-edge-expansion=8"}, "connection array expansion exceeds limit of 8 endpoint pairs"},
+		{"edge env", connectionArraySource(40), []string{"D2_MAX_EDGE_EXPANSION=8"}, nil, "connection array expansion exceeds limit of 8 endpoint pairs"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append(append([]string{}, tc.args...), "--stdout-format=svg", "-")
@@ -167,6 +178,15 @@ func TestExpansionLimitRenderAndEdgeFlags(t *testing.T) {
 				t.Fatalf("error = %v, want %q", err, tc.wantErr)
 			}
 		})
+	}
+
+	if _, err := imageCLI(t, t.TempDir(), connectionArraySource(40), "--stdout-format=svg", "-"); err == nil || !strings.Contains(err.Error(), "connection array expansion exceeds limit of 1024 endpoint pairs") {
+		t.Fatalf("default connection array error = %v, want default edge limit", err)
+	}
+	// Rendering still applies the layout engines' own graph limits, so check
+	// the compiler override through validate.
+	if err := validateCLIWithEnv(t, connectionArraySource(40), nil, "--max-edge-expansion=100000"); err != nil {
+		t.Fatalf("--max-edge-expansion override failed: %v", err)
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "boards.d2"), []byte(boardGlobSource(40, 100)), 0o600); err != nil {
@@ -205,12 +225,12 @@ func TestExpansionLimitEnvForMCP(t *testing.T) {
 	if limits.maxGlobExpansion != 1048576 || limits.maxGlobCreatedFields != 7 || limits.maxVariableExpansion != 0 {
 		t.Fatalf("limits = %+v, want glob 1048576, created fields 7, variable 0", limits)
 	}
-	ms.Env = xos.NewEnv([]string{"D2_MAX_VARIABLE_EXPANSION=-3"})
-	if _, err := expansionLimitOptionsFromEnv(ms); err == nil || !strings.Contains(err.Error(), "D2_MAX_VARIABLE_EXPANSION must be non-negative") {
+	ms.Env = xos.NewEnv([]string{"D2_MAX_EDGE_EXPANSION=-3"})
+	if _, err := expansionLimitOptionsFromEnv(ms); err == nil || !strings.Contains(err.Error(), "D2_MAX_EDGE_EXPANSION must be non-negative") {
 		t.Fatalf("negative env error = %v", err)
 	}
-	ms.Env = xos.NewEnv([]string{"D2_MAX_VARIABLE_EXPANSION=many"})
-	if _, err := expansionLimitOptionsFromEnv(ms); err == nil || !strings.Contains(err.Error(), "invalid environment variable D2_MAX_VARIABLE_EXPANSION") {
+	ms.Env = xos.NewEnv([]string{"D2_MAX_EDGE_EXPANSION=many"})
+	if _, err := expansionLimitOptionsFromEnv(ms); err == nil || !strings.Contains(err.Error(), "invalid environment variable D2_MAX_EDGE_EXPANSION") {
 		t.Fatalf("invalid env error = %v", err)
 	}
 }
