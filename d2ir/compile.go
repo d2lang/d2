@@ -51,7 +51,8 @@ type compiler struct {
 	hasBoardMaps        bool
 	hasMapSpread        bool
 	hasEdgePropertyGlob bool
-	hasConnectionArrays bool
+	hasArrays           bool
+	arrayShapes         map[*d2ast.Key][]*d2ast.Key
 	// unreferencedFields is set when an edge's common prefix is left
 	// without references (see removeFieldsWithoutReferences).
 	unreferencedFields    bool
@@ -305,7 +306,7 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	if !c.err.Empty() {
 		// One malformed label or selector can be shared by hundreds
 		// of expanded pairs. Keep each diagnostic at its source once.
-		if c.hasConnectionArrays && len(c.err.Errors) > 1 {
+		if c.hasArrays && len(c.err.Errors) > 1 {
 			seen := make(map[d2ast.Error]bool)
 			unique := c.err.Errors[:0]
 			for _, diagnostic := range c.err.Errors {
@@ -1968,23 +1969,50 @@ func (c *compiler) ensureGlobContext(refctx *RefContext) *globContext {
 	return gctx
 }
 
-// Observe the written selector once, then compile each pair independently.
+// Observe the written selector once, then compile each shape or pair
+// independently, as if it had been declared on its own.
 // A wildcard in one item must not replay its literal siblings.
 func (c *compiler) compileMapKey(refctx *RefContext) {
 	if c.globWarnings != nil && refctx.Key.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && refctx.Key.HasGlob() {
 		c.globWarnings.register(refctx.Key, refctx.ScopeMap)
 	}
+	if n := len(c.mapRefContextStack); n != 0 {
+		refctx.ArrayItem = c.mapRefContextStack[n-1].ArrayItem
+	}
+	if refctx.Key.HasKeyArray() {
+		c.hasArrays = true
+		// Boards and globs can compile the same declaration again. Reuse
+		// its keys so that they recognize the references it already made.
+		shapes, ok := c.arrayShapes[refctx.Key]
+		if !ok {
+			shapes = d2key.Shapes(refctx.Key)
+			if c.arrayShapes == nil {
+				c.arrayShapes = make(map[*d2ast.Key][]*d2ast.Key)
+			}
+			c.arrayShapes[refctx.Key] = shapes
+		}
+		for _, key := range shapes {
+			if c.stopped() || !c.reserveArrayCopy(refctx.Key, key) {
+				return
+			}
+			shape := *refctx
+			shape.ArrayKey, shape.Key = refctx.Key, key
+			shape.ArrayItem = &d2key.ArrayItem{Key: key, Outer: refctx.ArrayItem}
+			c.compileKey(&shape)
+		}
+		return
+	}
 	if !refctx.Key.HasEndpointArray() {
 		c.compileKey(refctx)
 		return
 	}
-	c.hasConnectionArrays = true
+	c.hasArrays = true
 	for segment, edge := range d2key.EdgePairs(refctx.Key) {
 		if c.stopped() {
 			return
 		}
 		if edge.HasEndpointArray() {
-			c.errorf(segment, "connection arrays cannot be nested")
+			c.errorf(segment, "arrays cannot be nested")
 			return
 		}
 		pair := *refctx

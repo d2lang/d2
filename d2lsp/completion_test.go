@@ -812,6 +812,24 @@ func TestConnectionIconCompletions(t *testing.T) {
 	}
 }
 
+func TestShapeArrayCompletions(t *testing.T) {
+	for source, want := range map[string]string{
+		"[a; b].style.|":     "fill",
+		"[a; b].shape: |":    "circle",
+		"[a; b]: {shape: |}": "circle",
+		"[a; b]: {style.|}":  "fill",
+	} {
+		at := strings.IndexByte(source, '|')
+		items, err := GetCompletionItems(strings.Replace(source, "|", "", 1), 0, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(items, func(item CompletionItem) bool { return item.Label == want }) {
+			t.Errorf("%q: missing %q in %v", source, want, items)
+		}
+	}
+}
+
 func TestAnnotationInkCompletion(t *testing.T) {
 	for _, tc := range []struct {
 		text     string

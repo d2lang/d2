@@ -26,6 +26,7 @@ import (
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2key"
 	"github.com/d2lang/d2/internal/d2renderers/d2latex"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -547,12 +548,14 @@ type Reference struct {
 	Key          *d2ast.KeyPath `json:"key"`
 	KeyPathIndex int            `json:"key_path_index"`
 
-	MapKey          *d2ast.Key `json:"-"`
-	MapKeyEdgeIndex int        `json:"map_key_edge_index"`
-	Scope           *d2ast.Map `json:"-"`
-	ScopeObj        *Object    `json:"-"`
-	ScopeAST        *d2ast.Map `json:"-"`
-	IsVar           bool       `json:"-"`
+	ArrayKey        *d2ast.Key       `json:"-"` // Original array declaration, if shared.
+	ArrayItem       *d2key.ArrayItem `json:"-"` // Set in the array and its block.
+	MapKey          *d2ast.Key       `json:"-"`
+	MapKeyEdgeIndex int              `json:"map_key_edge_index"`
+	Scope           *d2ast.Map       `json:"-"`
+	ScopeObj        *Object          `json:"-"`
+	ScopeAST        *d2ast.Map       `json:"-"`
+	IsVar           bool             `json:"-"`
 }
 
 func (r Reference) MapKeyEdgeDest() bool {
@@ -1906,9 +1909,10 @@ type Edge struct {
 }
 
 type EdgeReference struct {
-	ArrayKey *d2ast.Key  `json:"-"` // Original array declaration or selector, if shared.
-	IsVar    bool        `json:"isVar,omitempty"`
-	Edge     *d2ast.Edge `json:"-"`
+	ArrayKey  *d2ast.Key       `json:"-"` // Original array declaration or selector, if shared.
+	ArrayItem *d2key.ArrayItem `json:"-"` // Set in the block of a shape array.
+	IsVar     bool             `json:"isVar,omitempty"`
+	Edge      *d2ast.Edge      `json:"-"`
 
 	MapKey          *d2ast.Key `json:"-"`
 	MapKeyEdgeIndex int        `json:"map_key_edge_index"`
@@ -2988,7 +2992,8 @@ func (g *Graph) SortObjectsByAST() {
 		if r1.IsVar || r2.IsVar {
 			return i < j
 		}
-		return r1.Key.Path[r1.KeyPathIndex].Unbox().GetRange().Before(r2.Key.Path[r2.KeyPathIndex].Unbox().GetRange())
+		return r1.ArrayItem.Compare(r1.Key.Path[r1.KeyPathIndex].Unbox().GetRange(),
+			r2.ArrayItem, r2.Key.Path[r2.KeyPathIndex].Unbox().GetRange()) < 0
 	})
 	g.Objects = objects
 }
@@ -3001,16 +3006,20 @@ func (g *Graph) SortEdgesByAST() {
 		if len(e1.References) == 0 || len(e2.References) == 0 {
 			return i < j
 		}
-		a, b := e1.References[0].Edge, e2.References[0].Edge
+		r1, r2 := e1.References[0], e2.References[0]
+		a, b := r1.Edge, r2.Edge
+		if order := r1.ArrayItem.Compare(a.Range, r2.ArrayItem, b.Range); order != 0 {
+			return order < 0
+		}
 		// Pairs from an array share the written segment's range, even
 		// when they were compiled into different container scopes.
-		if a.Range == b.Range && a != b && e1.References[0].ArrayKey != nil && e2.References[0].ArrayKey != nil {
+		if a != b && r1.ArrayKey != nil && r2.ArrayKey != nil {
 			if a.Src.Range.Start == b.Src.Range.Start {
 				return a.Dst.Range.Before(b.Dst.Range)
 			}
 			return a.Src.Range.Before(b.Src.Range)
 		}
-		return a.Range.Before(b.Range)
+		return false
 	})
 	g.Edges = edges
 }

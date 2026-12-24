@@ -160,6 +160,13 @@ func Set(g *d2graph.Graph, boardPath []string, key string, tag, value *string) (
 		defer xdefer.Errorf(&err, "failed to set %#v to %#v", key, valueHelp)
 	}
 
+	if value == nil {
+		g, err = prepareArrayReset(g, boardPath, key)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	g, boardG, baseAST, err := editableBoard(g, boardPath, key)
 	if err != nil {
 		return nil, err
@@ -304,7 +311,7 @@ func editConnection(g *d2graph.Graph, boardPath []string, edgeKey string, change
 			return nil, OutsideScopeError{}
 		}
 	}
-	if hasArrayConnections(baseAST) {
+	if hasArrays(baseAST) {
 		destination, err := d2parser.ParseMapKey(next.SourceID())
 		if err != nil {
 			return nil, err
@@ -317,7 +324,7 @@ func editConnection(g *d2graph.Graph, boardPath []string, edgeKey string, change
 				end.SrcArrow, end.DstArrow = a.SrcArrow, a.DstArrow
 			}
 		}
-		prepared, err := splitArrayFamilies(g, baseAST, mk, destination)
+		prepared, err := splitArrayFamilies(g, boardPath, mk, destination)
 		if err != nil {
 			return nil, err
 		}
@@ -508,6 +515,10 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 		return err
 	}
 
+	if handled, err := overrideShape(g, boardPath, baseAST, mk); handled || err != nil {
+		return err
+	}
+
 	scope := baseAST
 	edgeTrimCommon(mk)
 	edge, _ := g.Root.HasEdge(mk)
@@ -515,7 +526,7 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 		if edge.SourceID() == "" || edge.SequenceKey != nil && variableSequenceMessage(edge) {
 			return OutsideScopeError{}
 		}
-		if slices.ContainsFunc(edge.References, func(r d2graph.EdgeReference) bool { return r.ArrayKey != nil }) {
+		if slices.ContainsFunc(edge.References, func(r d2graph.EdgeReference) bool { return r.ArrayKey != nil || r.ArrayItem != nil }) {
 			// A later shared selector can override an earlier scalar. Write
 			// after it, using an explicit label to override nested labels too.
 			if mk.EdgeKey == nil {
@@ -1298,7 +1309,7 @@ func editShapeProperty(board *d2graph.Graph, boardPath []string, baseAST *d2ast.
 		for _, ref := range field.References {
 			ctx := ref.Context()
 			if !ref.Primary() || ctx.ScopeAST != baseAST || ctx.Key.Range.Path != baseAST.Range.Path ||
-				ref.DueToGlob() || ctx.ScopeMap == nil || d2ir.IsVar(ctx.ScopeMap) || variableKey(ctx.Key.Key) {
+				ref.DueToGlob() || ctx.ArrayItem != nil || ctx.ScopeMap == nil || d2ir.IsVar(ctx.ScopeMap) || variableKey(ctx.Key.Key) {
 				continue
 			}
 			if remove {
@@ -1824,8 +1835,8 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 			}
 			var mapKeys []*d2ast.KeyPath
 			for _, n := range ref.MapKey.Value.Map.Nodes {
-				if n.MapKey == nil {
-					continue
+				if n.MapKey == nil || n.MapKey.HasKeyArray() {
+					continue // an array here belongs to an inherited board
 				}
 				if n.MapKey.Key != nil {
 					if reservedField(d2ast.Keyword(n.MapKey.Key.Path[0].Unbox()), false) {
@@ -2020,8 +2031,8 @@ func inspectASTKey(m *d2ast.Map, target *d2ast.Key, inClass, inVars, inGlob bool
 				}
 			}
 		}
-		// A connection array shares its properties across every pair.
-		keyInGlob := inGlob || mk.HasGlob() || mk.HasEndpointArray()
+		// An array shares its properties across every shape or connection.
+		keyInGlob := inGlob || mk.HasGlob() || mk.HasEndpointArray() || mk.HasKeyArray()
 		if mk == target {
 			return true, keyInClass, keyInVars, keyInGlob
 		}
@@ -2636,7 +2647,7 @@ func remainingFieldPath(target, prefix []*d2ast.StringBox) ([]*d2ast.StringBox, 
 func deleteMapField(m *d2ast.Map, path []*d2ast.StringBox) (deleted bool) {
 	for i := len(m.Nodes) - 1; i >= 0; i-- {
 		key := m.Nodes[i].MapKey
-		if key == nil || key.Key == nil || len(key.Edges) != 0 {
+		if key == nil || key.Key == nil || key.HasKeyArray() || len(key.Edges) != 0 {
 			continue
 		}
 		rest, matches := remainingFieldPath(path, key.Key.Path)
@@ -3078,8 +3089,17 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 
 	// Renames can update a spelling in place. A change of scope
 	// can require a different path for each pair.
-	if isCrossScope && len(mk.Edges) == 0 {
-		prepared, err := prepareArrayEdit(g, boardPath, mk)
+	if len(mk.Edges) == 0 && mk.Key != nil && hasArrays(baseAST) {
+		var prepared *d2graph.Graph
+		if isCrossScope {
+			prepared, err = prepareArrayEdit(g, boardPath, mk)
+			if err == nil {
+				// The new container's block must not be shared either.
+				prepared, err = isolateShapes(prepared, boardPath, removesShape, &d2ast.KeyPath{Path: mk2.Key.Path[:len(mk2.Key.Path)-1]})
+			}
+		} else {
+			prepared, err = isolateShapes(g, boardPath, renamesShape, mk.Key)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -3243,6 +3263,20 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		}
 	}
 	if isCrossScope && len(ak2) > 1 && needsLandingMap {
+		if slices.ContainsFunc(toParent.References, func(r d2graph.Reference) bool { return r.ArrayItem != nil }) {
+			// The arrays in this board were split above. One that remains is
+			// inherited or imported, so open the container here instead.
+			landingMK := &d2ast.Key{Key: &d2ast.KeyPath{Path: slices.Clone(mk2.Key.Path[:len(mk2.Key.Path)-1])}, Range: d2ast.MakeRange(",1:0:0-1:0:0")}
+			appendMapKey(baseAST, landingMK)
+			toParent.References = []d2graph.Reference{{
+				Key:          landingMK.Key,
+				KeyPathIndex: len(landingMK.Key.Path) - 1,
+				MapKey:       landingMK,
+				Scope:        baseAST,
+				ScopeAST:     baseAST,
+				ScopeObj:     boardG.Root,
+			}}
+		}
 		parentExistsAsKey := false
 		for _, ref := range toParent.References {
 			if len(ref.MapKey.Edges) == 0 {
@@ -3322,7 +3356,8 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 
 		// 3. Rename
 		if ak[len(ak)-1] != ak2[len(ak2)-1] {
-			ref.Key.Path[ref.KeyPathIndex] = d2ast.MakeValueBox(d2ast.RawString(
+			// Items of an array share their names with its declaration.
+			*ref.Key.Path[ref.KeyPathIndex] = *d2ast.MakeValueBox(d2ast.RawString(
 				mk2.Key.Path[len(mk2.Key.Path)-1].Unbox().ScalarString(),
 				true,
 			)).StringBox()
@@ -3780,16 +3815,26 @@ func updateNear(prevG, g *d2graph.Graph, from, to *string, includeDescendants bo
 			if ref.MapKey == nil {
 				continue
 			}
-			if ref.MapKey.Key == nil {
+			field := &ref.MapKey.Key
+			if k := ref.ArrayKey; k != nil && k.HasKeyArray() {
+				// The items share the declaration in the source.
+				ref.MapKey, field = k, &k.EdgeKey
+			}
+			if *field == nil {
 				continue
 			}
-			if len(ref.MapKey.Key.Path) == 0 {
+			path := (*field).Path
+			if len(path) == 0 {
 				continue
 			}
-			if ref.MapKey.Key.Path[len(ref.MapKey.Key.Path)-1].Unbox().ScalarString() == "near" {
+			if path[len(path)-1].Unbox().ScalarString() == "near" {
 				k := ref.MapKey.Value.ScalarBox().Unbox().ScalarString()
 				if strings.EqualFold(k, *from) && to == nil {
-					deleteFromMap(obj.Map, ref.MapKey)
+					// The declaration can be the only one for its shape.
+					ref.MapKey.Value = d2ast.ValueBox{}
+					if (*field).Path = path[:len(path)-1]; len(path) == 1 {
+						*field = nil
+					}
 				} else {
 					valueMK, err := d2parser.ParseMapKey(k)
 					if err != nil {

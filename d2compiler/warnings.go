@@ -97,8 +97,13 @@ func (c *compiler) indexWarningKeys(ast *d2ast.Map, ir *d2ir.Map) {
 				continue
 			}
 			target := scope
-			if k.Key != nil {
-				for _, part := range k.Key.Path {
+			path := k.Key
+			if k.HasKeyArray() {
+				// Its shapes share a board, and cannot be board groups.
+				target, path = &warningKeyScope{parent: scope, board: scope.board}, k.EdgeKey
+			}
+			if path != nil {
+				for _, part := range path.Path {
 					target = child(target, part.Unbox())
 					if target == nil {
 						break

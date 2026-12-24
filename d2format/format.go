@@ -381,7 +381,16 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 	}
 	valueScope, link := p.keyScope.Assignment(mk)
 	var layout, gridMap bool
-	if mk.Key != nil {
+	if mk.HasKeyArray() {
+		p.key(mk.Key)
+		if mk.EdgeKey != nil {
+			p.sb.WriteByte('.')
+			parent := p.keyScope
+			p.keyScope = d2key.ShapeFields
+			layout, gridMap = p.fieldPath(mk.EdgeKey)
+			p.keyScope = parent
+		}
+	} else if mk.Key != nil {
 		layout, gridMap = p.fieldPath(mk.Key)
 		if len(mk.Edges) != 0 || mk.Ampersand || mk.NotAmpersand {
 			layout, gridMap = false, false

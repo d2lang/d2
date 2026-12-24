@@ -365,6 +365,32 @@ func TestArrayConnectionRanges(t *testing.T) {
 	}
 }
 
+func TestShapeArrayRanges(t *testing.T) {
+	const src = "[Apple; Pear]: fruit {seed}\nApple.seed -> Pear"
+	fs := map[string]string{"index.d2": src}
+	for key, want := range map[string][]string{
+		"Apple":      {"Apple", "Apple"},
+		"Pear":       {"Pear", "Pear"},
+		"Apple.seed": {"seed", "seed"},
+		"Pear.seed":  {"seed"},
+	} {
+		ranges, _, err := d2lsp.GetRefRanges("index.d2", fs, nil, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range ranges {
+			got = append(got, src[r.Start.Byte:r.End.Byte])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s ranges = %q, want %q", key, got, want)
+		}
+	}
+	if _, _, err := d2lsp.GetRefRanges("index.d2", fs, nil, "[Apple; Pear]"); err == nil {
+		t.Error("expected an error when looking up an array of shapes")
+	}
+}
+
 func TestImportedConnectionArrayRanges(t *testing.T) {
 	fs := map[string]string{"index.d2": "west: @part", "part.d2": "Fruit -> [Apple; Pear]"}
 	ranges, imports, err := d2lsp.GetRefRanges("index.d2", fs, nil, "west.(Fruit -> [Apple; Pear])[0]")

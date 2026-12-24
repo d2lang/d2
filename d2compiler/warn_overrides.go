@@ -6,6 +6,7 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 // A filter can observe the first value before the second is applied. An
@@ -44,10 +45,7 @@ func (c *compiler) checkAdjacentStyles(m *d2ast.Map, inStyle bool) {
 			previous = nil
 			continue
 		}
-		path := k.Key
-		if len(k.Edges) > 0 {
-			path = k.EdgeKey
-		}
+		path := d2key.FieldPath(k)
 		if k.Value.Map != nil {
 			styleMap := path != nil && len(path.Path) > 0 && d2ast.Keyword(path.Path[len(path.Path)-1].Unbox()) == "style"
 			c.checkAdjacentStyles(k.Value.Map, styleMap)

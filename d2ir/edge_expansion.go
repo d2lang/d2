@@ -104,11 +104,15 @@ func (c *compiler) reserveArrayPair(segment *d2ast.Edge, pair *d2ast.Key) bool {
 	if err := c.edgeExpansionWork.reserve(); err != nil {
 		return c.rejectEdgeExpansion(segment, fmt.Errorf("connection array expansion exceeds work limit of %d endpoint-pair examinations", c.edgeExpansionWork.limit))
 	}
-	// Long paths, labels and nested properties can also be repeated.
-	// Use the same copy allowance as imported declarations.
-	return c.reserveASTCopy(segment, pair, func(units int64) error {
+	return c.reserveArrayCopy(segment, pair)
+}
+
+// Long paths, labels and nested properties are repeated for each item.
+// Use the same copy allowance as imported declarations.
+func (c *compiler) reserveArrayCopy(source, item d2ast.Node) bool {
+	return c.reserveASTCopy(source, item, func(units int64) error {
 		if err := c.variableExpansion.reserveImportAndClass(units); err != nil {
-			return fmt.Errorf("connection array expansion exceeds the shared copy limit")
+			return fmt.Errorf("array expansion exceeds the shared copy limit")
 		}
 		return nil
 	})

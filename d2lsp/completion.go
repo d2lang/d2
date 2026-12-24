@@ -15,6 +15,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 type CompletionKind int
@@ -221,6 +222,7 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 		if n.MapKey == nil {
 			continue
 		}
+		n.MapKey = d2key.Shapes(n.MapKey)[0] // Its fields are those of the others.
 
 		var firstPart, lastPart, lastKeyword string
 		edgeField := s.edgeField
@@ -612,8 +614,9 @@ func declaredKey(m *d2ast.Map, path []*d2ast.StringBox) (*d2ast.Key, bool) {
 
 // A declaration for a.b.shape may be split across maps or dotted keys.
 func localKey(m *d2ast.Map, path []*d2ast.StringBox) (*d2ast.Key, bool) {
-	for i := len(m.Nodes) - 1; i >= 0; i-- {
-		k := m.Nodes[i].MapKey
+	nodes := d2key.Nodes(m)
+	for i := len(nodes) - 1; i >= 0; i-- {
+		k := nodes[i].MapKey
 		if k == nil || len(k.Edges) != 0 || k.NotAmpersand || k.Key == nil {
 			continue
 		}

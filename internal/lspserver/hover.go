@@ -95,10 +95,17 @@ func optionContext(path []d2ast.Node, keyPath *d2ast.KeyPath, word d2ast.String)
 		if len(key.Edges) > 0 || key.Key == nil {
 			return "", false
 		}
-		for _, segment := range key.Key.Path {
+		fields := attributePath(key)
+		if key.HasKeyArray() {
+			parent, attribute, ctx = "", true, ctxObjects
+		}
+		if fields == nil {
+			continue
+		}
+		for _, segment := range fields.Path {
 			part := segment.Unbox()
 			attribute = ctx == ctxObjects || ctx == ctxClassProperties
-			if key.Key == keyPath && part == word {
+			if fields == keyPath && part == word {
 				return parent, attribute
 			}
 			kw := d2ast.Keyword(part)
@@ -122,9 +129,9 @@ func fillPatternColorHover(path []d2ast.Node, keyPath *d2ast.KeyPath, word d2ast
 		if !ok {
 			continue
 		}
-		part := key.Key
-		if len(key.Edges) > 0 {
-			part = key.EdgeKey
+		part := attributePath(key)
+		if part == nil && key.HasKeyArray() {
+			continue
 		}
 		if part == nil {
 			return false

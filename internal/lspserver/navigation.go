@@ -138,6 +138,9 @@ func boardAt(root *d2ir.Map, nodes []d2ast.Node) *d2ir.Map {
 		if !ok || key.Key == nil {
 			continue
 		}
+		if key.HasKeyArray() {
+			return board
+		}
 		for _, part := range key.Key.Path {
 			if part == nil || part.Unbox() == nil {
 				return board

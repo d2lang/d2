@@ -280,5 +280,8 @@
 # measure 14,070,003 / 4,768,991 on 2668c9dba, 14,071,383 / 4,772,966
 # with shared stems, 14,076,582 / 4,773,191 with title clearance and
 # 14,077,962 / 4,774,937 together. Leave room for version metadata.
-raw 14080500
+# Parse, compile and edit arrays of shape keys. Paired TinyGo d2.3 /
+# Binaryen 133 builds with the same linked versions measure
+# 14,077,955 / 4,772,665 on 14c73e93c and 14,083,698 / 4,775,313 here.
+raw 14086500
 brotli 4778500
