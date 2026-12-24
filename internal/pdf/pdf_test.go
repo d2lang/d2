@@ -7,6 +7,8 @@ import (
 	"image/color"
 	"image/png"
 	"testing"
+
+	"github.com/d2lang/d2/lib/version"
 )
 
 func TestExportToWritesPDFAndPropagatesWriterErrors(t *testing.T) {
@@ -60,6 +62,22 @@ func TestExportWithStatusReportsTouchedTarget(t *testing.T) {
 	}
 	if touched {
 		t.Fatal("ExportWithStatus reported a touched target when os.Create failed")
+	}
+}
+
+func TestExportToNamesD2(t *testing.T) {
+	originalVersion := version.Version
+	version.Version = "v0.12.1"
+	t.Cleanup(func() { version.Version = originalVersion })
+
+	var output bytes.Buffer
+	if err := testDocument(t).ExportTo(&output); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"/Creator (D2)", "/Producer (D2 v0.12.1)"} {
+		if !bytes.Contains(output.Bytes(), []byte(want)) {
+			t.Fatalf("PDF info is missing %q", want)
+		}
 	}
 }
 
