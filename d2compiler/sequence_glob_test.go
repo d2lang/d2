@@ -149,6 +149,20 @@ g: {
 	require.Nil(t, g.Edges[0].Style.Stroke)
 }
 
+func TestSequenceGridGlob(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `layout: sequence
+classes.tiles.grid-rows: 1
+**.grid-columns: 2
+User -> Shop.pay: Order
+Bank: {class: tiles; note: Closed {shape: page}}
+Key: {near: bottom-center; Request -> Reply}
+`)
+	require.False(t, sequenceObject(t, g, "Shop").IsGridDiagram())
+	require.False(t, sequenceObject(t, g, "Bank").IsGridDiagram())
+	require.True(t, sequenceObject(t, g, "Key").IsGridDiagram())
+}
+
 func TestSequenceShapeGlobPreservesImplicitEndpoints(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `shape: sequence-diagram

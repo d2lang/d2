@@ -177,7 +177,8 @@ func validateD2Objects(ctx context.Context, visits []d2ObjectVisit, requirePosit
 		}
 
 		if object.SQLTable != nil {
-			if object.Shape.Value != d2target.ShapeSQLTable {
+			// A repeated participant header keeps the columns of its table.
+			if object.Shape.Value != d2target.ShapeSQLTable && object.SequenceTimelineOwner() == nil {
 				return fmt.Errorf("D2 object %q has SQL columns but is not an SQL table", object.ID)
 			}
 			if len(object.SQLTable.Columns) > maxInputNodes-tableColumns {
@@ -353,6 +354,10 @@ func validateD2GraphStructure(g *d2graph.Graph, visits []d2ObjectVisit, objects 
 		}
 		for _, child := range object.ChildrenArray {
 			key := strings.ToLower(child.ID)
+			if child.SequencePath != nil {
+				// The compiler indexes these timeline items by their full path.
+				key = strings.ToLower(child.AbsID())
+			}
 			mapped, found := object.Children[key]
 			if !found || mapped != child {
 				return fmt.Errorf("D2 object %q has inconsistent Children and ChildrenArray sets", object.ID)

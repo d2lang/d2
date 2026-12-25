@@ -764,6 +764,13 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		return
 	}
 
+	if p := obj.Parent; p != nil && (p.Shape.Value == d2target.ShapeClass || p.Shape.Value == d2target.ShapeSQLTable) &&
+		!sequenceStructuredTimelineItem(p, obj) {
+		// Members have no children. An authored child is an error by now, and
+		// an inherited one was left out, so its connections go with it.
+		return
+	}
+
 	var branches []*d2ir.Edge
 	for _, e := range m.Edges {
 		if c.stopped() {
