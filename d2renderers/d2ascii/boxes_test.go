@@ -234,3 +234,36 @@ func TestLongLabels(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// Labels must leave the fold, the tab, the curve and the borders intact.
+func TestLabelsInsideOutlines(t *testing.T) {
+	want := `
+┌──────┐    ┌───┐        ┌───────┐     ╱‾‾‾‾‾‾‾‾‾‾╱
+│      ╲┐   │   └───┐    │Invoice│    ╱ Invoice  ╱
+│Invoice│   │Invoice│    │   .-. │   ╱__________╱
+└───────┘   └───────┘     '-'
+
+┌──────┐    ┌───┐        ┌───────┐      ╱‾‾‾‾‾‾‾‾‾╱
+│      ╲┐   │   └───┐    │Bills  │     ╱Bills    ╱
+│Bills  │   │Bills  │    │and tax│    ╱ and tax ╱
+│and tax│   │and tax│    │   .-. │   ╱_________╱
+└───────┘   └───────┘     '-'
+`[1:]
+	d := d2target.NewDiagram()
+	for i, shape := range []string{d2target.ShapePage, d2target.ShapePackage, d2target.ShapeDocument, d2target.ShapeParallelogram} {
+		width := 78
+		if shape == d2target.ShapeParallelogram {
+			width = 136
+		}
+		one, two := textBox("Invoice", 120*i, 0, width, 44), textBox("Bills\nand tax", 120*i, 90, width, 60)
+		one.Type, two.Type = shape, shape
+		d.Shapes = append(d.Shapes, one, two)
+	}
+	var got strings.Builder
+	for line := range strings.Lines(strings.ReplaceAll(renderText(t, d), "`", "'")) {
+		got.WriteString(strings.TrimRight(line, " \n") + "\n")
+	}
+	if got.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got.String(), want)
+	}
+}

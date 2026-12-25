@@ -108,7 +108,14 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 	}
 
 	// Apply the same height adjustments as the drawing code
-	if !preserveHeight {
+	outline := 0
+	switch s.Type {
+	case d2target.ShapePage, d2target.ShapePackage, d2target.ShapeDocument:
+		outline = shapeCtx.OutlineRows(s.Label, s.LabelPosition)
+	}
+	if hC <= outline {
+		hC = outline - 1
+	} else if !preserveHeight {
 		shapeCtx.WireOffset = a.wireOffset(&s)
 		y1, hC = shapeCtx.FitRows(posY, height, y1, hC, s.Label, s.LabelPosition, drawnAsRect(s.Type))
 	}
@@ -645,7 +652,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		case d2target.ShapeCylinder:
 			asciishapes.DrawCylinder(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition)
 		case d2target.ShapePackage:
-			asciishapes.DrawPackage(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition, shape.SequenceRole == "container")
+			asciishapes.DrawPackage(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition)
 		case d2target.ShapeParallelogram:
 			asciishapes.DrawParallelogram(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition)
 		case d2target.ShapeQueue:

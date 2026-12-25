@@ -88,6 +88,38 @@ func LabelY(ctx context.Context, y1, y2, h int, label, labelPosition string) int
 	return ly
 }
 
+// OutlineRows returns the rows that a page, a package or a document needs to
+// draw its label clear of the outline. A fold or a tab takes two rows above
+// the label and the curve of a document two rows below it. The layout of a
+// sequence diagram fixes the rows of its headers and notes.
+func (ctx *Context) OutlineRows(label, labelPosition string) int {
+	if ctx.SequenceLabel || label == "" || strings.Contains(labelPosition, "OUTSIDE") {
+		return 0
+	}
+	return 4 + strings.Count(label, "\n")
+}
+
+// fitOutline grows a package or a document to hold its label.
+func (ctx *Context) fitOutline(width, height int, label, labelPosition string) (int, int) {
+	rows := ctx.OutlineRows(label, labelPosition)
+	if rows > 0 {
+		columns, _ := (asciicanvas.Caption{Text: label}).Size()
+		width = max(width, columns+MinLabelPadding)
+	}
+	return width, max(height, rows)
+}
+
+// drawClearLabel draws the label of a shape within the rows top to bottom,
+// which the outline leaves free.
+func (ctx *Context) drawClearLabel(x1, y1, y2, width, height, top, bottom int, label, labelPosition string) {
+	columns, rows := (asciicanvas.Caption{Text: label}).Size()
+	ly := LabelY(ctx.Ctx, y1, y2, height, label, labelPosition)
+	if !ctx.SequenceLabel && !strings.Contains(labelPosition, "OUTSIDE") {
+		ly = max(top, min(ly, bottom+1-rows))
+	}
+	ctx.Canvas.DrawLabel(x1+(width-columns)/2, ly, label)
+}
+
 func DrawShapeLabel(ctx *Context, x1, y1, x2, y2, width, height int, label, labelPosition string) {
 	if label == "" {
 		log.Debug(ctx.Ctx, "no label to draw")

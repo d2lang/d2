@@ -2,6 +2,9 @@ package asciishapes
 
 func DrawParallelogram(ctx *Context, x, y, w, h float64, label, labelPosition string) {
 	xi, yi, wi, hi := ctx.Calibrate(x, y, w, h)
+	if rows := ctx.OutlineRows(label, labelPosition) - 1; hi < rows {
+		hi = rows
+	}
 	x1, y1 := xi, yi
 	x2, y2 := xi+wi-1, yi+hi-1
 
@@ -18,5 +21,9 @@ func DrawParallelogram(ctx *Context, x, y, w, h float64, label, labelPosition st
 		}
 	}
 
-	DrawShapeLabel(ctx, x1, y1, x2, y2, wi, hi, label, labelPosition)
+	if ctx.SequenceLabel {
+		DrawShapeLabel(ctx, x1, y1, x2, y2, wi, hi, label, labelPosition)
+		return
+	}
+	ctx.drawClearLabel(x1, y1, y2, wi, hi, y1+1, y2-1, label, labelPosition)
 }
