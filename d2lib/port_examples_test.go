@@ -114,9 +114,7 @@ func checkPortCaptions(t *testing.T, d *d2target.Diagram) {
 		if s.Label == "" {
 			continue
 		}
-		pos := label.FromString(s.LabelPosition)
-		pt := s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry()))
-		box := geo.NewBox(pt, float64(s.LabelWidth), float64(s.LabelHeight))
+		box := captionBox(s)
 		for _, other := range labels {
 			if box.Overlaps(*other) {
 				t.Errorf("label %q overlaps another caption", s.ID)
@@ -124,4 +122,9 @@ func checkPortCaptions(t *testing.T, d *d2target.Diagram) {
 		}
 		labels = append(labels, box)
 	}
+}
+
+func captionBox(s d2target.Shape) *geo.Box {
+	pos := label.FromString(s.LabelPosition)
+	return geo.NewBox(s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry())), float64(s.LabelWidth), float64(s.LabelHeight))
 }

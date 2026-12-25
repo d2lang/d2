@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
 )
 
@@ -323,29 +324,45 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 			}
 		}
 		obstacles := slices.Clone(fixedLabels)
+		addName := func(o *d2graph.Object, inset float64) {
+			if !o.HasLabel() {
+				return
+			}
+			if pt := o.GetLabelTopLeft(); pt != nil {
+				pt.X, pt.Y = pt.X+inset, pt.Y+inset
+				obstacles = append(obstacles, geo.NewBox(pt, max(1, float64(o.LabelDimensions.Width)-2*inset), max(1, float64(o.LabelDimensions.Height)-2*inset)))
+			}
+		}
+		// A boundary port can be approached from either side. Its
+		// owner is an obstacle only for wires coming from outside.
+		runsInside := func(o *d2graph.Object) bool {
+			inside := func(end *d2graph.Object) bool {
+				return o != end && (end.Port == nil || end.Parent != o) && end.IsDescendantOf(o)
+			}
+			return inside(e.Src) || inside(e.Dst) || o == e.Src.Parent && o == e.Dst.Parent && e.Src != e.Dst
+		}
 		for _, o := range g.Objects {
 			if o.Port != nil {
 				// A tab straddles its owner's border. The exposed half can
 				// extend well past the clearance around the owner itself.
 				if o.Port.Marker == "tab" {
 					obstacles = append(obstacles, o.Box)
+				} else if runsInside(o.Parent) {
+					// The wire of the port itself passes closer to its name
+					// than the clearance around an obstacle.
+					addName(o, shapeGap-label.PADDING-o.Width/2)
 				}
 				continue
 			}
-			// A boundary port can be approached from either side. Its
-			// owner is an obstacle only for wires coming from outside.
-			inside := func(end *d2graph.Object) bool {
-				return o != end && (end.Port == nil || end.Parent != o) && end.IsDescendantOf(o)
-			}
-			if inside(e.Src) || inside(e.Dst) || (o == e.Src.Parent && o == e.Dst.Parent && e.Src != e.Dst) {
-				if o.HasLabel() {
-					if pt := o.GetLabelTopLeft(); pt != nil {
-						obstacles = append(obstacles, geo.NewBox(pt, float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height)))
-					}
-				}
+			if runsInside(o) {
+				addName(o, 0)
 				continue
 			}
 			obstacles = append(obstacles, o.Box)
+			// A person or an image has its name next to it.
+			if o != ownerOf(e.Src) && o != ownerOf(e.Dst) && o.LabelPosition != nil && label.FromString(*o.LabelPosition).IsOutside() {
+				addName(o, 0)
+			}
 		}
 		from, to := p.face(e.Src, e.Dst), p.face(e.Dst, e.Src)
 		start, from := p.attachment(e.Src, e.Dst, from, e.SrcTableColumnIndex)

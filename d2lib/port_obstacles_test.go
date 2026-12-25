@@ -141,3 +141,61 @@ func checkPortFan(t *testing.T, d *d2target.Diagram) {
 		}
 	}
 }
+
+func TestPortWireAvoidsNames(t *testing.T) {
+	for name, src := range map[string]string{
+		// Both wires turn towards the handler, past the names of the ports.
+		"shared child": `direction: right
+API: {
+  a: GET /orders {shape: port}
+  b: POST /orders {shape: port}
+  a -> Handler
+  b -> Handler
+}
+`,
+		"several children": `direction: right
+API: Orders API {
+  a: GET /orders {shape: port}
+  b: POST /orders {shape: port}
+  c: DELETE /orders {shape: port}
+  Auth; Store
+  a -> Store
+  b -> Auth
+  c -> Store
+  Auth -> Store: allowed
+}
+Web -> API.a
+Web -> API.b
+Admin -> API.c
+`,
+		// The name reaches further than the person above it.
+		"person": `direction: right
+Shop: {
+  order.shape: port
+  customer: Returning customer {shape: person}
+  order -> customer
+  order -> account
+  order -> basket
+  customer -> basket
+}
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			testPortLayouts(t, src, func(t *testing.T, d *d2target.Diagram) {
+				for _, s := range d.Shapes {
+					if s.Label == "" || s.PortMarker == "" && s.Type != d2target.ShapePerson {
+						continue
+					}
+					box := captionBox(s)
+					for _, c := range d.Connections {
+						for i, end := range c.Route[1:] {
+							if (s.PortMarker != "" || c.Src != s.ID && c.Dst != s.ID) && box.Intersects(geo.Segment{Start: c.Route[i], End: end}, 0) {
+								t.Errorf("%s runs through the name of %s", c.ID, s.ID)
+							}
+						}
+					}
+				}
+			})
+		})
+	}
+}
