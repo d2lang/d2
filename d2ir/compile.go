@@ -370,17 +370,17 @@ func (c *compiler) overlayClasses(m *Map) {
 		lClasses := l.getFieldIndexed(d2ast.FlatUnquotedString("classes"))
 
 		if lClasses == nil {
-			if !c.reserveVariableCopy(lf.LastRef().AST(), classes) {
+			if !c.reserveImportCopy(lf.LastRef().AST(), classes) {
 				return
 			}
 			lClasses = classes.Copy(l).(*Field)
 			l.appendField(lClasses)
 		} else if lClasses.Map() != nil {
-			if !c.reserveVariableCopy(lf.LastRef().AST(), classes) {
+			if !c.reserveImportCopy(lf.LastRef().AST(), classes) {
 				return
 			}
 			base := classes.Copy(l).(*Field)
-			if !c.reserveVariableCopy(lf.LastRef().AST(), lClasses.Map()) {
+			if !c.reserveImportCopy(lf.LastRef().AST(), lClasses.Map()) {
 				return
 			}
 			overlayMapIndexed(base.Map(), lClasses.Map())
