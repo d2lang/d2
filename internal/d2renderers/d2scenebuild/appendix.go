@@ -217,7 +217,9 @@ func (b *builder) measureAppendix(topLeft, bottomRight d2target.Point, pad int64
 		if !ok {
 			return nil, fmt.Errorf("scene: appendix total height exceeds the platform integer domain")
 		}
-		number++
+		if item.heading.Text == "" {
+			number++
+		}
 	}
 	if len(layout.rows) == 0 {
 		return nil, nil
@@ -440,13 +442,13 @@ func (b *builder) buildAppendix(layout *appendixLayout) (*d2scene.Node, error) {
 	})
 	separator.ID = "appendix:separator"
 	root.Children = append(root.Children, separator)
-	for _, row := range layout.rows {
+	for i, row := range layout.rows {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
 		rowNode := d2scene.NewNode(nil)
 		rowNode.Transform = d2scene.Translate(float64(layout.rowX), 0)
-		rowNode.ID = fmt.Sprintf("appendix:row:%d", row.number)
+		rowNode.ID = fmt.Sprintf("appendix:row:%d", i+1)
 		if badge := row.heading.Badge; badge != nil {
 			c := d2target.Connection{ID: rowNode.ID, Text: d2target.Text{FontFamily: row.heading.FontFamily}}
 			nodes, err := b.buildSequenceBadge(&c, badge, appendixplan.TextOffset-badge.Width-appendixplan.BadgeGap, float64(row.y)-badge.Y-badge.Height/2)
