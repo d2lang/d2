@@ -16,6 +16,7 @@ func TestTallLabelCanvas(t *testing.T) {
 		text       string
 	}{
 		{"code block", d2target.ShapeCode, 20, "func step(ctx context.Context) error { return run(ctx) } // "},
+		{"long code block", d2target.ShapeCode, 1000, "func step(ctx context.Context) error { return run(ctx) } // "},
 		// The label starts in the middle of a box that is too short for it.
 		{"overflowing label", d2target.ShapeRectangle, 200, ""},
 	} {

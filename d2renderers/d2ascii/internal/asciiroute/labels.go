@@ -87,7 +87,7 @@ func calculateBestLabelPosition(rd RouteDrawer, routes []*geo.Point, label strin
 	}
 }
 
-func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, labelPosition string, x, y int, sx, sy float64, routes []*geo.Point, arrowheads []Point) {
+func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, labelPosition string, x, y int, sx, sy float64, start, end *geo.Point, arrowheads []Point) {
 	canvas := rd.GetCanvas()
 	lines := strings.Split(label, "\n")
 
@@ -119,18 +119,18 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 	} else if sx != 0 {
 		// Horizontal segment - draw label above or below
 
-		// Adjust X position based on LEFT/RIGHT preference
+		// A label near one end of the wire keeps clear of the box and the
+		// arrowhead there. A short wire has its label in the middle.
 		xPos := labelPos.X
-		if strings.Contains(labelPosition, "LEFT") {
-			xPos = int(routes[labelPos.I+absInt((geo.Sign(sx)-1)/2)].X)
-		} else if strings.Contains(labelPosition, "RIGHT") {
-			maxLineLen := 0
-			for _, line := range lines {
-				if utf8.RuneCountInString(line) > maxLineLen {
-					maxLineLen = utf8.RuneCountInString(line)
-				}
+		width, _ := (asciicanvas.Caption{Text: label}).Size()
+		left, right := int(math.Round(min(start.X, end.X))), int(math.Round(max(start.X, end.X)))
+		near, fits := strings.Contains(labelPosition, "LEFT") || strings.Contains(labelPosition, "RIGHT"), width+2 < right-left
+		if near && fits {
+			if strings.Contains(labelPosition, "LEFT") {
+				xPos = left + 2
+			} else {
+				xPos = right - width - 1
 			}
-			xPos = int(routes[labelPos.I+((geo.Sign(sx)+1)/2)].X) - maxLineLen/2
 		}
 
 		labelY := y + horizontalCaptionOffset(labelPosition, len(lines))
@@ -139,6 +139,17 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 			if row >= 0 && row < len(lines) && arrow.X >= xPos && arrow.X-xPos < utf8.RuneCountInString(lines[row]) {
 				canvas.DrawLabelAbove(xPos, y, label)
 				return
+			}
+		}
+		if near && !(fits && labelY == y) {
+			for lineIdx, line := range lines {
+				for col := range utf8.RuneCountInString(line) {
+					if canvas.Get(xPos+col, labelY+lineIdx) != " " {
+						// Something else is there, such as the border of a box.
+						canvas.DrawLabelAbove(max(0, xPos), y, label)
+						return
+					}
+				}
 			}
 		}
 		for lineIdx, line := range lines {

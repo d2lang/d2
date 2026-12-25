@@ -439,16 +439,17 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	w := int(math.Round((float64(br.X) / a.fw) * a.scale))
 	h := int(math.Round((float64(br.Y) / a.fh) * a.scale))
 
-	// A box is drawn as wide as its whole label on one line, but a label only
-	// reaches below it by its line breaks. Leave some rows for rounding.
-	maxLabelLen, maxLabelRows := 0, 64
+	// A box grows to its label, which reaches past it by at most its widest
+	// line and its line breaks. Leave some rows for rounding.
+	maxLabelLen, maxColumns, maxLabelRows := 0, 0, 64
 	for _, shape := range diagram.Shapes {
-		maxLabelRows = max(maxLabelRows, 1+strings.Count(shape.Label, "\n"))
-		if utf8.RuneCountInString(shape.Label) > maxLabelLen {
-			maxLabelLen = utf8.RuneCountInString(shape.Label)
-		}
+		columns, rows := labelCells(shape.Label)
+		cells, _ := (asciicanvas.Caption{Text: shape.Label, DisplayWidth: true}).Size()
+		maxColumns = max(maxColumns, columns, cells)
+		maxLabelRows = max(maxLabelRows, rows)
+		maxLabelLen = max(maxLabelLen, utf8.RuneCountInString(shape.Label))
 	}
-	width := w + maxLabelLen + asciishapes.MinLabelPadding + 1
+	width := w + maxColumns + asciishapes.MinLabelPadding + 1
 	height := h + min(maxLabelLen, maxLabelRows) + asciishapes.MinLabelPadding + 1
 	log.Debug(ctx, "canvas setup", slog.Int("maxLabelLen", maxLabelLen), slog.Int("maxLabelRows", maxLabelRows), slog.Int("width", width), slog.Int("height", height))
 
