@@ -542,23 +542,41 @@ func (pin *pin) caption() label.Position {
 	if pin.node.Port.Marker == "tab" {
 		return label.InsideMiddleCenter
 	}
+	// The slope of a diamond runs through one of the two corners that are
+	// clear of the wire. Which one depends on the half that the port is on.
+	diamond := pin.node.Parent != nil && pin.node.Parent.Shape.Value == d2target.ShapeDiamond
+	var dx, dy float64
+	if diamond {
+		c, middle := pin.node.Center(), pin.node.Parent.Center()
+		dx, dy = c.X-middle.X, c.Y-middle.Y
+	}
 	if len(pin.inside) > 0 {
-		switch pin.side {
-		case "left":
+		switch {
+		case pin.side == "left" && dy < -1:
+			return label.OutsideCornerSE
+		case pin.side == "left":
 			return label.OutsideCornerNE
-		case "right":
+		case pin.side == "right" && dy < -1, pin.side == "top" && dx > 1:
+			return label.OutsideCornerSW
+		case pin.side == "right", pin.side == "bottom" && dx > 1:
 			return label.OutsideCornerNW
-		case "top":
+		case pin.side == "top":
 			return label.OutsideCornerSE
 		default:
 			return label.OutsideCornerNE
 		}
 	}
-	if pin.node.Parent != nil && pin.node.Parent.Shape.Value == d2target.ShapeDiamond && !lateral(pin.side) {
-		if pin.side == "top" {
+	if diamond && !lateral(pin.side) {
+		switch {
+		case pin.side == "top" && dx < -1:
+			return label.OutsideCornerNW
+		case pin.side == "top":
 			return label.OutsideCornerNE
+		case dx < -1:
+			return label.OutsideCornerSW
+		default:
+			return label.OutsideCornerSE
 		}
-		return label.OutsideCornerSE
 	}
 	switch pin.side {
 	case "left":
