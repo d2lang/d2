@@ -69,7 +69,7 @@ func (m *MessageIndex) participants(c *d2target.Connection) string {
 	case c.DstArrow == d2target.NoArrowhead:
 		return dst + " → " + src
 	default:
-		return src + " ↔ " + dst
+		return src + " <-> " + dst
 	}
 }
 
