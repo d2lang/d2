@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -81,6 +82,36 @@ func TestTableRowEndsKeepRoom(t *testing.T) {
 					for _, end := range [2][2]*geo.Point{{c.Route[0], c.Route[1]}, {c.Route[n-1], c.Route[n-2]}} {
 						if room := math.Abs(end[0].X-end[1].X) + math.Abs(end[0].Y-end[1].Y); room < 15 {
 							t.Errorf("seed %d: %s turns %.0f px from its end", seed, c.ID, room)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+// A label at the end of a connection must not cover a wire or an arrowhead when
+// the other side of its line is free.
+func TestEndLabelsTakeFreeSide(t *testing.T) {
+	for name, source := range map[string]string{
+		"loop":       "direction: up; b -> a: {source-arrowhead: 1}; b -> b",
+		"own bend":   "layout: hierarchical; b -> a: {target-arrowhead: 1}; b -- a: {target-arrowhead: many}; a -- c; c -> a",
+		"other wire": "layout: hierarchical; Store -> Users: {target-arrowhead: 1}; Users -> Users: {target-arrowhead: 1}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := compileRoutingDiagram(t, t.Context(), source, 1, nil)
+			for _, c := range d.Connections {
+				bottom, _ := c.EndpointLabelLane()
+				for i, text := range [2]*d2target.Text{c.SrcLabel, c.DstLabel} {
+					if text == nil {
+						continue
+					}
+					box := geo.NewBox(c.ArrowheadLabelDock(i == 1, bottom, text), float64(text.LabelWidth), float64(text.LabelHeight))
+					for _, other := range d.Connections {
+						for j := 1; j < len(other.Route); j++ {
+							if box.Intersects(*geo.NewSegment(other.Route[j-1], other.Route[j]), 0) {
+								t.Errorf("label %q of %s covers %s", text.Label, c.ID, other.ID)
+							}
 						}
 					}
 				}
