@@ -134,6 +134,16 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 		}
 	}
 	p.project(g.Root, 0)
+	for _, o := range p.proxy {
+		// A sequence finds the frame of a note through its references.
+		o.References = slices.Clone(o.References)
+		for i := range o.References {
+			ref := &o.References[i]
+			if frame := p.proxy[ref.ScopeObj]; frame != nil {
+				ref.ScopeObj = frame
+			}
+		}
+	}
 	p.sanitizeNearKeys(g)
 	tala := strings.EqualFold(engine, "tala")
 	p.connect(g, tala && p.fixedPortBoard(g))
@@ -498,6 +508,14 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 		edge.Src, edge.Dst = p.proxy[a], p.proxy[b]
 		edge.SrcEdge, edge.DstEdge = nil, nil
 		edge.Route = nil
+		// A sequence finds the frame of a message the same way.
+		edge.References = slices.Clone(e.References)
+		for i := range edge.References {
+			ref := &edge.References[i]
+			if frame := p.proxy[ref.ScopeObj]; frame != nil {
+				ref.ScopeObj = frame
+			}
+		}
 		if a != e.Src {
 			edge.SrcTableColumnIndex = nil
 		}
@@ -603,7 +621,7 @@ func (s *scope) restore(p *plan) {
 				Y: box.TopLeft.Y - orig.TopLeft.Y + (box.Height-h.body.bounds.Height)/2,
 			}
 		}
-		orig.MotionOffset = o.MotionOffset
+		orig.MotionOffset, orig.SequenceAppendixLeft = o.MotionOffset, o.SequenceAppendixLeft
 	}
 	for _, edge := range s.graph.Edges {
 		id := edge.AbsID()
@@ -619,12 +637,17 @@ func (s *scope) restore(p *plan) {
 			e.Route, e.IsCurve, e.ZIndex = edge.Route, edge.IsCurve, edge.ZIndex
 			e.LabelPosition, e.LabelPercentage = edge.LabelPosition, edge.LabelPercentage
 			e.LabelDimensions, e.WrappedLabel = edge.LabelDimensions, edge.WrappedLabel
+			e.SequenceEndpointSide, e.SequenceReplyInset, e.SequenceLabelOffsetY = edge.SequenceEndpointSide, edge.SequenceReplyInset, edge.SequenceLabelOffsetY
 			e.Move(dx, dy)
-		} else if d2sequence.IsLifelineEnd(edge.Dst) {
-			// Lifelines are generated during layout. Their synthetic ends
-			// have no parent, but the actor must belong to the real graph.
+		} else if d2sequence.IsLifelineEnd(edge.Dst) || edge.Dst.IsSequenceDiagramBranch() {
+			// Lifelines and the lines between branches are generated during
+			// layout. The synthetic end of a lifeline has no parent, but
+			// actors, frames and branches must belong to the real graph.
 			line := *edge
 			line.Src = s.objects[edge.Src.AbsID()]
+			if edge.Dst.Parent != nil {
+				line.Dst = s.objects[edge.Dst.AbsID()]
+			}
 			line.Move(dx, dy)
 			g := s.owner.Graph
 			g.Edges = append(g.Edges, &line)
