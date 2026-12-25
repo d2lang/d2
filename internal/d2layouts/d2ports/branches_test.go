@@ -73,6 +73,70 @@ func TestBranchToBranch(t *testing.T) {
 	}
 }
 
+// Straight runs between the middles of two wires all cost the same. Rounding
+// must not choose among them, or a wire that grows by a pixel moves its branch
+// to another place. A run that something blocks must not win at all, nor must
+// one so close to a wall that the router would give it a kink.
+func TestBranchStraightRun(t *testing.T) {
+	for _, blocker := range []string{"nothing", "shape", "label", "container", "wall"} {
+		t.Run(blocker, func(t *testing.T) {
+			for grow := range 60 {
+				g := d2graph.NewGraph()
+				end := 900 + float64(grow)
+				upper := branchHost(g, branchNode(g, "a", 375, 33), branchNode(g, "b", end+25, 33), geo.NewPoint(400, 33), geo.NewPoint(end, 33))
+				lower := branchHost(g, branchNode(g, "c", 0, 385), branchNode(g, "d", 1000, 385), geo.NewPoint(0, 400), geo.NewPoint(0, 493), geo.NewPoint(1000, 493), geo.NewPoint(1000, 400))
+				e := &d2graph.Edge{SrcEdge: upper, DstEdge: lower, DstArrow: true}
+				g.Edges = append(g.Edges, e)
+				switch blocker {
+				case "shape":
+					branchNode(g, "x", 500, 225)
+				case "label":
+					h := branchHost(g, branchNode(g, "x", 315, 225), branchNode(g, "y", 445, 225), geo.NewPoint(340, 225), geo.NewPoint(420, 225))
+					h.Label.Value = "retries three times"
+					h.LabelDimensions = d2target.TextDimensions{Width: 280, Height: 20}
+					h.LabelPosition = new(label.OutsideTopCenter.String())
+				case "container":
+					x := branchNode(g, "x", 460, 225)
+					x.Width = 80
+					x.EnsureChild([]d2ast.String{d2ast.RawString("y", true)}).Box = geo.NewBox(geo.NewPoint(445, 215), 20, 10)
+				case "wall":
+					branchNode(g, "x", 530, 225)
+				}
+				p := plan{branches: []*d2graph.Edge{e}}
+				if err := p.routeBranches(t.Context(), g); err != nil {
+					t.Fatal(err)
+				}
+				if len(e.Route) != 2 || blocker == "nothing" && math.Abs(e.Route[0].X-500) > 1 {
+					t.Fatalf("upper wire %d longer: got %s, want a clear straight run nearest the start", grow, geo.Points(e.Route).ToString())
+				}
+			}
+		})
+	}
+}
+
+// Two wires can be too close for a straight run. The branch then leaves both
+// on the same side, and must not turn between two almost equal coordinates.
+// A segment without a length is an error, and the diagram was not drawn.
+func TestBranchCloseWires(t *testing.T) {
+	for grow := range 400 {
+		g := d2graph.NewGraph()
+		end := 1000 + float64(grow)/4
+		lower := branchHost(g, branchNode(g, "a", end+25, 257), branchNode(g, "b", 245, 272), geo.NewPoint(end, 257), geo.NewPoint(580, 257), geo.NewPoint(580, 272), geo.NewPoint(270, 272))
+		upper := branchHost(g, branchNode(g, "c", 336, 200), branchNode(g, "d", end+25, 200), geo.NewPoint(336, 215), geo.NewPoint(336, 243), geo.NewPoint(end+25, 243), geo.NewPoint(end+25, 215))
+		e := &d2graph.Edge{SrcEdge: lower, DstEdge: upper, DstArrow: true}
+		g.Edges = append(g.Edges, e)
+		p := plan{branches: []*d2graph.Edge{e}}
+		if err := p.routeBranches(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		for i := 1; i < len(e.Route); i++ {
+			if a, b := e.Route[i-1], e.Route[i]; math.Hypot(b.X-a.X, b.Y-a.Y) < .01 {
+				t.Fatalf("wires to %g: segment %d has no length in %s", end, i, geo.Points(e.Route).ToString())
+			}
+		}
+	}
+}
+
 func TestBranchSpacing(t *testing.T) {
 	g := d2graph.NewGraph()
 	h := branchHost(g, branchNode(g, "a", -25, 0), branchNode(g, "b", 425, 0), geo.NewPoint(0, 0), geo.NewPoint(400, 0))

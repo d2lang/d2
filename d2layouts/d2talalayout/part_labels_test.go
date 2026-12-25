@@ -8,6 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // connectionLabelCollisions lists each connection label that overlaps a shape
@@ -85,6 +86,55 @@ e -> f: regular
 			diagram := compileDefaultMode(t, source)
 			if collisions := connectionLabelCollisions(diagram); len(collisions) != 0 {
 				t.Fatalf("connection labels collide: %v", collisions)
+			}
+		})
+	}
+}
+
+// Names made way for a label of the part beside them. After the parts had moved
+// apart there was nothing left to clear, but a name stayed off center or
+// outside its box. A name that the input places stays there, and so does the
+// title of a container: placed again, it would lie over the wires it cleared.
+func TestSeparatePartsPlaceTheirNamesAgain(t *testing.T) {
+	for name, source := range map[string]string{
+		"off center": `direction: right
+user -> cart
+order -> ledger: {source-arrowhead: writes entries every night at two; target-arrowhead: many}
+item -> stock
+`,
+		"outside its box": `order -> gateway
+stock -> proxy: {target-arrowhead: writes entries every night at two}
+billing -> queue
+queue -> cache: sends the daily report to finance
+user -> ledger
+worker -> index
+index -> audit
+`,
+		"beside a placed name": `direction: down
+ledger: {label.near: top-center; width: 120; height: 80}
+ledger -> stock: {target-arrowhead: sends the daily report to finance}
+search -> billing
+`,
+		"beside a container title": `direction: down
+item -> stock: many
+tools: Shared libraries and tools
+gateway <-> tools.web: reads
+gateway -> tools.web: writes
+tools.web -> search
+tools.web -> search
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, s := range compileDefaultMode(t, source).Shapes {
+				want := label.InsideMiddleCenter
+				if strings.Contains(source, s.ID+": {label.near: top-center") {
+					want = label.InsideTopCenter
+				} else if strings.Contains(source, s.ID+": Shared libraries") {
+					want = label.OutsideLeftMiddle
+				}
+				if s.LabelPosition != want.String() {
+					t.Errorf("%s has its name at %s, want %s", s.ID, s.LabelPosition, want)
+				}
 			}
 		})
 	}
