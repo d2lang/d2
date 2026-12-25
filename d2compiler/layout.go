@@ -49,6 +49,7 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		mode = value
 		layout = &d2graph.Scalar{Value: mode, MapKey: f.PrimarySourceKey()}
 		implicit = entry.fromClass || f.PrimaryImplicit()
+		c.gridDefaults[layout] = gridSource(entry.fromClass, f.Primary().FromGlob())
 	}
 	if mode == "" {
 		// Keys such as grid-rows, compiled later, tell whether these matter.
@@ -116,9 +117,13 @@ func (c *compiler) checkLayoutOptions(obj *d2graph.Object, entries []shapeOption
 func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOptionEntry) {
 	mode := obj.Layout.Value
 	if obj.Shape.Value == d2target.ShapeHierarchy && mode != d2target.LayoutHierarchical ||
-		mode != d2target.LayoutGrid && (obj.GridRows != nil || obj.GridColumns != nil) {
+		mode != d2target.LayoutGrid && (obj.GridMap != nil || c.conflictsWithCounts(obj, c.gridDefaults[obj.Layout])) {
 		c.errorf(obj.Layout.MapKey, "layout %q conflicts with an existing grid or hierarchy declaration", mode)
 		return
+	}
+	if mode != d2target.LayoutGrid {
+		// A class or glob may have declared a grid with flat keys.
+		obj.GridRows, obj.GridColumns, obj.GridRowsFirst = nil, nil, nil
 	}
 
 	var cellMap, flow, widths, heights, padding *d2ir.Field
@@ -244,7 +249,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 		return
 	}
 	if cellMap != nil {
-		if obj.GridMap != nil || c.mapConflictsWithCounts(obj, cellMap) {
+		if obj.GridMap != nil || c.conflictsWithCounts(obj, gridSource(false, cellMap.Primary().FromGlob())) {
 			c.errorf(fieldErrorNode(cellMap), "layout.map cannot be combined with rows, columns or grid-map")
 			return
 		}
@@ -331,10 +336,5 @@ func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field
 		}
 	}
 	*dst = &d2graph.Scalar{Value: value, MapKey: f.PrimarySourceKey()}
-	if priority != gridExplicit {
-		if c.gridDefaults == nil {
-			c.gridDefaults = make(map[*d2graph.Scalar]gridPriority)
-		}
-		c.gridDefaults[*dst] = priority
-	}
+	c.gridDefaults[*dst] = priority
 }

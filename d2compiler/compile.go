@@ -196,7 +196,10 @@ func newCompiler(ctx context.Context) *compiler {
 		ctx = context.Background()
 	}
 	warn, _ := ctx.Value(warningHandlerKey{}).(func(d2ast.Error))
-	return &compiler{err: &d2parser.ParseError{}, ctx: ctx, warn: warn}
+	return &compiler{
+		err: &d2parser.ParseError{}, ctx: ctx, warn: warn,
+		gridDefaults: make(map[*d2graph.Scalar]gridPriority),
+	}
 }
 
 func (c *compiler) compileIR(ast *d2ast.Map, m *d2ir.Map) (*d2graph.Graph, error) {
