@@ -366,7 +366,7 @@ func (p *videoTimeline) renderFrames(ctx context.Context, work videoWork, inputP
 		return err
 	}
 	defer assets.Resolver.CloseIdleConnections()
-	fonts, err := newFontFallbackOptions(buildDivisor)
+	fonts, err := newFontFallbackOptionsForContext(ctx, buildDivisor)
 	if err != nil {
 		return err
 	}
