@@ -18,6 +18,8 @@ func TestSequenceOutsideArrow(t *testing.T) {
 		{"table after a checkpoint", "layout: sequence\n" + table + "later: {shape: sequence-diagram-checkpoint}"},
 		{"repeated table", "layout: sequence\n" + table + "orders.again: {shape: actor}"},
 		{"note in an imported frame", "layout: sequence\nFirst: @attempt\nApp -> API: Check\nSecond: @attempt\nSecond.API.log.label: Save retry"},
+		{"wait", "layout: sequence\nApp -> API: Order\nApp -- App: Retry in 5s"},
+		{"wait in the legacy layout", "shape: sequence_diagram\nApp -> API: Order\nApp -- App: Retry in 5s"},
 	} {
 		for from, src := range map[string]string{"shape": "Queue", "port": "Queue.out: {shape: port}\nQueue.out"} {
 			t.Run(tc.name+" from a "+from, func(t *testing.T) {
