@@ -58,6 +58,35 @@ rack: {
 	}
 }
 
+// A quoted reserved word is an ordinary shape name at any depth.
+func TestLayoutQuotedNameInConnections(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source  string
+		objects int
+	}{
+		{`x.y."layout".w -> x.y."layout".v`, 5},
+		{`x.y."grid-map".w -> x.y."grid-map".v`, 5},
+		{`x.y."style".w -> x.y."style".v`, 5},
+		{`"layout"."layout".w -> "layout"."layout".v`, 4},
+		{`x.y."layout".z."layout".w -> x.y."layout".z."layout".v`, 7},
+		{`x.x."layout".w -> x.x."layout".v`, 5},
+		{`a: {_.x.y."layout".w -> _.x.y."layout".v}`, 6},
+		{`x.y."layout".w; x.y."layout".v; x.y.*.w -> x.y.*.v`, 5},
+		{"x.y.\"layout\".w -> x.y.\"layout\".v\n(x.y.\"layout\".w -> x.y.\"layout\".v)[0].style.stroke: red", 5},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("", strings.NewReader(tc.source), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(g.Objects) != tc.objects || len(g.Edges) != 1 || g.Edges[0].Src.ID != "w" || g.Edges[0].Dst.ID != "v" {
+				t.Fatalf("got %d shapes and %d connections", len(g.Objects), len(g.Edges))
+			}
+		})
+	}
+}
+
 func TestLayoutClasses(t *testing.T) {
 	t.Parallel()
 	g, _, err := d2compiler.Compile("", strings.NewReader(`
