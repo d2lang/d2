@@ -39,6 +39,7 @@ func splitArrayFamilies(g *d2graph.Graph, boardPath []string, key, destination *
 				return
 			}
 			resolved := resolvedConnectionKey(e)
+			edgeTrimCommon(resolved)
 			if !key.SameEdgeFamily(resolved) && (destination == nil || !destination.SameEdgeFamily(resolved)) {
 				return
 			}

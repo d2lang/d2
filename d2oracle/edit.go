@@ -288,10 +288,25 @@ func editConnection(g *d2graph.Graph, boardPath []string, edgeKey string, change
 		next.SrcArrow, next.DstArrow = a.SrcArrow == "<", a.DstArrow == ">"
 	}
 	if src != nil {
-		next.Src = src
+		next.Src, next.SrcEdge = src, nil
 	}
 	if dst != nil {
-		next.Dst = dst
+		next.Dst, next.DstEdge = dst, nil
+	}
+	// A new end is a shape and not the column or method of the old one.
+	address := next.SourceAddress
+	if address == nil {
+		address = next.MemberAddress
+	}
+	if address != nil {
+		moved := *address
+		if src != nil {
+			moved.Src = ""
+		}
+		if dst != nil {
+			moved.Dst = ""
+		}
+		next.SourceAddress = &moved
 	}
 	if err := checkConnectionEdit(boardG, edge, &next); err != nil {
 		return nil, err
@@ -430,7 +445,18 @@ func editConnection(g *d2graph.Graph, boardPath []string, edgeKey string, change
 	if err := bindings.reindex(g, boardG, baseAST, edge, deltas); err != nil {
 		return nil, err
 	}
-	return recompile(g)
+	g, err = recompile(g)
+	if err != nil {
+		return nil, err
+	}
+	// A declaration can name its scope or a host in another way than the
+	// graph does. Report the ID of the edited connection, if it is visible.
+	for old, id := range deltas {
+		if e := GetEdge(g, boardPath, id); e != nil && e.SourceID() != "" {
+			deltas[old] = e.SourceID()
+		}
+	}
+	return g, nil
 }
 
 func pathFromScopeKey(g *d2graph.Graph, key *d2ast.Key, scopeak []string) ([]*d2ast.StringBox, error) {
@@ -2786,7 +2812,7 @@ func deleteObjField(g *d2graph.Graph, boardPath []string, ast *d2ast.Map, obj *d
 
 func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj *d2graph.Object) (*d2graph.Graph, error) {
 	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup {
-		if err := unwrapMessageIndexes(g, baseAST, key); err != nil {
+		if err := unwrapMessageIndexes(g, baseAST, obj); err != nil {
 			return nil, err
 		}
 	}
@@ -4050,6 +4076,11 @@ func edgeTrimCommon(mk *d2ast.Key) {
 		return
 	}
 	e := mk.Edges[0]
+	for _, end := range []*d2ast.KeyPath{e.Src, e.Dst} {
+		if end.Edge != nil {
+			edgeTrimCommon(end.Edge)
+		}
+	}
 	for len(e.Src.Path) > 1 && len(e.Dst.Path) > 1 {
 		if !strings.EqualFold(e.Src.Path[0].Unbox().ScalarString(), e.Dst.Path[0].Unbox().ScalarString()) {
 			return
@@ -4244,7 +4275,7 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 
 	appendEdgeDelta := func(ch *d2graph.Object) {
 		for _, e := range obj.Graph.Edges {
-			if e.SequenceKey == nil && (e.Src == ch || e.Dst == ch) {
+			if e.SequenceKey == nil && e.LegacySequenceKey == nil && (e.Src == ch || e.Dst == ch) {
 				beforeID := e.SourceID()
 				if beforeID == "" {
 					continue
@@ -4267,10 +4298,16 @@ func MoveIDDeltas(g *d2graph.Graph, key, newKey string, includeDescendants bool)
 	appendNodeDelta(obj)
 	appendEdgeDelta(obj)
 	recurse(obj)
-	if !isCrossScope {
+	var removed, moved *d2graph.Object
+	if isCrossScope {
+		moved = obj
+		if !includeDescendants {
+			removed = obj
+		}
+	} else {
 		renamedBranchDeltas(g, obj, mk2.Key.Last(), deltas)
 	}
-	movedSequenceMessageDeltas(g, deltas)
+	movedSequenceMessageDeltas(g, deltas, removed, moved)
 	return deltas, nil
 }
 
@@ -4323,7 +4360,7 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 			if cascadeSequenceDelete(obj) {
 				return cascadeSequenceDeltas(boardG, obj), nil
 			}
-			if ownsOnlyPorts(obj) {
+			if ownsOnlyPorts(obj) || mappedGridCell(obj) {
 				return deltas, nil
 			}
 			if stripped, err := withoutAttachedPorts(g, boardPath, obj); err != nil {
@@ -4473,7 +4510,7 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 		}
 		appendEdgeDelta := func(ch2 *d2graph.Object) {
 			for _, e := range obj.Graph.Edges {
-				if e.SequenceKey == nil && (e.Src == ch2 || e.Dst == ch2) {
+				if e.SequenceKey == nil && e.LegacySequenceKey == nil && (e.Src == ch2 || e.Dst == ch2) {
 					beforeAbsID := e.SourceID()
 					if beforeAbsID == "" {
 						continue
@@ -4499,15 +4536,7 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 		appendEdgeDelta(ch)
 		recurse(ch)
 	}
-	movedSequenceMessageDeltas(boardG, deltas)
-	if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup {
-		for message, next := range unwrappedMessageKeys(boardG, mk.Key) {
-			before, after := message.AbsID(), d2format.Format(next)
-			if before != after {
-				deltas[before] = after
-			}
-		}
-	}
+	movedSequenceMessageDeltas(boardG, deltas, obj, nil)
 	return deltas, nil
 }
 
@@ -4530,7 +4559,8 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 
 	edgeTrimCommon(mk)
 	obj := boardG.Root
-	if mk.Key != nil {
+	// The scope of a message need not be a shape: look it up from the root.
+	if mk.Key != nil && len(mk.Edges) == 0 {
 		var ok bool
 		obj, ok = boardG.Root.HasChild(d2graph.Key(mk.Key))
 		if !ok {
@@ -4587,7 +4617,7 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 
 	appendEdgeDelta := func(ch *d2graph.Object) {
 		for _, e := range obj.Graph.Edges {
-			if e.SequenceKey == nil && (e.Src == ch || e.Dst == ch) {
+			if e.SequenceKey == nil && e.LegacySequenceKey == nil && (e.Src == ch || e.Dst == ch) {
 				if obj.ID != newNameKey {
 					beforeID := e.SourceID()
 					if beforeID == "" {
@@ -4613,7 +4643,7 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 	appendEdgeDelta(obj)
 	recurse(obj)
 	renamedBranchDeltas(boardG, obj, uniqueKey.Last(), deltas)
-	movedSequenceMessageDeltas(boardG, deltas)
+	movedSequenceMessageDeltas(boardG, deltas, nil, nil)
 	return deltas, nil
 }
 

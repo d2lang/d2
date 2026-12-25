@@ -960,7 +960,11 @@ func (p *parser) parseEdgeBody(mk *d2ast.Key) bool {
 	r, newlines, eof := p.peekNotSpace()
 	if eof || newlines > 0 || r != ')' {
 		p.rewind()
-		p.errorf(groupStart, p.pos, "edge groups must be terminated with )")
+		if missesEdgeIndex(mk.Edges) {
+			p.errorf(groupStart, p.pos, "a connection endpoint requires a numeric index, e.g. (a -> b)[0]")
+		} else {
+			p.errorf(groupStart, p.pos, "edge groups must be terminated with )")
+		}
 		return false
 	}
 	p.commit()
@@ -977,6 +981,26 @@ func (p *parser) parseEdgeBody(mk *d2ast.Key) bool {
 	}
 
 	return true
+}
+
+// In (a -> b) -> c the parenthesis is read as text of the second endpoint,
+// see endsEdgeGroup. It has no opening one there, unlike that of get().
+func missesEdgeIndex(edges []*d2ast.Edge) bool {
+	for i, e := range edges {
+		if i == 0 || e.Src == nil {
+			continue
+		}
+		open := 0
+		for _, part := range e.Src.Path {
+			if s := part.UnquotedString; s != nil {
+				open += strings.Count(s.ScalarString(), "(") - strings.Count(s.ScalarString(), ")")
+			}
+		}
+		if n := len(e.Src.Path); open < 0 && strings.HasSuffix(e.Src.Path[n-1].Unbox().ScalarString(), ")") {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *parser) parseEdgeGroup(mk *d2ast.Key) {
