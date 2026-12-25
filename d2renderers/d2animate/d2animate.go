@@ -61,6 +61,27 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 	if len(svgs) != len(durationsMS) {
 		return nil, fmt.Errorf("animation requires one duration per SVG frame")
 	}
+	// Inherit what the frames themselves inherit from the diagram.
+	if cfg := rootDiagram.Config; cfg != nil {
+		if renderOpts.Pad == nil {
+			renderOpts.Pad = cfg.Pad
+		}
+		if renderOpts.Center == nil {
+			renderOpts.Center = cfg.Center
+		}
+		if renderOpts.ThemeID == nil {
+			renderOpts.ThemeID = cfg.ThemeID
+		}
+		if renderOpts.DarkThemeID == nil {
+			renderOpts.DarkThemeID = cfg.DarkThemeID
+		}
+		if renderOpts.ThemeOverrides == nil {
+			renderOpts.ThemeOverrides = cfg.ThemeOverrides
+		}
+		if renderOpts.DarkThemeOverrides == nil {
+			renderOpts.DarkThemeOverrides = cfg.DarkThemeOverrides
+		}
+	}
 	diagramHash, err := rootDiagram.HashID(renderOpts.Salt)
 	if err != nil {
 		return nil, err

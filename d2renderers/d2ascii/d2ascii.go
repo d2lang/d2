@@ -345,16 +345,19 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	w = int(math.Round((float64(w) / a.fw) * a.scale))
 	h = int(math.Round((float64(h) / a.fh) * a.scale))
 
-	maxLabelLen := 0
+	// A box is drawn as wide as its whole label on one line, but a label only
+	// reaches below it by its line breaks. Leave some rows for rounding.
+	maxLabelLen, maxLabelRows := 0, 64
 	for _, shape := range diagram.Shapes {
+		maxLabelRows = max(maxLabelRows, 1+strings.Count(shape.Label, "\n"))
 		if utf8.RuneCountInString(shape.Label) > maxLabelLen {
 			maxLabelLen = utf8.RuneCountInString(shape.Label)
 		}
 	}
-	padding := maxLabelLen + asciishapes.MinLabelPadding
-	log.Debug(ctx, "canvas setup", slog.Int("maxLabelLen", maxLabelLen), slog.Int("padding", padding), slog.Int("width", w+padding+1), slog.Int("height", h+padding+1))
+	width := w + maxLabelLen + asciishapes.MinLabelPadding + 1
+	height := h + min(maxLabelLen, maxLabelRows) + asciishapes.MinLabelPadding + 1
+	log.Debug(ctx, "canvas setup", slog.Int("maxLabelLen", maxLabelLen), slog.Int("maxLabelRows", maxLabelRows), slog.Int("width", width), slog.Int("height", height))
 
-	width, height := w+padding+1, h+padding+1
 	if opts.MaxCells > 0 && (width <= 0 || height <= 0 || width > opts.MaxCells/height) {
 		return nil, fmt.Errorf("text canvas exceeds limit of %d cells", opts.MaxCells)
 	}

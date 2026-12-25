@@ -3796,6 +3796,11 @@ func RenderMultiboard(diagram *d2target.Diagram, opts *RenderOpts) ([][]byte, er
 	if err := d2target.ValidateRenderTarget(diagram); err != nil {
 		return nil, err
 	}
+	// Child boards do not repeat the settings recorded on their root.
+	opts = mergeRenderOpts(opts, diagram.Config)
+	if err := d2target.ValidateAnimateProgressColor(opts.AnimateProgressColor); err != nil {
+		return nil, fmt.Errorf("animateProgressColor: %w", err)
+	}
 	return renderMultiboard(diagram, opts)
 }
 

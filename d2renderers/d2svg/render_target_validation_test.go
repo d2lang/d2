@@ -359,6 +359,52 @@ func TestRenderMultiboardRetainsNestedLinkValidation(t *testing.T) {
 	}
 }
 
+func TestRenderMultiboardInheritsConfig(t *testing.T) {
+	on, dark, pad, scale := true, int64(200), int64(10), 0.5
+	off, zero, fit := false, int64(0), -1.0
+	accent := "#123456"
+	root, step := validRenderTarget(), validRenderTarget()
+	step.Shapes[0].Width = 300
+	root.Steps = []*d2target.Diagram{step}
+	root.Config = &d2target.Config{
+		Sketch: &on, Center: &on, ThemeID: &dark, DarkThemeID: &dark, Pad: &pad, Scale: &scale, Title: "Checkout",
+		ThemeOverrides: &d2target.ThemeOverrides{N7: &accent},
+	}
+	// Only the root records the settings, so spell them out for the step.
+	inherited := d2svg.RenderOpts{
+		Sketch: &on, Center: &on, ThemeID: &dark, DarkThemeID: &dark, Pad: &pad, Scale: &scale, Title: "Checkout",
+		ThemeOverrides: root.Config.ThemeOverrides,
+	}
+	overridden := inherited
+	overridden.Sketch, overridden.Center, overridden.ThemeID, overridden.Pad, overridden.Scale = &off, &off, &zero, &zero, nil
+	for _, tc := range []struct {
+		name       string
+		opts       *d2svg.RenderOpts
+		spelledOut d2svg.RenderOpts
+	}{
+		{"inherited", nil, inherited},
+		{"overridden", &d2svg.RenderOpts{Sketch: &off, Center: &off, ThemeID: &zero, Pad: &zero, Scale: &fit}, overridden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			boards, err := d2svg.RenderMultiboard(root, tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rootSVG, err := d2svg.Render(root, tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stepSVG, err := d2svg.Render(step, &tc.spelledOut)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(boards) != 2 || !bytes.Equal(boards[0], rootSVG) || !bytes.Equal(boards[1], stepSVG) {
+				t.Error("boards differ from the same boards rendered one at a time")
+			}
+		})
+	}
+}
+
 func TestRenderAcceptsRegisteredCustomFontFamily(t *testing.T) {
 	family, err := d2fonts.AddFontFamily("render-validation-custom", nil, nil, nil, nil)
 	if err != nil {

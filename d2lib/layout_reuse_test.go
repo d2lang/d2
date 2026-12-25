@@ -76,6 +76,55 @@ steps: {
 	}
 }
 
+// A few TALA passes only adjust shapes and wires that have their default paint.
+// The first color given to one can therefore move something on some boards.
+func TestTALALayoutReuseFirstRecolor(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, recolor string
+		layouts               int
+	}{
+		{"wired board", "Shop: {Cart -> Orders: places}\nShop.Orders -> Bank: charges\n", "Shop.Cart.style.fill: honeydew\nBank.style: {stroke: green; font-color: green}\n(Shop.Orders -> Bank)[0].style.font-color: green\n", 1},
+		{"endpoint labels", "Orders -> Bank: {source-arrowhead: 1; target-arrowhead: n}\nOrders -> Stock: {source-arrowhead: 1; target-arrowhead: n}\n", "Bank.style.fill: honeydew\n", 2},
+		// The port projection hides the only wire from the outer scope.
+		{"ports inside a frame", "Pool: Expansion {shape: oval; label.near: top-center; Worker: {width: 120; height: 65; in.shape: port; out.shape: port; in -> out}}\n", "Pool.style.fill: honeydew\n", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := tc.source + "steps: {\nrecolor: {\n" + tc.recolor + "}\n}\n"
+			got, calls := compilePortReplay(t, source, "tala", true)
+			want, _ := compilePortReplay(t, source, "tala", false)
+			assertExactDiagramAndSVG(t, got, want)
+			if calls != tc.layouts {
+				t.Errorf("got %d layout calls, want %d", calls, tc.layouts)
+			}
+		})
+	}
+}
+
+// Every board places its detached title again, over a layout it can share.
+func TestTALALayoutReuseUnderTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name, children string
+		boards, shared int
+	}{
+		{"steps", "steps: {recolor: {Cart.style.fill: honeydew}; retitle: {title: Later orders by region}; wider: {Cart.width: 300}}", 4, 2},
+		{"scenarios", "scenarios: {recolor: {Cart.style.fill: honeydew}; retitle: {title: Later orders by region}}", 3, 2},
+		{"layers", "layers: {copy: {title: Orders {near: top-center}; Cart -> Orders -> Bank}}", 2, 0},
+		// TALA skips some passes on samples, so only another sample may share theirs.
+		{"samples", "Cart.style.opacity: ${alpha}\nvars: {alpha: 1; d2-config: {animate-interval: 200ms; animate-duration: 64ms}}\nsteps: {fade: {vars.alpha: 0.5}}", 6, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := "title: Orders {near: top-center}\nCart -> Orders -> Bank\n" + tc.children
+			got, calls := compilePortReplay(t, source, "tala", true)
+			want, all := compilePortReplay(t, source, "tala", false)
+			assertExactDiagramAndSVG(t, got, want)
+			// TALA also places each title.
+			if all != 2*tc.boards || calls != all-tc.shared {
+				t.Errorf("got %d layout calls with reuse and %d without, want %d and %d", calls, all, 2*tc.boards-tc.shared, 2*tc.boards)
+			}
+		})
+	}
+}
+
 func TestCompileLayoutReuseRejectsGeometryChangesAndLayers(t *testing.T) {
 	input := `a -> b
 
