@@ -288,10 +288,25 @@ func editConnection(g *d2graph.Graph, boardPath []string, edgeKey string, change
 		next.SrcArrow, next.DstArrow = a.SrcArrow == "<", a.DstArrow == ">"
 	}
 	if src != nil {
-		next.Src = src
+		next.Src, next.SrcEdge = src, nil
 	}
 	if dst != nil {
-		next.Dst = dst
+		next.Dst, next.DstEdge = dst, nil
+	}
+	// A new end is a shape and not the column or method of the old one.
+	address := next.SourceAddress
+	if address == nil {
+		address = next.MemberAddress
+	}
+	if address != nil {
+		moved := *address
+		if src != nil {
+			moved.Src = ""
+		}
+		if dst != nil {
+			moved.Dst = ""
+		}
+		next.SourceAddress = &moved
 	}
 	if err := checkConnectionEdit(boardG, edge, &next); err != nil {
 		return nil, err
@@ -4050,6 +4065,11 @@ func edgeTrimCommon(mk *d2ast.Key) {
 		return
 	}
 	e := mk.Edges[0]
+	for _, end := range []*d2ast.KeyPath{e.Src, e.Dst} {
+		if end.Edge != nil {
+			edgeTrimCommon(end.Edge)
+		}
+	}
 	for len(e.Src.Path) > 1 && len(e.Dst.Path) > 1 {
 		if !strings.EqualFold(e.Src.Path[0].Unbox().ScalarString(), e.Dst.Path[0].Unbox().ScalarString()) {
 			return
