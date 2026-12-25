@@ -162,6 +162,20 @@ func DrawShapeLabel(ctx *Context, x1, y1, x2, y2, width, height int, label, labe
 	ctx.Canvas.DrawLabel(lx, ly, label)
 }
 
+// DrawBoxLabel draws the label of a rectangle. The layout moves a title to one
+// side to clear a port or a connection that enters in the middle.
+func DrawBoxLabel(ctx *Context, x1, y1, x2, y2 int, label, labelPosition string) {
+	left, width := x1, x2-x1
+	if columns, _ := (asciicanvas.Caption{Text: label}).Size(); columns+4 < width && !ctx.SequenceLabel {
+		if strings.Contains(labelPosition, "LEFT") {
+			width = columns + 4
+		} else if strings.Contains(labelPosition, "RIGHT") {
+			left, width = x2-columns-3, columns+3
+		}
+	}
+	DrawShapeLabel(ctx, left, y1, x2, y2, width, y2-y1, label, labelPosition)
+}
+
 func AdjustWidthForLabel(ctx *Context, x, y, w, h float64, width int, label string) int {
 	if label == "" {
 		log.Debug(ctx.Ctx, "no label, keeping width", slog.Int("width", width))

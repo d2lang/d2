@@ -384,6 +384,120 @@ func TestPortOwnerTitleAtSide(t *testing.T) {
 	}
 }
 
+// The layout also moves the title of a container to one side to clear the
+// connections to the shapes inside.
+func TestContainerTitleAtSide(t *testing.T) {
+	want := `
+        │                    │
+┌───────│──────┐     ┌───────│──────┐    ┌──────────────┐     ┌──────────────┐
+│ Web   ▼      │     │       ▼ Web  │    │              │     │     Web      │
+│    ┌────┐    │     │    ┌────┐    │    │    ┌────┐    │     │    ┌────┐    │
+│    │App │    │     │    │App │    │    │    │App │    │     │    │App │    │
+│    └────┘    │     │    └────┘    │    │    └────┘    │     │    └────┘    │
+│              │     │              │    │       ▲      │     │              │
+│              │     │              │    │ Web   │      │     │              │
+└──────────────┘     └──────────────┘    └───────│──────┘     └──────────────┘
+                                                 │
+`[1:]
+	d := d2target.NewDiagram()
+	for i, position := range []label.Position{label.InsideTopLeft, label.InsideTopRight, label.InsideBottomLeft, label.InsideTopLeft} {
+		id, x, y := string(rune('a'+i)), 200*i, 60.
+		if position == label.InsideBottomLeft {
+			y = 250
+		}
+		frame, app := textBox("Web", x, 90, 156, 126), textBox("App", x+49, 126, 58, 44)
+		frame.ID, app.ID, frame.LabelPosition = id, id+".App", position.String()
+		d.Shapes = append(d.Shapes, frame, app)
+		if i < 3 {
+			wire := textWire("Git", app.ID, geo.NewPoint(float64(x+78), y), geo.NewPoint(float64(x+78), min(max(y, 126), 170)))
+			d.Connections = append(d.Connections, wire)
+		}
+	}
+	// The title of an old sequence group stays off the first lifeline.
+	d.Shapes[6].Blend = true
+	if got := renderText(t, d); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A title can take the cell next to a box where a connection ends. Its
+// arrowhead moves to the last free cell before the title.
+func TestArrowheadClearOfTitle(t *testing.T) {
+	want := `
+     │            │             │              │                        │
+     ▼            ▼             ▼              │               ▼────────┘
+  Order        A - B         In use            │            Order
+┌────────┐   ┌────────┐    ┌─────────┐  ┌──────▼──────┐   ┌────────┐
+│        │   │        │    │         │  │  Payments   │   │        │
+└────────┘   └────────┘    └─────────┘  │   ┌────┐    │   └────────┘
+                                        │   │App │    │
+┌────────┐   ┌────────┐    ┌─────────┐  │   └────┘    │   ┌────────┐
+│        │   │        │    │         │  │             │   │        │
+└────────┘   └────────┘    └─────────┘  └─────────────┘   └────────┘
+  Order        A - B         In use                         Order
+     ▲0..n        ▲  many       ▲                          ▲  1
+     │            │             │                          │
+`[1:]
+	d := d2target.NewDiagram()
+	box := func(id, title string, x, y, width, height int, position label.Position) {
+		s := textBox(title, x, y, width, height)
+		s.ID, s.LabelPosition = id, position.String()
+		d.Shapes = append(d.Shapes, s)
+	}
+	// From above and from below, at either end of the connection, where the
+	// title has a letter, a sign and a space.
+	for i, title := range []string{"Order", "A - B", "In use"} {
+		id, x := string(rune('a'+i)), 130*i
+		box(id, title, x, 72, 98, 44, label.OutsideTopCenter)
+		box(id+"2", title, x, 144, 98, 44, label.OutsideBottomCenter)
+		up := textWire(id+"2", "", geo.NewPoint(float64(x+49), 188), geo.NewPoint(float64(x+49), 252))
+		up.SrcArrow, up.DstArrow = up.DstArrow, up.SrcArrow
+		d.Connections = append(d.Connections, textWire("", id, geo.NewPoint(float64(x+49), 0), geo.NewPoint(float64(x+49), 72)), up)
+	}
+	// Under the title of a container, and after a bend next to the title.
+	box("d", "Payments", 390, 72, 136, 116, label.InsideTopCenter)
+	box("d.App", "App", 429, 108, 58, 44, label.InsideMiddleCenter)
+	box("e", "Order", 560, 72, 98, 44, label.OutsideTopCenter)
+	box("e2", "Order", 560, 144, 98, 44, label.OutsideBottomCenter)
+	d.Connections = append(d.Connections,
+		textWire("", "d.App", geo.NewPoint(458, 0), geo.NewPoint(458, 108)),
+		textWire("", "e", geo.NewPoint(700, 0), geo.NewPoint(700, 36), geo.NewPoint(609, 36), geo.NewPoint(609, 72)),
+		textWire("", "e2", geo.NewPoint(573, 252), geo.NewPoint(573, 206)))
+	// The labels at either end stay out of the title as well.
+	d.Connections[1].SrcLabel = &d2target.Text{Label: "0..n"}
+	d.Connections[3] = textWire("", "b2", geo.NewPoint(179, 252), geo.NewPoint(179, 188))
+	d.Connections[3].DstLabel, d.Connections[8].DstLabel = &d2target.Text{Label: "many"}, &d2target.Text{Label: "1"}
+	if got := renderText(t, d); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// The same holds for a slanted connection, which gets its bends in the text.
+func TestSlantedArrowheadClearOfTitle(t *testing.T) {
+	for x := 0; x < 240; x += 9 {
+		for y := 90; y < 144; y += 9 {
+			d := d2target.NewDiagram()
+			d.Shapes = []d2target.Shape{textBox("Hub", 100, 0, 58, 44), textBox("Target dimension matrix", x, y, 78, 44)}
+			d.Shapes[1].LabelPosition = label.OutsideTopCenter.String()
+			d.Connections = []d2target.Connection{textWire("Hub", d.Shapes[1].ID, geo.NewPoint(130, 44), geo.NewPoint(float64(x+39), float64(y)))}
+			got := renderText(t, d)
+			if !strings.Contains(got, d.Shapes[1].Label) || strings.Count(got, "▼")+strings.Count(got, "◀")+strings.Count(got, "▶") != 1 {
+				t.Errorf("box at %d, %d:\n%s", x, y, got)
+			}
+		}
+	}
+}
+
+// Legs in line are drawn as one, which makes an earlier leg the last.
+func TestArrowheadOfMergedLegs(t *testing.T) {
+	d := d2target.NewDiagram()
+	d.Shapes = []d2target.Shape{textBox("Shop", 0, 0, 78, 44), textBox("Logs", 0, 140, 78, 44)}
+	d.Connections = []d2target.Connection{textWire("Shop", "Logs", geo.NewPoint(39, 44), geo.NewPoint(39, 90), geo.NewPoint(39, 140))}
+	if got := renderText(t, d); strings.Count(got, "▼") != 1 {
+		t.Errorf("expected an arrowhead:\n%s", got)
+	}
+}
+
 // A tab would move the rest of its row in a terminal.
 func TestTabsInLabels(t *testing.T) {
 	want := `
