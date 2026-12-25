@@ -445,7 +445,18 @@ func editConnection(g *d2graph.Graph, boardPath []string, edgeKey string, change
 	if err := bindings.reindex(g, boardG, baseAST, edge, deltas); err != nil {
 		return nil, err
 	}
-	return recompile(g)
+	g, err = recompile(g)
+	if err != nil {
+		return nil, err
+	}
+	// A declaration can name its scope or a host in another way than the
+	// graph does. Report the ID of the edited connection, if it is visible.
+	for old, id := range deltas {
+		if e := GetEdge(g, boardPath, id); e != nil && e.SourceID() != "" {
+			deltas[old] = e.SourceID()
+		}
+	}
+	return g, nil
 }
 
 func pathFromScopeKey(g *d2graph.Graph, key *d2ast.Key, scopeak []string) ([]*d2ast.StringBox, error) {
@@ -4550,7 +4561,8 @@ func RenameIDDeltas(g *d2graph.Graph, boardPath []string, key, newName string) (
 
 	edgeTrimCommon(mk)
 	obj := boardG.Root
-	if mk.Key != nil {
+	// The scope of a message need not be a shape: look it up from the root.
+	if mk.Key != nil && len(mk.Edges) == 0 {
 		var ok bool
 		obj, ok = boardG.Root.HasChild(d2graph.Key(mk.Key))
 		if !ok {
