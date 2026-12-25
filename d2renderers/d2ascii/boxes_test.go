@@ -337,3 +337,29 @@ func TestWidePortCaption(t *testing.T) {
 		}
 	}
 }
+
+// The layout moves the title of a box to one side to clear the port captions
+// at the top, so the text must not center it again.
+func TestPortOwnerTitleAtSide(t *testing.T) {
+	want := `
+┌───────────□───────────┐
+│ Orders      in        │
+│                       │
+└───────────────────────┘
+
+┌───────────□───────────┐
+│             inOrders  │
+│                       │
+└───────────────────────┘
+`[1:]
+	d := d2target.NewDiagram()
+	for i, position := range []label.Position{label.InsideTopLeft, label.InsideTopRight} {
+		owner := textBox("Orders", 0, 100*i, 234, 72)
+		owner.LabelPosition = position.String()
+		owner.ID = position.String()
+		d.Shapes = append(d.Shapes, owner, textPort(owner.ID, "in", 117, 100*i, label.OutsideCornerSE))
+	}
+	if got := renderText(t, d); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

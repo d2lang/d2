@@ -596,7 +596,16 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			right, bottom := a.calibrateXY(float64(adjustedX+shape.Width), float64(adjustedY+shape.Height))
 			x, y, r, b := int(left), int(top), int(right), int(bottom)
 			asciishapes.DrawBorder(shapeCtx, x, y, r, b)
-			asciishapes.DrawShapeLabel(shapeCtx, x, y, r, b, r-x, b-y, shape.Label, shape.LabelPosition)
+			// A title at one side leaves its row to the captions of the ports.
+			labelX, width := x, r-x
+			if cols, _ := labelCells(shape.Label); cols+4 < width {
+				if strings.Contains(shape.LabelPosition, "LEFT") {
+					width = cols + 4
+				} else if strings.Contains(shape.LabelPosition, "RIGHT") {
+					labelX, width = r-cols-3, cols+3
+				}
+			}
+			asciishapes.DrawShapeLabel(shapeCtx, labelX, y, r, b, width, b-y, shape.Label, shape.LabelPosition)
 			continue
 		}
 		originalWidth := shape.Width
