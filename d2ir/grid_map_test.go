@@ -198,6 +198,9 @@ func TestLayoutGridMapScopes(t *testing.T) {
 		"wildcard variable":       "vars.cells: | a b |; g; h; *.*.style.fill: red; *.layout: grid {map: ${cells}}",
 		"recursive wildcard":      "vars.cells: | a b |; g; **.style.fill: red; **.layout: grid {map: ${cells}}",
 		"recursive flat key":      "vars.cells: | a b |; g; **.style.fill: red; **.grid-map: ${cells}",
+		"recursive block":         "vars.cells: | a b |; g; **.style.fill: red; **: {grid-map: ${cells}}",
+		"recursive layout block":  "vars.cell: b; g; **.style.fill: red; **: {layout: grid {map: | a ${cell} |}}",
+		"recursive beside glob":   "vars.cells: | a b |; **.style.fill: red; **.grid-map: ${cells}; h; * -> g",
 		"later container glob":    "vars.cells: | a b |; g.layout: grid {map: ${cells}}; g: {*.style.fill: red}",
 		"glob after flat key":     "vars.cells: | a b |; g.grid-map: ${cells}; g: {*.style.fill: red}",
 		"repeated layout":         "vars.cells: | a b |; g: {layout: grid {map: ${cells}}; *.style.fill: red}; g.layout: grid {map: ${cells}}",
@@ -221,6 +224,9 @@ func TestLayoutGridMapScopes(t *testing.T) {
 			if n != 1 {
 				t.Fatalf("b has %d declarations, want one", n)
 			}
+			if fieldAt(g, "b", "b") != nil {
+				t.Fatal("a cell of the grid became a grid too")
+			}
 		})
 	}
 }
@@ -237,6 +243,30 @@ func TestLayoutGridMapBoards(t *testing.T) {
 		for _, kind := range []string{"scenarios", "steps"} {
 			m := compileIRTest(t, "vars.cells: | a b |; "+strings.Replace(src, "scenarios", kind, 1), nil)
 			assertLazyGlobScalar(t, fieldAt(m, kind, "s").Map(), "red", "g", "b", "style", "fill")
+		}
+	}
+}
+
+// The importer can supply the names of cells and other shapes of an imported
+// container. The globs of the file already applied and must not crash on them.
+func TestImportedGlobsBesideLateShapes(t *testing.T) {
+	t.Parallel()
+	for _, racks := range []string{
+		"**.style.fill: red; rack: {grid-map: | ${name} west |}",
+		"rack: {*.style.fill: red; layout: grid {map: | west ${name} |}}",
+		"**.style.fill: red; rack: {west; ...${shapes}}",
+		"rack: {*.style.fill: red; west; ...${shapes}}",
+		"rack: {west; * -> hub; ...${shapes}}",
+		"rack: {*.style.fill: red; west; east: {hub; ...${shapes}}}; *: {}",
+	} {
+		files := fstest.MapFS{"racks.d2": {Data: []byte(racks)}, "hall.d2": {Data: []byte("site: @racks")}}
+		for _, src := range []string{"site: @racks", "site: {...@racks}", "...@hall"} {
+			m := compileIRTest(t, "vars: {name: east; shapes: {east}}; "+src, files)
+			for _, name := range []string{"east", "west"} {
+				if fieldAt(m, "site", "rack", name) == nil {
+					t.Errorf("%s with %s: missing %s", src, racks, name)
+				}
+			}
 		}
 	}
 }

@@ -374,27 +374,49 @@ func (ctx *RefContext) clearImportScope() {
 }
 
 func nilScopeMap(n Node) {
+	keepGlobScopes(n.Map())
+	clearScopeMaps(n)
+}
+
+// keepGlobScopes gives every glob its own context. What a glob created shares it
+// and is about to lose its scope, but the glob can still be applied.
+func keepGlobScopes(m *Map) {
+	if m == nil {
+		return
+	}
+	for _, g := range m.globs {
+		g.refctx = g.refctx.Copy()
+	}
+	for _, f := range m.Fields {
+		keepGlobScopes(f.Map())
+	}
+	for _, e := range m.Edges {
+		keepGlobScopes(e.Map())
+	}
+}
+
+func clearScopeMaps(n Node) {
 	switch n := n.(type) {
 	case *Map:
 		for _, f := range n.Fields {
-			nilScopeMap(f)
+			clearScopeMaps(f)
 		}
 		for _, e := range n.Edges {
-			nilScopeMap(e)
+			clearScopeMaps(e)
 		}
 	case *Edge:
 		for _, r := range n.References {
 			r.context.clearImportScope()
 		}
 		if n.Map() != nil {
-			nilScopeMap(n.Map())
+			clearScopeMaps(n.Map())
 		}
 	case *Field:
 		for _, r := range n.References {
 			r.context.clearImportScope()
 		}
 		if n.Map() != nil {
-			nilScopeMap(n.Map())
+			clearScopeMaps(n.Map())
 		}
 	}
 }

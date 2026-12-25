@@ -183,7 +183,7 @@ func (c *compiler) resolveGridAreas(f *Field, scope *Map, value *Scalar, missing
 		}
 	}
 	for i := len(globs) - 1; i >= 0; i-- {
-		if key == globs[i].refctx.Key && key.HasMultiGlob() {
+		if rule := globs[i].refctx; rule.Key.HasMultiGlob() && (key == rule.Key || f.primary.order.inside(rule.order)) {
 			// A recursive glob that writes this layout skips its own cells.
 			globs = append(globs[:i:i], globs[i+1:]...)
 		}

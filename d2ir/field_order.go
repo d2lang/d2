@@ -40,6 +40,16 @@ func (o fieldOrder) before(other fieldOrder) bool {
 	return slices.Compare(o.path(a[:0], false), other.path(b[:0], false)) < 0
 }
 
+// inside reports whether o is nested in outer, such as in a glob that wrote it.
+func (o fieldOrder) inside(outer fieldOrder) bool {
+	for curr := o.outer; curr != nil; curr = curr.outer {
+		if curr.sequence == outer.sequence {
+			return true
+		}
+	}
+	return false
+}
+
 func (o fieldOrder) path(buf []uint64, timeline bool) []uint64 {
 	for curr := &o; curr != nil; curr = curr.outer {
 		// Non-spread imports nest under zero to give imported defaults
