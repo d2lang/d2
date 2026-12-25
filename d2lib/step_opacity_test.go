@@ -158,3 +158,45 @@ steps: {remove: {(a -> b)[0]: null`
 		}
 	}
 }
+
+func TestSequenceLinesFadeWithTheirOwner(t *testing.T) {
+	const source = `vars: {d2-config: {animate-interval: 200ms; animate-duration: 64ms}}
+layout: sequence
+a -> b
+c
+alt: {
+  shape: edge-group {branched: true}
+  yes: {a -> b}
+  no: {b -> a}
+}
+steps: {
+  hide: {a.style.opacity: 0; c.style.opacity: 0.4; alt.style.opacity: 0}
+  show: {a.style.opacity: 1; c.style.opacity: 0.8; alt.style.opacity: 1}
+}`
+	calls := 0
+	board, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range board.Steps {
+		if len(step.TweenFrames) == 0 {
+			t.Fatalf("step %s has no paint samples", step.Name)
+		}
+		for i, frame := range step.TweenFrames {
+			lines := 0
+			for _, e := range frame.Connections {
+				tint, ok := map[string]float64{"lifeline": .7, "divider": .65}[e.SequenceRole]
+				if !ok {
+					continue
+				}
+				lines++
+				if want := tint * shapeByID(t, frame, e.Src).Opacity; math.Abs(e.Opacity-want) > 1e-12 {
+					t.Errorf("step %s, sample %d: %s of %s has opacity %g, want %g", step.Name, i, e.SequenceRole, e.Src, e.Opacity, want)
+				}
+			}
+			if lines != 4 {
+				t.Fatalf("step %s, sample %d: %d generated lines, want 4", step.Name, i, lines)
+			}
+		}
+	}
+}

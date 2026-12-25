@@ -481,13 +481,20 @@ func (item *gridMotionItem) bubble(s d2target.Shape, scale, opacity, travel floa
 	x := cx + (origin.X-cx)*scale
 	y := cy + (origin.Y-cy)*scale
 	if parent := item.parent; parent != nil && parent.from != nil && parent.to != nil {
-		offset := parent.from.RenderedPosition()
+		rest := parent.from
 		if item.to != nil {
-			offset = parent.to.RenderedPosition()
+			rest = parent.to
 		}
-		pos := parent.position(travel)
+		offset, pos := rest.RenderedPosition(), parent.position(travel)
 		x += pos.X - offset.X
 		y += pos.Y - offset.Y
+		// A port stays on the border while its shape changes size.
+		if s.PortMarker != "" && p.ID == s.ID {
+			w := gridLerpInt(parent.from.Width, parent.to.Width, travel)
+			h := gridLerpInt(parent.from.Height, parent.to.Height, travel)
+			x += (cx - offset.X) * float64(w-rest.Width) / float64(rest.Width)
+			y += (cy - offset.Y) * float64(h-rest.Height) / float64(rest.Height)
+		}
 	}
 	scaleMotionInPlace(&s, scale, opacity)
 	setMotionPosition(&s, x, y, x != origin.X || y != origin.Y)

@@ -44,6 +44,8 @@ func TestSequencePrintedMessageOwners(t *testing.T) {
 		{"first", "\nShop -> Bank: Authorize {tooltip: Hold}\nBank -> Shop: Approved", []string{"1", "Authorize", "Hold"}},
 		{"second", "\nShop -> Bank: Authorize\nBank -> Shop: Approved {tooltip: Hold}", []string{"2", "Approved", "Hold"}},
 		{"empty caption", "\nA <- B: {tooltip: Reply}", []string{"1", "B → A", "Reply"}},
+		// The fonts of PNG and PDF have the two-way arrow only as a color emoji.
+		{"two ways", "\nA <-> B: {tooltip: Sync}", []string{"1", "A <-> B", "Sync"}},
 		{"inline", " {numbered: inline}\nA -> B: Pay\nA -> B: Pay {tooltip: Again}", []string{"2. Pay", "Again"}},
 		{"no numbers", " {numbered: false}\nA: Shop\nB: Bank\nA -> B: Pay\nA.job -> B: Pay {tooltip: Again}", []string{"Pay · Shop → Bank (2 of 2)", "Again"}},
 		{"actor and waits", "\nA: Shop {tooltip: Seller}\nA -- A: Pause {tooltip: Short}\nA -- B: Pause {tooltip: Long}\nA -> B: Pay {tooltip: Sent}", []string{"1", "Seller", "Pause · Shop", "Short", "Pause · Shop – B", "Long", "1", "Pay", "Sent"}},

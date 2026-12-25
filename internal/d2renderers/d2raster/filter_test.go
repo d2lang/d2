@@ -941,7 +941,8 @@ func TestFilterPreflightValidationAndStructuralLimit(t *testing.T) {
 		t.Fatalf("filter structural-limit error = %v", err)
 	}
 
-	tooDistant := d2scene.NewNode(d2scene.Rect{Box: d2scene.Box{Width: 1, Height: 1}, Fill: red})
+	// The shape reaches the frame, so its layer spans the way to the shadow.
+	tooDistant := d2scene.NewNode(d2scene.Rect{Box: d2scene.Box{X: -20_000_000, Width: 20_000_008, Height: 8}, Fill: red})
 	tooDistant.Filters = []d2scene.Filter{d2scene.DropShadow{
 		OffsetX: 20_000_000, Color: color.NRGBA{A: 255},
 	}}

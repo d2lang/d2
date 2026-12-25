@@ -108,6 +108,28 @@ func TestAPNGLayersZoomBackOut(t *testing.T) {
 	}
 }
 
+// The zoom back from the inner layer blurs each board at several times the size
+// of the frame.
+func TestAPNGNestedLayerZoomAtScale(t *testing.T) {
+	data, err := imageCLI(t, t.TempDir(), `direction: right
+a -> b -> c -> d -> e -> f
+c: {link: layers.x}
+layers: {
+  x: {
+    direction: right
+    g -> h -> i
+    h: {link: layers.y}
+    layers: {y: {j}}
+  }
+}`, "--scale=2", "--stdout-format=apng", "--animate-interval=200", "--animate-duration=50", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := readAPNGSummary(t, data); s.painted < 5 {
+		t.Fatalf("%d painted frames", s.painted)
+	}
+}
+
 func TestAPNGRejectsVideoQuality(t *testing.T) {
 	_, err := imageCLI(t, t.TempDir(), "a -> b", "--stdout-format=apng", "--video-quality=best", "-")
 	if err == nil || !strings.Contains(err.Error(), "MP4 or WebM") {
