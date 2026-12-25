@@ -1752,7 +1752,8 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 			// The edge itself is deduplicated by its resolved endpoints.
 			if len(refctx.Key.Edges) == 0 || kp == refctx.Key.Key || kp == refctx.Key.EdgeKey {
 				if _, ok := applied[ks]; ok {
-					return false
+					// A match can contain further matches, as in **.*.*.
+					return passthrough && i+1 < createFrom
 				}
 				if !passthrough && gctx.inheritsApplication(f) {
 					// The board will start as a copy of a board the glob
