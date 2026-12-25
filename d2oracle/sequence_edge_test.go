@@ -2,10 +2,13 @@ package d2oracle_test
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
@@ -478,6 +481,103 @@ func TestScopedSequenceIDChanges(t *testing.T) {
 					t.Errorf("%s: %q should become %q, predicted %q", e.Label.Value, old, e.AbsID(), want)
 				}
 			}
+		})
+	}
+}
+
+func TestSequenceIDDeltas(t *testing.T) {
+	const legacy = `c: {
+  shape: sequence_diagram
+  alice -> bob: one
+  alice.s -> alice.t: two
+  g: {alice -> bob: three}
+}
+c.alice -> k: four
+k.x`
+	// Blocks that hold a participant of their own.
+	const blocks = `c: {
+  shape: sequence_diagram
+  alice -> bob: one
+  retry: {alice -> cache: two; cache.s -> alice: three; alice -> bob: four}
+  outer: {inner: {alice -> disk: five}}
+}`
+	const chat = `chat: {layout: sequence; alice -> bob: one; alice.s -> alice.t: two}
+other.alice`
+	const frames = `layout: sequence
+shop: {shape: actor-group; orders; stock}
+shop.orders -> shop.stock: one
+hold: {
+  shape: edge-group
+  shop.orders -> shop.stock: two
+  (shop.orders -> shop.stock)[0].style.stroke: red
+  inner: {shape: edge-group; shop.stock <- shop.orders: three; a -> b: four}
+}
+shop.orders -> shop.stock: five`
+	for _, tc := range []struct {
+		src, from, to string // Delete from if to is empty.
+		descendants   bool
+	}{
+		{legacy, "c", "calls", true},
+		{legacy, "c.g", "c.group", true},
+		{legacy, "c.alice", "c.carol", true},
+		{legacy, "c.alice.s", "c.alice.span", true},
+		{legacy, "k", "phone", true},
+		{legacy, "c", "k.c", true},
+		{legacy, "c", "k.c", false},
+		{legacy, "c", "", false},
+		{legacy, "c.alice", "", false},
+		{legacy, "c.bob", "k.bob", true},
+		{legacy, "c.bob", "c.alice.bob", true},
+		{"p: {" + legacy + "}", "p.c", "", false},
+		{"p: {" + legacy + "}", "p", "", false},
+		{"p: {" + legacy + "}; q.z", "p.c", "q.c", false},
+		{blocks, "c.retry", "c.again", true},
+		{blocks, "c.outer", "c.again", true},
+		{blocks, "c.outer.inner", "c.outer.again", true},
+		{blocks, "c", "calls", true},
+		{chat, "chat", "", false},
+		{chat, "chat", "other.chat", false},
+		{chat, "chat", "other.chat", true},
+		{"p: {" + chat + "}; p.alice", "p.chat", "", false},
+		{frames, "hold", "", false},
+		{frames, "hold.inner", "", false},
+		{frames, "hold.inner", "inner", false},
+	} {
+		t.Run(fmt.Sprintf("%.12q %s to %s %t", tc.src, tc.from, tc.to, tc.descendants), func(t *testing.T) {
+			g, _, err := d2compiler.Compile("test.d2", strings.NewReader(tc.src), nil)
+			require.NoError(t, err)
+			want := make(map[string]string)
+			red := ""
+			for _, e := range g.Edges {
+				want[e.Label.Value] = e.SourceID()
+				if e.Style.Stroke != nil {
+					red = e.Label.Value
+				}
+			}
+			var deltas map[string]string
+			if tc.to == "" {
+				deltas, err = d2oracle.DeleteIDDeltas(g, nil, tc.from)
+				require.NoError(t, err)
+				g, err = d2oracle.Delete(g, nil, tc.from)
+			} else {
+				deltas, err = d2oracle.MoveIDDeltas(g, tc.from, tc.to, tc.descendants)
+				require.NoError(t, err)
+				g, err = d2oracle.Move(g, nil, tc.from, tc.to, tc.descendants)
+			}
+			require.NoError(t, err)
+			got := make(map[string]string)
+			for _, e := range g.Edges {
+				got[e.Label.Value] = e.SourceID()
+				require.Equal(t, e.Label.Value == red, e.Style.Stroke != nil, "the style moved")
+			}
+			for label, id := range want {
+				if next, ok := deltas[id]; ok {
+					want[label] = next
+				} else if _, ok := got[label]; !ok {
+					delete(want, label) // Deleted with its participant.
+				}
+			}
+			require.Equal(t, got, want)
 		})
 	}
 }
