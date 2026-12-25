@@ -124,7 +124,7 @@ user -> core.gateway: "HTTPS"
 | `direction: LR` / `subgraph` | Mermaid syntax | `direction: right` / `grp: { ... }` |
 | `shape: database` | Not a shape name | `shape: cylinder` |
 | `fill: red` / `color: white` | Missing `style.` / wrong key | `style.fill: red` / `style.font-color: white` |
-| `x.class: servce` | Silent typo (unstyled) | Run `d2 validate --warn unmatched-glob` |
+| `x.class: servce` | Silent typo (unstyled) | Use the declared class name, `x.class: service`. `d2 validate` does not report this, so check the render |
 
 Run `d2 themes` or `d2 layout` for the full built-in catalog.
 
