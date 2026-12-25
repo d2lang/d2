@@ -116,7 +116,7 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 	if hC <= outline {
 		hC = outline - 1
 	} else if !preserveHeight {
-		shapeCtx.WireOffset = a.wireOffset(&s)
+		shapeCtx.SideWires = a.sideWires(&s)
 		y1, hC = shapeCtx.FitRows(posY, height, y1, hC, s.Label, s.LabelPosition, drawnAsRect(s.Type))
 	}
 
@@ -128,24 +128,36 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 	return asciiroute.Point{X: x1, Y: y1}, asciiroute.Point{X: x2, Y: y2}
 }
 
-// wireOffset returns how far from the middle of a shape a connection meets its
-// side. Layouts place boxes at whole pixels, so there can be up to one between
-// them, which is enough to round them to different rows.
-func (a *ASCIIartist) wireOffset(s *d2target.Shape) float64 {
+// sideWires returns how far from the middle of a shape connections meet its
+// left and right side: the one next to the middle, the highest and the lowest.
+// Layouts place boxes at whole pixels, so there can be up to one between the
+// middle and a straight connection, enough to round them to different rows.
+func (a *ASCIIartist) sideWires(s *d2target.Shape) (wires [3]float64) {
+	left, right := float64(s.Pos.X), float64(s.Pos.X+s.Width)
 	middle := float64(s.Pos.Y) + float64(s.Height)/2
 	for i := range a.diagram.Connections {
 		c := &a.diagram.Connections[i]
-		if len(c.Route) == 0 {
-			continue
-		}
-		if offset := c.Route[0].Y - middle; c.Src == s.ID && math.Abs(offset) <= 1 {
-			return offset
-		}
-		if offset := c.Route[len(c.Route)-1].Y - middle; c.Dst == s.ID && math.Abs(offset) <= 1 {
-			return offset
+		for _, dst := range []bool{false, true} {
+			id, at := c.Src, 0
+			if dst {
+				id, at = c.Dst, len(c.Route)-1
+			}
+			if id != s.ID || len(c.Route) == 0 {
+				continue
+			}
+			p := c.Route[at]
+			if math.Abs(p.X-left) > 1 && math.Abs(p.X-right) > 1 {
+				continue
+			}
+			offset := p.Y - middle
+			if math.Abs(offset) <= 1 {
+				wires[0] = offset
+			} else {
+				wires[1], wires[2] = min(wires[1], offset), max(wires[2], offset)
+			}
 		}
 	}
-	return 0
+	return wires
 }
 
 // drawnAsRect reports whether a shape has no outline of its own in text.
@@ -576,7 +588,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			FH:            a.fh,
 			Scale:         a.scale,
 			Ctx:           ctx,
-			WireOffset:    a.wireOffset(&shape),
+			SideWires:     a.sideWires(&shape),
 		}
 
 		if shape.SequenceRole == "span" {

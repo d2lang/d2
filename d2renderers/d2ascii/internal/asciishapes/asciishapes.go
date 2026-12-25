@@ -20,7 +20,7 @@ type Context struct {
 	Scale         float64
 	Ctx           context.Context
 	SequenceLabel bool
-	WireOffset    float64 // from the middle of the shape to the connection at its side
+	SideWires     [3]float64 // the nearest to the middle of the shape, highest and lowest connection at its sides
 }
 
 const (
@@ -51,7 +51,16 @@ func (ctx *Context) Calibrate(x, y, w, h float64) (int, int, int, int) {
 func (ctx *Context) FitRows(y, h float64, y1, hC int, label, labelPosition string, rect bool) (int, int) {
 	switch {
 	case rect && hC > 1 && h/ctx.FH*ctx.Scale < 3 && !strings.Contains(label, "\n"):
-		return int(math.Round((y+h/2+ctx.WireOffset)/ctx.FH*ctx.Scale)) - 1, 2
+		row := func(y float64) int { return int(math.Round(y / ctx.FH * ctx.Scale)) }
+		middle := row(y + h/2 + ctx.SideWires[0])
+		top, bottom := middle, middle
+		if ctx.SideWires[1] != 0 {
+			top = min(top, max(row(y)+1, row(y+h/2+ctx.SideWires[1])))
+		}
+		if ctx.SideWires[2] != 0 {
+			bottom = max(bottom, min(row(y+h)-1, row(y+h/2+ctx.SideWires[2])))
+		}
+		return top - 1, bottom + 2 - top
 	case label == "" || hC%2 != 0 || !strings.Contains(labelPosition, "INSIDE_MIDDLE"):
 	case hC > 2:
 		return y1 + 1, hC - 1

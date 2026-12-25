@@ -123,6 +123,26 @@ func TestBoxRowsOfUnevenHeights(t *testing.T) {
 	}
 }
 
+// A second connection at a side can round to the row next to the first one's.
+// The box grows by that row, so that it does not leave from a corner.
+func TestBoxRowsOfTwoWires(t *testing.T) {
+	for _, offset := range []float64{-4, 4} {
+		for y := range 36 {
+			d := d2target.NewDiagram()
+			d.Shapes = []d2target.Shape{textBox("Hub", 0, y, 49, 44), textBox("Bill", 98, y, 59, 44)}
+			middle := float64(y + 22)
+			d.Connections = []d2target.Connection{
+				textWire("Hub", "Bill", geo.NewPoint(49, middle), geo.NewPoint(98, middle)),
+				textWire("Bill", "Hub", geo.NewPoint(157, middle+offset), geo.NewPoint(196, middle+offset), geo.NewPoint(196, float64(y+90)), geo.NewPoint(24, float64(y+90)), geo.NewPoint(24, float64(y+44))),
+			}
+			got := renderText(t, d)
+			if strings.Contains(got, "┐─") || strings.Contains(got, "┘─") || strings.Contains(got, "▶┌") || strings.Contains(got, "▶└") {
+				t.Errorf("box at %d, second wire %v off the middle:\n%s", y, offset, got)
+			}
+		}
+	}
+}
+
 // An arrow has to reach the box below it, whatever its kind.
 func TestArrowReachesBox(t *testing.T) {
 	for _, shape := range []string{d2target.ShapeRectangle, d2target.ShapeText, d2target.ShapeCode} {
