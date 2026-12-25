@@ -1134,8 +1134,11 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		pathAttrs = append(pathAttrs, crossing.attribute())
 	}
 
+	// The dashes still run toward an arrowhead that a junction replaces.
+	flow := connection
+	flow.SrcArrow, flow.DstArrow = srcArrow, dstArrow
 	if sketch {
-		out, err := d2sketch.ConnectionWithStyle(connection, path, pathAttrs, writer.connectionStyle(&connection))
+		out, err := d2sketch.ConnectionWithStyle(flow, path, pathAttrs, writer.connectionStyle(&flow))
 		if err != nil {
 			return "", err
 		}
@@ -1164,7 +1167,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			pathAttrs = append(pathAttrs, svg.Attr("stroke-opacity", "0"))
 		}
 		stroke := func(d, extraStyle string, attrs ...svg.Attribute) {
-			pathEl := writer.connectionPath(&connection, d, inlineTheme)
+			pathEl := writer.connectionPath(&flow, d, inlineTheme)
 			pathEl.Style += extraStyle
 			pathEl.AddAttributes(append(attrs, pathAttrs...)...)
 			writer.element(pathEl)
@@ -1183,7 +1186,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			dashEnd = nil
 		}
 		// If connection is animated and bidirectional
-		if connection.Animated && (connection.DstArrow == d2target.NoArrowhead) == (connection.SrcArrow == d2target.NoArrowhead) {
+		if flow.Animated && (flow.DstArrow == d2target.NoArrowhead) == (flow.SrcArrow == d2target.NoArrowhead) {
 			// There is no pure CSS way to animate bidirectional connections in two directions, so we split it up
 			path1, path2, err := svg.SplitPath(path, 0.5)
 			if err != nil {
