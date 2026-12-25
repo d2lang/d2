@@ -229,6 +229,8 @@ svc.snippet -> b
 	snippet := byID["svc.snippet"]
 	require.Equal(t, "golang", snippet.Language)
 	require.Equal(t, "square", snippet.PortMarker)
+	// Room for six monospaced characters at 0.6em each.
+	require.InDelta(t, 3.6*float64(snippet.FontSize), snippet.LabelWidth, 2)
 	svg, err := d2svg.Render(d, nil)
 	require.NoError(t, err)
 	// A port with a code label renders code without a separate framed code box
