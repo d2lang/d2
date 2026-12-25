@@ -234,7 +234,7 @@ func (a *ASCIIartist) fitPortCaptions(diagram *d2target.Diagram) {
 			}
 			continue
 		}
-		cols, _ := labelCells(s.Label)
+		cols, _ := portCaption(s).Size()
 		// An inset caption can use its padding. A tab needs a border on both sides.
 		width, cells := s.LabelWidth, cols-asciishapes.MinLabelPadding
 		if s.PortMarker == "tab" {
@@ -974,6 +974,12 @@ func ownsPort(s *d2target.Shape, ports []*d2target.Shape) bool {
 	})
 }
 
+// portCaption measures and draws wide characters, such as Chinese ones, in the
+// two cells that they take in a terminal.
+func portCaption(s *d2target.Shape) asciicanvas.Caption {
+	return asciicanvas.Caption{Text: s.Label, DisplayWidth: true}
+}
+
 // Only a tab grows to contain its caption. Otherwise the endpoint is one
 // cell on the owner's border, regardless of the length of the caption.
 func (a *ASCIIartist) portBounds(s d2target.Shape, xOffset, yOffset int) (asciiroute.Point, asciiroute.Point) {
@@ -983,7 +989,7 @@ func (a *ASCIIartist) portBounds(s d2target.Shape, xOffset, yOffset int) (asciir
 	if s.PortMarker != "tab" {
 		return at, at
 	}
-	cols, rows := labelCells(s.Label)
+	cols, rows := portCaption(&s).Size()
 	at.X -= cols/2 + 1
 	at.Y -= rows/2 + 1
 	return at, asciiroute.Point{X: at.X + cols + 1, Y: at.Y + rows + 1}
@@ -999,7 +1005,7 @@ func (a *ASCIIartist) drawPort(s d2target.Shape, xOffset, yOffset int, chars Cha
 		ctx := &asciishapes.Context{Canvas: a.canvas, Chars: a.chars}
 		asciishapes.DrawBorder(ctx, at.X, at.Y, end.X, end.Y)
 		if color.PaintVisibleThroughout(s.GetFontColor()) {
-			a.canvas.DrawLabel(at.X+1, at.Y+1, s.Label)
+			a.canvas.DrawCaption(at.X+1, at.Y+1, portCaption(&s))
 		}
 		return
 	case "square":
@@ -1012,9 +1018,10 @@ func (a *ASCIIartist) drawPort(s d2target.Shape, xOffset, yOffset int, chars Cha
 	if s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
 		// Keep a column of clearance on either side of the marker.
 		box := geo.NewBox(geo.NewPoint(float64(at.X-1), float64(at.Y)), 3, 1)
-		cols, rows := labelCells(s.Label)
+		caption := portCaption(&s)
+		cols, rows := caption.Size()
 		p := label.FromString(s.LabelPosition).GetPointOnBox(box, 0, float64(cols), float64(rows))
-		a.canvas.DrawLabel(int(p.X), int(p.Y), s.Label)
+		a.canvas.DrawCaption(int(p.X), int(p.Y), caption)
 	}
 }
 

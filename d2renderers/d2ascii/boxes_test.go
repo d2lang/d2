@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rivo/uniseg"
+
 	"github.com/d2lang/d2/d2renderers/d2ascii"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
@@ -315,5 +317,23 @@ func TestShortVerticalLabels(t *testing.T) {
 	d.Connections = []d2target.Connection{down, up}
 	if got := renderText(t, d); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// Chinese characters take two cells each. Every row of the box has to end at
+// the same column of the terminal.
+func TestWidePortCaption(t *testing.T) {
+	d := d2target.NewDiagram()
+	d.Shapes = []d2target.Shape{textBox("Orders", 0, 0, 180, 80), textPort("Orders", "注文を送信", 180, 58, label.OutsideLeftMiddle)}
+	d.Shapes[0].LabelPosition = label.InsideTopCenter.String()
+	tab := textPort("Orders", "注文", 30, 0, label.InsideMiddleCenter)
+	tab.PortMarker, tab.Width = "tab", 60
+	d.Shapes = append(d.Shapes, tab)
+	got := renderText(t, d)
+	rows := strings.Split(strings.TrimSpace(got), "\n")
+	for _, row := range rows[1:] {
+		if uniseg.StringWidth(row) != uniseg.StringWidth(rows[1]) {
+			t.Fatalf("got:\n%s", got)
+		}
 	}
 }
