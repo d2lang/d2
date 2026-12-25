@@ -1604,8 +1604,10 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		return g, nil
 	}
 
-	if mappedGridCell(obj) {
+	if mappedGridCell(obj) || obj.GridMap != nil {
 		defer rollbackEditOnError(g, boardPath, baseAST, &err)()
+	}
+	if mappedGridCell(obj) {
 		if err := editGridCell(baseAST, obj, nil); err != nil {
 			return nil, err
 		}
@@ -1651,6 +1653,11 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 			return nil, err
 		} else if stripped != g {
 			return Delete(stripped, boardPath, key)
+		}
+		if freed, err := freeGridCells(g, boardPath, baseAST, obj); err != nil {
+			return nil, err
+		} else if freed != g {
+			return Delete(freed, boardPath, key)
 		}
 		boardG, err = renameConflictsToParent(boardG, mk.Key)
 		if err != nil {
@@ -3185,7 +3192,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 	if found && sharedPort(source) {
 		return nil, OutsideScopeError{}
 	}
-	if found && mappedGridCell(source) {
+	if found && (mappedGridCell(source) || source.GridMap != nil) {
 		defer rollbackEditOnError(g, boardPath, baseAST, &err)()
 	}
 	if found && isCrossScope {
@@ -3225,6 +3232,13 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 				return tmp, err
 			}
 			return move(tmp, boardPath, newKey+"."+namesake, strings.Join(append(source.Parent.AbsIDArray(), namesake), "."), true)
+		}
+	}
+	if found && isCrossScope && !includeDescendants {
+		if freed, err := freeGridCells(g, boardPath, baseAST, source); err != nil {
+			return nil, err
+		} else if freed != g {
+			return move(freed, boardPath, key, newKey, false)
 		}
 	}
 	if found && isCrossScope && !includeDescendants && source.Cycle != nil && slices.ContainsFunc(source.ChildrenArray, func(ch *d2graph.Object) bool {

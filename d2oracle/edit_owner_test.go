@@ -198,6 +198,25 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "moveall chat.shop log.shop",
 			want:   "chat: {\n  layout: sequence\n\n  app -> bank\n}\nlog: {\n  layout: sequence\n  shop: {shape: actor-group; orders}\n}\n",
 		},
+		{
+			name:   "delete_grid_with_cells_named_only_in_map",
+			source: "rack: {\n  layout: grid {\n    map: |\n      api db\n      web _\n    |\n  }\n  api -> db\n}\nlb -> rack\nweb: Outer\n",
+			edit:   "delete rack",
+			want:   "api -> db\nweb 2\nlb\n\nweb: Outer\n",
+		},
+		{
+			name:   "delete_grid_on_board",
+			board:  "rush",
+			source: "api\nlayers.rush: {\n  rack.grid-map: |\n    api db\n  |\n  rack.db: DB\n}\n",
+			edit:   "delete rack",
+			want:   "api\nlayers.rush: {\n  api\n\n  db: DB\n}\n",
+		},
+		{
+			name:   "move_grid_with_cells_named_only_in_map",
+			source: "rack: {\n  layout: grid {\n    gap: 10\n    map: |\n      api db\n    |\n  }\n  db: DB {shape: cylinder}\n}\nzone\n",
+			edit:   "move rack zone.rack",
+			want:   "db: DB {shape: cylinder}\napi\n\nzone: {\n  rack: {\n    layout: grid {\n      gap: 10\n      map: null\n    }\n  }\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
