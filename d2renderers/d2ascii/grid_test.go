@@ -473,6 +473,26 @@ App -> Bank: Done`)
 	}
 }
 
+// The frame closes on a row of its own, above whatever comes next.
+func TestSequenceBoxAfterFrame(t *testing.T) {
+	for _, next := range []string{
+		"a.n: check it {shape: page}",
+		"a.n: check it {shape: document}",
+		"b.e: check it {shape: hexagon}",
+		"a.n: check it {shape: page}\nb.n: {shape: page}",
+		"layout: sequence {mirrored: true}",
+	} {
+		d := compileSequence(t, "layout: sequence\na; b\ng: Retry {shape: edge-group; a -> b: ask}\n"+next)
+		text := renderText(t, d)
+		_, tail, _ := strings.Cut(text, "▶")
+		_, tail, _ = strings.Cut(tail, "\n")
+		border, _, _ := strings.Cut(tail, "\n")
+		if border = strings.TrimSpace(border); strings.ReplaceAll(border, "─", "") != "└┘" {
+			t.Errorf("%s: the frame ends in %q:\n%s", next, border, text)
+		}
+	}
+}
+
 func TestSequenceGuardPreservesLiveActivations(t *testing.T) {
 	for _, tc := range []struct {
 		buyer, gap string

@@ -28,6 +28,9 @@ const (
 	defaultFontWidth  = 9.75
 	defaultFontHeight = 18.0
 	defaultScale      = 1.0
+
+	// Fitting a box goes no further, or a tiny one would stretch the drawing.
+	minFittedFontWidth = 6
 )
 
 // Charset selects the glyph set used by the ASCII renderer.
@@ -95,7 +98,8 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 	preserveWidth := hasConnectionsAtRightEdge(s, a.diagram.Connections, a.fw)
 	preserveHeight := preserveShapeHeight(s, a.diagram.Connections, a.fh)
 	if preserveWidth && s.Label != "" {
-		availableSpace := wC - utf8.RuneCountInString(s.Label)
+		columns, _ := labelCells(s.Label)
+		availableSpace := wC - columns
 		if availableSpace >= asciishapes.MinLabelPadding && availableSpace%2 == 1 {
 			// Adjust the original width before recalibrating
 			width += float64(int(a.fw / a.scale))
@@ -103,14 +107,17 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 		}
 	}
 
-	// Apply the same height adjustments as DrawRect for labels
-	if s.Label != "" && hC%2 == 0 && !preserveHeight {
-		if hC > 2 {
-			hC--
-			y1++
-		} else {
-			hC++
-		}
+	// Apply the same height adjustments as the drawing code
+	outline := 0
+	switch s.Type {
+	case d2target.ShapePage, d2target.ShapePackage, d2target.ShapeDocument:
+		outline = shapeCtx.OutlineRows(s.Label, s.LabelPosition)
+	}
+	if hC <= outline {
+		hC = outline - 1
+	} else if !preserveHeight {
+		shapeCtx.SideWires = a.sideWires(&s)
+		y1, hC = shapeCtx.FitRows(posY, height, y1, hC, s.Label, s.LabelPosition, drawnAsRect(s.Type))
 	}
 
 	// Apply the same width adjustments as DrawRect for labels
@@ -119,6 +126,47 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 	x2, y2 := x1+wC, y1+hC
 
 	return asciiroute.Point{X: x1, Y: y1}, asciiroute.Point{X: x2, Y: y2}
+}
+
+// sideWires returns how far from the middle of a shape connections meet its
+// left and right side: the one next to the middle, the highest and the lowest.
+// Layouts place boxes at whole pixels, so there can be up to one between the
+// middle and a straight connection, enough to round them to different rows.
+func (a *ASCIIartist) sideWires(s *d2target.Shape) (wires [3]float64) {
+	left, right := float64(s.Pos.X), float64(s.Pos.X+s.Width)
+	middle := float64(s.Pos.Y) + float64(s.Height)/2
+	for i := range a.diagram.Connections {
+		c := &a.diagram.Connections[i]
+		for _, dst := range []bool{false, true} {
+			id, at := c.Src, 0
+			if dst {
+				id, at = c.Dst, len(c.Route)-1
+			}
+			if id != s.ID || len(c.Route) == 0 {
+				continue
+			}
+			p := c.Route[at]
+			if math.Abs(p.X-left) > 1 && math.Abs(p.X-right) > 1 {
+				continue
+			}
+			offset := p.Y - middle
+			if math.Abs(offset) <= 1 {
+				wires[0] = offset
+			} else {
+				wires[1], wires[2] = min(wires[1], offset), max(wires[2], offset)
+			}
+		}
+	}
+	return wires
+}
+
+// drawnAsRect reports whether a shape has no outline of its own in text.
+func drawnAsRect(shapeType string) bool {
+	switch shapeType {
+	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeCloud, d2target.ShapeCircle, d2target.ShapeOval, d2target.ShapeC4Person, d2target.ShapeImage, d2target.ShapeText, d2target.ShapeCode:
+		return true
+	}
+	return false
 }
 
 type routeDrawer struct {
@@ -176,14 +224,29 @@ func (a *ASCIIartist) labelGridSize(text string) (width, height float64) {
 
 // Port captions share their owner's fixed grid with routes. A narrow
 // proportional label can occupy more terminal columns than its box. Fit
-// these columns before rounding any of the endpoints or borders.
+// these columns before rounding any of the endpoints or borders. The owner
+// has to hold its own label as well, since it cannot move a border off its
+// ports to make room.
 func (a *ASCIIartist) fitPortCaptions(diagram *d2target.Diagram) {
+	var ports []*d2target.Shape
+	for i := range diagram.Shapes {
+		if diagram.Shapes[i].PortMarker != "" {
+			ports = append(ports, &diagram.Shapes[i])
+		}
+	}
 	for i := range diagram.Shapes {
 		s := &diagram.Shapes[i]
-		if s.PortMarker == "" || s.Label == "" || s.Opacity == 0 {
+		if s.Label == "" || s.Opacity == 0 {
 			continue
 		}
-		cols, _ := labelCells(s.Label)
+		if s.PortMarker == "" {
+			if ownsPort(s, ports) && !strings.Contains(s.LabelPosition, "OUTSIDE") {
+				cols, _ := labelCells(s.Label)
+				a.fw = min(a.fw, max(minFittedFontWidth, float64(s.Width)/float64(cols+asciishapes.MinLabelPadding)))
+			}
+			continue
+		}
+		cols, _ := portCaption(s).Size()
 		// An inset caption can use its padding. A tab needs a border on both sides.
 		width, cells := s.LabelWidth, cols-asciishapes.MinLabelPadding
 		if s.PortMarker == "tab" {
@@ -191,6 +254,38 @@ func (a *ASCIIartist) fitPortCaptions(diagram *d2target.Diagram) {
 		}
 		if width > 0 && cells > 0 {
 			a.fw = min(a.fw, max(1, float64(width)/float64(cells)))
+		}
+	}
+}
+
+// A label can need more columns than its box has. Narrow the columns when
+// the widened box would reach a neighbor or its container's border.
+func (a *ASCIIartist) fitLabels(diagram *d2target.Diagram) {
+	for i := range diagram.Shapes {
+		s := &diagram.Shapes[i]
+		if s.Label == "" || s.Opacity == 0 || s.PortMarker != "" || s.SequenceRole != "" || strings.Contains(s.LabelPosition, "OUTSIDE") {
+			continue
+		}
+		cols, _ := labelCells(s.Label)
+		boxRight := float64(s.Pos.X + s.Width)
+		right := float64(s.Pos.X) + float64(cols+asciishapes.MinLabelPadding)*a.fw
+		if right <= boxRight {
+			continue
+		}
+		for j := range diagram.Shapes {
+			t := &diagram.Shapes[j]
+			if i == j || t.PortMarker != "" || t.Pos.Y >= s.Pos.Y+s.Height || s.Pos.Y >= t.Pos.Y+t.Height {
+				continue
+			}
+			// Leave three columns for a connection, or one before a border.
+			edge, room := float64(t.Pos.X), 3*a.fw
+			if strings.HasPrefix(s.ID, t.ID+".") {
+				edge, room = float64(t.Pos.X+t.Width), a.fw
+			}
+			if edge >= boxRight && right+room > edge {
+				a.fw = min(a.fw, max(minFittedFontWidth, float64(s.Width)/(float64(cols)+1.5)))
+				break
+			}
 		}
 	}
 }
@@ -314,7 +409,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	originalChars := a.chars
 	a.chars = chars
 	originalFW := a.fw
+	diagram = expandTabs(diagram)
 	a.fitPortCaptions(diagram)
+	a.fitLabels(diagram)
 	defer func() {
 		a.chars = originalChars
 		a.fw = originalFW
@@ -329,21 +426,18 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	if tl.X < 0 {
 		xOffset = -tl.X
 		br.X += -tl.X
-		tl.X = 0
 	}
 	if tl.Y < 0 {
 		yOffset = -tl.Y
 		br.Y += -tl.Y
-		tl.Y = 0
 	}
 	bends := a.planSequenceGrid(yOffset, &br)
 	a.avoidFlightEvents(bends)
 	diagram = &a.diagram
-	w := int(math.Ceil(float64(br.X - tl.X)))
-	h := int(math.Ceil(float64(br.Y - tl.Y)))
-
-	w = int(math.Round((float64(w) / a.fw) * a.scale))
-	h = int(math.Round((float64(h) / a.fh) * a.scale))
+	// Shapes keep their distance from the origin, so the canvas starts there
+	// as well. The empty rows and columns are trimmed from the output.
+	w := int(math.Round((float64(br.X) / a.fw) * a.scale))
+	h := int(math.Round((float64(br.Y) / a.fh) * a.scale))
 
 	// A box is drawn as wide as its whole label on one line, but a label only
 	// reaches below it by its line breaks. Leave some rows for rounding.
@@ -494,6 +588,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			FH:            a.fh,
 			Scale:         a.scale,
 			Ctx:           ctx,
+			SideWires:     a.sideWires(&shape),
 		}
 
 		if shape.SequenceRole == "span" {
@@ -509,22 +604,30 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 		// Round each side independently. The usual rectangle adjustments for
 		// centering a label can shift the border a cell away from its ports.
-		if shape.Type == d2target.ShapeRectangle && slices.ContainsFunc(ports, func(p *d2target.Shape) bool {
-			return p.Level == shape.Level+1 && strings.HasPrefix(p.ID, shape.ID+".")
-		}) {
+		if ownsPort(&shape, ports) {
 			left, top := a.calibrateXY(float64(adjustedX), float64(adjustedY))
 			right, bottom := a.calibrateXY(float64(adjustedX+shape.Width), float64(adjustedY+shape.Height))
 			x, y, r, b := int(left), int(top), int(right), int(bottom)
 			asciishapes.DrawBorder(shapeCtx, x, y, r, b)
-			asciishapes.DrawShapeLabel(shapeCtx, x, y, r, b, r-x, b-y, shape.Label, shape.LabelPosition)
+			// A title at one side leaves its row to the captions of the ports.
+			labelX, width := x, r-x
+			if cols, _ := labelCells(shape.Label); cols+4 < width {
+				if strings.Contains(shape.LabelPosition, "LEFT") {
+					width = cols + 4
+				} else if strings.Contains(shape.LabelPosition, "RIGHT") {
+					labelX, width = r-cols-3, cols+3
+				}
+			}
+			asciishapes.DrawShapeLabel(shapeCtx, labelX, y, r, b, width, b-y, shape.Label, shape.LabelPosition)
 			continue
 		}
 		originalWidth := shape.Width
 		adjustedWidth := shape.Width
 		if preserveWidth && shape.Label != "" {
 			wC := int(math.Round((float64(shape.Width) / a.fw) * a.scale))
-			availableSpace := wC - utf8.RuneCountInString(shape.Label)
-			log.Debug(ctx, "width preservation check", slog.Int("calibrated", wC), slog.Int("labelChars", utf8.RuneCountInString(shape.Label)), slog.Int("available", availableSpace))
+			columns, _ := labelCells(shape.Label)
+			availableSpace := wC - columns
+			log.Debug(ctx, "width preservation check", slog.Int("calibrated", wC), slog.Int("labelChars", columns), slog.Int("available", availableSpace))
 			if availableSpace >= asciishapes.MinLabelPadding && availableSpace%2 == 1 {
 				adjustedWidth += int(a.fw / a.scale)
 				log.Debug(ctx, "width adjusted", slog.Int("originalWidth", originalWidth), slog.Int("newWidth", adjustedWidth))
@@ -584,7 +687,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		case d2target.ShapeCylinder:
 			asciishapes.DrawCylinder(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition)
 		case d2target.ShapePackage:
-			asciishapes.DrawPackage(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition, shape.SequenceRole == "container")
+			asciishapes.DrawPackage(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition)
 		case d2target.ShapeParallelogram:
 			asciishapes.DrawParallelogram(shapeCtx, drawX, drawY, drawWidth, drawHeight, shape.Label, shape.LabelPosition)
 		case d2target.ShapeQueue:
@@ -837,6 +940,30 @@ func (a *ASCIIartist) sequenceText(s *d2target.Shape) bool {
 	return a.diagram.Root.SequenceRole == "container" && s.SequenceRole == "" && s.Type == d2target.ShapeText
 }
 
+// expandTabs replaces the tabs in labels by the spaces that they are measured
+// as. A tab in the output would move the rest of its row.
+func expandTabs(diagram *d2target.Diagram) *d2target.Diagram {
+	spaces := strings.Repeat(" ", textmeasure.TAB_SIZE)
+	d := *diagram
+	d.Shapes, d.Connections = slices.Clone(d.Shapes), slices.Clone(d.Connections)
+	for i := range d.Shapes {
+		s := &d.Shapes[i]
+		s.Label, s.WrappedLabel = strings.ReplaceAll(s.Label, "\t", spaces), strings.ReplaceAll(s.WrappedLabel, "\t", spaces)
+	}
+	for i := range d.Connections {
+		c := &d.Connections[i]
+		c.Label, c.WrappedLabel = strings.ReplaceAll(c.Label, "\t", spaces), strings.ReplaceAll(c.WrappedLabel, "\t", spaces)
+		for _, end := range []**d2target.Text{&c.SrcLabel, &c.DstLabel} {
+			if *end != nil {
+				text := **end
+				text.Label = strings.ReplaceAll(text.Label, "\t", spaces)
+				*end = &text
+			}
+		}
+	}
+	return &d
+}
+
 // A title or footer can overhang the diagram in a monospace font. Grow
 // the canvas at either end without widening the lanes. Use only the text
 // that will actually be drawn, preserving the source for graphical exports.
@@ -886,6 +1013,19 @@ func portCenter(s *d2target.Shape, xOffset, yOffset int) *geo.Point {
 	return geo.NewPoint(float64(s.Pos.X+xOffset)+float64(s.Width)/2, float64(s.Pos.Y+yOffset)+float64(s.Height)/2)
 }
 
+// ownsPort reports whether a rectangle has ports on its border.
+func ownsPort(s *d2target.Shape, ports []*d2target.Shape) bool {
+	return s.Type == d2target.ShapeRectangle && slices.ContainsFunc(ports, func(p *d2target.Shape) bool {
+		return p.Level == s.Level+1 && strings.HasPrefix(p.ID, s.ID+".")
+	})
+}
+
+// portCaption measures and draws wide characters, such as Chinese ones, in the
+// two cells that they take in a terminal.
+func portCaption(s *d2target.Shape) asciicanvas.Caption {
+	return asciicanvas.Caption{Text: s.Label, DisplayWidth: true}
+}
+
 // Only a tab grows to contain its caption. Otherwise the endpoint is one
 // cell on the owner's border, regardless of the length of the caption.
 func (a *ASCIIartist) portBounds(s d2target.Shape, xOffset, yOffset int) (asciiroute.Point, asciiroute.Point) {
@@ -895,7 +1035,7 @@ func (a *ASCIIartist) portBounds(s d2target.Shape, xOffset, yOffset int) (asciir
 	if s.PortMarker != "tab" {
 		return at, at
 	}
-	cols, rows := labelCells(s.Label)
+	cols, rows := portCaption(&s).Size()
 	at.X -= cols/2 + 1
 	at.Y -= rows/2 + 1
 	return at, asciiroute.Point{X: at.X + cols + 1, Y: at.Y + rows + 1}
@@ -911,7 +1051,7 @@ func (a *ASCIIartist) drawPort(s d2target.Shape, xOffset, yOffset int, chars Cha
 		ctx := &asciishapes.Context{Canvas: a.canvas, Chars: a.chars}
 		asciishapes.DrawBorder(ctx, at.X, at.Y, end.X, end.Y)
 		if color.PaintVisibleThroughout(s.GetFontColor()) {
-			a.canvas.DrawLabel(at.X+1, at.Y+1, s.Label)
+			a.canvas.DrawCaption(at.X+1, at.Y+1, portCaption(&s))
 		}
 		return
 	case "square":
@@ -924,9 +1064,10 @@ func (a *ASCIIartist) drawPort(s d2target.Shape, xOffset, yOffset int, chars Cha
 	if s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
 		// Keep a column of clearance on either side of the marker.
 		box := geo.NewBox(geo.NewPoint(float64(at.X-1), float64(at.Y)), 3, 1)
-		cols, rows := labelCells(s.Label)
+		caption := portCaption(&s)
+		cols, rows := caption.Size()
 		p := label.FromString(s.LabelPosition).GetPointOnBox(box, 0, float64(cols), float64(rows))
-		a.canvas.DrawLabel(int(p.X), int(p.Y), s.Label)
+		a.canvas.DrawCaption(int(p.X), int(p.Y), caption)
 	}
 }
 

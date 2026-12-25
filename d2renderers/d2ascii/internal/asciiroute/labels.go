@@ -92,6 +92,17 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 	lines := strings.Split(label, "\n")
 
 	if sy != 0 {
+		for _, arrow := range arrowheads {
+			row := arrow.Y - y
+			if row >= 0 && row < len(lines) && arrow.X >= labelPos.X && arrow.X-labelPos.X < utf8.RuneCountInString(lines[row]) {
+				// Give the label its own rows on the wire side of the tip.
+				if canvas.Get(arrow.X, arrow.Y) == rd.GetChars().ArrowUp() {
+					arrow.Y++
+				}
+				canvas.DrawLabelAbove(max(0, labelPos.X), arrow.Y, label)
+				return
+			}
+		}
 		// Vertical segment - clear current position and draw label horizontally
 		if isInBounds(rd, x, y) {
 			canvas.Set(x, y, " ")

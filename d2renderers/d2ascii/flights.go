@@ -198,6 +198,21 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 		}
 		a.reserveRun(cols, left, right, gap)
 	}
+	// A note, an event or a repeated header can start in the text row where
+	// the frame above it closes. Start it a row lower instead.
+	for i := range a.diagram.Shapes {
+		s := &a.diagram.Shapes[i]
+		if s.Opacity <= 0 || s.SequenceRole != "note" && s.SequenceRole != "event" && s.SequenceRole != "repeat" {
+			continue
+		}
+		top := float64(s.Pos.Y)
+		for _, frame := range frames {
+			gap := top - float64(frame.Pos.Y+frame.Height)
+			if frame.Opacity > 0 && gap >= 0 && gap < a.fh/a.scale {
+				rows[top] = max(rows[top], int(math.Ceil(a.fh/a.scale-gap)))
+			}
+		}
+	}
 	// The last arrow and nested frames can end in a single text
 	// row. Reserve space before each closing border so later
 	// borders and messages shift with it.

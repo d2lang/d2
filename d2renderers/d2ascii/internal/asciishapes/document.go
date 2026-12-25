@@ -2,11 +2,11 @@ package asciishapes
 
 import (
 	"fmt"
-	"unicode/utf8"
 )
 
 func DrawDocument(ctx *Context, x, y, w, h float64, label, labelPosition string) {
 	ix, iy, iw, ih := ctx.Calibrate(x, y, w, h)
+	iw, ih = ctx.fitOutline(iw, ih, label, labelPosition)
 	x1, y1, x2, y2 := ix, iy, ix+iw-1, iy+ih-1
 	n := (iw - 2) / 2
 	j := n / 2
@@ -56,9 +56,5 @@ func DrawDocument(ctx *Context, x, y, w, h float64, label, labelPosition string)
 		}
 	}
 
-	if label != "" {
-		ly := LabelY(ctx.Ctx, y1, y2, ih-2, label, labelPosition)
-		lx := x1 + (iw-utf8.RuneCountInString(label))/2
-		ctx.Canvas.DrawLabel(lx, ly, label)
-	}
+	ctx.drawClearLabel(x1, y1, y2, iw, ih-2, y1+1, y2-2, label, labelPosition)
 }

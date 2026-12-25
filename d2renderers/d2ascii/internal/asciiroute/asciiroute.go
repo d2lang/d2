@@ -2,6 +2,7 @@ package asciiroute
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2ascii/internal/charset"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/log"
+	"github.com/d2lang/d2/lib/geo"
 )
 
 const (
@@ -30,6 +32,10 @@ type Boundary struct {
 
 func (b *Boundary) Contains(x int, y int) bool {
 	return x >= b.TL.X && x <= b.BR.X && y >= b.TL.Y && y <= b.BR.Y
+}
+
+func (b *Boundary) onEdge(x, y int) bool {
+	return b.Contains(x, y) && (x == b.TL.X || x == b.BR.X || y == b.TL.Y || y == b.BR.Y)
 }
 
 func NewBoundary(tl, br Point) *Boundary {
@@ -97,6 +103,11 @@ func (g *Grid) DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 				labelPos = nil
 			}
 		}
+		if grid == nil && labelPos == nil && len(routes) > 0 {
+			// The whole wire rounds to one cell, so its label needs a row.
+			width, _ := (asciicanvas.Caption{Text: label}).Size()
+			rd.GetCanvas().DrawLabelAbove(max(0, int(math.Round(routes[0].X))-width/2), int(math.Round(routes[0].Y)), label)
+		}
 		if labelPos != nil {
 			log.Debug(ctx, "label position calculated", slog.Int("segmentIndex", labelPos.I), slog.Int("x", labelPos.X), slog.Int("y", labelPos.Y), slog.Float64("maxDiff", labelPos.MaxDiff))
 		}
@@ -109,7 +120,71 @@ func (g *Grid) DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 		log.Debug(ctx, "drawing segment", slog.Int("index", i-1), slog.Float64("x1", routes[i-1].X), slog.Float64("y1", routes[i-1].Y), slog.Float64("x2", routes[i].X), slog.Float64("y2", routes[i].Y))
 		drawSegmentBetweenPoints(ctx, rd, routes[i-1], routes[i], i, conn, corners, arrows, turnDir, frmShapeBoundary, toShapeBoundary, labelPos, label)
 	}
+	if grid == nil {
+		drawShortLegs(rd, &conn, routes, corners, arrows, frmShapeBoundary, toShapeBoundary)
+	}
 	log.Debug(ctx, "edge route completed", slog.String("src", conn.Src), slog.String("dst", conn.Dst))
+}
+
+// drawShortLegs completes a wire whose first or last leg has no length: its
+// box leaves a single free cell, so both points of the leg round into it.
+// That cell still has to show the arrowhead or, without one, the corner or
+// the stroke that joins the box.
+func drawShortLegs(rd RouteDrawer, conn *d2target.Connection, routes []*geo.Point, corners, arrows map[string]string, from, to Boundary) {
+	n, raw, canvas := len(routes), conn.Route, rd.GetCanvas()
+	if n < 2 || len(raw) < 2 {
+		return
+	}
+	for _, dst := range []bool{false, true} {
+		at, bend, next := 0, 1, 2
+		end, inner, head, text := raw[0], raw[1], conn.SrcArrow, conn.SrcLabel
+		if dst {
+			at, bend, next = n-1, n-2, n-3
+			end, inner, head, text = raw[len(raw)-1], raw[len(raw)-2], conn.DstArrow, conn.DstLabel
+		}
+		p := *routes[at]
+		if p != *routes[bend] {
+			continue
+		}
+		x, y := int(math.Round(p.X)), int(math.Round(p.Y))
+		// The rounded leg has no direction. Take it from the layout's route.
+		dx, dy := end.X-inner.X, end.Y-inner.Y
+		glyph := rd.GetChars().Vertical()
+		if math.Abs(dx) > math.Abs(dy) {
+			dy, glyph = 0, rd.GetChars().Horizontal()
+		} else {
+			dx = 0
+		}
+		if text != nil {
+			labelX, labelY := x, y
+			if dx == 0 {
+				// The row above is the border of a box. Write beside the
+				// wire: the source label to its left, the other to its right.
+				labelY++
+				if !dst {
+					width, _ := (asciicanvas.Caption{Text: text.Label}).Size()
+					labelX -= width + 2
+				}
+			}
+			drawEndpointLabel(rd, conn, text.Label, dst, labelX, labelY, dx)
+		}
+		// If both ends share the cell, it shows the arrowhead of the destination.
+		if !dst && conn.DstArrow != d2target.NoArrowhead && p == *routes[n-1] ||
+			isArrow(rd, canvas.Get(x, y)) || containsAlphaNumeric(rd, x, y) || from.onEdge(x, y) || to.onEdge(x, y) {
+			continue
+		}
+		if head != d2target.NoArrowhead {
+			glyph = arrowGlyph(conn, head, dx, dy, arrows)
+		} else if n > 2 {
+			turn := fmt.Sprintf("%d%d%d%d", geo.Sign(-dx), geo.Sign(-dy), geo.Sign(routes[next].X-p.X), geo.Sign(routes[next].Y-p.Y))
+			if corner, ok := corners[turn]; ok {
+				glyph = corner
+			}
+		}
+		if glyph != "" {
+			canvas.Set(x, y, glyph)
+		}
+	}
 }
 
 func getCharacterMaps(rd RouteDrawer) (corners, arrows map[string]string) {
