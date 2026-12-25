@@ -26,6 +26,8 @@ type gridEdgeLayout struct {
 	boxPorts bool
 	// Relative heights of named row ports. Ordinary shape ports use -1.
 	srcRow, dstRow float64
+	// Where a branch joins its wires, as fractions of their painted length.
+	srcAt, dstAt float64
 }
 
 type gridEdgePair struct {
@@ -37,6 +39,12 @@ func newGridMotionEdges(from, to *d2target.Diagram, fromGraph, toGraph *d2graph.
 	m := &gridMotionEdges{pairs: make(map[string]*gridEdgePair)}
 	graphs := [2]*d2graph.Graph{fromGraph, toGraph}
 	sampleIDs := gridOutgoingEdgeIDs(fromGraph, toGraph)
+	sampleID := func(id string) string {
+		if next := sampleIDs[id]; next != "" {
+			return next
+		}
+		return id
+	}
 	for i, board := range []*d2target.Diagram{from, to} {
 		if len(board.Connections) == 0 {
 			continue
@@ -44,11 +52,11 @@ func newGridMotionEdges(from, to *d2target.Diagram, fromGraph, toGraph *d2graph.
 		// Lifelines have a synthetic destination with no rendered shape. Anchor
 		// both route ports to their own actor, including during a subtree pop.
 		lifelines := make(map[string]bool)
-		rowEdges := make(map[string]*d2graph.Edge)
+		portEdges := make(map[string]*d2graph.Edge)
 		if graph := graphs[i]; graph != nil {
 			for _, edge := range graph.Edges {
-				if edge.SrcTableColumnIndex != nil || edge.DstTableColumnIndex != nil {
-					rowEdges[edge.AbsID()] = edge
+				if edge.SrcTableColumnIndex != nil || edge.DstTableColumnIndex != nil || edge.IsBranch() {
+					portEdges[edge.AbsID()] = edge
 				}
 				if d2sequence.IsLifelineEnd(edge.Dst) {
 					lifelines[edge.AbsID()] = true
@@ -57,17 +65,22 @@ func newGridMotionEdges(from, to *d2target.Diagram, fromGraph, toGraph *d2graph.
 		}
 		shapes := gridEdgeShapeMap(board.Shapes)
 		for j := range board.Connections {
+			// A wire takes the branches that join it along.
+			e := &board.Connections[j]
+			moving[e.ID] = moving[e.Src] || moving[e.Dst]
+		}
+		for j := range board.Connections {
 			e := &board.Connections[j]
 			if !moving[e.Src] && !moving[e.Dst] {
 				continue
 			}
-			id := e.ID
-			if i == 0 && sampleIDs[id] != "" {
-				id = sampleIDs[id]
+			id, dst := e.ID, e.Dst
+			if i == 0 {
+				id, dst = sampleID(id), sampleID(dst)
 			}
 			pair := m.pairs[id]
 			if pair == nil {
-				pair = &gridEdgePair{dstAnchor: e.Dst}
+				pair = &gridEdgePair{dstAnchor: dst}
 				if lifelines[e.ID] {
 					pair.dstAnchor = e.Src
 				}
@@ -79,34 +92,43 @@ func newGridMotionEdges(from, to *d2target.Diagram, fromGraph, toGraph *d2graph.
 				continue
 			}
 			layout := gridEdgeLayout{edge: e, src: shapes[e.Src], dst: shapes[pair.dstAnchor], srcRow: -1, dstRow: -1}
-			if row := rowEdges[e.ID]; row != nil {
-				if row.SrcTableColumnIndex != nil && layout.src != nil && layout.src.Height > 0 {
+			if port := portEdges[e.ID]; port != nil {
+				if e.SrcIsConnection {
+					layout.srcAt = port.SrcEdgePosition
+					layout.src = gridJunction(board.Connections, shapes, e.Src, layout.srcAt)
+				}
+				if e.DstIsConnection {
+					layout.dstAt = port.DstEdgePosition
+					layout.dst = gridJunction(board.Connections, shapes, e.Dst, layout.dstAt)
+				}
+				if port.SrcTableColumnIndex != nil && layout.src != nil && layout.src.Height > 0 {
 					layout.srcRow = (e.Route[0].Y - layout.src.RenderedPosition().Y) / float64(layout.src.Height)
 				}
-				if row.DstTableColumnIndex != nil && layout.dst != nil && layout.dst.Height > 0 {
+				if port.DstTableColumnIndex != nil && layout.dst != nil && layout.dst.Height > 0 {
 					layout.dstRow = (e.Route[len(e.Route)-1].Y - layout.dst.RenderedPosition().Y) / float64(layout.dst.Height)
 				}
 			}
 			layout.straight = layout.hasStraightPorts()
 			layout.boxPorts = layout.hasBoxPorts()
+			// An edge on only one of the boards joins its wires in the same
+			// places throughout.
 			if i == 0 {
 				pair.before = layout
+				pair.after.srcAt, pair.after.dstAt = layout.srcAt, layout.dstAt
 			} else {
+				if pair.before.edge == nil {
+					pair.before.srcAt, pair.before.dstAt = layout.srcAt, layout.dstAt
+				}
 				pair.after = layout
 			}
 		}
 	}
 	for _, e := range from.Connections {
-		id := e.ID
-		if sampleIDs[id] != "" {
-			id = sampleIDs[id]
-		}
+		id := sampleID(e.ID)
 		if pair := m.pairs[id]; pair != nil && pair.before.edge != nil && pair.after.edge == nil {
-			if id != e.ID {
-				departing := *pair.before.edge
-				departing.ID = id
-				pair.before.edge = &departing
-			}
+			departing := *pair.before.edge
+			departing.ID, departing.Src, departing.Dst = id, sampleID(e.Src), sampleID(e.Dst)
+			pair.before.edge = &departing
 			m.removed = append(m.removed, pair)
 		}
 	}
@@ -190,36 +212,85 @@ func (m *gridMotionEdges) sample(base []d2target.Connection, shapes []d2target.S
 	// Write directly into the frame. A connection includes the full
 	// label, icon and both arrow styles, even for an unlabelled edge.
 	result := make([]d2target.Connection, len(base)+len(m.removed))
-	n := 0
-	for i := range base {
-		pair := m.pairs[base[i].ID]
-		if pair != nil && pair.after.edge == nil {
-			// Added in the old board's order below.
-			continue
-		}
-		e := &result[n]
-		*e = base[i]
-		if pair != nil && pair.before.edge == nil {
-			e.Opacity *= alpha(e, pair.dstAnchor, enter)
-		}
-		if pair == nil || pair.sample(e, current, travel) {
-			n++
-		}
-	}
-	if exit > 0 || len(visibility) != 0 {
-		for _, pair := range m.removed {
-			e := &result[n]
-			*e = *pair.before.edge
-			e.Opacity *= alpha(e, pair.dstAnchor, exit)
-			if pair.sample(e, current, travel) {
-				n++
+	// Place the wires that branches join first. Each edge still keeps its
+	// slot in the paint order.
+	for _, branches := range [...]bool{false, true} {
+		for i := range result {
+			var from *d2target.Connection
+			var pair *gridEdgePair
+			fade := 1.
+			if i < len(base) {
+				from = &base[i]
+				pair = m.pairs[from.ID]
+				if pair != nil && pair.after.edge == nil {
+					// Added in the old board's order below.
+					continue
+				}
+				if pair != nil && pair.before.edge == nil {
+					fade = enter
+				}
+			} else if exit > 0 || len(visibility) != 0 {
+				pair, fade = m.removed[i-len(base)], exit
+				from = pair.before.edge
+			} else {
+				break
+			}
+			if (from.SrcIsConnection || from.DstIsConnection) != branches {
+				continue
+			}
+			e := &result[i]
+			*e = *from
+			if pair == nil {
+				continue
+			}
+			e.Opacity *= alpha(e, pair.dstAnchor, fade)
+			src, dst := current[e.Src], current[pair.dstAnchor]
+			if e.SrcIsConnection {
+				src = gridJunction(result, current, e.Src, pair.before.srcAt+(pair.after.srcAt-pair.before.srcAt)*travel)
+			}
+			if e.DstIsConnection {
+				dst = gridJunction(result, current, e.Dst, pair.before.dstAt+(pair.after.dstAt-pair.before.dstAt)*travel)
+			}
+			if !pair.sample(e, src, dst, travel) {
+				e.ID = "" // Hidden.
+			} else if e.Opacity < from.Opacity && visibility != nil {
+				visibility[e.ID] = e.Opacity / from.Opacity
 			}
 		}
 	}
-	if n < len(result) {
-		result[n] = d2target.Connection{}
+	n := 0
+	for i := range result {
+		if result[i].ID == "" {
+			continue
+		}
+		if i != n {
+			result[n] = result[i]
+		}
+		n++
 	}
+	clear(result[n:])
 	return result[:n]
+}
+
+// A branch can end on a wire instead of a shape. Stand in for the shape with an
+// empty one at that place on the painted wire. The branch then keeps its route
+// and arrowhead gap relative to the wire just as it does relative to a cell.
+func gridJunction(wires []d2target.Connection, shapes map[string]*d2target.Shape, id string, at float64) *d2target.Shape {
+	for i := range wires {
+		w := &wires[i]
+		if w.ID != id {
+			continue
+		}
+		path := endpointLabelPath(w, shapes)
+		if path.Length() == 0 {
+			break
+		}
+		p := path.PointAt(at * path.Length())
+		s := &d2target.Shape{MotionClip: w.MotionClip}
+		setMotionPosition(s, p.X, p.Y, true)
+		return s
+	}
+	return nil
 }
 
 // A link between details shares their growing viewport. For an external link,
@@ -409,8 +480,7 @@ func gridEdgeBorder(s *d2target.Shape, dx, dy float64) *geo.Point {
 	return shape.TraceToShapeBorder(outline, border, far)
 }
 
-func (pair *gridEdgePair) sample(e *d2target.Connection, shapes map[string]*d2target.Shape, t float64) bool {
-	src, dst := shapes[e.Src], shapes[pair.dstAnchor]
+func (pair *gridEdgePair) sample(e *d2target.Connection, src, dst *d2target.Shape, t float64) bool {
 	return src != nil && dst != nil && e.Opacity > 0 && pair.route(e, src, dst, t) && gridEdgeRevealed(e, src.MotionClip, dst.MotionClip)
 }
 
