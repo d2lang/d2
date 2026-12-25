@@ -3513,6 +3513,10 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		// 4. Slice.
 		// -- The key is moving from its current scope out to a less nested scope
 		if isCrossScope {
+			scopePath := ref.ScopeObj.AbsIDArray()
+			extends := len(ak) > 1 && len(getCommonPath(ak, ak2)) == len(ak)-1
+			// Whether the new container is below the block that holds the key.
+			belowScope := len(ak2) > len(scopePath)+1 && len(getCommonPath(scopePath, ak2)) == len(scopePath)
 			if (!includeDescendants && len(ida) == 1) || (includeDescendants && ref.KeyPathIndex == firstNonUnderscoreIndex) {
 				// 1. Transplant
 				absKey, err := d2parser.ParseKey(ref.ScopeObj.AbsID())
@@ -3599,7 +3603,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 					}
 				}
 				appendUniqueMapKey(toScope, detachedMK)
-			} else if len(ida) > 1 && (options > 0 || !isExplicit || go2.Contains(mostNestedRefs, ref)) {
+			} else if len(ida) > 1 && (options > 0 || !isExplicit || ref.MapKey.Value.Unbox() != nil || go2.Contains(mostNestedRefs, ref) || !extends && belowScope) {
 				// 2. Split
 				detachedMK := &d2ast.Key{Key: cloneKey(ref.MapKey.Key)}
 				detachedMK.Key.Path = append([]*d2ast.StringBox{}, ref.Key.Path[ref.KeyPathIndex:]...)
@@ -3617,15 +3621,14 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 					ref.Key.Path = append(ref.Key.Path[:ref.KeyPathIndex], ref.Key.Path[ref.KeyPathIndex+1:]...)
 				}
 				appendUniqueMapKey(toScope, detachedMK)
-			} else if len(getCommonPath(ak, ak2)) > 0 {
+			} else if extends {
 				// 3. Extend
 				// This case does not make sense for includeDescendants
 				newKeyPath := ref.Key.Path[:ref.KeyPathIndex]
-				newKeyPath = append(newKeyPath, mk2.Key.Path[len(getCommonPath(ak, ak2)):]...)
+				newKeyPath = append(newKeyPath, mk2.Key.Path[len(ak)-1:]...)
 				ref.Key.Path = append(newKeyPath, ref.Key.Path[ref.KeyPathIndex+1:]...)
 			} else {
 				// 4. Slice
-				scopePath := ref.ScopeObj.AbsIDArray()
 				if len(getCommonPath(scopePath, ak2)) != len(scopePath) {
 					deleteFromMap(ref.Scope, ref.MapKey)
 				} else {
@@ -3719,7 +3722,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 				}
 				// If the old key is longer than the new key, we already know all the diff would be dropped
 				if diff > 0 && ref.KeyPathIndex != firstNonUnderscoreIndex {
-					detachedMK.Key.Path = append([]*d2ast.StringBox{}, ref.Key.Path[ref.KeyPathIndex-diff:ref.KeyPathIndex]...)
+					detachedMK.Key.Path = append([]*d2ast.StringBox{}, ref.Key.Path[:ref.KeyPathIndex]...)
 					appendUniqueMapKey(ref.Scope, detachedMK)
 				}
 			} else {
@@ -3743,7 +3746,11 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 			if len(go2.Filter(ref.Key.Path, func(x *d2ast.StringBox) bool { return x.Unbox().ScalarString() != "_" })) > 1 {
 				detachedK := cloneKey(ref.Key)
 				detachedK.Path = detachedK.Path[:len(detachedK.Path)-1]
-				ensureNode(boardG, refEdges, ref.ScopeObj, ref.Scope, ref.MapKey, detachedK, false)
+				if ref.InEdge() {
+					ensureNode(boardG, refEdges, ref.ScopeObj, ref.Scope, ref.MapKey, detachedK, false)
+				} else {
+					appendUniqueMapKey(ref.Scope, &d2ast.Key{Key: detachedK, Range: d2ast.MakeRange(",1:0:0-1:0:0")})
+				}
 			}
 
 			if includeDescendants {

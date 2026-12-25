@@ -261,6 +261,30 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "move rack zone.rack",
 			want:   "api\nscenarios.rush: {\n  api 2: API\n  db\n  zone: {\n    rack\n  }\n}\n",
 		},
+		{
+			name:   "move_shape_declared_twice",
+			source: "app.db: DB\nzone\napp: {\n  db\n}\n",
+			edit:   "move app.db zone.db",
+			want:   "app\nzone: {\n  db: DB\n  db\n}\napp: {}\n",
+		},
+		{
+			name:   "move_up_shape_declared_twice",
+			source: "app.api.db\napp.api: {\n  db\n}\n",
+			edit:   "move app.api.db app.db",
+			want:   "app.api\napp: {\n  api: {}\n  db\n}\n",
+		},
+		{
+			name:   "move_container_of_styled_connection",
+			source: "zone\nrack.app: {\n  api -> db\n}\nrack.app.(api -> db)[0].style.opacity: 0.4\n",
+			edit:   "moveall rack.app zone.app",
+			want:   "zone: {\n  app: {\n    api -> db\n  }\n}\nrack\nzone.app.(api -> db)[0].style.opacity: 0.4\n",
+		},
+		{
+			name:   "move_container_named_in_connection_path",
+			source: "rack.shelf.app.api -> lb\nzone\n",
+			edit:   "moveall rack.shelf.app zone.app",
+			want:   "zone.app.api -> lb\nzone: {}\nrack.shelf\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
