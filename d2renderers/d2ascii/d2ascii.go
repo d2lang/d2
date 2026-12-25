@@ -329,21 +329,18 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	if tl.X < 0 {
 		xOffset = -tl.X
 		br.X += -tl.X
-		tl.X = 0
 	}
 	if tl.Y < 0 {
 		yOffset = -tl.Y
 		br.Y += -tl.Y
-		tl.Y = 0
 	}
 	bends := a.planSequenceGrid(yOffset, &br)
 	a.avoidFlightEvents(bends)
 	diagram = &a.diagram
-	w := int(math.Ceil(float64(br.X - tl.X)))
-	h := int(math.Ceil(float64(br.Y - tl.Y)))
-
-	w = int(math.Round((float64(w) / a.fw) * a.scale))
-	h = int(math.Round((float64(h) / a.fh) * a.scale))
+	// Shapes keep their distance from the origin, so the canvas starts there
+	// as well. The empty rows and columns are trimmed from the output.
+	w := int(math.Round((float64(br.X) / a.fw) * a.scale))
+	h := int(math.Round((float64(br.Y) / a.fh) * a.scale))
 
 	// A box is drawn as wide as its whole label on one line, but a label only
 	// reaches below it by its line breaks. Leave some rows for rounding.
