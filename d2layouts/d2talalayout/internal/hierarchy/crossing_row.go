@@ -45,8 +45,7 @@ func (s *crossingScratch) row(nodes []*placementNode, above, below bool) (crossi
 	seg := s.crossLevelSegments(nodes, above, below)
 	r := crossingRow{nodes: nodes, scratch: s, above: above, below: below, crossings: s.countCrossings(seg)}
 	length := addLengths(seg)
-	// A pair of dense blocks can cost more to compare than a fresh count.
-	if len(nodes) < 2 || len(seg) > 256 {
+	if len(nodes) < 2 {
 		return r, length
 	}
 	level := nodes[0].level
@@ -54,7 +53,7 @@ func (s *crossingScratch) row(nodes []*placementNode, above, below bool) (crossi
 		return r, length
 	}
 	s.blocks = s.blocks[:0]
-	j := 0
+	j, first, second := 0, 0, 0
 	for i, n := range nodes {
 		start := j
 		for j < len(seg) && (i+1 == len(nodes) || seg[j].Start.X < float64(nodes[i+1].rank)) {
@@ -65,6 +64,15 @@ func (s *crossingScratch) row(nodes []*placementNode, above, below bool) (crossi
 			j++
 		}
 		s.blocks = append(s.blocks, crossingBlock{rank: n.rank, start: start, end: j})
+		if size := j - start; size > first {
+			first, second = size, first
+		} else if size > second {
+			second = size
+		}
+	}
+	// A pair of dense blocks can cost more to compare than a fresh count.
+	if len(seg) > 256 && first*second > len(seg) {
+		return r, length
 	}
 	r.blocks = s.blocks
 	return r, length
