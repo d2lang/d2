@@ -363,3 +363,43 @@ func TestPortOwnerTitleAtSide(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// A tab would move the rest of its row in a terminal.
+func TestTabsInLabels(t *testing.T) {
+	want := `
+┌───────────────┐                       ┌──────┐
+│               │                       │      │
+│  if ok {      │                       │ Pay  │
+│      return   │────────a    b────────▶│      │
+│  }            │                 0    1│      │
+└───────────────┘                       └──────┘
+`[1:]
+	d := d2target.NewDiagram()
+	d.Shapes = []d2target.Shape{textBox("if ok {\n\treturn\n}", 0, 0, 156, 90), textBox("Pay", 390, 0, 78, 90)}
+	wire := textWire(d.Shapes[0].ID, "Pay", geo.NewPoint(156, 45), geo.NewPoint(390, 45))
+	wire.Label, wire.LabelPosition = "a\tb", label.InsideMiddleCenter.String()
+	wire.DstLabel = &d2target.Text{Label: "0\t1"}
+	d.Connections = []d2target.Connection{wire}
+	if got := renderText(t, d); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if wire.DstLabel.Label != "0\t1" || !strings.Contains(d.Shapes[0].Label, "\t") {
+		t.Error("the text export changed the diagram")
+	}
+
+	// The layout can break the lines of a message or a note.
+	d = compileSequence(t, "layout: sequence\na -> b: Send it now\na.n: Check it now {shape: page}")
+	for i := range d.Shapes {
+		if s := &d.Shapes[i]; s.SequenceRole == "note" {
+			s.WrappedLabel = "Check\tit\nnow"
+		}
+	}
+	for i := range d.Connections {
+		if c := &d.Connections[i]; c.SequenceRole == "message" {
+			c.WrappedLabel = "Send\tit\nnow"
+		}
+	}
+	if got := renderText(t, d); !strings.Contains(got, "Send    it") || !strings.Contains(got, "Check    it") {
+		t.Errorf("got:\n%s", got)
+	}
+}

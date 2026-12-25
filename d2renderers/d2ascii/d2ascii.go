@@ -397,6 +397,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	originalChars := a.chars
 	a.chars = chars
 	originalFW := a.fw
+	diagram = expandTabs(diagram)
 	a.fitPortCaptions(diagram)
 	a.fitLabels(diagram)
 	defer func() {
@@ -925,6 +926,30 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 
 func (a *ASCIIartist) sequenceText(s *d2target.Shape) bool {
 	return a.diagram.Root.SequenceRole == "container" && s.SequenceRole == "" && s.Type == d2target.ShapeText
+}
+
+// expandTabs replaces the tabs in labels by the spaces that they are measured
+// as. A tab in the output would move the rest of its row.
+func expandTabs(diagram *d2target.Diagram) *d2target.Diagram {
+	spaces := strings.Repeat(" ", textmeasure.TAB_SIZE)
+	d := *diagram
+	d.Shapes, d.Connections = slices.Clone(d.Shapes), slices.Clone(d.Connections)
+	for i := range d.Shapes {
+		s := &d.Shapes[i]
+		s.Label, s.WrappedLabel = strings.ReplaceAll(s.Label, "\t", spaces), strings.ReplaceAll(s.WrappedLabel, "\t", spaces)
+	}
+	for i := range d.Connections {
+		c := &d.Connections[i]
+		c.Label, c.WrappedLabel = strings.ReplaceAll(c.Label, "\t", spaces), strings.ReplaceAll(c.WrappedLabel, "\t", spaces)
+		for _, end := range []**d2target.Text{&c.SrcLabel, &c.DstLabel} {
+			if *end != nil {
+				text := **end
+				text.Label = strings.ReplaceAll(text.Label, "\t", spaces)
+				*end = &text
+			}
+		}
+	}
+	return &d
 }
 
 // A title or footer can overhang the diagram in a monospace font. Grow
