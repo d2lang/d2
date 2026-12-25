@@ -87,6 +87,57 @@ a -- b: Wait
 	require.Equal(t, 5., ordinary.Connections[0].StrokeDash)
 }
 
+// A frame looks the same whether it holds only messages, another frame or
+// branches. The text of its tab and branch captions is dark on light in C4 and
+// light on dark in a dark theme, unless the author sets a color.
+func TestSequenceC4Frames(t *testing.T) {
+	d, err := compile(t.Context(), `vars.d2-config.theme: 303
+layout: sequence
+plain: Plain {shape: edge-group; a -> b}
+outer: Outer {
+  shape: edge-group
+  inner: Inner {shape: edge-group; a -> b}
+}
+alt: A long title that does not fit on the top rule of this frame {
+  shape: edge-group {branched: true}
+  yes: {in: Inner {shape: edge-group; a -> b}}
+  no: {b -> a}
+}
+long: Another long title that does not fit on the top rule of this frame {shape: edge-group; a -> b}
+tint: Tint {shape: edge-group; style: {fill: pink; stroke: red; stroke-dash: 0}; a -> b}
+tab: Tab {shape: edge-group; label.style.fill: navy; a -> b}
+ink: Another long title that does not fit on the top rule of this frame {
+  shape: edge-group
+  style.font-color: yellow
+  a -> b
+}
+`)
+	require.NoError(t, err)
+	frames := map[string]d2target.Shape{}
+	for _, s := range d.Shapes {
+		if s.SequenceRole == "group" || s.SequenceRole == "branch" {
+			frames[s.ID] = s
+		}
+	}
+	require.Len(t, frames, 11)
+	for _, id := range []string{"plain", "outer", "outer.inner", "alt", "alt.yes.in", "long"} {
+		require.Equal(t, "transparent", frames[id].Fill, id)
+		require.Equal(t, color.AA2, frames[id].Stroke, id)
+		require.Equal(t, 5., frames[id].StrokeDash, id)
+	}
+	for _, id := range []string{"alt", "alt.yes", "alt.no", "long"} {
+		require.Equal(t, color.AA5, frames[id].LabelFill, id)
+		require.Equal(t, color.N1, frames[id].Color, id)
+	}
+	require.Equal(t, "pink", frames["tint"].Fill)
+	require.Equal(t, "red", frames["tint"].Stroke)
+	require.Zero(t, frames["tint"].StrokeDash)
+	require.Equal(t, "navy", frames["tab"].LabelFill)
+	require.Equal(t, color.N7, frames["tab"].Color)
+	require.Equal(t, color.B4, frames["ink"].LabelFill)
+	require.Equal(t, "yellow", frames["ink"].Color)
+}
+
 func TestSequenceMessageInk(t *testing.T) {
 	d, err := compile(t.Context(), `shape: sequence-diagram
 a; b; c
