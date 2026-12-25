@@ -63,10 +63,12 @@ func TestTableRowEndsKeepRoom(t *testing.T) {
 		return "backend: {api}\nbackend -> user\n" + link + "\nuser: " + name + " {shape: sql-table; id}\norder: {shape: sql-table; id}"
 	}
 	for name, source := range map[string]string{
-		"target row":     tables("user.id -> order.id", "user"),
-		"target row, up": "direction: up\n" + tables("user.id -> order.id", "user"),
-		"source row":     tables("user.id -> order.id", "Accounts"),
-		"both rows":      tables("user.id <-> order.id", "Accounts"),
+		"target row":       tables("user.id -> order.id", "user"),
+		"target row, up":   "direction: up\n" + tables("user.id -> order.id", "user"),
+		"source row":       tables("user.id -> order.id", "Accounts"),
+		"both rows":        tables("user.id <-> order.id", "Accounts"),
+		"clean-up, source": tables("user.id <- order.id", "Accounts"),
+		"clean-up, target": "a: User service {shape: sql-table}\nb: {shape: sql-table}\nc: Mail\nb.c0 -> a.c0\ne -> a.c0\nc -> e",
 	} {
 		t.Run(name, func(t *testing.T) {
 			for seed := int64(1); seed <= 3; seed++ {
