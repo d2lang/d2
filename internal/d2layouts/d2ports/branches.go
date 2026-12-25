@@ -183,7 +183,22 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 				return ErrBranchDetour
 			}
 		} else {
-			e.Route = routeWithMarkers(&from.point, &to.point, from.side, to.side, boxes, nil, board.lines, nil, nil, [2]float64{a.run, b.run})
+			// The estimate of a side ignores the wires in the way. If the
+			// route has to turn back, try the other sides of the hosts.
+			for flip := range 4 {
+				from, to := from, to
+				if flip&1 != 0 && !board.flip(&from, a) || flip&2 != 0 && !board.flip(&to, b) {
+					continue
+				}
+				route := routeWithMarkers(&from.point, &to.point, from.side, to.side, boxes, nil, board.lines, nil, nil, [2]float64{a.run, b.run})
+				direct := !doublesBack(route)
+				if direct || flip == 0 {
+					e.Route = route
+				}
+				if direct {
+					break
+				}
+			}
 		}
 		e.IsCurve = false
 		for j, site := range [2]branchSite{from, to} {
@@ -484,6 +499,27 @@ func (board *branchBoard) sites(p *plan, end, peer *branchEnd, guide *geo.Point)
 		}
 	}
 	return choices
+}
+
+// flip moves a tap to the other side of its host if there is room.
+func (board *branchBoard) flip(site *branchSite, end *branchEnd) bool {
+	if end.wire == nil {
+		return false
+	}
+	site.side = opposite(site.side)
+	site.point = branchOffset(site.point, site.side, 2*JunctionGap(end.arrow, end.wire.stroke))
+	return board.obstructions(site.point, branchOffset(site.point, site.side, max(20, end.run)), 2) == 0
+}
+
+// doublesBack reports whether a route turns by 180 degrees in a narrow hook.
+func doublesBack(route []*geo.Point) bool {
+	for i := 3; i < len(route); i++ {
+		a, b, c, d := route[i-3], route[i-2], route[i-1], route[i]
+		if math.Abs(c.X-b.X)+math.Abs(c.Y-b.Y) < 2*wireGap+8 && (b.X-a.X)*(d.X-c.X)+(b.Y-a.Y)*(d.Y-c.Y) < 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // A face needs a clear initial run for the entire marker before a turn.

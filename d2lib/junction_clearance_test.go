@@ -334,7 +334,8 @@ C1: {left: 90; top: 200; width: 80; height: 60}
 }
 
 // The two ends of a branch are often almost level. It should not bend for a
-// pixel or two, or fold back on itself so that its arrow points nowhere.
+// pixel or two, or fold back on itself so that its arrow points nowhere. It
+// should also leave its host on the side that needs no hook.
 func TestTALABranchWithoutKinks(t *testing.T) {
 	for name, src := range map[string]string{
 		"bridge": `direction: right
@@ -349,6 +350,13 @@ Admin -> Bank: HTTPS
 Bank -> Admin
 (Bank -> Admin)[0] -> Web
 `,
+		"other side of the line": `Web -> Auth
+Worker -> Auth
+(Worker -> Auth)[0] -> Admin
+Admin -> Web
+Admin -> Auth
+Web -> Worker
+`,
 		"to own container": `Shop: {
   Web; Mail
   Team: {Queue; Logs}
@@ -361,8 +369,13 @@ Shop.(Team.Queue -> Mail)[0] -> Shop
 			d := compileTALAPorts(t, src)
 			for _, c := range d.Connections {
 				for i := 2; i < len(c.Route)-1; i++ {
-					if a, b := c.Route[i-1], c.Route[i]; math.Hypot(b.X-a.X, b.Y-a.Y) < 4 {
+					a, b, before, after := c.Route[i-1], c.Route[i], c.Route[i-2], c.Route[i+1]
+					run := math.Hypot(b.X-a.X, b.Y-a.Y)
+					if run < 4 {
 						t.Errorf("%s has a kink: %s", c.ID, geo.Points(c.Route).ToString())
+					}
+					if run < 40 && (a.X-before.X)*(after.X-b.X)+(a.Y-before.Y)*(after.Y-b.Y) < 0 {
+						t.Errorf("%s turns back in a hook: %s", c.ID, geo.Points(c.Route).ToString())
 					}
 				}
 			}
