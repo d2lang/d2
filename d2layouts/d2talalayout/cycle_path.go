@@ -100,15 +100,29 @@ func (p cyclePath) trim(b *cycleOutline, end bool, head d2target.Arrowhead, stro
 	if !clear(high) {
 		return 0, false
 	}
-	for high-low > .005 {
-		mid := (low + high) / 2
-		if clear(mid) {
-			high = mid
-		} else {
-			low = mid
+	for far := high; ; {
+		for high-low > .005 {
+			mid := (low + high) / 2
+			if clear(mid) {
+				high = mid
+			} else {
+				low = mid
+			}
 		}
+		if len(b.path) == 0 && b.extra == nil {
+			return high, true
+		}
+		// Beyond that point the wire may still meet a callout's tail or
+		// another part of the shape. It starts after the last of them.
+		s := far - 2
+		for s > high && clear(s) {
+			s -= 2
+		}
+		if s <= high {
+			return high, true
+		}
+		low, high = s, s+2
 	}
-	return high, true
 }
 
 func (p cyclePath) terminal(i int, b *cycleOutline, head d2target.Arrowhead, sw, border float64) (float64, geo.Point, geo.Point, bool) {

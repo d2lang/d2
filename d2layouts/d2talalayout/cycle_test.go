@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -192,6 +193,28 @@ func TestCycleParallelChordsStayApart(t *testing.T) {
 				if near < 8 {
 					t.Errorf("%d connections: %s and %s are %.1f px apart", len(conns), c.ID, other.ID, near)
 				}
+			}
+		}
+	}
+}
+
+// A callout's tail can be in the way of a wire that has already left the body.
+func TestCycleWireStartsBeyondCalloutTail(t *testing.T) {
+	shapes, conns := scopeDrawing(t, `layout: cycle
+Reconciliation: Payment reconciliation service
+Event log
+Shipping.shape: callout
+Reconciliation -> Event log -> Shipping -> Reconciliation
+Shipping -- Event log: writes to`)
+	s := shapes["Shipping"]
+	box := geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
+	var outline cycleOutline
+	outline.trace(shape.GetPathCommands(shape.NewShape(shape.CALLOUT_TYPE, box))[0])
+	for _, c := range conns {
+		for _, p := range lineOf(c) {
+			if d, _ := outline.separation(p); d < 0 {
+				t.Errorf("%s runs over the callout at (%.0f, %.0f)", c.ID, p.X, p.Y)
+				break
 			}
 		}
 	}
