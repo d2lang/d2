@@ -275,7 +275,11 @@ func layoutMarkdown(mdText string, ruler *Ruler, fontFamily, monoFontFamily *d2f
 		mono:             *fontFamily == *monoFontFamily,
 		role:             MarkdownColorForeground,
 	}
-	p := markdownPainter{ruler: ruler, layout: &MarkdownLayout{}}
+	paint := func(width int, constrained bool) *MarkdownLayout {
+		p := markdownPainter{ruler: ruler, layout: &MarkdownLayout{Width: width}, constrained: constrained}
+		p.layout.paintedHeight = int(math.Ceil(p.paintBlock(body, 0, 0, ctx, float64(width))))
+		return p.layout
+	}
 	// D2's historical Markdown measurements are graph-layout API: changing them
 	// moves shapes and routes. Paint with browser-style CSS line boxes below,
 	// but retain those established outer dimensions.
@@ -285,34 +289,59 @@ func layoutMarkdown(mdText string, ruler *Ruler, fontFamily, monoFontFamily *d2f
 	}
 	contentWidth := int(math.Ceil(rootAttrs.width))
 	contentHeight := int(math.Ceil(rootAttrs.height))
-	if callout {
-		// Give callouts the room the painter needs. The historical width is
-		// too narrow for characters outside the default atlas, such as an
-		// em dash: the line would wrap and the last one would be cut off.
-		painted := ruler.measureCSSNode(0, body, fontFamily, monoFontFamily, fontSize, 1, d2fonts.FONT_STYLE_REGULAR, false, false)
-		contentWidth = max(contentWidth, int(math.Ceil(painted.width)))
+	// The historical width is too narrow for characters outside the default
+	// atlas, such as an em dash. The painter then wraps the line, and the last
+	// words are cut off.
+	paintedWidth := func() int {
+		attrs := ruler.measureCSSNode(0, body, fontFamily, monoFontFamily, fontSize, 1, d2fonts.FONT_STYLE_REGULAR, false, false)
+		return max(contentWidth, int(math.Ceil(attrs.width)))
 	}
-	if maxWidth > 0 && maxWidth < contentWidth {
-		p.constrained = true
+	if callout {
+		contentWidth = paintedWidth()
+	}
+	constrained := maxWidth > 0 && maxWidth < contentWidth
+	if constrained {
 		contentWidth = maxWidth
 	}
-	p.layout.Width = contentWidth
-	p.layout.paintedHeight = int(math.Ceil(p.paintBlock(body, 0, 0, ctx, float64(contentWidth))))
+	layout := paint(contentWidth, constrained)
+	if tall, wide := layout.paintedHeight > contentHeight, layout.textOverhangs(); !callout && !constrained && (tall || wide) {
+		// Widen an ordinary label only if that brings text back into its box.
+		// It can also be too tall for lack of a list or table margin.
+		width := paintedWidth()
+		if maxWidth > 0 {
+			width = min(width, maxWidth)
+		}
+		if width > contentWidth {
+			if wider := paint(width, false); wide || wider.paintedHeight < layout.paintedHeight {
+				layout = wider
+			}
+		}
+	}
 	// A fallback glyph can need an extra line even when the historical
 	// width estimate was below the limit. Keep every painted line visible.
 	if callout || maxWidth > 0 {
-		p.layout.Wrapped = maxWidth > 0 && (p.constrained || p.layout.paintedHeight > contentHeight)
-		contentHeight = max(contentHeight, p.layout.paintedHeight)
+		layout.Wrapped = maxWidth > 0 && (constrained || layout.paintedHeight > contentHeight)
+		contentHeight = max(contentHeight, layout.paintedHeight)
 	}
-	p.layout.Height = contentHeight
+	layout.Height = contentHeight
 	var corpus strings.Builder
-	for _, primitive := range p.layout.Primitives {
+	for _, primitive := range layout.Primitives {
 		if primitive.Kind == MarkdownTextPrimitive {
 			corpus.WriteString(primitive.Text)
 		}
 	}
-	p.layout.Corpus = corpus.String()
-	return p.layout, nil
+	layout.Corpus = corpus.String()
+	return layout, nil
+}
+
+// textOverhangs reports whether a line of text runs past the right edge.
+func (l *MarkdownLayout) textOverhangs() bool {
+	for _, p := range l.Primitives {
+		if p.Kind == MarkdownTextPrimitive && p.X+p.Width > float64(l.Width)+0.01 {
+			return true
+		}
+	}
+	return false
 }
 
 // FitCodeBlocks includes all painted code panels in a message viewport.

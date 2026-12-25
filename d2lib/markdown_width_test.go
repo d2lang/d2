@@ -59,6 +59,31 @@ func TestMarkdownWidth(t *testing.T) {
 	}
 }
 
+func TestMarkdownDashKeepsLastWord(t *testing.T) {
+	t.Parallel()
+	d, _ := compileSizedGrid(t, `
+title: {shape: text; near: top-center; label: |md # Alpha — Beta |}
+text: |md Alpha — Beta |
+circle: |md Alpha — Beta | {shape: circle}
+frame: "" {label: |md Alpha — Beta |; shape: rectangle; child}
+text -> circle: |md Alpha — Beta |
+`)
+	out, err := d2svg.Render(d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fragments := strings.Split(string(out), `class="md md-native">`)[1:]
+	if len(fragments) != 5 {
+		t.Fatalf("got %d Markdown labels, want 5", len(fragments))
+	}
+	for _, f := range fragments {
+		f, _, _ = strings.Cut(f, "</g>")
+		if n := strings.Count(f, "<text "); n != 1 || !strings.Contains(f, "Beta") {
+			t.Errorf("want one line of text ending in Beta, got %s", f)
+		}
+	}
+}
+
 func BenchmarkMarkdownWidth(b *testing.B) {
 	const text = "Save **changes** before opening the [next page](https://example.org) to continue editing this document."
 	for _, kind := range []string{"plain", "natural", "repeated", "unique"} {
