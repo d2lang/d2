@@ -285,6 +285,30 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "moveall rack.shelf.app zone.app",
 			want:   "zone.app.api -> lb\nzone: {}\nrack.shelf\n",
 		},
+		{
+			name:   "delete_table_connected_to_itself",
+			source: "staff: {\n  shape: sql-table\n  id: int\n  lead: int\n}\nstaff.lead -> staff.id\nteams.id -> staff.id\n",
+			edit:   "delete staff",
+			want:   "teams.id\n",
+		},
+		{
+			name:   "delete_shape_connected_to_itself",
+			source: "lb -> web -> app.svc -> app.svc: {style.stroke: red}\n",
+			edit:   "delete app.svc",
+			want:   "app\nlb -> web: {style.stroke: red}\n",
+		},
+		{
+			name:   "delete_scoped_shape_connected_to_itself",
+			source: "app.(svc -> svc)\n",
+			edit:   "delete app.svc",
+			want:   "app\n",
+		},
+		{
+			name:   "delete_container_connected_to_itself_inside",
+			source: "app.svc: {\n  api\n  _.svc -> _.svc: retry\n}\n",
+			edit:   "delete app.svc",
+			want:   "app: {\n  api\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -344,4 +368,15 @@ func TestDeleteInheritedContainerKeepsBase(t *testing.T) {
 	g, err = d2oracle.Delete(g, []string{"rush"}, "app")
 	require.NoError(t, err)
 	require.Equal(t, "app.db: DB\ndb\nscenarios.rush: {\n  queue\n  app: null\n}\n", d2format.Format(g.AST))
+}
+
+// The connection from svc.api to svc goes with svc. The one before it shares
+// the key of svc.api and stays.
+func TestDeleteShapeConnectedToItsChild(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader("lb -> svc.api -> svc\n"), nil)
+	require.NoError(t, err)
+	g, err = d2oracle.Delete(g, nil, "svc")
+	require.NoError(t, err)
+	require.Equal(t, "api\nlb -> api\n", d2format.Format(g.AST))
 }

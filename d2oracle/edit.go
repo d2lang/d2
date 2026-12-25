@@ -2899,29 +2899,36 @@ func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj 
 		} else if ref.InEdge() {
 			edge := ref.MapKey.Edges[ref.MapKeyEdgeIndex]
 
-			if obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass {
-				if ref.MapKeyEdgeDest() {
-					ensureNode(g, refEdges, ref.ScopeObj, ref.Scope, ref.MapKey, edge.Src, true)
-				} else {
-					ensureNode(g, refEdges, ref.ScopeObj, ref.Scope, ref.MapKey, edge.Dst, false)
+			isTable := obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass
+			if isTable || ref.KeyPathIndex == len(ref.Key.Path)-1 {
+				other, before := edge.Dst, ref.MapKeyEdgeDest()
+				if before {
+					other = edge.Src
 				}
+				kept := ensureNode(g, refEdges, ref.ScopeObj, ref.Scope, ref.MapKey, other, before)
 				deleteEdge(g, ref.Scope, ref.MapKey, ref.MapKeyEdgeIndex)
-			} else if ref.KeyPathIndex == len(ref.Key.Path)-1 {
-				if ref.MapKeyEdgeDest() {
-					ensureNode(g, refEdges, ref.ScopeObj, ref.Scope, ref.MapKey, edge.Src, true)
-				} else {
-					ensureNode(g, refEdges, ref.ScopeObj, ref.Scope, ref.MapKey, edge.Dst, false)
+				if before && i > 0 && obj.References[i-1].Key == other {
+					// In x -> x or x.y -> x, the other end loses x too.
+					at := obj.References[i-1].KeyPathIndex
+					inner := other.Path[at+1:]
+					if isTable || len(inner) == 0 {
+						inner = nil
+						i--
+					}
+					if kept != nil {
+						at += len(kept.Key.Path) - len(other.Path)
+						kept.Key = &d2ast.KeyPath{Path: append(kept.Key.Path[:at:at], inner...)}
+						if at == 0 && inner == nil || kept.Key.Last().Unbox().ScalarString() == "_" {
+							deleteFromMap(ref.Scope, kept)
+						}
+					}
 				}
-				deleteEdge(g, ref.Scope, ref.MapKey, ref.MapKeyEdgeIndex)
 			} else {
 				ref.Key.Path = append(ref.Key.Path[:ref.KeyPathIndex], ref.Key.Path[ref.KeyPathIndex+1:]...)
 
 				// Skip visiting the same middle key in an edge chain
-				if !ref.MapKeyEdgeDest() && i > 0 {
-					nextRef := obj.References[i-1]
-					if nextRef.InEdge() && nextRef.MapKey == ref.MapKey {
-						i--
-					}
+				if i > 0 && obj.References[i-1].Key == ref.Key {
+					i--
 				}
 			}
 		} else {
@@ -2976,10 +2983,11 @@ func deleteEdge(g *d2graph.Graph, scope *d2ast.Map, mk *d2ast.Key, i int) {
 	}
 }
 
-// ensureNode ensures that `k` exists in `scope` if `excludedEdges` were removed
-func ensureNode(g *d2graph.Graph, excludedEdges []*d2ast.Edge, scopeObj *d2graph.Object, scope *d2ast.Map, cursor *d2ast.Key, k *d2ast.KeyPath, before bool) {
+// ensureNode ensures that `k` exists in `scope` if `excludedEdges` were removed.
+// It returns the key that it wrote, if any.
+func ensureNode(g *d2graph.Graph, excludedEdges []*d2ast.Edge, scopeObj *d2graph.Object, scope *d2ast.Map, cursor *d2ast.Key, k *d2ast.KeyPath, before bool) *d2ast.Key {
 	if k == nil || len(k.Path) == 0 {
-		return
+		return nil
 	}
 	if cursor.Key != nil && len(cursor.Key.Path) > 0 {
 		k = cloneKey(k)
@@ -2988,7 +2996,7 @@ func ensureNode(g *d2graph.Graph, excludedEdges []*d2ast.Edge, scopeObj *d2graph
 
 	obj, ok := scopeObj.HasChild(d2graph.Key(k))
 	if ok && hasOtherReference(obj, excludedEdges) {
-		return
+		return nil
 	}
 	mk := &d2ast.Key{
 		Key: k,
@@ -2996,7 +3004,7 @@ func ensureNode(g *d2graph.Graph, excludedEdges []*d2ast.Edge, scopeObj *d2graph
 
 	for _, n := range scope.Nodes {
 		if n.MapKey != nil && n.MapKey.D2OracleEquals(mk) {
-			return
+			return nil
 		}
 	}
 
@@ -3005,6 +3013,7 @@ func ensureNode(g *d2graph.Graph, excludedEdges []*d2ast.Edge, scopeObj *d2graph
 	} else {
 		scope.InsertAfter(cursor, mk)
 	}
+	return mk
 }
 
 // An endpoint survives an edit if it has a declaration or is still used by another edge.
