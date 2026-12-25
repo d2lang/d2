@@ -167,6 +167,36 @@ Payment reconciliation -> Customer notifications: receipt`,
 	}
 }
 
+// Connections between the same two shapes stay apart where they bend around
+// the hub, on one side of it or on both.
+func TestCycleParallelChordsStayApart(t *testing.T) {
+	const ring = "layout: cycle {center: Web}\nWeb; API; Payments; Search; Worker; Orders\n"
+	for _, src := range []string{
+		ring + "Worker -> API: request\nAPI -> Worker: reply",
+		ring + "Worker -> API: request\nAPI -> Worker: reply\nWorker -> API: retry",
+		ring + "Stock\nWorker -> API: request\nAPI -> Worker: reply\nWorker -> API: retry\nWorker -> API",
+	} {
+		_, conns := scopeDrawing(t, src)
+		for i, c := range conns {
+			for _, other := range conns[:i] {
+				near := math.Inf(1)
+				a, b := lineOf(c), lineOf(other)
+				for range 2 {
+					for _, p := range a {
+						for j := range b[1:] {
+							near = min(near, math.Sqrt(cycleDistance2(b[j], p, b[j+1])))
+						}
+					}
+					a, b = b, a
+				}
+				if near < 8 {
+					t.Errorf("%d connections: %s and %s are %.1f px apart", len(conns), c.ID, other.ID, near)
+				}
+			}
+		}
+	}
+}
+
 func BenchmarkCycleLayout(b *testing.B) {
 	for _, n := range []int{6, 32, 128} {
 		for _, hub := range []bool{false, true} {
