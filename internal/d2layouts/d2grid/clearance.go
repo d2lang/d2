@@ -242,6 +242,21 @@ func minimumLinkGap(e *d2graph.Edge, caption int, centered bool) float64 {
 	return math.Ceil(need)
 }
 
+// The labels at both ends of a straight link follow each other in the gap.
+func endLabelSpace(e *d2graph.Edge, horizontal bool) (space float64) {
+	for _, tip := range [...]*d2graph.Attributes{e.SrcArrowhead, e.DstArrowhead} {
+		if tip == nil || tip.Label.Value == "" {
+			continue
+		}
+		extent := tip.LabelDimensions.Height
+		if horizontal {
+			extent = tip.LabelDimensions.Width
+		}
+		space += float64(extent) + 2*label.PADDING
+	}
+	return space
+}
+
 // A link that turns midway between cells has only half a gap for
 // each end. Reserve enough straight wire for the larger marker.
 func minimumTurnGap(e *d2graph.Edge) float64 {
@@ -395,7 +410,7 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 		if a == b {
 			continue
 		}
-		if e.Label.Value != "" {
+		if e.Label.Value != "" || endLabelSpace(e, false) > 0 {
 			return true
 		}
 		// A far-away endpoint can be surrounded on all four sides.
@@ -732,7 +747,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 				}
 			}
 			along.gutters[to.track].facing(extent)
-			need := minimumLinkGap(e, extent, !horizontal || !simple)
+			need := max(minimumLinkGap(e, extent, !horizontal || !simple), endLabelSpace(e, horizontal))
 			if gd.linkedNames {
 				need = gd.nameClearance(a, b, horizontal, group.count > 1 && len(edges) > group.count, extent, need)
 			}

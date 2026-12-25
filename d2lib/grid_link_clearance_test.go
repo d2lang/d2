@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -193,6 +194,38 @@ api -> worker: enqueue work`},
 				if logs.TopLeft.X != api.TopLeft.X || logs.TopLeft.X+logs.Width != db.TopLeft.X+db.Width {
 					t.Fatal("spanning bar no longer covers the widened tracks")
 				}
+			}
+		})
+	}
+}
+
+func TestGridEndLabels(t *testing.T) {
+	const cells = "Customer; Order\nCustomer -> Order: "
+	for _, src := range []string{
+		"layout: grid {columns: 2}\n" + cells + "{source-arrowhead: one; target-arrowhead: many}",
+		"layout: grid {columns: 2; gap: 20}\n" + cells + "{source-arrowhead: 1; target-arrowhead: *}",
+		"layout: grid {rows: 2; gap: 10}\n" + cells + "{source-arrowhead: one; target-arrowhead: many}",
+		"layout: grid {columns: 2; gap: 10}\n" + cells + "{target-arrowhead: zero or more}",
+		"Shop: {layout: grid {rows: 2; gap: 10}; " + cells + "{source-arrowhead: one; target-arrowhead: many}}",
+	} {
+		t.Run(src, func(t *testing.T) {
+			d, g := compileSizedGrid(t, src)
+			var labels []geo.Box
+			c := d.Connections[0]
+			for _, end := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
+				if end == nil {
+					continue
+				}
+				b := geo.Box{TopLeft: c.GetArrowheadLabelPosition(end == c.DstLabel), Width: float64(end.LabelWidth), Height: float64(end.LabelHeight)}
+				for _, o := range []*d2graph.Object{g.Edges[0].Src, g.Edges[0].Dst} {
+					if b.Overlaps(*o.Box) {
+						t.Errorf("%q covers %s", end.Label, o.ID)
+					}
+				}
+				if len(labels) > 0 && b.Overlaps(labels[0]) {
+					t.Errorf("%q covers the other label", end.Label)
+				}
+				labels = append(labels, b)
 			}
 		})
 	}
