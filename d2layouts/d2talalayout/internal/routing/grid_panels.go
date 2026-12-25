@@ -131,6 +131,7 @@ type panelPlan struct {
 	cells     map[*layoutgraph.Node]layoutgraph.Nodes
 	obstacles []panelObstacle
 	blocks    []layoutgraph.RouteBounds
+	routes    layoutgraph.Edges // current paths that a moved set must not join
 }
 
 const panelBlockSize = 64
