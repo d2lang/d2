@@ -217,6 +217,30 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "move rack zone.rack",
 			want:   "db: DB {shape: cylinder}\napi\n\nzone: {\n  rack: {\n    layout: grid {\n      gap: 10\n      map: null\n    }\n  }\n}\n",
 		},
+		{
+			name:   "move_up_out_of_dotted_key",
+			source: "app.api.db: DB {shape: cylinder; t}\n",
+			edit:   "moveall app.api.db app.db",
+			want:   "app.api\napp: {\n  db: DB {shape: cylinder; t}\n}\n",
+		},
+		{
+			name:   "move_up_out_of_dotted_option",
+			source: "lb -> app.api.db\napp.api.db.shape: cylinder\n",
+			edit:   "move app.api.db app.db",
+			want:   "lb -> app.db\napp: {\n  db.shape: cylinder\n}\napp.api\n",
+		},
+		{
+			name:   "move_onto_shape_named_by_scoped_connection",
+			source: "app.(api -> db)\nnote\n",
+			edit:   "move note app.db.note",
+			want:   "app.(api -> db)\napp.db: {\n  note\n}\n",
+		},
+		{
+			name:   "move_into_shape_named_inside_it",
+			source: "app: {api -> _.zone.lb}\n",
+			edit:   "moveall app zone.app",
+			want:   "zone: {\n  app: {api -> _.lb}\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -3361,7 +3361,13 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		}
 	}
 	if isCrossScope && len(ak2) > 1 && needsLandingMap {
-		toParent.References = writeableReferences(toParent, baseAST)
+		// The new container cannot open inside the shape that moves. Splitting
+		// a.b.c to open a would cut off its c.
+		toParent.References = slices.DeleteFunc(writeableReferences(toParent, baseAST), func(ref d2graph.Reference) bool {
+			return slices.ContainsFunc(obj.References, func(r d2graph.Reference) bool {
+				return len(ref.MapKey.Edges) == 0 && r.MapKey == ref.MapKey || mapContainsASTKey(r.MapKey.Value.Map, ref.MapKey)
+			})
+		})
 		if len(toParent.References) == 0 {
 			// The container is only declared in a grid map, an import or an
 			// inherited board, so open it here.
@@ -3391,18 +3397,19 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 					mostNestedRef = ref
 				}
 			}
-			detachedMK := &d2ast.Key{
-				Key: cloneKey(mostNestedRef.MapKey.Key),
+			detachedMK := &d2ast.Key{Key: &d2ast.KeyPath{}, Range: d2ast.MakeRange(",1:0:0-1:0:0")}
+			if mostNestedRef.InEdge() {
+				// In a.(b -> c), b is a.b.
+				detachedMK.Key = cloneKey(mostNestedRef.MapKey.Key)
 			}
-			detachedMK.Key.Path = mostNestedRef.Key.Path[:mostNestedRef.KeyPathIndex+1]
-			detachedMK.Range = d2ast.MakeRange(",1:0:0-1:0:0")
+			detachedMK.Key.Path = append(detachedMK.Key.Path, mostNestedRef.Key.Path[:mostNestedRef.KeyPathIndex+1]...)
 			mostNestedRef.Scope.InsertAfter(mostNestedRef.MapKey, detachedMK)
 
 			// The parent need not be inside the edge's scope: a message frame
 			// names actors of its diagram, and _.x is outside too.
 			toParent.References = append(toParent.References, d2graph.Reference{
 				Key:          detachedMK.Key,
-				KeyPathIndex: mostNestedRef.KeyPathIndex,
+				KeyPathIndex: len(detachedMK.Key.Path) - 1,
 				MapKey:       detachedMK,
 				Scope:        mostNestedRef.Scope,
 				ScopeObj:     mostNestedRef.ScopeObj,
