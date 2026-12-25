@@ -354,6 +354,10 @@ func validateD2GraphStructure(g *d2graph.Graph, visits []d2ObjectVisit, objects 
 		}
 		for _, child := range object.ChildrenArray {
 			key := strings.ToLower(child.ID)
+			if child.SequencePath != nil {
+				// The compiler indexes these timeline items by their full path.
+				key = strings.ToLower(child.AbsID())
+			}
 			mapped, found := object.Children[key]
 			if !found || mapped != child {
 				return fmt.Errorf("D2 object %q has inconsistent Children and ChildrenArray sets", object.ID)

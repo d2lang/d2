@@ -319,7 +319,11 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 			o.Box = &geo.Box{Width: child.Width, Height: child.Height}
 			o.Graph, o.Parent = part, parent
 			o.Children, o.ChildrenArray = make(map[string]*d2graph.Object), nil
-			parent.Children[strings.ToLower(o.ID)] = &o
+			key := o.ID
+			if o.SequencePath != nil {
+				key = o.AbsID()
+			}
+			parent.Children[strings.ToLower(key)] = &o
 			parent.ChildrenArray = append(parent.ChildrenArray, &o)
 			part.Objects = append(part.Objects, &o)
 			p.at[child], p.proxy[child] = s, &o
