@@ -1659,16 +1659,19 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		} else if freed != g {
 			return Delete(freed, boardPath, key)
 		}
-		boardG, err = renameConflictsToParent(boardG, mk.Key)
-		if err != nil {
-			return nil, err
-		}
-		obj, ok = boardG.Root.HasChild(d2graph.Key(mk.Key))
-		if !ok {
-			return g, nil
-		}
 		if len(boardPath) > 0 && !canEditReferences(obj, baseAST) {
 			mk.Value = d2ast.MakeValueBox(&d2ast.Null{})
+		} else {
+			g, err = renameConflictsToParent(g, boardPath, mk.Key)
+			if err != nil {
+				return nil, err
+			}
+			boardG = GetBoardGraph(g, boardPath)
+			baseAST = boardG.BaseAST
+			obj, ok = boardG.Root.HasChild(d2graph.Key(mk.Key))
+			if !ok {
+				return g, nil
+			}
 		}
 
 		if _, ok := mk.Value.Unbox().(*d2ast.Null); !ok {
@@ -1845,8 +1848,9 @@ func hoistRefChildren(g *d2graph.Graph, key *d2ast.KeyPath, ref d2graph.Referenc
 }
 
 // renameConflictsToParent renames would-be ID conflicts.
-func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Graph, error) {
-	obj, ok := g.Root.HasChild(d2graph.Key(key))
+func renameConflictsToParent(g *d2graph.Graph, boardPath []string, key *d2ast.KeyPath) (*d2graph.Graph, error) {
+	boardG := GetBoardGraph(g, boardPath)
+	obj, ok := boardG.Root.HasChild(d2graph.Key(key))
 	if !ok {
 		return g, nil
 	}
@@ -1922,7 +1926,7 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 			// Frame-local participant declarations and message endpoints already
 			// belong to the diagram. Only actual frame children will be hoisted.
 			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup {
-				if _, exists := g.Root.HasChild(ida); !exists {
+				if _, exists := boardG.Root.HasChild(ida); !exists {
 					continue
 				}
 			}
@@ -1960,7 +1964,7 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 				siblingHoistedIDs = append(siblingHoistedIDs, strings.Join(d2graph.Key(hoistedAbsKey), "."))
 			}
 
-			uniqueKeyStr, _, err := generateUniqueKey(g, strings.Join(d2graph.Key(hoistedAbsKey), "."), ignored, append(newIDs, siblingHoistedIDs...))
+			uniqueKeyStr, _, err := generateUniqueKey(boardG, strings.Join(d2graph.Key(hoistedAbsKey), "."), ignored, append(newIDs, siblingHoistedIDs...))
 			if err != nil {
 				return nil, err
 			}
@@ -1996,12 +2000,12 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 		}
 		for _, k := range renameOrder {
 			var err error
-			// TODO boardPath
-			g, err = move(g, nil, k, renames[k], false)
+			g, err = move(g, boardPath, k, renames[k], false)
 			if err != nil {
 				return nil, err
 			}
 		}
+		boardG = GetBoardGraph(g, boardPath)
 	}
 	return g, nil
 }
@@ -3255,13 +3259,12 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		return move(tmp, boardPath, key, newKey, false)
 	}
 	if isCrossScope && !includeDescendants {
-		boardG, err = renameConflictsToParent(boardG, mk.Key)
+		g, err = renameConflictsToParent(g, boardPath, mk.Key)
 		if err != nil {
 			return nil, err
 		}
-		if len(boardPath) == 0 {
-			baseAST = boardG.AST
-		}
+		boardG = GetBoardGraph(g, boardPath)
+		baseAST = boardG.BaseAST
 	}
 
 	obj, ok := boardG.Root.HasChild(ak)

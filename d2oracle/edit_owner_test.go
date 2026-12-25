@@ -247,6 +247,20 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "moveall app zone.app",
 			want:   "zone: {\n  app: {api -> _.lb}\n}\n",
 		},
+		{
+			name:   "delete_on_board_renames_child",
+			board:  "rush",
+			source: "layers.rush: {\n  rack: {\n    api: API\n    db\n  }\n  api\n}\n",
+			edit:   "delete rack",
+			want:   "layers.rush: {\n  api 2: API\n  db\n\n  api\n}\n",
+		},
+		{
+			name:   "move_on_board_renames_child",
+			board:  "rush",
+			source: "api\nscenarios.rush: {\n  rack: {api: API; db}\n  zone\n}\n",
+			edit:   "move rack zone.rack",
+			want:   "api\nscenarios.rush: {\n  api 2: API\n  db\n  zone: {\n    rack\n  }\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -295,4 +309,15 @@ func TestMoveConnectedActorGroup(t *testing.T) {
 	require.NoError(t, err)
 	_, err = d2oracle.Move(g, nil, "chat.shop", "shop", true)
 	require.ErrorContains(t, err, "cannot move a connected sequence participant outside its diagram")
+}
+
+// The scenario writes null for a container that it inherits. The base keeps
+// its shapes, also if one would need another name next to the container.
+func TestDeleteInheritedContainerKeepsBase(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader("app.db: DB\ndb\nscenarios.rush: {\n  queue\n}\n"), nil)
+	require.NoError(t, err)
+	g, err = d2oracle.Delete(g, []string{"rush"}, "app")
+	require.NoError(t, err)
+	require.Equal(t, "app.db: DB\ndb\nscenarios.rush: {\n  queue\n  app: null\n}\n", d2format.Format(g.AST))
 }
