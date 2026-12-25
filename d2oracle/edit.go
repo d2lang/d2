@@ -2823,6 +2823,10 @@ func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj 
 		}
 	}
 
+	parentRefs := 0
+	if obj.Parent != nil {
+		parentRefs = len(obj.Parent.References)
+	}
 	for i := len(obj.References) - 1; i >= 0; i-- {
 		ref := obj.References[i]
 
@@ -2832,6 +2836,11 @@ func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj 
 				// (svc.p.shape or grid.cell.width must disappear with the leaf).
 				deleteFromMap(ref.Scope, ref.MapKey)
 				continue
+			}
+			if setsOwnProperty(ref) {
+				// Delete x.style.fill: red like a plain x.
+				ref.Key.Path = ref.Key.Path[:ref.KeyPathIndex+1]
+				ref.MapKey.Value = d2ast.ValueBox{}
 			}
 			isSuffix := ref.KeyPathIndex == len(ref.Key.Path)-1
 			if isSuffix && ref.MapKey != nil {
@@ -2849,11 +2858,11 @@ func deleteObject(g *d2graph.Graph, baseAST *d2ast.Map, key *d2ast.KeyPath, obj 
 				hoistRefChildren(g, key, ref)
 				deleteFromMap(ref.Scope, ref.MapKey)
 			} else if ref.MapKey.Value.Unbox() == nil &&
-				obj.Parent != nil &&
 				isSuffix &&
-				len(obj.Parent.References) > 1 {
+				parentRefs > 1 {
 				// Redundant key.
 				deleteFromMap(ref.Scope, ref.MapKey)
+				parentRefs--
 			} else if ref.MapKey.Value.Map != nil && isSuffix {
 				for i := 0; i < len(ref.MapKey.Value.Map.Nodes); i++ {
 					n := ref.MapKey.Value.Map.Nodes[i]
@@ -3062,6 +3071,13 @@ func trimReservedSuffix(path []*d2ast.StringBox) []*d2ast.StringBox {
 		}
 	}
 	return path
+}
+
+// setsOwnProperty reports whether the key goes on to an option of the shape,
+// like x.style.fill or x.layout.gap, and not to one of its children.
+func setsOwnProperty(ref d2graph.Reference) bool {
+	next := ref.KeyPathIndex + 1
+	return next < len(ref.Key.Path) && reservedField(d2ast.Keyword(ref.Key.Path[next].Unbox()), false)
 }
 
 // Move does not handle reserved edge properties such as (a -> b)[0].style.stroke.

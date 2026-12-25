@@ -1,0 +1,72 @@
+package d2oracle_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2format"
+	"github.com/d2lang/d2/d2oracle"
+)
+
+// Deleting or moving a shape must leave every other shape with its own label
+// and options, under the ID that the deltas promise. The edits are "delete ID",
+// "move ID ID", which leaves the children behind, and "moveall ID ID".
+func TestEditKeepsOwners(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, board, source, edit, want string
+	}{
+		{
+			name:   "delete_shape_with_dotted_options",
+			source: "rack.layout: grid {columns: 2; gap: 5}\nrack.style.fill: red\nrack.api -> rack.db\n",
+			edit:   "delete rack",
+			want:   "api -> db\n",
+		},
+		{
+			name:   "delete_only_child_with_dotted_options",
+			source: "zone.logo.shape: image {src: https://icons.example.com/a.svg}\nzone.logo.width: 64\n",
+			edit:   "delete zone.logo",
+			want:   "zone\n",
+		},
+		{
+			name:   "delete_leaves_options_of_children",
+			source: "zone.x.style.fill: red\nzone.x.p.shape: circle\nzone.y\n",
+			edit:   "delete zone.x",
+			want:   "zone.p.shape: circle\nzone.y\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g, _, err := d2compiler.Compile("main.d2", strings.NewReader(tc.source), nil)
+			require.NoError(t, err)
+			var board []string
+			if tc.board != "" {
+				board = []string{tc.board}
+			}
+			var deltas map[string]string
+			edit := strings.Fields(tc.edit)
+			if edit[0] == "delete" {
+				deltas, err = d2oracle.DeleteIDDeltas(g, board, edit[1])
+				require.NoError(t, err)
+				g, err = d2oracle.Delete(g, board, edit[1])
+			} else {
+				all := edit[0] == "moveall"
+				deltas, err = d2oracle.MoveIDDeltas(d2oracle.GetBoardGraph(g, board), edit[1], edit[2], all)
+				require.NoError(t, err)
+				g, err = d2oracle.Move(g, board, edit[1], edit[2], all)
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, d2format.Format(g.AST))
+			for old, id := range deltas {
+				if strings.Contains(id, "[") {
+					require.NotNil(t, d2oracle.GetEdge(g, board, id), "%s: %s", old, id)
+				} else {
+					require.NotNil(t, d2oracle.GetObj(g, board, id), "%s: %s", old, id)
+				}
+			}
+		})
+	}
+}
