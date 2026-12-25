@@ -16,6 +16,7 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2key"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 type CompletionKind int
@@ -1016,8 +1017,13 @@ func getValueCompletions(property string) []CompletionItem {
 }
 
 func getStyleCompletions() []CompletionItem {
-	items := make([]CompletionItem, 0, len(d2ast.StyleKeywords))
+	keywords := make([]string, 0, len(d2ast.StyleKeywords))
 	for keyword := range d2ast.StyleKeywords {
+		keywords = append(keywords, keyword)
+	}
+	xsort.Ordered(keywords)
+	items := make([]CompletionItem, 0, len(keywords))
+	for _, keyword := range keywords {
 		item := CompletionItem{
 			Label:      keyword,
 			Kind:       StyleCompletion,

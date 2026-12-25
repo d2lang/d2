@@ -657,6 +657,19 @@ func equalCompletionSets(a, b []CompletionItem) bool {
 	return true
 }
 
+func TestStyleCompletionsAreSorted(t *testing.T) {
+	t.Parallel()
+	for range 5 {
+		items, err := GetCompletionItems("a.style.", 0, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.IsSortedFunc(items, func(a, b CompletionItem) int { return strings.Compare(a.Label, b.Label) }) {
+			t.Fatalf("style completions are not in alphabetical order: %v", items)
+		}
+	}
+}
+
 func TestGetArrowheadShapeCompletions(t *testing.T) {
 	got := getArrowheadShapeCompletions()
 
