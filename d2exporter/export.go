@@ -26,7 +26,8 @@ import (
 // names none: a brace to gather a container, a line under bare text, and a
 // ring around anything else.
 func defaultAnnotationMark(obj *d2graph.Object) string {
-	if obj.IsContainer() {
+	// The children of a sequence participant belong to its timeline.
+	if obj.IsContainer() && (obj.SequenceTimelineOwner() == nil || !obj.IsSequenceDiagramActor()) {
 		return d2target.AnnotationBrace
 	}
 	if strings.EqualFold(obj.Shape.Value, d2target.ShapeText) {
@@ -808,7 +809,11 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 	connection.Stroke = edge.GetStroke(connection.StrokeDash)
 	if connection.SequenceRole == "divider" {
 		connection.Stroke = edge.Src.GetStroke(connection.StrokeDash)
-		if edge.Style.Stroke == nil && edge.Style.Opacity == nil {
+		if connection.Stroke == color.N3 && theme != nil && !theme.SpecialRules.C4 && theme.Colors.Neutrals.N3 == theme.Colors.Neutrals.N7 {
+			// Origami uses the canvas color for N3. Take the lifelines' N5
+			// at full opacity. C4 has its own line color below.
+			connection.Stroke = color.N5
+		} else if edge.Style.Stroke == nil && edge.Style.Opacity == nil {
 			connection.Opacity = 0.65
 		}
 	}

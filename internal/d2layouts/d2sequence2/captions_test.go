@@ -215,10 +215,13 @@ func checkCaptionClearance(t *testing.T, g *d2graph.Graph, ids ...string) {
 			}
 		}
 		for _, e := range messages(g) {
-			a, b := e.Route[0], e.Route[1]
-			wire := geo.NewBox(geo.NewPoint(min(a.X, b.X), a.Y-1), math.Abs(a.X-b.X), 2)
-			if box.Overlaps(*wire) {
-				t.Fatalf("%s crosses message %q", id, e.Label.Value)
+			// The return leg of a self-call is the last of its three.
+			for i := 1; i < len(e.Route); i += 2 {
+				a, b := e.Route[i-1], e.Route[i]
+				wire := geo.NewBox(geo.NewPoint(min(a.X, b.X), a.Y-1), math.Abs(a.X-b.X), 2)
+				if box.Overlaps(*wire) {
+					t.Fatalf("%s crosses message %q", id, e.Label.Value)
+				}
 			}
 		}
 		captions = append(captions, box)

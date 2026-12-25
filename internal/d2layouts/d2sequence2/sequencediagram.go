@@ -2835,6 +2835,23 @@ func (d *diagram) fitRoot() {
 	setPosition(&root.LabelPosition, label.InsideTopCenter)
 	w := b.maxX - b.minX + padding*2
 	width := max(w, float64(root.LabelDimensions.Width)+padding*2)
+	if d.graph.RootLevel > 0 && root.HasIcon() {
+		// The icon stands beside the title.
+		corner := label.InsideTopLeft
+		if *root.LabelPosition == corner.String() {
+			corner = label.InsideTopRight
+		}
+		setPosition(&root.IconPosition, corner)
+		if root.HasLabel() && *root.IconPosition == corner.String() {
+			const room = d2target.MAX_ICON_SIZE + 2*label.PADDING
+			switch label.FromString(*root.LabelPosition) {
+			case label.InsideTopCenter:
+				width = max(width, float64(root.LabelDimensions.Width)+2*room)
+			case label.InsideTopLeft, label.InsideTopRight:
+				width = max(width, float64(root.LabelDimensions.Width)+room+label.PADDING)
+			}
+		}
+	}
 	h := b.maxY - b.minY + padding*2
 	dx, dy := padding-b.minX, padding-b.minY
 	root.Box = geo.NewBox(geo.NewPoint(0, 0), width, h)
@@ -2842,10 +2859,19 @@ func (d *diagram) fitRoot() {
 		x, y := fitShapedContainer(root, width, h)
 		dx += x + (width-w)/2
 		dy += y
-	} else if root.HasLabel() {
-		title := float64(root.LabelDimensions.Height) + padding
-		root.Height += title
-		dy = padding + title - b.minY
+	} else {
+		var space geo.Spacing
+		if d.graph.RootLevel > 0 && root.HasIcon() {
+			_, space = root.SpacingOpt(0, 0, true)
+			dx += (width - w) / 2
+		}
+		if root.HasLabel() {
+			space.Top = max(space.Top, float64(root.LabelDimensions.Height)+padding)
+		}
+		root.Width += space.Left + space.Right
+		root.Height += space.Top + space.Bottom
+		dx += space.Left
+		dy += space.Top
 	}
 	for _, o := range d.graph.Objects {
 		if o != d.graph.Root {
@@ -2861,9 +2887,6 @@ func (d *diagram) fitRoot() {
 // Fit the complete timeline, including its routes, inside the usable part of
 // the enclosing shape. A short package title can occupy the tab by itself.
 func fitShapedContainer(root *d2graph.Object, w, h float64) (float64, float64) {
-	if root.HasIcon() {
-		setPosition(&root.IconPosition, label.InsideTopLeft)
-	}
 	_, space := root.SpacingOpt(0, 0, true)
 	if root.Shape.Value == d2target.ShapePackage && space.Top > 0 && !root.HasIcon() {
 		root.SizeToContent(w, h, 0, 0)

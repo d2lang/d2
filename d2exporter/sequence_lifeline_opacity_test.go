@@ -4,6 +4,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/d2lang/d2/d2lib"
+	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 func TestSequenceLifelineFollowsActorOpacity(t *testing.T) {
@@ -62,4 +66,26 @@ request: Cache lookup {
 		}
 		require.Equal(t, 1, count)
 	}
+}
+
+func TestSequenceDividerLooksLikeLifelineOnOrigami(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	d, _, err := d2lib.Compile(t.Context(), `shape: sequence-diagram
+request: Cache lookup {
+ shape: edge-group {branched: true}
+ hit: Hit {Server -> Client: Found}
+ miss: Miss {Server -> Client: Missing}
+}`, &d2lib.CompileOptions{Ruler: ruler, ThemeID: &d2themescatalog.Origami.ID, LayoutResolver: layoutResolver})
+	require.NoError(t, err)
+	type look struct {
+		stroke  string
+		opacity float64
+	}
+	looks := map[string]look{}
+	for _, c := range d.Connections {
+		looks[c.SequenceRole] = look{c.Stroke, c.Opacity}
+	}
+	require.Contains(t, looks, "divider")
+	require.Equal(t, looks["lifeline"], looks["divider"], "the frame's own line color is the canvas color")
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -139,4 +140,94 @@ leaf: "Hello World Service" {
 	require.NoError(t, gRawBareCR.SetDimensions(nil, ruler, nil, nil))
 	assert.Equal(t, cs.LabelDimensions.Height, cRaw.LabelDimensions.Height)
 	assert.Greater(t, ccr.LabelDimensions.Height, 0)
+}
+
+func TestCodeLabelFitsOtherShapes(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	const code = "c: |go\n  x := 1\n  y := 2\n  z := 3\n| {style.font-size: 16}\n"
+	var block *d2graph.Object
+	for _, source := range []string{
+		code,
+		code + "c.shape: rectangle",
+		code + "c.shape: cylinder",
+		code + "c.shape: rectangle; c.width: 20",
+		"layout: sequence\n" + code,
+		"layout: sequence\na." + code + "a.c.shape: rectangle",
+		"shape: sequence_diagram\n" + code + "c -> d",
+	} {
+		g, _, err := d2compiler.Compile("", strings.NewReader(source), nil)
+		require.NoError(t, err)
+		require.NoError(t, g.SetDimensions(nil, ruler, nil, nil))
+		for _, c := range g.Objects {
+			if c.Language == "" {
+				continue
+			}
+			if block == nil {
+				// A code shape is exactly as large as the block it paints.
+				block = c
+			}
+			inner := c.ToShape().GetInnerBox()
+			assert.GreaterOrEqual(t, inner.Height, block.Height, source)
+			assert.GreaterOrEqual(t, inner.Width, block.Width, source)
+		}
+	}
+}
+
+func TestOriginalSequenceNotesAreSizedAsPages(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	g, _, err := d2compiler.Compile("", strings.NewReader(`shape: sequence_diagram
+a -> b
+a.note: Retry later
+a.page: Retry later {shape: page}
+idle: Retry later
+grid: {grid-rows: 1; box: Retry later}
+key: {near: top-center; box: Retry later}
+`), nil)
+	require.NoError(t, err)
+	require.NoError(t, g.SetDimensions(nil, ruler, nil, nil))
+	size := func(id ...string) [2]float64 {
+		o, ok := g.Root.HasChild(id)
+		require.True(t, ok)
+		return [2]float64{o.Width, o.Height}
+	}
+	assert.Equal(t, size("a", "page"), size("a", "note"))
+	assert.NotEqual(t, size("a", "page"), size("idle"), "a participant without messages is not a note")
+	assert.Equal(t, size("idle"), size("grid", "box"), "a grid cell is not a note")
+	assert.Equal(t, size("idle"), size("key", "box"), "a box in a legend is not a note")
+}
+
+func TestThemeCapsLeaveCodeAndFormulas(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	for _, layout := range []string{"", "layout: sequence\n"} {
+		g, _, err := d2compiler.Compile("", strings.NewReader(layout+`a: |go func Main() {} |
+b: |go func Main() {} | {shape: rectangle}
+c: |latex \frac{a}{b} |
+d: |md Read *this* | {shape: rectangle}
+e: Plain
+a -> b: |go func Main() {} |
+b -> c: |latex \frac{a}{b} |
+c -> d: Plain
+`), nil)
+		require.NoError(t, err)
+		require.NoError(t, g.ApplyTheme(d2themescatalog.Terminal.ID))
+		// The labels are measured from Texts and drawn as SetDimensions leaves them.
+		for _, text := range g.Texts() {
+			assert.NotRegexp(t, "FUNC|FRAC", text.Text, layout)
+		}
+		require.NoError(t, g.SetDimensions(nil, ruler, nil, nil))
+		var labels []string
+		for _, o := range g.Objects {
+			labels = append(labels, o.Label.Value)
+		}
+		for _, e := range g.Edges {
+			labels = append(labels, e.Label.Value)
+		}
+		assert.Equal(t, []string{
+			"func Main() {}", "func Main() {}", `\frac{a}{b}`, "READ *THIS*", "PLAIN",
+			"func Main() {}", `\frac{a}{b}`, "PLAIN",
+		}, labels, layout)
+	}
 }
