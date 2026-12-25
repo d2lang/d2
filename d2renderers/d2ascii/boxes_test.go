@@ -148,3 +148,55 @@ func TestContainerTitleRow(t *testing.T) {
 		}
 	}
 }
+
+// Boxes one row apart leave a single cell for a wire. It shows the arrowhead,
+// or the stroke or corner that joins the box, and the labels of both ends.
+func TestShortWires(t *testing.T) {
+	const none, tip = d2target.NoArrowhead, d2target.TriangleArrowhead
+	for _, tc := range []struct {
+		src, dst d2target.Arrowhead
+		x        int
+		want     string
+	}{
+		{none, tip, 0, "1 ▼  many"},
+		{tip, none, 0, "1 ▲  many"},
+		{tip, tip, 0, "1 ▼  many"},
+		{none, none, 0, "1 │  many"},
+		{none, tip, 98, "1 └─────────▼  many"},
+		{tip, none, 98, "1 ▲─────────┐  many"},
+	} {
+		d := d2target.NewDiagram()
+		d.Shapes = []d2target.Shape{textBox("Hub", 0, 0, 49, 44), textBox("Bill", tc.x, 72, 59, 44)}
+		x := float64(tc.x + 29)
+		wire := textWire("Hub", "Bill", geo.NewPoint(29, 44), geo.NewPoint(29, 58), geo.NewPoint(x, 58), geo.NewPoint(x, 72))
+		wire.SrcArrow, wire.DstArrow = tc.src, tc.dst
+		wire.SrcLabel, wire.DstLabel = &d2target.Text{Label: "1"}, &d2target.Text{Label: "many"}
+		d.Connections = []d2target.Connection{wire}
+		got := renderText(t, d)
+		if rows := strings.Split(strings.TrimSpace(got), "\n"); len(rows) != 7 || strings.TrimSpace(rows[3]) != tc.want {
+			t.Errorf("%s\nwant between the boxes:\n%s", got, tc.want)
+		}
+	}
+}
+
+// The label of a wire in a single cell gets a row of its own.
+func TestShortWireLabel(t *testing.T) {
+	want := `
+┌────┐
+│Hub │
+└────┘
+ reads
+   │
+┌─────┐
+│Bill │
+└─────┘
+`[1:]
+	d := d2target.NewDiagram()
+	d.Shapes = []d2target.Shape{textBox("Hub", 0, 0, 59, 44), textBox("Bill", 0, 72, 59, 44)}
+	wire := textWire("Hub", "Bill", geo.NewPoint(29, 44), geo.NewPoint(29, 72))
+	wire.DstArrow, wire.Label, wire.LabelPosition = d2target.NoArrowhead, "reads", label.InsideMiddleCenter.String()
+	d.Connections = []d2target.Connection{wire}
+	if got := renderText(t, d); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
