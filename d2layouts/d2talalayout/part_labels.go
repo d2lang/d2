@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/internal/xsort"
@@ -121,6 +122,54 @@ func clearPartLabels(ctx context.Context, input seedInput, incumbent seedResult,
 		return incumbent, nil
 	}
 	return best, nil
+}
+
+// placeNamesAgain places the names of shapes without children again in g, the
+// finished drawing of input, if it has separate parts. A name makes way for a
+// connection label of the part beside its own. Once the parts have moved apart
+// it would stay off the middle of its box, or outside it, with nothing near to
+// clear. A name in its usual place, beside an icon, or where the input puts it
+// stays. So does the title of a container, which may have cleared a wire: Place
+// would rather put a wide title over a wire than beside its container.
+func placeNamesAgain(ctx context.Context, input, g *layoutgraph.Graph) error {
+	if len(rootParts(g)) < 2 {
+		return nil
+	}
+	trial, err := layoutgraph.Clone(ctx, g)
+	if err != nil {
+		return ctx.Err()
+	}
+	// Mark what stays. A clone does not keep the marks of the input.
+	written := make(map[layoutgraph.EntityID]bool, len(input.Nodes))
+	for _, n := range input.Nodes {
+		written[n.ID] = n.Label != nil && n.Label.Position != label.Unset
+	}
+	var names []int
+	for i, n := range trial.Nodes {
+		if n.Icon != nil {
+			n.Icon.FixPosition()
+		}
+		if n.Label == nil {
+			continue
+		}
+		if n.Icon != nil || n.IsContainer() || written[n.ID] || n.Label.Position == labeling.Positions(n, false)[0] {
+			n.Label.FixPosition()
+		} else {
+			names = append(names, i)
+		}
+	}
+	for _, e := range trial.Edges {
+		if e.Label != nil {
+			e.Label.FixPosition()
+		}
+	}
+	if len(names) == 0 || labeling.Place(ctx, trial) != nil {
+		return ctx.Err()
+	}
+	for _, i := range names {
+		g.Nodes[i].Label.Position = trial.Nodes[i].Label.Position
+	}
+	return nil
 }
 
 // keptAlignments counts the pairs of parts that packing lined up, by the top

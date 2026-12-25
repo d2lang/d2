@@ -456,6 +456,12 @@ one that keeps more parts lined up as packing lined them up, even if larger.
 The comparisons have a work limit, past which the selection stands. Parts
 inside a container are not moved.
 
+Names have made way for the labels of other parts by then. In the finished
+drawing of separate parts TALA places again the names of shapes without
+children that are not in their usual place, mostly the middle of the box.
+Names beside an icon or at a position the input sets stay. So do the titles of
+containers, which may have cleared a wire, and everything else.
+
 ## Connections to connections
 
 TALA receives the authored board before port projection. A junction keeps a
