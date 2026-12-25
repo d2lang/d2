@@ -25,7 +25,8 @@ type tweenRouteFrame struct {
 	board  *d2target.Diagram
 	shapes map[string]*d2target.Shape
 	edges  map[string]*d2target.Connection
-	pairs  map[[2]string]int
+	// Wires that another wire starts or ends on.
+	joined map[string]bool
 }
 
 func indexTweenRoutes(board *d2target.Diagram) tweenRouteFrame {
@@ -33,12 +34,17 @@ func indexTweenRoutes(board *d2target.Diagram) tweenRouteFrame {
 		board:  board,
 		shapes: gridEdgeShapeMap(board.Shapes),
 		edges:  make(map[string]*d2target.Connection, len(board.Connections)),
-		pairs:  make(map[[2]string]int),
+		joined: make(map[string]bool),
 	}
 	for i := range board.Connections {
 		c := &board.Connections[i]
 		f.edges[c.ID] = c
-		f.pairs[[2]string{min(c.Src, c.Dst), max(c.Src, c.Dst)}]++
+		if c.SrcIsConnection {
+			f.joined[c.Src] = true
+		}
+		if c.DstIsConnection {
+			f.joined[c.Dst] = true
+		}
 	}
 	return f
 }
@@ -198,7 +204,9 @@ func stabilizeTweenRoutes(ctx context.Context, previous, board *d2target.Diagram
 				track := make([]tweenRouteSample, 0, len(frames))
 				for _, f := range frames {
 					s, ok := f.sample(c)
-					if !ok || (len(track) > 0 && (s.nodes.src.Type != track[0].nodes.src.Type || s.nodes.dst.Type != track[0].nodes.dst.Type)) {
+					// A wire joined by another stays on its native routes,
+					// where the other wire's end was placed.
+					if !ok || f.joined[c.ID] || (len(track) > 0 && (s.nodes.src.Type != track[0].nodes.src.Type || s.nodes.dst.Type != track[0].nodes.dst.Type)) {
 						break
 					}
 					track = append(track, s)
