@@ -127,13 +127,10 @@ func AdjustWidthForLabel(ctx *Context, x, y, w, h float64, width int, label stri
 		return width
 	}
 
-	columns := utf8.RuneCountInString(label)
-	if ctx.SequenceLabel {
-		columns, _ = (asciicanvas.Caption{Text: label, DisplayWidth: true}).Size()
-	}
+	columns, _ := (asciicanvas.Caption{Text: label, DisplayWidth: ctx.SequenceLabel}).Size()
 	originalWidth := width
 	availableSpace := width - columns
-	log.Debug(ctx.Ctx, "width adjustment for label", slog.String("label", label), slog.Int("chars", utf8.RuneCountInString(label)), slog.Int("width", width), slog.Int("available", availableSpace))
+	log.Debug(ctx.Ctx, "width adjustment for label", slog.String("label", label), slog.Int("chars", columns), slog.Int("width", width), slog.Int("available", availableSpace))
 
 	if availableSpace < MinLabelPadding {
 		width = columns + MinLabelPadding

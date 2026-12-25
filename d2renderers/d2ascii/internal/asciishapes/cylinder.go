@@ -1,6 +1,6 @@
 package asciishapes
 
-import "unicode/utf8"
+import "github.com/d2lang/d2/d2renderers/d2ascii/internal/asciicanvas"
 
 func DrawCylinder(ctx *Context, x, y, w, h float64, label, labelPosition string) {
 	xi, yi, wi, hi := ctx.Calibrate(x, y, w, h)
@@ -39,7 +39,8 @@ func DrawCylinder(ctx *Context, x, y, w, h float64, label, labelPosition string)
 
 	if label != "" {
 		ly := LabelY(ctx.Ctx, y1+1, y2, hi, label, labelPosition)
-		lx := x1 + (wi-utf8.RuneCountInString(label))/2
+		columns, _ := (asciicanvas.Caption{Text: label}).Size()
+		lx := x1 + (wi-columns)/2
 		ctx.Canvas.DrawLabel(lx, ly, label)
 	}
 }

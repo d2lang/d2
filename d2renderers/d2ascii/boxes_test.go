@@ -200,3 +200,37 @@ func TestShortWireLabel(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// A label that needs more columns than its box has must not take the room of
+// the connection, the neighbor or the border next to it.
+func TestLongLabels(t *testing.T) {
+	want := `
+┌────────────────────────────────────────┐
+│                 Money                  │
+│  ┌──────────────────┐    ┌──────┐      │
+│  │Utility bill list │───▶│ Pay  │      │
+│  └──────────────────┘    └──────┘      │
+│                                        │
+│               ┌──────────┐  ┌────┐     │
+│               │Utility   │─▶│Due │     │
+│               │bill list │  └────┘     │
+│               └──────────┘             │
+└────────────────────────────────────────┘
+`[1:]
+	d := d2target.NewDiagram()
+	frame := textBox("Money", 0, 0, 260, 200)
+	frame.LabelPosition = label.InsideTopCenter.String()
+	bills, lines := textBox("Utility bill list", 20, 36, 118, 44), textBox("Utility\nbill list", 100, 120, 62, 60)
+	pay, due := textBox("Pay", 172, 36, 48, 44), textBox("Due", 190, 128, 40, 44)
+	for _, s := range []*d2target.Shape{&bills, &lines, &pay, &due} {
+		s.ID = "Money." + s.ID
+	}
+	d.Shapes = []d2target.Shape{frame, bills, lines, pay, due}
+	d.Connections = []d2target.Connection{
+		textWire(bills.ID, pay.ID, geo.NewPoint(138, 58), geo.NewPoint(172, 58)),
+		textWire(lines.ID, due.ID, geo.NewPoint(162, 150), geo.NewPoint(190, 150)),
+	}
+	if got := renderText(t, d); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

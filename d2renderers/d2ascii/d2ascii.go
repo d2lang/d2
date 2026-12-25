@@ -28,6 +28,9 @@ const (
 	defaultFontWidth  = 9.75
 	defaultFontHeight = 18.0
 	defaultScale      = 1.0
+
+	// fitLabels goes no further, or one tiny box would stretch the drawing.
+	minFittedFontWidth = 6
 )
 
 // Charset selects the glyph set used by the ASCII renderer.
@@ -95,7 +98,8 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 	preserveWidth := hasConnectionsAtRightEdge(s, a.diagram.Connections, a.fw)
 	preserveHeight := preserveShapeHeight(s, a.diagram.Connections, a.fh)
 	if preserveWidth && s.Label != "" {
-		availableSpace := wC - utf8.RuneCountInString(s.Label)
+		columns, _ := labelCells(s.Label)
+		availableSpace := wC - columns
 		if availableSpace >= asciishapes.MinLabelPadding && availableSpace%2 == 1 {
 			// Adjust the original width before recalibrating
 			width += float64(int(a.fw / a.scale))
@@ -220,6 +224,38 @@ func (a *ASCIIartist) fitPortCaptions(diagram *d2target.Diagram) {
 	}
 }
 
+// A label can need more columns than its box has. Narrow the columns when
+// the widened box would reach a neighbor or its container's border.
+func (a *ASCIIartist) fitLabels(diagram *d2target.Diagram) {
+	for i := range diagram.Shapes {
+		s := &diagram.Shapes[i]
+		if s.Label == "" || s.Opacity == 0 || s.PortMarker != "" || s.SequenceRole != "" || strings.Contains(s.LabelPosition, "OUTSIDE") {
+			continue
+		}
+		cols, _ := labelCells(s.Label)
+		boxRight := float64(s.Pos.X + s.Width)
+		right := float64(s.Pos.X) + float64(cols+asciishapes.MinLabelPadding)*a.fw
+		if right <= boxRight {
+			continue
+		}
+		for j := range diagram.Shapes {
+			t := &diagram.Shapes[j]
+			if i == j || t.PortMarker != "" || t.Pos.Y >= s.Pos.Y+s.Height || s.Pos.Y >= t.Pos.Y+t.Height {
+				continue
+			}
+			// Leave three columns for a connection, or one before a border.
+			edge, room := float64(t.Pos.X), 3*a.fw
+			if strings.HasPrefix(s.ID, t.ID+".") {
+				edge, room = float64(t.Pos.X+t.Width), a.fw
+			}
+			if edge >= boxRight && right+room > edge {
+				a.fw = min(a.fw, max(minFittedFontWidth, float64(s.Width)/(float64(cols)+1.5)))
+				break
+			}
+		}
+	}
+}
+
 func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br d2target.Point) {
 	tl, br = diagram.NestedBoundingBox()
 	for i := range diagram.Shapes {
@@ -340,6 +376,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	a.chars = chars
 	originalFW := a.fw
 	a.fitPortCaptions(diagram)
+	a.fitLabels(diagram)
 	defer func() {
 		a.chars = originalChars
 		a.fw = originalFW
@@ -546,8 +583,9 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		adjustedWidth := shape.Width
 		if preserveWidth && shape.Label != "" {
 			wC := int(math.Round((float64(shape.Width) / a.fw) * a.scale))
-			availableSpace := wC - utf8.RuneCountInString(shape.Label)
-			log.Debug(ctx, "width preservation check", slog.Int("calibrated", wC), slog.Int("labelChars", utf8.RuneCountInString(shape.Label)), slog.Int("available", availableSpace))
+			columns, _ := labelCells(shape.Label)
+			availableSpace := wC - columns
+			log.Debug(ctx, "width preservation check", slog.Int("calibrated", wC), slog.Int("labelChars", columns), slog.Int("available", availableSpace))
 			if availableSpace >= asciishapes.MinLabelPadding && availableSpace%2 == 1 {
 				adjustedWidth += int(a.fw / a.scale)
 				log.Debug(ctx, "width adjusted", slog.Int("originalWidth", originalWidth), slog.Int("newWidth", adjustedWidth))
