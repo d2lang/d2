@@ -156,7 +156,7 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 		if guide != nil && (len(left) == 0 || len(right) == 0) {
 			return ErrBranchDetour
 		}
-		from, to := chooseBranchPair(left, right, [2]float64{a.run, b.run})
+		from, to := board.chooseBranchPair(g, left, right, [2]float64{a.run, b.run})
 		// Projection on the rendered path can round a straight run to
 		// two coordinates a few ulps apart. Don't add two bends for that,
 		// or a turn from one to the other.
@@ -573,19 +573,44 @@ func (b *branchBoard) proximity(w *branchWire, pt *geo.Point) float64 {
 	return cost
 }
 
+// detour estimates what obstacles add to the straight run from a to b. One
+// that lies across it costs two bends. Close to a wall the router keeps its
+// distance with a kink, so such a run loses to an equal one that stays clear.
+func (board *branchBoard) detour(g *d2graph.Graph, a, b branchSite) float64 {
+	from, to, boxes := a.point, b.point, board.boxes
+	if lateral(a.side) {
+		from.Y = to.Y
+	} else {
+		from.X = to.X
+	}
+	for _, o := range g.Objects {
+		if o.IsContainer() && !o.Contains(&from) && !o.Contains(&to) {
+			boxes = append(boxes, o.Box)
+		}
+	}
+	if straightRoute(&from, &to, routeDirection(a.side), routeDirection(b.side)^1, 0, boxes, nil, nil) != nil {
+		return 0
+	}
+	if (&branchBoard{boxes: boxes}).obstructions(from, to, 0) > 0 {
+		return 72
+	}
+	return .01
+}
+
 // Choose both ends together so parallel hosts can connect in a single
 // perpendicular run. Estimate bends before invoking the obstacle router.
-func chooseBranchPair(left, right []branchSite, runs [2]float64) (from, to branchSite) {
+func (board *branchBoard) chooseBranchPair(g *d2graph.Graph, left, right []branchSite, runs [2]float64) (from, to branchSite) {
 	best := math.Inf(1)
 	for _, a := range left {
 		for _, b := range right {
 			dx, dy := b.point.X-a.point.X, b.point.Y-a.point.Y
-			cost := a.cost + b.cost + math.Abs(dx) + math.Abs(dy)
+			bends := 0.
 			if lateral(a.side) != lateral(b.side) {
-				cost += 36
+				bends = 36
 			} else if lateral(a.side) && math.Abs(dy) > .001 || !lateral(a.side) && math.Abs(dx) > .001 {
-				cost += 72
+				bends = 72
 			}
+			cost := a.cost + b.cost + math.Abs(dx) + math.Abs(dy) + bends
 			// A face closer than the marker depth forces an immediate
 			// detour, even with no obstacles between the two endpoints.
 			for i, end := range [2]branchSite{a, b} {
@@ -596,7 +621,13 @@ func chooseBranchPair(left, right []branchSite, runs [2]float64) (from, to branc
 				}
 				dx, dy = -dx, -dy
 			}
-			if cost < best {
+			// Every straight run between the two preferred taps costs the same.
+			// The last bit of a float must not choose among them. Look for
+			// obstacles only where they can change the choice.
+			if bends == 0 && cost < best-1e-6 {
+				cost += board.detour(g, a, b)
+			}
+			if cost < best-1e-6 {
 				best = cost
 				from, to = a, b
 			}
