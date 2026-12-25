@@ -1304,6 +1304,35 @@ func clipToNodeShape(n *layoutgraph.Node, borderPt, peer *geo.Point) *geo.Point 
 	if n == nil || n.Shape == nil || borderPt == nil || peer == nil {
 		return borderPt
 	}
+	front := clipToFace(n, borderPt, peer)
+	dx, dy := n.ModifierElementAdjustments()
+	if dx == 0 && dy == 0 {
+		return front
+	}
+	// A 3D or stacked shape is painted again, up and to the right. On these
+	// two sides the arrow ends where it meets the first of the outlines. The
+	// dense layout rounds positions, so allow a pixel.
+	tl := *n.TopLeft
+	top := math.Abs(borderPt.Y-tl.Y) < 1 && borderPt.X > tl.X+dx
+	if !top && (math.Abs(borderPt.X-tl.X-n.Width) >= 1 || borderPt.Y >= tl.Y+n.Height-dy) {
+		return front
+	}
+	raised := *borderPt
+	if top {
+		raised.Y -= dy
+	} else {
+		raised.X += dx
+	}
+	n.TopLeft.X, n.TopLeft.Y = tl.X+dx, tl.Y-dy
+	back := clipToFace(n, &raised, peer)
+	*n.TopLeft = tl
+	if top && back.Y < front.Y || !top && back.X > front.X {
+		return back
+	}
+	return front
+}
+
+func clipToFace(n *layoutgraph.Node, borderPt, peer *geo.Point) *geo.Point {
 	prev := peer
 	if n.TopLeft != nil && n.Width > 0 && n.Height > 0 &&
 		peer.X > n.TopLeft.X && peer.X < n.TopLeft.X+n.Width &&
@@ -1680,6 +1709,11 @@ func clearSplineMarkers(e *layoutgraph.Edge, nodes []*layoutgraph.Node) {
 		}
 		p, q := pts[i], pts[i+step]
 		x, y := p.X-n.TopLeft.X, p.Y-n.TopLeft.Y
+		if y < -1 || x > n.Width+1 {
+			// The raised face of a 3D or stacked shape.
+			dx, dy := n.ModifierElementAdjustments()
+			x, y = x-dx, y+dy
+		}
 		vertical := min(math.Abs(x), math.Abs(x-n.Width))
 		horizontal := min(math.Abs(y), math.Abs(y-n.Height))
 		// Allow a pixel for ports rounded to the box face.

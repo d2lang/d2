@@ -949,3 +949,29 @@ zephyr.ember.brook <-> vale: calls the service
 		}
 	}
 }
+
+// An arrow ends at the raised edge of a 3D or stacked shape, not on top of it.
+func TestNonOrthogonalCurvesEndAtRaisedEdges(t *testing.T) {
+	for _, dir := range []string{"down", "left"} {
+		shapes, conns := scopeDrawing(t, "shape: hierarchy {orthogonal: false}\ndirection: "+dir+`
+Cache.style.3d: true
+Queue.style.multiple: true
+App -> Cache
+App -> Queue
+`)
+		for _, c := range conns {
+			s, tip := shapes[c.Dst], c.Route[len(c.Route)-1]
+			want := float64(d2target.MULTIPLE_OFFSET)
+			if s.ThreeDee {
+				want = d2target.THREE_DEE_OFFSET
+			}
+			got := float64(s.Pos.Y) - tip.Y
+			if dir == "left" {
+				got = tip.X - float64(s.Pos.X+s.Width)
+			}
+			if math.Abs(got-want) > 1 {
+				t.Errorf("direction %s: %s ends %.1f px from the front of its shape, want %.0f", dir, c.ID, got, want)
+			}
+		}
+	}
+}
