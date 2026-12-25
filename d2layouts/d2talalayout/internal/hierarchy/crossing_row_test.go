@@ -44,8 +44,13 @@ func crossingFixture(rng *rand.Rand, width, degree int, nested bool) map[int][]*
 func TestCrossingRowExchanges(t *testing.T) {
 	rng := rand.New(rand.NewSource(235))
 	var scratch, full crossingScratch
-	for trial := range 36 {
-		levels := crossingFixture(rng, 2+rng.Intn(10), trial%6, true)
+	for trial := range 37 {
+		width, degree := 2+rng.Intn(10), trial%6
+		if trial == 36 {
+			// Several hundred connections, but few on each sibling
+			width, degree = 60, 4
+		}
+		levels := crossingFixture(rng, width, degree, true)
 		for _, nodes := range [][]*placementNode{levels[1], levels[1][1].children} {
 			for _, sides := range [][2]bool{{true, true}, {true, false}, {false, true}} {
 				row, initial := scratch.row(nodes, sides[0], sides[1])
@@ -83,7 +88,7 @@ func TestCrossingRowFallback(t *testing.T) {
 			case "tied":
 				levels[1][2].rank = 1
 			case "dense":
-				levels = crossingFixture(rng, 40, 16, false)
+				levels = crossingFixture(rng, 20, 40, false)
 			}
 			var scratch, full crossingScratch
 			nodes := levels[1]

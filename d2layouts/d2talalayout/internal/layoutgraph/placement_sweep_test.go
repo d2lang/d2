@@ -57,6 +57,35 @@ func TestLeafSweepMatchesPlacementRejected(t *testing.T) {
 	}
 }
 
+func TestLeafSweepInLargeGraph(t *testing.T) {
+	g := NewGraph()
+	for i := range 400 {
+		n := NewNode(EntityID(i+1), 50, 30)
+		n.TopLeft = geo.NewPoint(float64(i%20*100), float64(i/20*80))
+		g.AddNewNodeToContainer(nil, n)
+	}
+	txn, err := g.NewRequestTransaction(context.Background(), TransactionOptions{IgnoreContainerEscape: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer txn.Release()
+	leaf := g.Nodes[399]
+	sweep, ok := txn.PrepareLeafSweep(leaf)
+	if !ok {
+		t.Fatal("expected a sweep over all nodes")
+	}
+	points := []geo.Point{{X: 60, Y: 40}, {X: 950, Y: 800}, {X: 2100, Y: 1600}, {X: 1900, Y: 1700}}
+	got := make([]bool, len(points))
+	for i, at := range points {
+		got[i] = sweep.Rejects(at)
+	}
+	for i, at := range points {
+		if want := txn.PlacementRejected([]*Node{leaf}, []geo.Point{at}); got[i] != want || want != (i < 2) {
+			t.Errorf("at %v: sweep rejected %v, reference %v", at, got[i], want)
+		}
+	}
+}
+
 func TestLeafSweepSynchronizesIndependentVessel(t *testing.T) {
 	ctx := context.Background()
 	g := NewGraph()
