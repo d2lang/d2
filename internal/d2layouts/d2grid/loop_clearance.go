@@ -198,6 +198,7 @@ func (p *loopPlan) crowdedTip(e *d2graph.Edge, half float64) *geo.Point {
 
 // A terminal can slide along a face if the next segment
 // can follow it. Keep the other bends and the painted label in place.
+// Without an arrowhead, only a loop needs a port away from other calls.
 func (p *loopPlan) separateTips(edges []*d2graph.Edge) bool {
 	moved := false
 	_, height := d2target.DefaultArrowhead.Dimensions(edges[0].StrokeWidth())
@@ -208,7 +209,7 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) bool {
 			continue
 		}
 		for _, end := range [...]int{0, last} {
-			if end == 0 && !e.SrcArrow || end == last && !e.DstArrow {
+			if e.Src != e.Dst && (end == 0 && !e.SrcArrow || end == last && !e.DstArrow) {
 				continue
 			}
 			bend, next, n := 1, 2, e.Src

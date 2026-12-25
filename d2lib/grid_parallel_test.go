@@ -93,7 +93,7 @@ bank -> orders: receipt`, 4)
 }
 
 // Moving a call and its reply apart must not put either one on the line of
-// another connection.
+// another connection. A loop needs a line of its own from the start.
 func TestGridSeparateRuns(t *testing.T) {
 	for _, tc := range []struct{ name, source string }{
 		{"straight reply", `layout: grid {gap: 10; rows: 2; columns: 3; flow: column}
@@ -111,6 +111,30 @@ A
 B <-> C
 B <-> C: sync
 A -- D`},
+		{"retry", `layout: grid {columns: 2}
+A; B
+A -> B
+B -> A
+B -> B`},
+		{"retry after two calls", `layout: grid {columns: 2}
+A; B
+B -> A
+B -> A
+B -> B`},
+		{"retry in a chain", `layout: grid {columns: 3}
+A; B; C
+A -> B
+B -> C
+C -> B
+B -> A
+B -> B`},
+		{"retry at the far end", `layout: grid {map: |
+  _ A A B
+  _ _ _ _
+|}
+B -- A: sync
+B <- B
+B -> A`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, _ := compileSizedGrid(t, tc.source)
