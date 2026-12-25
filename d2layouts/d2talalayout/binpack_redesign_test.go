@@ -143,6 +143,32 @@ c3 <-> d3
 	}
 }
 
+// Unconnected parts are packed near each other, never into each other: a box of
+// one pair used to slide into the gap of another, and one loop over the next.
+func TestSeparatePartsStayApart(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		bends        int
+	}{
+		{"pairs down", "direction: down; Web -> API; Auth -> Users; Orders -> Billing; Search -> Index; Queue -> Worker; Mail -> SMS", 0},
+		{"pairs right", "direction: right; a1 -> b1; a2 -> b2; a3 -> b3; a4 -> b4", 0},
+		{"loops", "a0 -> b0 -> c0 -> a0; a1 -> b1 -> c1 -> a1", 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for seed := int64(1); seed <= 3; seed++ {
+				d := compileRoutingDiagram(t, t.Context(), tc.source, seed, nil)
+				bends := 0
+				for _, c := range d.Connections {
+					bends += len(c.Route) - 2
+				}
+				if crossings := fanRouteCrossings(d.Connections); crossings > 0 || bends > tc.bends {
+					t.Errorf("seed %d: %d crossings, %d bends", seed, crossings, bends)
+				}
+			}
+		})
+	}
+}
+
 func TestCrossContainerAbductedFlowOrientsTopToBottom(t *testing.T) {
 	const source = `
 2 ExportOrder: {
