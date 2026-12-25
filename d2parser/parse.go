@@ -622,7 +622,8 @@ func (p *parser) parseComment() *d2ast.Comment {
 
 	var sb strings.Builder
 	defer func() {
-		c.Value = sb.String()
+		// The \r of a Windows line ending is not content.
+		c.Value = strings.TrimSuffix(strings.ReplaceAll(sb.String(), "\r\n", "\n"), "\r")
 	}()
 	p.parseCommentLine(c, &sb)
 
@@ -739,6 +740,9 @@ func (p *parser) readBlockBody(indent, delimiter string) (string, bool) {
 	if closed {
 		text = text[:len(text)-len(delimiter)]
 	}
+	// Line endings are not content. A lone \r left at the end would be
+	// measured as a space.
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	return trimCommonIndent(trimSpaceAfterLastNewline(text)), closed
 }
 

@@ -222,7 +222,11 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 		if n.MapKey == nil {
 			continue
 		}
-		n.MapKey = d2key.Shapes(n.MapKey)[0] // Its fields are those of the others.
+		shapes := d2key.Shapes(n.MapKey)
+		if len(shapes) == 0 { // an array still being written
+			continue
+		}
+		n.MapKey = shapes[0] // Its fields are those of the others.
 
 		var firstPart, lastPart, lastKeyword string
 		edgeField := s.edgeField
@@ -1202,8 +1206,10 @@ func getArrowheadShapeCompletions() []CompletionItem {
 		"arrow",
 		"diamond",
 		"circle",
+		"box",
 		"cf-one", "cf-one-required",
 		"cf-many", "cf-many-required",
+		"cross",
 	}
 
 	items := make([]CompletionItem, len(arrowheads))
@@ -1214,6 +1220,7 @@ func getArrowheadShapeCompletions() []CompletionItem {
 		"cf-one-required":  "crows foot one (required)",
 		"cf-many":          "crows foot many",
 		"cf-many-required": "crows foot many (required)",
+		"cross":            "e.g. a lost message",
 	}
 
 	for i, shape := range arrowheads {

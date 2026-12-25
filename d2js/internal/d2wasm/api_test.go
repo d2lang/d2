@@ -748,3 +748,35 @@ Replica -> Search`
 		t.Fatal(err)
 	}
 }
+
+func TestRenderUsesSourceConfigOnEveryBoard(t *testing.T) {
+	const source = `vars.d2-config: {theme: 200; sketch: true; pad: 20; center: true}
+a -> b
+layers: {x: {c -> d}}`
+	compiled, err := NewD2API().Compile(wasmJSONArgument(t, CompileRequest{FS: map[string]string{"index": source}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := compiled.(CompileResponse)
+	render := func(opts RenderOptions, target string) string {
+		t.Helper()
+		opts.Target = &target
+		if target == "*" {
+			opts.AnimateInterval = go2.Pointer(int64(1000))
+		}
+		out, err := Render(wasmJSONArgument(t, RenderRequest{Diagram: &result.Diagram, Opts: &opts}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out.([]byte))
+	}
+	for _, target := range []string{"", "layers.x", "*"} {
+		if render(RenderOptions{}, target) != render(result.RenderOptions, target) {
+			t.Errorf("target %q does not follow the source's config", target)
+		}
+		svg := render(RenderOptions{ThemeID: go2.Pointer(int64(0)), Sketch: go2.Pointer(false)}, target)
+		if strings.Contains(svg, "sketch-overlay") || strings.Contains(svg, "#1E1E2E") {
+			t.Errorf("target %q ignores explicit options", target)
+		}
+	}
+}

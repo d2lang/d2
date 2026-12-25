@@ -115,3 +115,42 @@ func TestHardBreakWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestCalloutHoldsPaintedText(t *testing.T) {
+	t.Parallel()
+	ruler, err := NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, in string
+		lines    int
+	}{
+		{"dash", "p99 — 900 ms  \np50 — 20 ms", 2},
+		{"ellipsis", "wait… then retry  \nor give up", 2},
+		{"one line", "p99 — 900 ms", 1},
+		{"loose list", "- one\n\n- two\n\n- three", 3},
+		{"after a table", "| k | v |\n|---|---|\n| 1 | 2 |\n\nafter", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			layout, err := LayoutMarkdownCallout(tc.in, ruler, nil, nil, 16)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := make(map[float64]bool)
+			for _, p := range layout.Primitives {
+				if p.Kind != MarkdownTextPrimitive || strings.TrimSpace(p.Text) == "" {
+					continue
+				}
+				lines[p.Y] = true
+				bottom := p.Y + p.FontSize/4 // below the baseline
+				if p.X+p.Width > float64(layout.Width) || bottom > float64(layout.Height) {
+					t.Errorf("%q ends at (%g, %g), outside the %dx%d box", p.Text, p.X+p.Width, bottom, layout.Width, layout.Height)
+				}
+			}
+			if len(lines) != tc.lines {
+				t.Errorf("painted %d lines, want %d", len(lines), tc.lines)
+			}
+		})
+	}
+}

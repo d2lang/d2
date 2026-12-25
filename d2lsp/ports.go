@@ -318,7 +318,11 @@ func portOwnerAt(m *d2ast.Map, scope []*d2ast.StringBox, line, column int) ([]*d
 		if k == nil || line < k.Range.Start.Line || line > k.Range.End.Line {
 			continue
 		}
-		k = d2key.Shapes(k)[0] // Its fields are those of the others.
+		shapes := d2key.Shapes(k)
+		if len(shapes) == 0 {
+			continue
+		}
+		k = shapes[0] // Its fields are those of the others.
 		if isPositionInMap(line, column, k.Value.Map) {
 			if k.Key == nil || len(k.Edges) != 0 {
 				return nil, ""
