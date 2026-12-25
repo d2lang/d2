@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"strings"
@@ -405,4 +406,34 @@ func shapingTestFace(t testing.TB, filename string) *ParsedFace {
 
 func shapingTestLimits() ShapeLimits {
 	return ShapeLimits{Runes: 1_000, Faces: 8, CoverageChecks: 10_000, Runs: 1_000, Glyphs: 10_000}
+}
+
+// The shaper only knows whole pixel sizes, but outlines have the exact one.
+func TestShapeTextAdvancesFollowFractionalSize(t *testing.T) {
+	primary := shapingTestFace(t, "SourceCodePro-Regular.ttf")
+	faces := []ShapeFace{{ID: "primary", Face: primary}, {ID: "fallback", Face: shapingTestFace(t, "SourceSansPro-Regular.ttf")}}
+	shape := func(size float64) ShapedText {
+		t.Helper()
+		shaped, err := new(ShapingWorkspace).ShapeTextTransient(t.Context(), "name = e\u0301x\u0323", fixed.Int26_6(math.Round(size*64)), faces, shapingTestLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return shaped
+	}
+	whole := shape(16)
+	for _, size := range []float64{15.25, 13.625, 16} {
+		got := shape(size)
+		if len(got.Glyphs) != len(whole.Glyphs) {
+			t.Fatalf("size %g has %d glyphs, want %d", size, len(got.Glyphs), len(whole.Glyphs))
+		}
+		for i, glyph := range got.Glyphs {
+			want := whole.Glyphs[i]
+			for _, pair := range [][2]float64{{glyph.Advance, want.Advance}, {glyph.PositionX, want.PositionX}, {glyph.PositionY, want.PositionY}} {
+				if math.Abs(pair[0]-pair[1]*size/16) > .1 {
+					t.Errorf("size %g, glyph %d: got %+v, want %+v scaled", size, i, glyph, want)
+					break
+				}
+			}
+		}
+	}
 }
