@@ -10925,6 +10925,38 @@ layers: {
 	}
 }
 
+// Deleting a container that another board or file declares writes a null. Its
+// children are removed with it and get no new IDs.
+func TestDeleteIDDeltasInherited(t *testing.T) {
+	t.Parallel()
+	const frame = "a; b; f: {a -> b; g: {b -> a}}"
+	fs := fstest.MapFS{"f.d2": {Data: []byte("f: {x -> y}")}}
+	for _, tc := range []struct {
+		src, key string
+		board    []string
+	}{
+		{"f: {x -> y}; scenarios: {s: {}}", "f", []string{"s"}},
+		{"f: {x -> y}; steps: {s: {f.z}}", "f", []string{"s"}},
+		{"shape: sequence_diagram; " + frame + "; scenarios: {s: {}}", "f.g", []string{"s"}},
+		{"layout: sequence; a; b; f: {shape: edge-group; a -> b}; scenarios: {s: {}}", "f", []string{"s"}},
+		{"...@f", "f", nil},
+	} {
+		g, _, err := d2compiler.Compile("root.d2", strings.NewReader(tc.src), &d2compiler.CompileOptions{FS: fs})
+		assert.Success(t, err)
+		deltas, err := d2oracle.DeleteIDDeltas(g, tc.board, tc.key)
+		assert.Success(t, err)
+		if len(deltas) != 0 {
+			t.Errorf("%s: got %v", tc.src, deltas)
+		}
+		edges := len(d2oracle.GetBoardGraph(g, tc.board).Edges)
+		g, err = d2oracle.Delete(g, tc.board, tc.key)
+		assert.Success(t, err)
+		if got := len(d2oracle.GetBoardGraph(g, tc.board).Edges); got != edges-1 {
+			t.Errorf("%s: %d of %d connections left", tc.src, got, edges)
+		}
+	}
+}
+
 func hasRepeatedValue(m map[string]string) bool {
 	seen := make(map[string]struct{}, len(m))
 	for _, v := range m {

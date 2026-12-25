@@ -4489,6 +4489,10 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 			if ownsOnlyPorts(obj) || mappedGridCell(obj) {
 				return deltas, nil
 			}
+			if IsImportedObj(boardG.BaseAST, obj) || len(boardPath) > 0 && !canEditReferences(obj, boardG.BaseAST) {
+				// Delete writes a null, which removes the children too.
+				return deltas, nil
+			}
 			if stripped, err := withoutAttachedPorts(g, boardPath, obj); err != nil {
 				return nil, err
 			} else if stripped != g {
