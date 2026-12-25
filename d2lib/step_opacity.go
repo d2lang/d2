@@ -54,6 +54,13 @@ func planBoardOpacity(prev, next *d2target.Diagram, oldGraph, newGraph *d2graph.
 				renamed[oldID] = id
 			}
 		}
+		// The lines D2 draws for a participant or a divided frame have no
+		// declaration. Their IDs come from their owners.
+		for i := range prev.Connections {
+			if e := &prev.Connections[i]; e.SequenceRole == "lifeline" || e.SequenceRole == "divider" {
+				renamed[e.ID] = e.ID
+			}
+		}
 		edges = stepOpacityRanges(prev.Connections, next.Connections, first.Connections, renamed, func(e *d2target.Connection) (string, float64) {
 			return e.ID, e.Opacity
 		})
