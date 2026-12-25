@@ -277,9 +277,19 @@ func layoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 	}
 	contentWidth := int(math.Ceil(rootAttrs.width))
 	contentHeight := int(math.Ceil(rootAttrs.height))
+	if callout {
+		// Give callouts the room the painter needs. The historical width is
+		// too narrow for characters outside the default atlas, such as an
+		// em dash: the line would wrap and the last one would be cut off.
+		painted := ruler.measureCSSNode(0, body, fontFamily, monoFontFamily, fontSize, 1, d2fonts.FONT_STYLE_REGULAR, false, false)
+		contentWidth = max(contentWidth, int(math.Ceil(painted.width)))
+	}
 	p.layout.Width = contentWidth
-	p.layout.Height = contentHeight
 	p.layout.paintedHeight = int(math.Ceil(p.paintBlock(body, 0, 0, ctx, float64(contentWidth))))
+	if callout {
+		contentHeight = max(contentHeight, p.layout.paintedHeight)
+	}
+	p.layout.Height = contentHeight
 	var corpus strings.Builder
 	for _, primitive := range p.layout.Primitives {
 		if primitive.Kind == MarkdownTextPrimitive {

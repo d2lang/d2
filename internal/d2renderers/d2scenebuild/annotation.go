@@ -97,7 +97,7 @@ func (b *builder) buildAnnotationText(object, id, markdown, fontFamily string, f
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s Markdown ruler: %w", object, err)
 	}
-	layout, err := textmeasure.LayoutMarkdown(markdown, ruler, &primary, &mono, fontSize)
+	layout, err := textmeasure.LayoutMarkdownCallout(markdown, ruler, &primary, &mono, fontSize)
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s Markdown layout: %w", object, err)
 	}
@@ -113,6 +113,6 @@ func (b *builder) buildAnnotationText(object, id, markdown, fontFamily string, f
 		object, id,
 		d2target.Text{Label: markdown, FontFamily: fontFamily, FontSize: fontSize, LabelWidth: layout.Width, LabelHeight: layout.Height},
 		paint, "", false,
-		geo.NewPoint(x, y),
+		geo.NewPoint(x, y), true,
 	)
 }
