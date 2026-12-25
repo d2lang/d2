@@ -139,10 +139,10 @@ func (p *plan) align(g *d2graph.Graph) {
 				prev = next
 			}
 		}
-		if p.refine && len(moves) > 0 && h.balanceTerminals(moves, g.Root.ChildrenArray) {
+		if p.refine && len(moves) > 0 && h.balanceTerminals(moves, g) {
 			continue
 		}
-		if clearOfNeighbors(moves, rigidGroup, g.Root.ChildrenArray) {
+		if clearOfNeighbors(moves, rigidGroup, g) {
 			for peer, b := range moves {
 				peer.Box = b
 			}
@@ -150,10 +150,22 @@ func (p *plan) align(g *d2graph.Graph) {
 	}
 }
 
-func clearOfNeighbors(moves map[*d2graph.Object]*geo.Box, rigidGroup map[*d2graph.Object]*d2graph.Object, others []*d2graph.Object) bool {
+func clearOfNeighbors(moves map[*d2graph.Object]*geo.Box, rigidGroup map[*d2graph.Object]*d2graph.Object, g *d2graph.Graph) bool {
 	const margin = 12
 	for peer, b := range moves {
-		for _, other := range others {
+		// The engine has already routed the connections without a port. They
+		// can pass closer than another shape.
+		for _, e := range g.Edges {
+			if e.Src.Port != nil || e.Dst.Port != nil || e.IsBranch() {
+				continue
+			}
+			for i := 1; i < len(e.Route); i++ {
+				if b.Intersects(geo.Segment{Start: e.Route[i-1], End: e.Route[i]}, 6) {
+					return false
+				}
+			}
+		}
+		for _, other := range g.Root.ChildrenArray {
 			if peer == other {
 				continue
 			}

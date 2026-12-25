@@ -382,6 +382,55 @@ note: "About n3" {shape: text; near: n3}
 	}
 }
 
+// A shape that lines up with a port must not end up on the line of another
+// connection.
+func TestPortAlignAvoidsRoutedLines(t *testing.T) {
+	d := compileTALAPorts(t, `layout: hierarchical
+Shop: {
+  api: {
+    shape: port {side: left}
+  }
+}
+Shop.api -> Stock
+Shop -> Payment service provider
+Payment service provider -> Ledger
+Shop -> Mail
+`)
+	box := continuityRect(t, d, "Stock").Inset(-8)
+	c := continuityWire(t, d, "Shop", "Payment service provider")
+	for i := 1; i < len(c.Route); i++ {
+		a, b := c.Route[i-1], c.Route[i]
+		if min(a.X, b.X) < float64(box.Max.X) && max(a.X, b.X) > float64(box.Min.X) && min(a.Y, b.Y) < float64(box.Max.Y) && max(a.Y, b.Y) > float64(box.Min.Y) {
+			t.Errorf("%s runs into Stock at %v: %s", c.ID, box, geo.Points(c.Route).ToString())
+		}
+	}
+}
+
+// A line that merely passes by is no reason to leave the shapes of a port where
+// the engine put them.
+func TestPortAlignBesideRoutedLine(t *testing.T) {
+	d := compileTALAPorts(t, `direction: down
+Valid?: {
+  shape: diamond
+  yes: {shape: port {side: right}}
+  no: {shape: port {side: left}}
+  in: {shape: port {side: bottom}}
+}
+Valid? -> Delivery
+Valid?.yes -> Orders
+DB -> Valid?.yes
+Valid? -> Reports
+Support -> Valid?.yes
+Valid? -> Search
+`)
+	pin := continuityRect(t, d, "Valid?.yes")
+	for _, id := range []string{"Orders", "DB", "Support"} {
+		if box := continuityRect(t, d, id); box.Min.X < pin.Max.X {
+			t.Errorf("%s at %v is not beside the port at %v", id, box, pin)
+		}
+	}
+}
+
 // Single-port diamonds must account for top/bottom port label & tab widths and
 // place non-tab diamond tip captions clear of slanted walls.
 func TestPortDiamondSingleTopBottomWidthAndCaption(t *testing.T) {

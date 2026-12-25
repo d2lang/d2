@@ -13,7 +13,7 @@ import (
 // balanceTerminals refines a whole row of free, rectangular leaves. The
 // ordinary alignment has already checked each peer and packed each fan.
 // Keep that arrangement available if the new column crowds another object.
-func (h *host) balanceTerminals(moves map[*d2graph.Object]*geo.Box, others []*d2graph.Object) bool {
+func (h *host) balanceTerminals(moves map[*d2graph.Object]*geo.Box, g *d2graph.Graph) bool {
 	if h.body != nil || h.node.Shape.Value == d2target.ShapeDiamond {
 		return false
 	}
@@ -28,7 +28,7 @@ func (h *host) balanceTerminals(moves map[*d2graph.Object]*geo.Box, others []*d2
 	if proposal == nil {
 		return false
 	}
-	if !clearOfNeighbors(proposal, nil, others) {
+	if !clearOfNeighbors(proposal, nil, g) {
 		for _, row := range h.sides {
 			for _, a := range row {
 				a.hasLane = false
