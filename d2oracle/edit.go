@@ -2936,7 +2936,7 @@ func findNearestParentScope(g *d2graph.Graph, k *d2ast.KeyPath) (prefix *d2ast.K
 			return prefix, obj.Map
 		}
 	}
-	return k, g.AST
+	return k, g.BaseAST
 }
 
 func deleteEdge(g *d2graph.Graph, scope *d2ast.Map, mk *d2ast.Key, i int) {
@@ -3379,7 +3379,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 
 	// 2. Ensure parent node Key has a map to accept moved node.
 	// This map will be what MOVE will append the new key to
-	toScope := boardG.AST
+	toScope := baseAST
 	if isCrossScope && len(ak2) > 1 && needsLandingMap {
 		mostNestedParentRefs := getMostNestedRefs(toParent)
 		mapExists := false

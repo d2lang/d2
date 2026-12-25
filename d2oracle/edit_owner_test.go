@@ -154,6 +154,20 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "moveall api zone.api",
 			want:   "a -> b: {style.stroke: red}\nscenarios.rush: {\n  zone: {\n    api\n  }\n\n  tip.near: zone.api\n  note: {near: zone.api}\n}\n",
 		},
+		{
+			name:   "delete_container_on_board",
+			board:  "rush",
+			source: "api\nlayers.rush: {\n  rack: {\n    db: DB {shape: cylinder}\n  }\n}\n",
+			edit:   "delete rack",
+			want:   "api\nlayers.rush: {\n  db: DB {shape: cylinder}\n}\n",
+		},
+		{
+			name:   "move_to_top_of_board",
+			board:  "rush",
+			source: "api\nlayers.rush: {\n  rack: {\n    db: DB {shape: cylinder}\n  }\n}\n",
+			edit:   "moveall rack.db db",
+			want:   "api\nlayers.rush: {\n  rack: {}\n  db: DB {shape: cylinder}\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
