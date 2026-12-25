@@ -443,7 +443,7 @@ func (w *watcher) replaceWatchList(ctx context.Context, paths []string) error {
 
 // The watch client displays a nested SVG for every raster format. Use the
 // video's first rendered frame so the preview shares its camera and assets.
-func withVideoWatchPreview(ctx context.Context, scale *float64, preview *[]byte, emit func(image.Image, int) error) func(image.Image, int) error {
+func withVideoWatchPreview(ctx context.Context, scale *float64, fill string, preview *[]byte, emit func(image.Image, int) error) func(image.Image, int) error {
 	return func(frame image.Image, repeats int) error {
 		if *preview == nil {
 			var encoder rasterPNGEncoder
@@ -459,7 +459,9 @@ func withVideoWatchPreview(ctx context.Context, scale *float64, preview *[]byte,
 				displayWidth /= *scale
 				displayHeight /= *scale
 			}
-			svg := fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg"><svg class="d2-svg" width="%g" height="%g" viewBox="0 0 %d %d"><image width="%d" height="%d" href="data:image/png;base64,`, displayWidth, displayHeight, width, height, width, height)
+			// The page takes the color of the rectangle, which has no size and
+			// so is not painted.
+			svg := fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg"><svg class="d2-svg" width="%g" height="%g" viewBox="0 0 %d %d"><rect fill="%s"/><image width="%d" height="%d" href="data:image/png;base64,`, displayWidth, displayHeight, width, height, fill, width, height)
 			svg = base64.StdEncoding.AppendEncode(svg, data)
 			*preview = append(svg, `"/></svg></svg>`...)
 		}

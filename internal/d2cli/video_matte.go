@@ -1,11 +1,14 @@
 package d2cli
 
 import (
+	"fmt"
 	"image/color"
 	"math"
 
+	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	d2color "github.com/d2lang/d2/internal/color"
 )
 
@@ -50,4 +53,16 @@ func blendVideoMatte(from, to color.RGBA, progress float64) color.RGBA {
 		return uint8(math.Round(float64(a) + (float64(b)-float64(a))*progress))
 	}
 	return color.RGBA{mix(from.R, to.R), mix(from.G, to.G), mix(from.B, to.B), 255}
+}
+
+// The background of the first board for the page around a watch preview, or
+// none for a gradient, which has no single color.
+func (p *videoTimeline) previewFill(opts d2svg.RenderOpts) string {
+	theme := d2themescatalog.Find(themeID(opts))
+	theme.ApplyOverrides(opts.ThemeOverrides)
+	c, ok := d2color.ParseRGBA(d2themes.ResolveThemeColor(theme, p.segments[0].Diagram.Root.Fill))
+	if !ok {
+		return "none"
+	}
+	return fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A)
 }
