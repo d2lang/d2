@@ -198,6 +198,9 @@ func TestLayoutGridMapScopes(t *testing.T) {
 		"wildcard variable":       "vars.cells: | a b |; g; h; *.*.style.fill: red; *.layout: grid {map: ${cells}}",
 		"recursive wildcard":      "vars.cells: | a b |; g; **.style.fill: red; **.layout: grid {map: ${cells}}",
 		"recursive flat key":      "vars.cells: | a b |; g; **.style.fill: red; **.grid-map: ${cells}",
+		"recursive block":         "vars.cells: | a b |; g; **.style.fill: red; **: {grid-map: ${cells}}",
+		"recursive layout block":  "vars.cell: b; g; **.style.fill: red; **: {layout: grid {map: | a ${cell} |}}",
+		"recursive beside glob":   "vars.cells: | a b |; **.style.fill: red; **.grid-map: ${cells}; h; * -> g",
 		"later container glob":    "vars.cells: | a b |; g.layout: grid {map: ${cells}}; g: {*.style.fill: red}",
 		"glob after flat key":     "vars.cells: | a b |; g.grid-map: ${cells}; g: {*.style.fill: red}",
 		"repeated layout":         "vars.cells: | a b |; g: {layout: grid {map: ${cells}}; *.style.fill: red}; g.layout: grid {map: ${cells}}",
@@ -220,6 +223,9 @@ func TestLayoutGridMapScopes(t *testing.T) {
 			}
 			if n != 1 {
 				t.Fatalf("b has %d declarations, want one", n)
+			}
+			if fieldAt(g, "b", "b") != nil {
+				t.Fatal("a cell of the grid became a grid too")
 			}
 		})
 	}
