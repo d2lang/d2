@@ -247,6 +247,30 @@ func TestLayoutGridMapBoards(t *testing.T) {
 	}
 }
 
+// The importer can supply the names of cells and other shapes of an imported
+// container. The globs of the file already applied and must not crash on them.
+func TestImportedGlobsBesideLateShapes(t *testing.T) {
+	t.Parallel()
+	for _, racks := range []string{
+		"**.style.fill: red; rack: {grid-map: | ${name} west |}",
+		"rack: {*.style.fill: red; layout: grid {map: | west ${name} |}}",
+		"**.style.fill: red; rack: {west; ...${shapes}}",
+		"rack: {*.style.fill: red; west; ...${shapes}}",
+		"rack: {west; * -> hub; ...${shapes}}",
+		"rack: {*.style.fill: red; west; east: {hub; ...${shapes}}}; *: {}",
+	} {
+		files := fstest.MapFS{"racks.d2": {Data: []byte(racks)}, "hall.d2": {Data: []byte("site: @racks")}}
+		for _, src := range []string{"site: @racks", "site: {...@racks}", "...@hall"} {
+			m := compileIRTest(t, "vars: {name: east; shapes: {east}}; "+src, files)
+			for _, name := range []string{"east", "west"} {
+				if fieldAt(m, "site", "rack", name) == nil {
+					t.Errorf("%s with %s: missing %s", src, racks, name)
+				}
+			}
+		}
+	}
+}
+
 func TestLayoutGridMapImports(t *testing.T) {
 	t.Parallel()
 	files := fstest.MapFS{
