@@ -13,6 +13,7 @@ import (
 type apngSummary struct {
 	frames, plays uint32
 	fcTL          int
+	painted       int // frames that repaint more than the progress bar
 	durationS     float64
 	delays        []float64
 }
@@ -32,6 +33,9 @@ func readAPNGSummary(t *testing.T, data []byte) apngSummary {
 			s.frames, s.plays = binary.BigEndian.Uint32(body), binary.BigEndian.Uint32(body[4:])
 		case "fcTL":
 			s.fcTL++
+			if binary.BigEndian.Uint32(body[8:]) > 10 {
+				s.painted++
+			}
 			delay := float64(binary.BigEndian.Uint16(body[20:])) / float64(binary.BigEndian.Uint16(body[22:]))
 			s.durationS += delay
 			s.delays = append(s.delays, delay)
@@ -89,6 +93,18 @@ func TestAPNGExport(t *testing.T) {
 				t.Errorf("shortest frame %gs stalls the loop", shortest)
 			}
 		})
+	}
+}
+
+func TestAPNGLayersZoomBackOut(t *testing.T) {
+	data, err := imageCLI(t, t.TempDir(), "a: {link: layers.x}\nlayers: {x: {b}}\nvars.d2-config: {animate-duration: 300ms}",
+		"--scale=.5", "--stdout-format=apng", "--animate-interval=500", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The zoom into the layer alone repaints 12 frames.
+	if s := readAPNGSummary(t, data); s.painted < 20 || math.Abs(s.durationS-1) > 1e-6 {
+		t.Fatalf("%d painted frames in %gs, want at least 20 in 1s", s.painted, s.durationS)
 	}
 }
 

@@ -32,6 +32,7 @@ func renderAPNG(ctx context.Context, inputPath string, cacheImages bool, diagram
 			return nil, nil, err
 		}
 	}
+	layers.loop = true
 	plan, err := planVideo(diagram, intervalMS, layers, video.duration)
 	if err != nil {
 		return nil, nil, err

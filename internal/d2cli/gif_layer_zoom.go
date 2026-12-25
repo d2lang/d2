@@ -18,6 +18,9 @@ import (
 type gifLayerOptions struct {
 	boardPath []string
 	duration  int
+	// loop makes planVideo zoom back out to the first board when the output
+	// has no explicit length, for a format that repeats.
+	loop bool
 }
 
 type gifSegment struct {

@@ -187,6 +187,17 @@ func TestVideoLayerCameraHoldsAtWaypoints(t *testing.T) {
 		t.Fatal("one-pass playback should finish on the last board")
 	}
 
+	layers.loop = true
+	looped, err := planVideo(root, 300, layers, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, leg, _ = looped.sample(looped.frames - 1)
+	if looped.duration != 3750*time.Millisecond || leg == nil || leg.To != root {
+		t.Fatalf("a loop of %s ends on leg %v, want 3.75s and a return to the first board", looped.duration, leg)
+	}
+	layers.loop = false
+
 	repeated, err := planVideo(root, 300, layers, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
