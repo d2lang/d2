@@ -61,6 +61,21 @@ func (m *Map) pathToField(target *Field) []*Field {
 	return nil
 }
 
+// within reports whether m is inside target, a new shape or group of boards.
+// An import fills those in one go, so all they hold can be new to a replayed
+// rule. A board is left out: rules from outside it do not see the shape that
+// layers.x.a adds to it, so layers.x: {a} must not differ.
+func (m *Map) within(target *Field) bool {
+	if NodeBoardKind(target) != "" {
+		return false
+	}
+	f := ParentField(m)
+	for f != nil && f != target {
+		f = ParentField(f)
+	}
+	return f != nil
+}
+
 func (m *Map) directChildToward(target *Field) *Field {
 	path := m.pathToField(target)
 	if len(path) == 0 {

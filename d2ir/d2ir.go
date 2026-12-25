@@ -1753,7 +1753,8 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 			// The edge itself is deduplicated by its resolved endpoints.
 			if len(refctx.Key.Edges) == 0 || kp == refctx.Key.Key || kp == refctx.Key.EdgeKey {
 				if _, ok := applied[ks]; ok {
-					return false
+					// A match can contain further matches, as in **.*.*.
+					return passthrough && i+1 < createFrom
 				}
 				if !passthrough && gctx.inheritsApplication(f) {
 					// The board will start as a copy of a board the glob
@@ -1808,8 +1809,8 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 	if ok && us.Pattern != nil {
 		var fa2 []*Field
 		var multi bool
-		if c != nil && c.lazyGlobTarget != nil && gctx != nil &&
-			(d2ast.IsDoubleGlob(us.Pattern) || d2ast.IsTripleGlob(us.Pattern)) {
+		toward := c != nil && c.lazyGlobTarget != nil && gctx != nil && !m.within(c.lazyGlobTarget)
+		if toward && (d2ast.IsDoubleGlob(us.Pattern) || d2ast.IsTripleGlob(us.Pattern)) {
 			fa2 = m.multiGlobMatchesToward(c.lazyGlobTarget, us.Pattern, visitGlobCandidate)
 			multi = true
 		} else {
@@ -1866,7 +1867,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 			return nil
 		}
 		fields := m.Fields
-		if c != nil && c.lazyGlobTarget != nil && gctx != nil {
+		if toward {
 			if candidate := m.directChildToward(c.lazyGlobTarget); candidate != nil {
 				fields = []*Field{candidate}
 			} else {

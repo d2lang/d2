@@ -301,6 +301,7 @@ func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map, base *d2graph.Gr
 			c.warnConnectionAttributes(edge)
 		}
 	}
+	c.dropImplicitNestedNears(g)
 	c.validateGridDimensions(g)
 	if c.stopped() {
 		return g
@@ -2338,9 +2339,9 @@ func (c *compiler) validateLabels(g *d2graph.Graph) {
 	}
 }
 
-func (c *compiler) validateNear(g *d2graph.Graph) {
-	// Drop invalid implicit constant nears on nested shapes first so sibling
-	// near checks do not observe a stale constant near on their target.
+// Drop invalid implicit constant nears on nested shapes first so checks on
+// their grids and sibling nears do not observe a stale constant near.
+func (c *compiler) dropImplicitNestedNears(g *d2graph.Graph) {
 	for _, obj := range g.Objects {
 		if obj.NearKey == nil || obj.Parent == g.Root || !c.isImplicitNear(&obj.Attributes) {
 			continue
@@ -2351,6 +2352,9 @@ func (c *compiler) validateNear(g *d2graph.Graph) {
 			}
 		}
 	}
+}
+
+func (c *compiler) validateNear(g *d2graph.Graph) {
 	for _, obj := range g.Objects {
 		if c.stopped() {
 			return

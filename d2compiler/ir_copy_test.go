@@ -286,6 +286,7 @@ func (c *compiler) compileBoardCopyOracle(g *d2graph.Graph, ir *d2ir.Map) *d2gra
 		c.validateKeys(g.Root, ir)
 	}
 	c.validateLabels(g)
+	c.dropImplicitNestedNears(g)
 	c.validateNear(g)
 	c.validateEdges(g)
 	c.validatePositionsCompatibility(g)
