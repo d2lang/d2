@@ -68,6 +68,37 @@ func TestBalanceBoundsReuseUnchangedSegments(t *testing.T) {
 	assert.Equal(t, 100.0, ceil)
 }
 
+// A wire on the left or top side of a cell has the gap before that cell to
+// move in. Only the ends of the wire itself can lie on both sides of it.
+func TestBalanceAlongCellSide(t *testing.T) {
+	guard, err := newRouteWorkGuard(t.Context(), "BalanceEdgeSegments", maxRouteStageWorkUnits)
+	assert.NoError(t, err)
+	cell := layoutgraph.NewNode(1, 80, 80)
+	own := layoutgraph.NewNode(2, 80, 80)
+	for _, vertical := range []bool{true, false} {
+		line := func(at, from, to float64) *geo.Segment {
+			if vertical {
+				return geo.NewSegment(geo.NewPoint(at, from), geo.NewPoint(at, to))
+			}
+			return geo.NewSegment(geo.NewPoint(from, at), geo.NewPoint(to, at))
+		}
+		walls := []balanceBoundSegment{{segment: line(80, 0, 80)}, {segment: line(100, 0, 80)}, {segment: line(180, 0, 80)}}
+		walls[1].cellSide = true
+		cell.TopLeft = walls[1].segment.Start
+		for _, tc := range []struct {
+			to          *layoutgraph.Node
+			floor, ceil float64
+		}{{own, 80, 100}, {cell, 100, 180}} {
+			s := line(100, 0, 80)
+			e := &layoutgraph.Edge{From: own, To: tc.to, Points: []*geo.Point{s.Start, s.End}}
+			target := balanceBoundSegment{segment: s, edgeSegment: layoutgraph.NewEdgeSegment(s.Start, s.End, e)}
+			floor, ceil, err := balanceBoundSegmentBounds(target, walls, segmentSpacingBuffer, nil, guard)
+			assert.NoError(t, err)
+			assert.Equal(t, [2]float64{tc.floor, tc.ceil}, [2]float64{floor, ceil}, "vertical %v, to cell %v", vertical, tc.to == cell)
+		}
+	}
+}
+
 // evenlyDistribute returns a list of positions of length num, where the values are evenly distributed between floor and ceiling
 func evenlyDistribute(floor, ceil float64, num int) []float64 {
 	out := make([]float64, 0)

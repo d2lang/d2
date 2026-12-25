@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -114,6 +115,14 @@ QA <-> Ops`},
   Client -> Server: save
   Server -> Client: response
 }`},
+		{"person between two cells", `layout: grid {columns: 3}
+API; User: {shape: person}; Billing
+API -> Billing: sync`},
+		{"person between two cells of a panel", `Shop: {
+  layout: grid {columns: 3; gap: 20}
+  API; User: Team lead {shape: person}; Billing
+  API -> Billing
+}`},
 		{"facing names", `layout: grid {gap: 0; columns: 4}
 a; b; c; d
 e; f; g; h
@@ -180,6 +189,42 @@ g -> h`},
 				checkGridArrowSpacing(t, d, "B", 3)
 			}
 		})
+	}
+}
+
+// The router used with dagre and ELK can leave a line across a cell. It is
+// moved around that cell also in a grid with a person no arrow points to.
+func TestGridDetoursBesideUnlinkedName(t *testing.T) {
+	const row = `layout: grid {columns: 3}
+Web; Cache; API
+Jobs; Store; Admin.shape: person
+Web -> API: request
+API -> Web: response
+Jobs -> Store`
+	for _, src := range []string{
+		row,
+		"layout: grid {columns: 1}\nTeam: {" + row + "}",
+		"layout: grid {rows: 3; columns: 2; flow: column}\nWeb; Cache; API; Jobs; Admin.shape: person\nWeb <-> API\nAPI -> Web\nWeb <-> Cache",
+		"layout: grid {rows: 1}\nTeam: {layout: grid {columns: 1}; Web; Admin.shape: person; Cache; API; API -> Web: load address; Web -> API}\nLogs",
+	} {
+		_, g, err := Compile(log.WithDefault(t.Context()), src, dagreCompileOptions(new(int)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range g.Objects {
+			if o.ID == "Admin" && *o.LabelPosition != label.OutsideBottomCenter.String() {
+				t.Errorf("the name of %s moved to %s", o.AbsID(), *o.LabelPosition)
+			}
+		}
+		for _, e := range g.Edges {
+			for _, o := range e.Src.Parent.ChildrenArray {
+				for i, q := range e.Route[1:] {
+					if o != e.Src && o != e.Dst && o.Box.Intersects(geo.Segment{Start: e.Route[i], End: q}, 0) {
+						t.Errorf("%s runs through %s", e.AbsID(), o.ID)
+					}
+				}
+			}
+		}
 	}
 }
 

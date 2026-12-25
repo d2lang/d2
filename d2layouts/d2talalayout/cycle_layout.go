@@ -9,6 +9,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/limits"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -204,6 +205,9 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 			id = node.ID
 		}
 		isHub := center != "" && strings.EqualFold(id, center)
+		if o.HasIcon() && o.IconPosition == nil {
+			o.IconPosition = new(label.InsideMiddleCenter.String())
+		}
 		if o.HasLabel() && o.Attributes.LabelPosition == nil {
 			pos := label.InsideMiddleCenter
 			switch {
@@ -214,11 +218,9 @@ func (l *cycleLayout) Measure(ctx context.Context, owner *d2graph.Object, part *
 				r.outsideLabels = true
 			case o.HasIcon():
 				pos = label.InsideBottomCenter
+				d2grid.FitIconLabel(o)
 			}
 			o.LabelPosition = new(pos.String())
-		}
-		if o.HasIcon() && o.IconPosition == nil {
-			o.IconPosition = new(label.InsideMiddleCenter.String())
 		}
 		m := &cycleMember{node: node, proxy: o}
 		r.byNode[node] = m

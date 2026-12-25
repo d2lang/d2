@@ -129,6 +129,13 @@ func moveEdges(edges []*d2graph.Edge, dx, dy float64) {
 // A rigid translation can keep every bend and label in an existing route.
 func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *changedRoutes) bool {
 	gd := p.gd
+	if !gd.linkedNames {
+		// These names made way for the first routes. The final ones may
+		// need a lane there and leave the usual place free.
+		for o, pos := range gd.names {
+			o.LabelPosition = new(pos.String())
+		}
+	}
 	f := gd.frame
 	inner := container.LayoutInnerBox()
 	// Give flexible tracks the whole surplus in one pass, whether it
@@ -221,7 +228,7 @@ func (p *Placement) fill(container *d2graph.Object, dx, dy float64, changed *cha
 			// The router needs the final bar positions, after moving all cells.
 			changed.add(gd, p.direct)
 		} else {
-			if p.moveTips && len(gd.names) > 0 {
+			if p.moveTips && gd.linkedNames {
 				stretch.orderTurns(p.direct)
 			}
 			for _, e := range p.direct {

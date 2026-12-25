@@ -26,7 +26,7 @@ func (gd *gridDiagram) canInspectRoutes(links int) bool {
 func (gd *gridDiagram) canMoveTips(ctx context.Context, g *d2graph.Graph, direct []*d2graph.Edge) bool {
 	// One link may still need a different opening. Keep the existing
 	// placement of an isolated link beside an outside name.
-	if len(direct) == 1 && len(gd.names) > 0 {
+	if len(direct) == 1 && gd.linkedNames {
 		return false
 	}
 	if !gd.canInspectRoutes(len(direct)) || len(direct) != len(g.Edges) || portLayout(ctx) != nil {

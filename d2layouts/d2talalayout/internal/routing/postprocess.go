@@ -146,6 +146,7 @@ func balanceRegularEdgesGuarded(g *layoutgraph.Graph, specialEdges, regularEdges
 		for _, ns := range rawNodeSegments {
 			lockedSegments = append(lockedSegments, balanceBoundSegment{segment: ns})
 		}
+		markCellSides(g.Nodes, lockedSegments)
 		for _, bs := range rawBoxSegments {
 			lockedSegments = append(lockedSegments, balanceBoundSegment{segment: bs})
 		}

@@ -242,6 +242,21 @@ func minimumLinkGap(e *d2graph.Edge, caption int, centered bool) float64 {
 	return math.Ceil(need)
 }
 
+// The labels at both ends of a straight link follow each other in the gap.
+func endLabelSpace(e *d2graph.Edge, horizontal bool) (space float64) {
+	for _, tip := range [...]*d2graph.Attributes{e.SrcArrowhead, e.DstArrowhead} {
+		if tip == nil || tip.Label.Value == "" {
+			continue
+		}
+		extent := tip.LabelDimensions.Height
+		if horizontal {
+			extent = tip.LabelDimensions.Width
+		}
+		space += float64(extent) + 2*label.PADDING
+	}
+	return space
+}
+
 // A link that turns midway between cells has only half a gap for
 // each end. Reserve enough straight wire for the larger marker.
 func minimumTurnGap(e *d2graph.Edge) float64 {
@@ -387,7 +402,7 @@ func (p *Placement) ReserveTitleGap(parent CrossLinks) {
 
 // Most grids have only short, unlabeled links. Skip indexing them entirely.
 func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
-	if len(gd.names) != 0 {
+	if gd.linkedNames {
 		return true
 	}
 	for _, e := range edges {
@@ -395,7 +410,7 @@ func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
 		if a == b {
 			continue
 		}
-		if e.Label.Value != "" {
+		if e.Label.Value != "" || endLabelSpace(e, false) > 0 {
 			return true
 		}
 		// A far-away endpoint can be surrounded on all four sides.
@@ -555,6 +570,8 @@ func (gd *gridDiagram) reserveExit(x, y *axisTracks, cell, peer, n *d2graph.Obje
 	f := child.gd.frame
 	l, t := n.TopLeft.X-f.extraWidth/2, n.TopLeft.Y-f.extraHeight/2
 	r, b := n.Parent.Width-n.TopLeft.X-n.Width-f.extraWidth/2, n.Parent.Height-n.TopLeft.Y-n.Height-f.extraHeight/2
+	right, top := n.GetModifierElementAdjustments()
+	r, t = r-right, t-top
 	c, q := x.pair(cell, peer)
 	row, z := y.pair(cell, peer)
 	type exit struct {
@@ -730,8 +747,8 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 				}
 			}
 			along.gutters[to.track].facing(extent)
-			need := minimumLinkGap(e, extent, !horizontal || !simple)
-			if len(gd.names) != 0 {
+			need := max(minimumLinkGap(e, extent, !horizontal || !simple), endLabelSpace(e, horizontal))
+			if gd.linkedNames {
 				need = gd.nameClearance(a, b, horizontal, group.count > 1 && len(edges) > group.count, extent, need)
 			}
 			if group.count > 1 {

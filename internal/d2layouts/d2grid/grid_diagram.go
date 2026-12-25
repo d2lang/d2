@@ -14,6 +14,7 @@ import (
 type gridDiagram struct {
 	fitted          bool
 	hasInsetCells   bool // At least one cell can leave part of its slot unoccupied.
+	linkedNames     bool // At least one of the names belongs to a cell with a link.
 	titleGap        float64
 	slots           []slotBounds
 	frame           *gridFrame

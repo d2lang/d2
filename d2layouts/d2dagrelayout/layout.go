@@ -14,6 +14,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/internal/layoutguard"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/geomath"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -131,7 +132,7 @@ func Layout(ctx context.Context, g *d2graph.Graph, opts *Options) (err error) {
 	// Most objects get one position and some edges one label position.
 	positions := stringArena{chunk: len(g.Objects) + len(g.Edges)}
 	for _, obj := range g.Objects {
-		positionLabelsIcons(obj, &positions)
+		positionLabelsIcons(obj, &positions, isHorizontal)
 	}
 
 	maxLabelWidth := 0
@@ -658,7 +659,7 @@ func inContainer(obj, container *d2graph.Object) *d2graph.Object {
 	return inContainer(obj.Parent, container)
 }
 
-func positionLabelsIcons(obj *d2graph.Object, positions *stringArena) {
+func positionLabelsIcons(obj *d2graph.Object, positions *stringArena, isHorizontal bool) {
 	if obj.Icon != nil && obj.IconPosition == nil {
 		if len(obj.ChildrenArray) > 0 {
 			obj.IconPosition = positions.ptr(label.OutsideTopLeft.String())
@@ -688,6 +689,9 @@ func positionLabelsIcons(obj *d2graph.Object, positions *stringArena) {
 			} else {
 				obj.LabelPosition = positions.ptr(label.OutsideBottomCenter.String())
 			}
+		} else if obj.Icon != nil && len(obj.ChildrenArray) == 0 && !obj.HasOutsideBottomLabel() && !isHorizontal {
+			// Horizontal layouts add this room after placing the shapes.
+			d2grid.FitIconLabel(obj)
 		}
 	}
 }

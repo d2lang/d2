@@ -22,19 +22,18 @@ func (gd *gridDiagram) planNames(edges []*d2graph.Edge) {
 		bottom           int
 		bottomLane       float64
 		bias, calls      int
+		movable          bool
 	}
 	cells := make(map[*d2graph.Object]int, len(gd.objects))
+	busy := make([]sides, len(gd.objects))
 	for i, o := range gd.objects {
 		cells[o] = i
+		busy[i].movable = o.HasOutsideBottomLabel() && o.HasLabel() && o.LabelPosition == nil && o.Attributes.LabelPosition == nil && len(o.ChildrenArray) == 0
 	}
-	busy := make([]sides, len(gd.objects))
 	add := func(o, p *d2graph.Object, e *d2graph.Edge) {
-		if !o.HasOutsideBottomLabel() || o == p || !o.HasLabel() || o.LabelPosition != nil || o.Attributes.LabelPosition != nil || len(o.ChildrenArray) != 0 {
-			return
-		}
 		i, here := cells[o]
 		j, there := cells[p]
-		if !here || !there {
+		if o == p || !here || !there || !busy[i].movable {
 			return
 		}
 		a, b := gd.area(i), gd.area(j)
@@ -67,10 +66,15 @@ func (gd *gridDiagram) planNames(edges []*d2graph.Edge) {
 	}
 	gd.names = make(map[*d2graph.Object]label.Position)
 	for i, n := range busy {
+		area, o := gd.area(i), gd.objects[i]
 		if n.calls == 0 {
+			// A link between two other cells can pass below the figure.
+			if n.movable {
+				gd.names[o] = label.OutsideBottomCenter
+			}
 			continue
 		}
-		area, o := gd.area(i), gd.objects[i]
+		gd.linkedNames = true
 		// Bound track growth even when hundreds of lines share a face.
 		// Use the default 16px pitch, with room for a caption on each
 		// horizontal run or two columns of arrivals on a wide service.
@@ -208,10 +212,12 @@ func (p *Placement) placeNames(container *d2graph.Object) {
 		return
 	}
 	var inner *geo.Box
-	if container != nil || p.moveTips {
+	// The arrows are already in place if no name belongs to one of their ends.
+	moveTips := p.moveTips && p.gd.linkedNames
+	if container != nil || moveTips {
 		inner = p.routeBounds(container)
 	}
-	if p.moveTips {
+	if moveTips {
 		plan.inner = inner
 		// Try to keep the usual name position by sliding a straight link.
 		for _, e := range p.direct {
@@ -289,7 +295,7 @@ func (p *Placement) placeNames(container *d2graph.Object) {
 		}
 	}
 	// Moving a name can expose a free lane for parallel arrivals.
-	if container != nil && p.moveTips {
+	if container != nil && moveTips {
 		plan.captions = nil
 		plan.separateTips(p.direct)
 	}

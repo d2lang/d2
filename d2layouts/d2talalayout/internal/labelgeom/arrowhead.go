@@ -55,7 +55,7 @@ type RouteLabels struct {
 	CaptionWidth, CaptionHeight float64
 	CaptionPosition             label.Position
 	CaptionPercentage           float64
-	IsCurve                     bool
+	IsCurve, Loop               bool
 	BorderRadius                *int
 	MovingIcon                  MovingIconGeometry
 }
@@ -63,6 +63,9 @@ type RouteLabels struct {
 func (g RouteLabels) ArrowheadTopLeft(route geo.Route, isTarget bool, strokeWidth *float64) *geo.Point {
 	c := d2target.BaseConnection()
 	c.Route, c.IsCurve = route, g.IsCurve
+	if g.Loop {
+		c.Src, c.Dst = "loop", "loop"
+	}
 	if strokeWidth != nil {
 		c.StrokeWidth = *strokeWidth
 	} else {

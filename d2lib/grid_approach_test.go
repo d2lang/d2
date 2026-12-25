@@ -187,6 +187,58 @@ func TestGridFirstContact(t *testing.T) {
 	}
 }
 
+// A wire can start on the exact line of a neighbor's side. Centering it in
+// the space beside the arrow must not move it into that neighbor.
+func TestGridOutsideArrowBetweenCells(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{
+		{"rows", `Zone: {
+  layout: grid {gap: 20; rows: 2}
+  A; B; C; D; E
+}
+Y <-> Zone.B: publish
+Y -> Zone.A`},
+		{"beside bar", `Zone: {
+  layout: grid {gap: 20; map: |
+    A A B C
+    _ _ _ _
+    _ _ _ _
+  |}
+}
+Y <-> Zone.C
+X <- Zone.B
+Zone.B <- X: ack`},
+		{"single", `Zone: {
+  layout: grid {gap: 20; map: |
+    A B B C
+    D D E _
+  |}
+}
+Zone.A -> Zone.B
+X <-> Zone.B`},
+		{"columns", `Zone: {
+  layout: grid {gap: 20; columns: 3}
+  A; B; C; D
+}
+Zone.B <- X
+X -> Zone.B: ack
+Zone.B <-> Zone.A`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, g := compileSizedGrid(t, tc.source)
+			for _, e := range g.Edges {
+				for i, b := range e.Route[1:] {
+					s := geo.Segment{Start: e.Route[i], End: b}
+					for _, o := range g.Objects {
+						if o != e.Src && o != e.Dst && !o.IsContainer() && o.Intersects(s, -1) {
+							t.Errorf("%s crosses %s from %v to %v", e.AbsID(), o.AbsID(), *s.Start, *s.End)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestGridDiagonalArrivals(t *testing.T) {
 	d, _ := compileSizedGrid(t, `layout: grid {
   gap: 1
