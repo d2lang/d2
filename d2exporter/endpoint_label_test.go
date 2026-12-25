@@ -168,6 +168,39 @@ c -> d: {
 	require.Contains(t, string(termBytes), `GET`)
 }
 
+// Any layout can leave a wire's last turn closer to a shape than the corner radius.
+func TestShortEndsKeepArrowheadsForward(t *testing.T) {
+	t.Parallel()
+	// Both ends: a long run, then one too short for the default corner.
+	routes := [][]*geo.Point{
+		{geo.NewPoint(0, 0), geo.NewPoint(4, 0), geo.NewPoint(4, 100)},
+		{geo.NewPoint(0, 0), geo.NewPoint(100, 0), geo.NewPoint(100, 4)},
+	}
+	for _, style := range []string{"", "style.stroke-width: 8", "style.border-radius: 40"} {
+		g, _, err := d2compiler.Compile("", strings.NewReader("a <-> b: {"+style+"}\na <-> b: {"+style+"}"), nil)
+		require.NoError(t, err)
+		require.NoError(t, g.ApplyTheme(0))
+		for _, obj := range g.Objects {
+			obj.Box = geo.NewBox(geo.NewPoint(0, 0), 50, 50)
+		}
+		for i, e := range g.Edges {
+			e.Route = routes[i]
+		}
+		d, err := d2exporter.Export(context.Background(), g, nil, nil)
+		require.NoError(t, err)
+		for i, c := range d.Connections {
+			src, dst := c.ArrowheadAdjustmentsForWidths(g.Edges[i].EndpointStrokeWidths())
+			var points []geo.Point
+			for cmd := range c.PathCommands(src, dst) {
+				points = append(points, cmd.End)
+			}
+			last := len(points) - 1
+			require.Greater(t, points[1].X, points[0].X, "%q route %d leaves backwards", style, i)
+			require.Greater(t, points[last].Y, points[last-1].Y, "%q route %d arrives backwards", style, i)
+		}
+	}
+}
+
 func TestEndpointLabelDarkThemeAndGradients(t *testing.T) {
 	t.Parallel()
 
