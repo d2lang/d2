@@ -177,7 +177,8 @@ func validateD2Objects(ctx context.Context, visits []d2ObjectVisit, requirePosit
 		}
 
 		if object.SQLTable != nil {
-			if object.Shape.Value != d2target.ShapeSQLTable {
+			// A repeated participant header keeps the columns of its table.
+			if object.Shape.Value != d2target.ShapeSQLTable && object.SequenceTimelineOwner() == nil {
 				return fmt.Errorf("D2 object %q has SQL columns but is not an SQL table", object.ID)
 			}
 			if len(object.SQLTable.Columns) > maxInputNodes-tableColumns {
