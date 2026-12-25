@@ -360,6 +360,27 @@ other: {
 		require.Nil(t, findObject(t, g, "grid").NearKey)
 	})
 
+	t.Run("constant near on a grid cell when implicit", func(t *testing.T) {
+		t.Parallel()
+		g := compileImplicit(t, `
+classes.pinned.near: top-center
+title.class: pinned
+regions: {
+  grid-map: | east west |
+  east.class: pinned
+}
+hosts: {
+  *.near: top-center
+  grid-rows: 1
+  small.width: fit
+  large
+}
+`, nil)
+		require.NotNil(t, findObject(t, g, "title").NearKey)
+		require.Nil(t, findObject(t, g, "regions.east").NearKey)
+		require.True(t, findObject(t, g, "hosts.small").GridSizing.FitWidth)
+	})
+
 	t.Run("top and left inside grid, hierarchy, and sequence diagram when implicit", func(t *testing.T) {
 		t.Parallel()
 		g := compileImplicit(t, `

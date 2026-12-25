@@ -70,6 +70,8 @@ func TestGridMapErrors(t *testing.T) {
 		{"grid-map: | a b |\na -> c", "no position for c"},
 		{"grid-map: | a b |\nb: null", "missing cell"},
 		{"grid-map: | a b |\nb.near: top-left", "cannot position b"},
+		{"**.near: top-left\ng: {grid-map: | a b |; c}", "no position for c"},
+		{"*.near: top-left\ngrid-map: | a b |", "cannot position a"},
 		{"g: {shape: sql-table; grid-map: | a b |}", "cannot be used with shape"},
 		{"a -> b: {grid-map: | a b |}", "can only be used on a diagram or container"},
 	} {
