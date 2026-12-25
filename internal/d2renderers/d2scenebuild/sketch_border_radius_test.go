@@ -66,3 +66,34 @@ func TestSketchRectangleFollowsBorderRadius(t *testing.T) {
 		})
 	}
 }
+
+// The default border of a container is a faint line in the SVG and in the
+// ordinary native exports.
+func TestSketchStrokeOpacity(t *testing.T) {
+	t.Parallel()
+	for _, shapeType := range []string{d2target.ShapeRectangle, d2target.ShapeOval, d2target.ShapeCloud} {
+		target := sketchTestShape("container", shapeType, 10, 20, 140, 90)
+		target.Stroke, target.StrokeOpacity = "#ff0000", .3
+		b := newSketchShapeTestBuilder(context.Background(), d2target.NewDiagram(), largeSketchTestBudget())
+		node, err := b.buildShape(target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		borders := 0
+		walkSketchTestNodes(node, func(node *d2scene.Node) {
+			path, ok := node.Primitive.(d2scene.Path)
+			if !ok || path.Stroke == nil {
+				return
+			}
+			if paint, ok := path.Stroke.Paint.(d2scene.SolidPaint); ok && paint.Color.R == 0xff && paint.Color.G == 0 {
+				borders++
+				if paint.Color.A != 77 {
+					t.Errorf("%s border alpha = %d, want 77", shapeType, paint.Color.A)
+				}
+			}
+		})
+		if borders == 0 {
+			t.Errorf("%s has no border", shapeType)
+		}
+	}
+}

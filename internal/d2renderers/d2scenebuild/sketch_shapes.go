@@ -78,6 +78,9 @@ func (b *builder) compileSketchShapeDrawable(
 		if err != nil {
 			return nil, err
 		}
+		if path.Stroke != nil {
+			path.Stroke.Paint = scalePaintOpacity(path.Stroke.Paint, targetShape.StrokeOpacity)
+		}
 		if path.Fill == nil && path.Stroke == nil && pencil == nil {
 			continue
 		}
