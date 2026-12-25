@@ -180,6 +180,24 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "move ring zone.ring",
 			want:   "classes.wheel.layout: cycle {center: hub}\nhub\nzone: {\n  ring: {class: wheel}\n  ring.layout.center: null\n}\n",
 		},
+		{
+			name:   "move_onto_shape_named_by_nested_connection",
+			source: "app: {api -> _.bank}\nnote\n",
+			edit:   "move note bank.note",
+			want:   "app: {\n  api -> _.bank\n  _.bank: {\n    note\n  }\n}\n",
+		},
+		{
+			name:   "move_onto_actor_named_in_frame",
+			source: "layout: sequence\nnote\nhold: {\n  shape: edge-group\n  shop -> bank: pay\n}\n",
+			edit:   "move note bank.note",
+			want:   "layout: sequence\n\nhold: {\n  shape: edge-group\n  shop -> bank: pay\n  bank: {\n    note\n  }\n}\n",
+		},
+		{
+			name:   "move_unconnected_actor_group",
+			source: "chat: {\n  layout: sequence\n  shop: {shape: actor-group; orders}\n  app -> bank\n}\nlog: {layout: sequence}\n",
+			edit:   "moveall chat.shop log.shop",
+			want:   "chat: {\n  layout: sequence\n\n  app -> bank\n}\nlog: {\n  layout: sequence\n  shop: {shape: actor-group; orders}\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -212,4 +230,20 @@ func TestEditKeepsOwners(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMoveConnectedActorGroup(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(`chat: {
+  layout: sequence
+  shop: {shape: actor-group; orders}
+  hold: {
+    shape: edge-group
+    app -> shop.orders
+  }
+}
+`), nil)
+	require.NoError(t, err)
+	_, err = d2oracle.Move(g, nil, "chat.shop", "shop", true)
+	require.ErrorContains(t, err, "cannot move a connected sequence participant outside its diagram")
 }

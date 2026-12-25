@@ -3277,9 +3277,11 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 	}
 
 	edgeTarget := *mk2
-	if actor := obj.SequenceDiagramActor(); actor != nil && isCrossScope {
-		edgeTarget.Key = sequenceParticipantKey(boardG, mk2.Key)
-		diagram := actor.OuterSequenceDiagram()
+	if actor := obj.SequenceDiagramActor(); isCrossScope && (actor != nil || obj.IsSequenceDiagramActorGroup()) {
+		if actor != nil {
+			edgeTarget.Key = sequenceParticipantKey(boardG, mk2.Key)
+		}
+		diagram := obj.OuterSequenceDiagram()
 		if toParent != diagram && toParent.OuterSequenceDiagram() != diagram {
 			for _, e := range boardG.Edges {
 				for _, endpoint := range []*d2graph.Object{e.Src, e.Dst} {
@@ -3382,11 +3384,15 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 			detachedMK.Range = d2ast.MakeRange(",1:0:0-1:0:0")
 			mostNestedRef.Scope.InsertAfter(mostNestedRef.MapKey, detachedMK)
 
-			mostNestedRef.ScopeObj.AppendReferences(d2graph.Key(detachedMK.Key), d2graph.Reference{
-				Key:    detachedMK.Key,
-				MapKey: detachedMK,
-				Scope:  mostNestedRef.Scope,
-			}, mostNestedRef.ScopeObj)
+			// The parent need not be inside the edge's scope: a message frame
+			// names actors of its diagram, and _.x is outside too.
+			toParent.References = append(toParent.References, d2graph.Reference{
+				Key:          detachedMK.Key,
+				KeyPathIndex: mostNestedRef.KeyPathIndex,
+				MapKey:       detachedMK,
+				Scope:        mostNestedRef.Scope,
+				ScopeObj:     mostNestedRef.ScopeObj,
+			})
 		}
 	}
 
