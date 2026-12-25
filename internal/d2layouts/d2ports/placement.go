@@ -15,6 +15,7 @@ type host struct {
 	body        *scope
 	sides       map[string][]*pin
 	header      float64
+	footer      float64 // Like header, for a title at the bottom.
 	titleWidth  float64
 	reserve     geo.Spacing
 	crossedBank bool               // Facing banks are permuted or point away from each other.
@@ -333,11 +334,34 @@ func (h *host) measure(o *d2graph.Object) {
 	if o.HasLabel() && ((l+r > 0 && t == 0 || titled) && !diamond || h.body != nil) {
 		h.header = float64(o.LabelDimensions.Height) + 16
 	}
+	if h.body != nil && h.header > 0 && o.Attributes.LabelPosition != nil {
+		// Reserve the room for a title with a position of its own on
+		// that side. Ports on the same side keep it at the top.
+		switch pos := label.FromString(*o.LabelPosition); pos {
+		case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:
+			if b == 0 {
+				h.header, h.footer = 0, h.header
+				bottom += h.footer
+			}
+		case label.InsideMiddleLeft:
+			if l == 0 {
+				h.header = 0
+				left += float64(o.LabelDimensions.Width) + 16
+			}
+		case label.InsideMiddleRight:
+			if r == 0 {
+				h.header = 0
+				right += float64(o.LabelDimensions.Width) + 16
+			}
+		}
+	}
 	if h.isCycleBody() {
 		// Keep the axis of the ring on the centerline used by outer
-		// placement. A title at the top should not skew every spoke.
+		// placement. A title on one side should not skew every spoke.
 		bottom = max(bottom, h.header+8)
 		top = bottom - h.header
+		left = max(left, right)
+		right = left
 	}
 	if t > 0 && h.header > 0 {
 		h.titleWidth = float64(o.LabelDimensions.Width) + 24
@@ -345,7 +369,7 @@ func (h *host) measure(o *d2graph.Object) {
 		t += h.titleWidth
 	}
 	w := max(o.Width, float64(o.LabelDimensions.Width)+48, t, b, left+innerW+right+40, 144)
-	ht := max(o.Height, max(l, r)+h.header+12, innerH+top+bottom+h.header)
+	ht := max(o.Height, max(l, r)+h.header+h.footer+12, innerH+top+bottom+h.header)
 	if h.body == nil && o.HasIcon() {
 		iconSz := float64(d2target.MAX_ICON_SIZE)
 		w = max(w, left+right+iconSz+24)
@@ -609,7 +633,7 @@ func (h *host) slotRange(side string) (base, length float64) {
 		length -= h.titleWidth
 	}
 	if lateral(side) {
-		base, length = o.TopLeft.Y+h.header, o.Height-h.header
+		base, length = o.TopLeft.Y+h.header, o.Height-h.header-h.footer
 		if h.gridFrame() {
 			if width, _, _ := gridTitle(o, "bottom"); width > 0 {
 				base = o.TopLeft.Y
