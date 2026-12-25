@@ -87,7 +87,9 @@ function init(reconnectDelay) {
 }
 
 function syncBodyBackground(svgEl) {
-  const bgRect = svgEl.querySelector(":scope > rect");
+  // An animated SVG wraps each board in a group, or in several when layers are linked.
+  const bgRect =
+    svgEl.querySelector(":scope > rect") ?? svgEl.querySelector(":scope > g rect");
   if (!bgRect) {
     document.body.style.backgroundColor = "";
     return;
