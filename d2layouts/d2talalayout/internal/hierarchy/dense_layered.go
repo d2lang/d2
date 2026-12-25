@@ -2445,7 +2445,7 @@ func takenFacePorts(g *layoutgraph.Graph, routed map[*layoutgraph.Edge]bool, hor
 // that passes through more boxes than its connection's route, or through as
 // many and crosses more connections than the route, or as many while meeting
 // an end almost along its face, follows that route instead, with rounded
-// corners.
+// corners. So does one whose ends overlap along dir.
 func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.Edge, dir geo.Orientation) {
 	if g == nil || len(edges) == 0 {
 		return
@@ -2633,6 +2633,13 @@ func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.
 				} else {
 					off := (float64(slot) - float64(total-1)/2) * 16.0
 					midC := (cTop + cBot) / 2
+					if math.Abs(cBot-cTop) < max(csTop, csBot) {
+						// Halfway between the centers is inside the wider box.
+						if alt := rounded(e); len(alt) >= 4 {
+							e.Points, e.IsCurve, all = alt, true, false
+							continue
+						}
+					}
 					pts = []*geo.Point{p0, makePt(midC-(midC-cTop)*0.25, (rTop+rBot)/2+off), makePt(midC+(cBot-midC)*0.25, (rTop+rBot)/2+off), p1}
 				}
 			} else {
@@ -2654,6 +2661,11 @@ func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.
 							pts = fitted
 						}
 					}
+				} else if alt := rounded(e); len(alt) >= 4 {
+					// The boxes overlap along the ranks, so a curve between
+					// these two faces would run back through both.
+					e.Points, e.IsCurve, all = alt, true, false
+					continue
 				}
 				if len(pts) < 4 {
 					pts = straightCubicPoints(topPort, botPort, start, end, makePt, flowSign)
