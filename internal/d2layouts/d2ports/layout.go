@@ -219,6 +219,30 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 			}
 		}
 	}
+	// The engine does not know the ports of a face. Move the end of a
+	// connection that it attached to one. A straight line, whose ends can be
+	// a pixel off, needs its other end moved too. Route it like the wires of
+	// the ports, as well as one that would now run through a shape.
+	for _, e := range g.Edges {
+		n := len(e.Route)
+		if n < 2 || e.IsBranch() || e.Src.Port != nil || e.Dst.Port != nil {
+			continue
+		}
+		a, b := e.Route[0], e.Route[n-1]
+		if p.socketSide(e.Src, a)+p.socketSide(e.Dst, b) == "" {
+			continue
+		}
+		crossed := shapesCrossed(g, e)
+		tl, br := geo.Route(e.Route).GetBoundingBox()
+		if d := min(br.X-tl.X, br.Y-tl.Y); d > 1 || n > 2 && d == 1 {
+			p.slideContact(e.Src, a, e.Route[1], e.Route[min(2, n-1)])
+			p.slideContact(e.Dst, b, e.Route[n-2], e.Route[max(0, n-3)])
+		}
+		if e.Src != e.Dst && (p.socketSide(e.Src, a)+p.socketSide(e.Dst, b) != "" || shapesCrossed(g, e) > crossed) {
+			e.Route = nil
+			p.wires = append(p.wires, e)
+		}
+	}
 	if !g.Root.IsCycle() {
 		p.align(g)
 	}

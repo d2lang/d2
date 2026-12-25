@@ -1,6 +1,7 @@
 package d2lib
 
 import (
+	"image"
 	"math"
 	"testing"
 
@@ -259,6 +260,192 @@ Payments.settled -> Email
 	})
 }
 
+// A layout engine attaches a connection of the box itself without regard to its
+// ports. It should not look like a connection of one of them.
+func TestPortBesideOrdinaryConnections(t *testing.T) {
+	testPortLayouts(t, `Shop: {
+  in: {shape: port}
+  orders: {shape: port}
+}
+Worker -> Shop
+Worker -> Shop.in
+Shop.orders -> Bank
+Shop -> Mail
+Shop -> Logs
+`, func(t *testing.T, d *d2target.Diagram) {
+		for _, c := range d.Connections {
+			if c.Src != "Shop" && c.Dst != "Shop" {
+				continue
+			}
+			end := c.Route[0]
+			if c.Dst == "Shop" {
+				end = c.Route[len(c.Route)-1]
+			}
+			for _, name := range []string{"Shop.in", "Shop.orders"} {
+				pin := shapeByID(t, d, name)
+				x, y := float64(pin.Pos.X)+float64(pin.Width)/2, float64(pin.Pos.Y)+float64(pin.Height)/2
+				if math.Hypot(end.X-x, end.Y-y) < float64(pin.Width)/2+3 {
+					t.Errorf("%s ends on %s at %s", c.ID, name, end.ToString())
+				}
+			}
+			if c.Dst != "Logs" && len(c.Route) != 2 {
+				t.Errorf("%s should take its other end along, got %s", c.ID, geo.Points(c.Route).ToString())
+			}
+		}
+	})
+}
+
+// In a grid without gaps a connection goes around the cells. It should still do
+// so when it makes way for a port.
+func TestPortBesideGridConnection(t *testing.T) {
+	testPortLayouts(t, `layout: grid {columns: 3; gap: 0}
+Web
+Cache
+Orders: {
+  api: {shape: port {side: top}}
+}
+Orders -> Web
+`, func(t *testing.T, d *d2target.Diagram) {
+		pin := portOnSide(t, d, "Orders", "api", "top")
+		route := portWire(t, d, "Orders", "Web")
+		if math.Abs(route[0].X-float64(pin.Pos.X)-float64(pin.Width)/2) < float64(pin.Width)/2+3 {
+			t.Errorf("the connection starts on the port: %s", geo.Points(route).ToString())
+		}
+		for _, pt := range route[1 : len(route)-1] {
+			if pt.Y > float64(pin.Pos.Y)-10 {
+				t.Errorf("the connection runs through a cell: %s", geo.Points(route).ToString())
+			}
+		}
+	})
+}
+
+// A straight line that makes way for a port stays straight if the other
+// connections leave it a little less room than the router would.
+func TestPortBesideCrowdedShape(t *testing.T) {
+	testPortLayouts(t, `Shop: {
+  out: {shape: port}
+}
+Q -> Search
+Q -> Delivery
+Delivery -> Q
+Shop -> Search
+`, func(t *testing.T, d *d2target.Diagram) {
+		if c := continuityWire(t, d, "Shop", "Search"); !c.IsCurve && len(c.Route) != 2 {
+			t.Errorf("not straight: %s", geo.Points(c.Route).ToString())
+		}
+	})
+}
+
+// A connection that makes way for a port should not end up on its reply.
+func TestPortBesideReply(t *testing.T) {
+	for name, src := range map[string]string{
+		"row": `direction: left
+Shop: {
+  events: {shape: port {side: right}}
+}
+Auth -> Shop
+Auth -> DB
+DB -> Shop.events
+Shop -> Auth
+Auth -> Queue
+`,
+		"column": `direction: up
+Shop: {
+  in: {shape: port}
+  orders: {shape: port {side: top}}
+}
+Cache -> Shop
+Shop.in -> Auth
+Shop -> Logs
+Logs -> Shop
+Logs -> Shop.orders
+Admin -> Shop
+`,
+		"no straight line left": `direction: left
+Shop: {
+  jobs: {shape: port {side: bottom}}
+  admin: {shape: port}
+}
+Shop -> Fraud check
+Orders -> Shop.jobs
+Fraud check -> Shop
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			testPortLayouts(t, src, func(t *testing.T, d *d2target.Diagram) {
+				var ends []*geo.Point
+				for _, c := range d.Connections {
+					end := c.Route[0]
+					if c.Dst == "Shop" {
+						end = c.Route[len(c.Route)-1]
+					} else if c.Src != "Shop" {
+						continue
+					}
+					for _, other := range ends {
+						if math.Hypot(end.X-other.X, end.Y-other.Y) < 8 {
+							t.Errorf("%s shares its end %s with another connection", c.ID, end.ToString())
+						}
+					}
+					ends = append(ends, end)
+				}
+			})
+		})
+	}
+}
+
+// The outline of a diamond is not its box. An end that makes way for a port on
+// a tip should still touch it, also if it belongs to a curve or to a line that
+// is a pixel off its axis.
+func TestPortBesideDiamondTip(t *testing.T) {
+	check := func(t *testing.T, d *d2target.Diagram) {
+		o := shapeByID(t, d, "Valid?")
+		w, h := float64(o.Width)/2, float64(o.Height)/2
+		for _, c := range d.Connections {
+			for i, id := range []string{c.Src, c.Dst} {
+				if id != o.ID {
+					continue
+				}
+				end := c.Route[i*(len(c.Route)-1)]
+				gap := math.Abs(end.X-float64(o.Pos.X)-w)/w + math.Abs(end.Y-float64(o.Pos.Y)-h)/h - 1
+				if gap = math.Abs(gap) / math.Hypot(1/w, 1/h); gap > 4 {
+					t.Errorf("%s ends %.1f from the diamond at %s", c.ID, gap, end.ToString())
+				}
+			}
+			for i := 1; i < len(c.Route) && !c.IsCurve; i++ {
+				if a, b := c.Route[i-1], c.Route[i]; min(math.Abs(a.X-b.X), math.Abs(a.Y-b.Y)) > 1 {
+					t.Errorf("%s has a slanted run: %s", c.ID, geo.Points(c.Route).ToString())
+				}
+			}
+		}
+	}
+	const diamond = `Valid?: {
+  shape: diamond
+  yes: {shape: port {side: right}}
+  no: {shape: port {side: bottom}}
+}
+`
+	testPortLayouts(t, diamond+`Valid?.yes -> Bank
+Valid? -> Mail
+Orders -> Valid?
+Valid? -> Support
+`, check)
+	t.Run("loop", func(t *testing.T) {
+		testPortLayouts(t, diamond+`Orders -> Valid?
+Valid?.yes -> Bank
+Valid? -> Valid?: retry
+`, check)
+	})
+	t.Run("not orthogonal", func(t *testing.T) {
+		check(t, compileTALAPorts(t, "layout: hierarchical {orthogonal: false}\n"+diamond+`Ledger -> Valid?.yes
+Valid? -> Stock
+Queue -> Valid?.yes
+Valid? -> Support
+Search -> Valid?
+Valid? -> Warehouse
+`))
+	})
+}
+
 // A connection between a shape and its own port is a loop beside the port, not
 // a stroke hidden under its marker or one that folds back.
 func TestPortToOwnShape(t *testing.T) {
@@ -278,6 +465,44 @@ func TestPortToOwnShape(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+// The loop of a shape should look like it does without ports, clear of them.
+func TestPortSelfLoop(t *testing.T) {
+	for name, src := range map[string]string{
+		"port under the loop": `Worker: {
+  jobs: "" {shape: port {side: top}}
+  retries: "" {shape: port {side: top}}
+}
+Mail -> Worker.jobs
+Clock -> Worker.retries
+Worker -> Worker
+`,
+		"port at an end": `Worker: {
+  jobs: {shape: port {side: left}}
+}
+Worker -> Worker: retry
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			testPortLayouts(t, src, func(t *testing.T, d *d2target.Diagram) {
+				route := portWire(t, d, "Worker", "Worker")
+				a, b := route[0], route[len(route)-1]
+				if math.Hypot(a.X-b.X, a.Y-b.Y) < 16 {
+					t.Errorf("the loop collapsed: %s", geo.Points(route).ToString())
+				}
+				for _, o := range d.Shapes {
+					if o.PortMarker == "" {
+						continue
+					}
+					pin := continuityRect(t, d, o.ID).Inset(-4)
+					if image.Pt(int(a.X), int(a.Y)).In(pin) || image.Pt(int(b.X), int(b.Y)).In(pin) {
+						t.Errorf("the loop ends on %s at %v: %s", o.ID, pin, geo.Points(route).ToString())
+					}
+				}
+			})
+		})
 	}
 }
 

@@ -482,3 +482,63 @@ client -> svc.in
 		}
 	}
 }
+
+// The port on the far wall is no reason to move a straight line off the middle
+// of the inner shape.
+func TestPortContainerToChildStraight(t *testing.T) {
+	d := compileTALAPorts(t, `A: {
+  in: {shape: port {side: top}}
+  out: {shape: port {side: bottom}}
+  Validate orders
+}
+A -> A.Validate orders
+Web -> A.in
+A.out -> Bank
+`)
+	inner := continuityRect(t, d, "A.Validate orders")
+	route := portWire(t, d, "A", "A.Validate orders")
+	if len(route) != 2 || math.Abs(route[0].X-float64(inner.Min.X+inner.Max.X)/2) > 1 {
+		t.Errorf("not straight to the middle of %v: %s", inner, geo.Points(route).ToString())
+	}
+}
+
+// A cycle elsewhere on the board is no reason to give a line that makes way for
+// a port a kink.
+func TestPortBesideCycleStraight(t *testing.T) {
+	d := compileTALAPorts(t, `Loop: {layout: cycle; A -> B -> C -> A}
+Stock: {
+  api: {shape: port}
+  web: {shape: port {side: top}}
+}
+Queue -> Reports
+Stock -> Reports
+`)
+	if route := portWire(t, d, "Stock", "Reports"); len(route) != 2 {
+		t.Errorf("not straight: %s", geo.Points(route).ToString())
+	}
+}
+
+// The first run of a route moves along with an end that makes way for a port.
+// It must not go through a shape then.
+func TestPortBesideRunClearOfShapes(t *testing.T) {
+	d := compileTALAPorts(t, `direction: down
+Valid?: {
+  shape: diamond
+  yes: {shape: port {side: right}}
+  no: {shape: port {side: top}}
+}
+Stock -> Fraud check
+DB -> Valid?.yes
+Fraud check -> Valid?
+Stock -> Valid?
+Valid? -> Mail
+`)
+	box := continuityRect(t, d, "Stock").Inset(3)
+	route := continuityWire(t, d, "Stock", "Valid?").Route
+	for i := 2; i < len(route); i++ {
+		a, b := route[i-1], route[i]
+		if min(a.X, b.X) < float64(box.Max.X) && max(a.X, b.X) > float64(box.Min.X) && min(a.Y, b.Y) < float64(box.Max.Y) && max(a.Y, b.Y) > float64(box.Min.Y) {
+			t.Errorf("the connection runs through Stock at %v: %s", box, geo.Points(route).ToString())
+		}
+	}
+}

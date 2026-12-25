@@ -95,35 +95,17 @@ func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*g
 			}
 			return pt, opposite(side)
 		}
-		if h := p.owners[o]; h != nil {
-			// Keep an ordinary attachment off any sockets on the same face.
-			coord, lo, hi := &pt.X, o.TopLeft.X, o.TopLeft.X+o.Width
-			if lateral(side) {
-				coord, lo, hi = &pt.Y, o.TopLeft.Y, o.TopLeft.Y+o.Height
+		_, along := axes(side)
+		at, gap := along.get(pt), 0.0
+		toward := at
+		if peer != nil {
+			toward = along.center(peer.Box)
+			if peer.Port == nil {
+				gap = wireGap
 			}
-			best, distance := *coord, math.Inf(1)
-			consider := func(a, b float64) {
-				if a > b {
-					return
-				}
-				v := max(a, min(b, *coord))
-				if d := math.Abs(v - *coord); d < distance {
-					best, distance = v, d
-				}
-			}
-			lo += 8
-			for _, pin := range h.sides[side] {
-				box := pin.node.Box
-				start, size := box.TopLeft.X, box.Width
-				if lateral(side) {
-					start, size = box.TopLeft.Y, box.Height
-				}
-				consider(lo, start-10)
-				lo = start + size + 10
-			}
-			consider(lo, hi-8)
-			*coord = best
 		}
+		at, _ = p.freeContact(o, side, at, toward, gap)
+		along.set(pt, at)
 		return pt, side
 	}
 	if !lateral(side) {
@@ -135,6 +117,91 @@ func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*g
 	pt := boundary(o.Box, side)
 	pt.Y = sqlRowY(o, *column)
 	return pt, side
+}
+
+// freeContact returns the place on a face nearest to at which is off its
+// ports and keeps a gap to the connections that the engine has routed. Of
+// two that are as near it takes the one closer to toward. Without such a
+// place it returns false and one that is only off the ports.
+func (p *plan) freeContact(o *d2graph.Object, side string, at, toward, gap float64) (float64, bool) {
+	normal, along := axes(side)
+	lo := along.get(o.TopLeft) + 8
+	hi := lo + along.size(o.Box) - 16
+	places := []float64{at, lo, hi}
+	if h := p.owners[o]; h != nil {
+		for _, pin := range h.sides[side] {
+			start := along.get(pin.node.TopLeft)
+			places = append(places, start-10, start+along.size(pin.node.Box)+10)
+		}
+	}
+	if gap > 0 {
+		face := normal.get(boundary(o.Box, side))
+		for _, e := range o.Graph.Edges {
+			n := len(e.Route)
+			if n < 2 || e.Src != o && e.Dst != o || e.Src.Port != nil || e.Dst.Port != nil || slices.Contains(p.wires, e) {
+				continue
+			}
+			for i, pt := range [2]*geo.Point{e.Route[0], e.Route[n-1]} {
+				if o == [2]*d2graph.Object{e.Src, e.Dst}[i] && math.Abs(normal.get(pt)-face) < 4 {
+					places = append(places, along.get(pt)-gap, along.get(pt)+gap)
+				}
+			}
+		}
+	}
+	best, distance := at, math.Inf(1)
+	for _, v := range places {
+		free := v >= lo && v <= hi
+		for i := 3; i < len(places); i += 2 {
+			free = free && (v <= places[i] || v >= places[i+1])
+		}
+		if d := math.Abs(v-at) + math.Abs(v-toward)/1000; free && d < distance {
+			best, distance = v, d
+		}
+	}
+	if math.IsInf(distance, 1) {
+		if gap > 0 {
+			best, _ = p.freeContact(o, side, at, toward, 0)
+		}
+		return best, false
+	}
+	return best, true
+}
+
+// slideContact moves an end of a routed connection off a port. If the route
+// leaves the face at a right angle, give or take the pixel that an engine
+// rounds off, its first turn moves along.
+func (p *plan) slideContact(o *d2graph.Object, end, next, then *geo.Point) {
+	side := p.socketSide(o, end)
+	if side == "" {
+		return
+	}
+	normal, along := axes(side)
+	was := along.get(end)
+	at, _ := p.freeContact(o, side, was, along.get(then), wireGap)
+	along.set(end, at)
+	if math.Abs(along.get(next)-was) <= 1 {
+		along.set(next, at)
+	}
+	// Trace a diamond straight from outside, whatever the route does next.
+	outside := *end
+	normal.set(&outside, 2*normal.get(boundary(o.Box, side))-normal.center(o.Box))
+	traceEndpoint(o, end, &outside)
+}
+
+// shapesCrossed counts the runs of a route that go through a shape.
+func shapesCrossed(g *d2graph.Graph, e *d2graph.Edge) int {
+	count, last := 0, len(e.Route)-1
+	for _, o := range g.Objects {
+		if o.Port != nil || o.IsContainer() || e.IsCurve {
+			continue
+		}
+		for i := 1; i <= last; i++ {
+			if (i > 1 || o != e.Src) && (i < last || o != e.Dst) && o.Intersects(geo.Segment{Start: e.Route[i-1], End: e.Route[i]}, -3) {
+				count++
+			}
+		}
+	}
+	return count
 }
 
 // Match the renderer's header row and one row per SQL column.
@@ -164,6 +231,15 @@ func (fg *faceGroup) spread(pt *geo.Point, e *d2graph.Edge) {
 		pad := min(8.0, size/4)
 		along.set(pt, max(lo+pad, min(lo+size-pad, along.get(pt)+off)))
 	}
+}
+
+// hasRoom reports whether a wire can leave its place among the contacts of a
+// face for another one.
+func (fg *faceGroup) hasRoom(at float64, e *d2graph.Edge) bool {
+	_, along := axes(fg.side)
+	return !slices.ContainsFunc(fg.edges, func(other *d2graph.Edge) bool {
+		return other != e && math.Abs(along.center(fg.obj.Box)+fg.offset(other)-at) < min(fg.pitch, wireGap)
+	})
 }
 
 // gap lets the wires of a crowded face stay as close to each other as their
@@ -414,6 +490,26 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 				}
 			}
 		}
+		// An end that makes way for a port takes the other end along. A line
+		// that stays straight can come a little closer to the others. Between
+		// a box and a shape inside, from and to are not the sides of the box.
+		inner := e.Src.IsDescendantOf(e.Dst) || e.Dst.IsDescendantOf(e.Src)
+		ring := e.Src.Parent.IsCycle() || e.Dst.Parent.IsCycle()
+		if !ring && !inner && from == opposite(to) && e.Src.Port == nil && e.Dst.Port == nil && e.SrcTableColumnIndex == nil && e.DstTableColumnIndex == nil {
+			_, along := axes(from)
+			o, face, at := [2]*d2graph.Object{e.Src, e.Dst}, [2]string{from, to}, along.get(start)
+			if p.owners[e.Src] != nil {
+				o, face, at = [2]*d2graph.Object{e.Dst, e.Src}, [2]string{to, from}, along.get(end)
+			}
+			for _, gap := range [2]float64{wireGap, 8} {
+				at, ok := p.freeContact(o[1], face[1], at, at, gap)
+				if v, free := p.freeContact(o[0], face[0], at, at, gap); ok && free && v == at && srcFan.hasRoom(at, e) && dstFan.hasRoom(at, e) {
+					along.set(start, at)
+					along.set(end, at)
+					break
+				}
+			}
+		}
 		// Spread parallel/bidirectional wires between the same pair of ports onto
 		// clean parallel channels instead of stacking them on the same pixel line.
 		pk := canonPair(e.Src, e.Dst)
@@ -462,6 +558,22 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 		p.refine = true
 	}
 	return p.placeWireLabels(ctx, g)
+}
+
+// socketSide returns the side of the port that an ordinary contact of a shape
+// covers, if any.
+func (p *plan) socketSide(o *d2graph.Object, pt *geo.Point) string {
+	if h := p.owners[o]; h != nil {
+		for _, side := range sides {
+			for _, pin := range h.sides[side] {
+				b := pin.node.Box
+				if math.Abs(pt.X-xAxis.center(b)) < b.Width/2+4 && math.Abs(pt.Y-yAxis.center(b)) < b.Height/2+4 {
+					return side
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // Preserve the coordinate along the face. TraceToShapeBorder rounds both
