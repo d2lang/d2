@@ -697,4 +697,24 @@ func TestServeHardeningAndParity(t *testing.T) {
 			t.Fatalf("capped output status = %d, want 413: %s", rec.Code, rec.Body.String())
 		}
 	})
+
+	t.Run("bundled_fonts_only", func(t *testing.T) {
+		t.Parallel()
+		h := (&diagramServer{ctx: context.Background()}).handler()
+		for _, format := range []string{"png", "apng"} {
+			render := func(label string) []byte {
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/render/"+format, strings.NewReader("a: "+label)))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s status = %d: %s", format, rec.Code, rec.Body.String())
+				}
+				return rec.Body.Bytes()
+			}
+			// No bundled font has these letters, so both are the same empty
+			// box unless a font of this machine draws them.
+			if !bytes.Equal(render("क"), render("ख")) {
+				t.Errorf("%s used a system font", format)
+			}
+		}
+	})
 }

@@ -1541,7 +1541,7 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				insets := obj.Text().FontSize
 				dims = d2target.NewTextDimensions(dims.Width+insets, dims.Height+insets)
 			}
-		} else if obj.Language != "" && shapeType != d2target.ShapeCode {
+		} else if obj.Language != "" && shapeType != d2target.ShapeCode && (shapeType != d2target.ShapePort || obj.Language == "markdown") {
 			var err error
 			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily, false)
 			if err != nil {

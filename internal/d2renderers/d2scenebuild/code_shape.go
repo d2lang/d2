@@ -69,6 +69,14 @@ func (b *builder) buildCodeShape(targetShape d2target.Shape, stroke *d2scene.Str
 	if err != nil {
 		return nil, err
 	}
+	if targetShape.PortMarker != "" {
+		// As in the SVG renderer, code on a port is a caption without a frame.
+		tl := markdownShapeLabelTopLeft(targetShape)
+		if tl == nil {
+			return nil, invalidField(object, "labelPosition", targetShape.LabelPosition, "does not resolve to a finite point")
+		}
+		return b.buildCodeTextRuns(object, targetShape.ID+":code", targetShape.Text, codeStyle, d2scene.Point{X: tl.X, Y: tl.Y})
+	}
 	backgroundColor := codeStyle.Get(chroma.Background).Background
 	if !backgroundColor.IsSet() {
 		return nil, fmt.Errorf("scene: %s code snippet style has no background", object)

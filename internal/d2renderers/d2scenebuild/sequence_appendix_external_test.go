@@ -108,6 +108,47 @@ A -> B: |md
 	}
 }
 
+func TestFootnoteNumbersSkipMessages(t *testing.T) {
+	diagram, _, err := d2lib.Compile(t.Context(), `
+s: {
+  layout: sequence {numbered: false}
+  A: {tooltip: Shop}
+  A -> B: Pay {tooltip: Sent}
+}
+c -> d: record {tooltip: Nightly}
+d -> e: export {tooltip: Weekly}`, &d2lib.CompileOptions{LayoutFunc: d2dagrelayout.DefaultLayout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := d2scenebuild.Build(t.Context(), diagram, d2scenebuild.Options{
+		Appendix: true, LinkBudget: d2scenebuild.LinkBudget{MaxRegions: 16, MaxStringBytes: 1 << 20},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	ids := make(map[string]bool)
+	var visit func(*d2scene.Node)
+	visit = func(node *d2scene.Node) {
+		if strings.HasPrefix(node.ID, "appendix:row:") {
+			if ids[node.ID] {
+				t.Errorf("node ID %s is used twice", node.ID)
+			}
+			ids[node.ID] = true
+		}
+		if run, ok := node.Primitive.(d2scene.TextRun); ok {
+			got = append(got, run.Text)
+		}
+		for _, child := range node.Children {
+			visit(child)
+		}
+	}
+	visit(doc.Root.Children[len(doc.Root.Children)-1])
+	if want := []string{"1", "Shop", "Pay · A → B", "Sent", "2", "Nightly", "3", "Weekly"}; !slices.Equal(got, want) {
+		t.Fatalf("printed %q, want %q", got, want)
+	}
+}
+
 func TestSequencePrintedMessageWidth(t *testing.T) {
 	const heading = "Check whether the customer is eligible for the discount before making this purchase"
 	const body = "The offer expires tomorrow at noon"

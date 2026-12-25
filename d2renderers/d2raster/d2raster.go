@@ -12,6 +12,8 @@ import (
 	"github.com/d2lang/d2/d2target"
 	internalraster "github.com/d2lang/d2/internal/d2renderers/d2raster"
 	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
+	"github.com/d2lang/d2/internal/d2renderers/d2svgimport"
+	"github.com/d2lang/d2/internal/imageasset"
 )
 
 const (
@@ -38,6 +40,8 @@ const (
 	defaultFontSearchRunes            = 4_096
 	defaultFontBundledCopyBytes int64 = 32 * 1024 * 1024
 	defaultFontResolvedBytes    int64 = 32 * 1024 * 1024
+	defaultMaxImageBytes        int64 = 32 * 1024 * 1024
+	defaultMaxSVGBytes                = 256 * 1024
 )
 
 // RenderOpts configures diagram rasterization. Zero fields use safe defaults
@@ -49,7 +53,8 @@ type RenderOpts struct {
 	ThemeID        *int64
 	ThemeOverrides *d2target.ThemeOverrides
 
-	// Scale multiplies the diagram's pixel dimensions (default 2.0 for crisp HiDPI output).
+	// Scale multiplies the diagram's pixel dimensions. The default is 2.0, for
+	// crisp HiDPI output, times the scale set in the diagram.
 	Scale *float64
 	// Background sets the canvas background color (default opaque white).
 	Background color.Color
@@ -63,7 +68,8 @@ type RenderOpts struct {
 	MaxPixels int64
 }
 
-// Render rasterizes diagram into an NRGBA image.
+// Render rasterizes diagram into an NRGBA image. Icons and images must be
+// embedded in the diagram as data URIs.
 func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) (*image.NRGBA, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -96,6 +102,8 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) (*
 	scale := defaultScale
 	if ro.Scale != nil {
 		scale = *ro.Scale
+	} else if c := diagram.Config; c != nil && c.Scale != nil && *c.Scale > 0 {
+		scale *= *c.Scale
 	}
 	bg := ro.Background
 	if bg == nil {
@@ -121,6 +129,24 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) (*
 	})
 	if err != nil {
 		return nil, fmt.Errorf("d2raster: initialize bundled font fallback resolver: %w", err)
+	}
+
+	// Only images embedded in the diagram are rendered. Reading files or
+	// the network is not up to a library call.
+	images, err := imageasset.NewDataOnly(imageasset.Limits{
+		MaxFetchedBytes:           defaultMaxImageBytes,
+		MaxEncodedBytes:           defaultMaxImageBytes,
+		MaxDecompressedBytes:      defaultMaxImageBytes,
+		MaxSVGBytes:               defaultMaxSVGBytes,
+		MaxDecodedWidth:           defaultMaxDimension,
+		MaxDecodedHeight:          defaultMaxDimension,
+		MaxDecodedPixels:          defaultMaxPixels,
+		MaxAssets:                 defaultMaxAssets - defaultMaxFontFacesPerText,
+		MaxCumulativeEncodedBytes: defaultMaxAssetBytes - defaultFontResolvedBytes,
+		MaxCumulativeDecodedBytes: defaultMaxDecodedBytes,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("d2raster: initialize image resolver: %w", err)
 	}
 
 	// Render a single board without child-board composition metadata.
@@ -152,6 +178,32 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) (*
 			MaxFontFacesPerText: defaultMaxFontFacesPerText,
 			MaxShapingRuns:      defaultMaxTextShapingRuns,
 			MaxShapedGlyphs:     defaultMaxPathCommands,
+		},
+		// The same limits as the d2 command, for SVG icons and LaTeX.
+		Assets: &d2scenebuild.AssetOptions{
+			Resolver: images,
+			SVGImportLimits: d2svgimport.Limits{
+				MaxBytes:              defaultMaxSVGBytes,
+				MaxDecodedRasterBytes: 1 << 20,
+				MaxDepth:              32,
+				MaxElements:           2_048,
+				MaxAttributes:         4_096,
+				MaxAttributeBytes:     defaultMaxSVGBytes,
+				MaxPathCommands:       16_384,
+				MaxTransformFunctions: 512,
+				MaxUseDepth:           8,
+				MaxResources:          512,
+			},
+			SVGImportBudget: d2scenebuild.SVGImportBudget{
+				MaxSourceBytes:          1 << 20,
+				MaxElements:             4_096,
+				MaxAttributes:           8_192,
+				MaxAttributeBytes:       1 << 20,
+				MaxPathCommands:         65_536,
+				MaxTransformFunctions:   2_048,
+				MaxDeclaredResources:    1_024,
+				MaxExpandedUseInstances: 1_024,
+			},
 		},
 		LinkBudget: d2scenebuild.LinkBudget{
 			MaxRegions:     defaultMaxLinkRegions,

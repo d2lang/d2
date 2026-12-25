@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"image/gif"
 	"image/png"
 	"io"
@@ -165,6 +166,35 @@ func TestPagedContainersEmbedEquivalentPixels(t *testing.T) {
 		inspection.Images[0].Width != 20 || inspection.Images[0].Height != 20 ||
 		inspection.Pages[0].Width != 576 || inspection.Pages[0].Height != 648 {
 		t.Fatalf("PDF structure = pages %+v, images %+v", inspection.Pages, inspection.Images)
+	}
+}
+
+func TestPDFImagesContainThePageColor(t *testing.T) {
+	root, layer := simpleRasterDiagramWithLabel(), simpleRasterDiagramWithLabel()
+	root.Name, layer.Name = "root", "layer"
+	root.Root.Fill = "#abcdef"
+	root.Layers = []*d2target.Diagram{layer}
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	opts := d2svg.RenderOpts{Pad: go2.Pointer(int64(5)), Scale: go2.Pointer(1.0)}
+	if _, err := renderPDFTo(t.Context(), opts, "-", &out, false, ruler, root, []pdf.BoardTitle{{Name: "root", BoardID: "root"}}, true, false); err != nil {
+		t.Fatal(err)
+	}
+	inspection, err := testutil.InspectD2PDF(out.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inspection.Images) != 2 {
+		t.Fatalf("got %d images, want 2", len(inspection.Images))
+	}
+	for i, want := range []color.NRGBA{{R: 0xab, G: 0xcd, B: 0xef, A: 0xff}, {R: 0xff, G: 0xff, B: 0xff, A: 0xff}} {
+		pixels := inspection.Images[i].Pixels
+		if got := pixels.NRGBAAt(0, 0); got != want || !pixels.Opaque() {
+			t.Errorf("board %d: corner %v, opaque %v, want the page's %v", i, got, pixels.Opaque(), want)
+		}
 	}
 }
 

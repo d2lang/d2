@@ -124,6 +124,26 @@ func TestBuildTooltipOnlyConnectionRegion(t *testing.T) {
 	}
 }
 
+func TestBarePortLinkRegions(t *testing.T) {
+	named := metadataShape("named", 0, "", "Goes to checkout")
+	named.PortMarker, named.Width, named.Height, named.StrokeWidth = "none", 0, 0, 0
+	unnamed := named
+	unnamed.ID = "unnamed"
+	named.Label, named.LabelPosition, named.FontSize = "Yes", "OUTSIDE_RIGHT_MIDDLE", 16
+	named.LabelWidth, named.LabelHeight = 24, 20
+	d := d2target.NewDiagram()
+	d.Shapes = []d2target.Shape{named, unnamed}
+	doc, err := Build(t.Context(), d, Options{LinkBudget: LinkBudget{MaxRegions: 2, MaxStringBytes: 100}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []d2scene.Box{{X: 5, Y: 10, Width: 24, Height: 20}, {X: -5, Y: 15, Width: 10, Height: 10}} {
+		if got := doc.Links[i].Box; got != want {
+			t.Errorf("region %d = %+v, want %+v", i, got, want)
+		}
+	}
+}
+
 func TestBuildRejectsMalformedOrUnrepresentableLinkMetadata(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -168,13 +188,6 @@ func TestBuildRejectsMalformedOrUnrepresentableLinkMetadata(t *testing.T) {
 		{name: "root metadata", mutate: func(d *d2target.Diagram) {
 			d.Root.Tooltip = "tip"
 		}, want: "unsupported link/tooltip metadata"},
-		{name: "unlabelled connection", mutate: func(d *d2target.Diagram) {
-			d.Shapes = []d2target.Shape{metadataShape("a", 0, "", "")}
-			connection := metadataConnection()
-			connection.Label = ""
-			connection.LabelWidth, connection.LabelHeight = 0, 0
-			d.Connections = []d2target.Connection{connection}
-		}, want: "box-only link representation cannot encode route hit geometry"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -382,55 +395,65 @@ func TestHiddenSequenceRegions(t *testing.T) {
 	}
 }
 
-func TestUncaptionedSequenceTargets(t *testing.T) {
-	for _, mark := range []string{"icon", "wait", "arrow", "reverse", "self"} {
-		t.Run(mark, func(t *testing.T) {
-			c := metadataConnection()
-			c.SequenceRole, c.Label, c.LabelWidth, c.LabelHeight = "message", "", 0, 0
-			switch mark {
-			case "icon":
-				c.IconShape, c.IconPosition = d2target.ShapeDiamond, "INSIDE_MIDDLE_CENTER"
-			case "arrow":
-				c.DstArrow = d2target.TriangleArrowhead
-				c.Route[1].Y += 90
-			case "reverse":
-				c.SrcArrow = d2target.TriangleArrowhead
-				c.Route[0].Y += 90
-			case "self":
-				c.DstArrow = d2target.TriangleArrowhead
-				c.Route = append(c.Route, &geo.Point{X: 300, Y: 250}, &geo.Point{X: 100, Y: 250})
-			}
-			d := d2target.NewDiagram()
-			d.Shapes = []d2target.Shape{metadataShape("a", 0, "", "")}
-			d.Connections = []d2target.Connection{c}
-			opts := Options{LinkBudget: LinkBudget{MaxRegions: 1, MaxStringBytes: 128}}
-			doc, err := Build(t.Context(), d, opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(doc.Links) != 1 || doc.Links[0].URL != c.Link || doc.Links[0].Tooltip != c.Tooltip {
-				t.Fatalf("lost message metadata: %+v", doc.Links)
-			}
-			box := doc.Links[0].Box
-			switch mark {
-			case "icon":
-				at, size := c.GetIconPosition(), float64(c.IconSize())
-				if box != (d2scene.Box{X: at.X, Y: at.Y, Width: size, Height: size}) {
-					t.Fatalf("target misses icon: %+v", box)
+func TestUncaptionedConnectionTargets(t *testing.T) {
+	for _, mark := range []string{"icon", "wait", "arrow", "reverse", "self", "slanted", "unpainted"} {
+		for _, role := range []string{"message", ""} {
+			t.Run(mark+role, func(t *testing.T) {
+				c := metadataConnection()
+				c.SequenceRole, c.Label, c.LabelWidth, c.LabelHeight = role, "", 0, 0
+				switch mark {
+				case "icon":
+					c.IconShape, c.IconPosition = d2target.ShapeDiamond, "INSIDE_MIDDLE_CENTER"
+				case "arrow":
+					c.DstArrow = d2target.TriangleArrowhead
+					c.Route[1].Y += 90
+				case "reverse":
+					c.SrcArrow = d2target.TriangleArrowhead
+					c.Route[0].Y += 90
+				case "self":
+					c.DstArrow = d2target.TriangleArrowhead
+					c.Route = append(c.Route, &geo.Point{X: 300, Y: 250}, &geo.Point{X: 100, Y: 250})
+				case "slanted":
+					c.Route[0].Y, c.Route[1].Y = 80, 170
+				case "unpainted":
+					c.StrokeWidth = 0
 				}
-			case "wait":
-				if box.X != 100 || box.Width != 200 || box.Height != c.StrokeWidth || box.Y+box.Height/2 != 125 {
-					t.Fatalf("target misses wait: %+v", box)
+				d := d2target.NewDiagram()
+				d.Shapes = []d2target.Shape{metadataShape("a", 0, "", "")}
+				d.Connections = []d2target.Connection{c}
+				opts := Options{LinkBudget: LinkBudget{MaxRegions: 1, MaxStringBytes: 128}}
+				doc, err := Build(t.Context(), d, opts)
+				if err != nil {
+					t.Fatal(err)
 				}
-			default:
-				tip := c.Route[len(c.Route)-1]
-				if mark == "reverse" {
-					tip = c.Route[0]
+				if len(doc.Links) != 1 || doc.Links[0].URL != c.Link || doc.Links[0].Tooltip != c.Tooltip {
+					t.Fatalf("lost connection metadata: %+v", doc.Links)
 				}
-				if box.Width > 30 || box.Height > 30 || tip.X < box.X || tip.X > box.X+box.Width || tip.Y < box.Y || tip.Y > box.Y+box.Height {
-					t.Fatalf("target %+v should cover only the arrowhead at %+v", box, tip)
+				box := doc.Links[0].Box
+				switch mark {
+				case "icon":
+					at, size := c.GetIconPosition(), float64(c.IconSize())
+					if box != (d2scene.Box{X: at.X, Y: at.Y, Width: size, Height: size}) {
+						t.Fatalf("target misses icon: %+v", box)
+					}
+				case "wait":
+					if box.X != 100 || box.Width != 200 || box.Height != c.StrokeWidth || box.Y+box.Height/2 != 125 {
+						t.Fatalf("target misses wait: %+v", box)
+					}
+				case "slanted", "unpainted":
+					if box != (d2scene.Box{X: 192, Y: 117, Width: 16, Height: 16}) {
+						t.Fatalf("target misses the middle of the line: %+v", box)
+					}
+				default:
+					tip := c.Route[len(c.Route)-1]
+					if mark == "reverse" {
+						tip = c.Route[0]
+					}
+					if box.Width > 30 || box.Height > 30 || tip.X < box.X || tip.X > box.X+box.Width || tip.Y < box.Y || tip.Y > box.Y+box.Height {
+						t.Fatalf("target %+v should cover only the arrowhead at %+v", box, tip)
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }

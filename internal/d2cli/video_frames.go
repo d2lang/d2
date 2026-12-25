@@ -78,7 +78,8 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 		nav = d2animate.NewLayerNavigation(root, layers.boardPath)
 	}
 	// The finite tour finishes on its last board. A longer explicit clip
-	// repeats the tour and can follow the return portal into its next lap.
+	// or a looping format repeats the tour and can follow the return portal
+	// into its next lap.
 	var boardIndex, firstTween int
 	for _, f := range frames {
 		s := videoSegment{Frame: f, start: p.period, movingUntil: rasterMovingUntil(f.Picture())}
@@ -126,7 +127,7 @@ func planVideo(root *d2target.Diagram, intervalMS int, layers gifLayerOptions, d
 	if duration > p.period && len(p.segments) == 1 {
 		// Single-board dash and pulse tracks own their phase for the whole clip.
 		last.end, p.period = duration, duration
-	} else if duration > p.period && nav != nil && len(boards[0].TweenFrames) == 0 {
+	} else if (duration > p.period || layers.loop && duration == 0) && nav != nil && len(boards[0].TweenFrames) == 0 {
 		last.route = nav.Route(last.Diagram, boards[0])
 		if len(last.route) > 0 {
 			last.routeTiming = d2animate.NewLayerRouteTiming(len(last.route), layers.duration)
@@ -366,7 +367,7 @@ func (p *videoTimeline) renderFrames(ctx context.Context, work videoWork, inputP
 		return err
 	}
 	defer assets.Resolver.CloseIdleConnections()
-	fonts, err := newFontFallbackOptions(buildDivisor)
+	fonts, err := newFontFallbackOptionsForContext(ctx, buildDivisor)
 	if err != nil {
 		return err
 	}
