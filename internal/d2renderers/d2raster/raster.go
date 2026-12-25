@@ -351,6 +351,7 @@ func render(ctx context.Context, document *d2scene.Document, options FrameOption
 	}
 
 	scratch := &rasterScratch{
+		regionFilters:     true,
 		rasterizerEdges:   prepared.resources.rasterizerEdges,
 		rasterizerBounded: true,
 		offscreen:         offscreenBudget{limit: options.MaxOffscreenBytes},
@@ -725,16 +726,16 @@ func prepareWithSessionBands(ctx context.Context, document *d2scene.Document, op
 	if err != nil {
 		return nil, err
 	}
-	var resources renderResources
-	if bandHeight > 0 {
-		if err := setBandReferenceBounds(ctx, root, p.frameBounds); err != nil {
+	if err := setBandReferenceBounds(ctx, root, p.frameBounds); err != nil {
+		return nil, err
+	}
+	for _, pattern := range patterns {
+		if err := setBandReferenceBounds(ctx, pattern.root, pattern.bounds); err != nil {
 			return nil, err
 		}
-		for _, pattern := range patterns {
-			if err := setBandReferenceBounds(ctx, pattern.root, pattern.bounds); err != nil {
-				return nil, err
-			}
-		}
+	}
+	var resources renderResources
+	if bandHeight > 0 {
 		resources, err = planBandResources(ctx, root, p.frameBounds, patterns, options, bandHeight)
 	} else {
 		resources, err = planRenderResources(ctx, root, p.frameBounds, patterns, options.MaxOffscreenBytes)

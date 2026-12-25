@@ -170,3 +170,44 @@ func TestRegionalFilterStorageDoesNotGrowWithImageHeight(t *testing.T) {
 		previousPeak = peak
 	}
 }
+
+// A zoom blurs a board many times the size of the frame. Rendering the frame
+// needs only the part of the blur it shows, and that part has the same pixels.
+func TestRenderBlursOnlyVisibleRegion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := d2scene.NewNode(nil)
+	for i := range 40 {
+		x := float64(i) * 50
+		root.Children = append(root.Children, d2scene.NewNode(d2scene.Rect{
+			Box: d2scene.Box{X: x + .3, Y: x + .7, Width: 35.5, Height: 20.25}, Fill: red,
+		}))
+	}
+	root.Filters = []d2scene.Filter{
+		d2scene.GaussianBlur{SigmaX: 2, SigmaY: 2},
+		d2scene.DropShadow{OffsetX: 5.5, OffsetY: -3, SigmaX: 1, SigmaY: 1, Color: color.NRGBA{A: 180}},
+	}
+	document := d2scene.NewDocument(d2scene.Box{X: 1000, Y: 1000, Width: 80, Height: 60}, root)
+	options := testOptions()
+	options.MaxOffscreenBytes = 1 << 20
+	got, err := Render(ctx, document, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.MaxOffscreenBytes = 1 << 30
+	prepared, err := prepare(ctx, document, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete := image.NewRGBA(got.Bounds())
+	if err := renderNode(ctx, complete, prepared.root, &rasterScratch{offscreen: offscreenBudget{limit: 1 << 30}}); err != nil {
+		t.Fatal(err)
+	}
+	want, err := rgbaToNRGBAInPlaceBounds(ctx, complete, complete.Bounds(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.Pix, want.Pix) {
+		t.Fatal("cropped blur differs from the complete one")
+	}
+}
