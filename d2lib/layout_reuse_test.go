@@ -85,6 +85,8 @@ func TestTALALayoutReuseFirstRecolor(t *testing.T) {
 	}{
 		{"wired board", "Shop: {Cart -> Orders: places}\nShop.Orders -> Bank: charges\n", "Shop.Cart.style.fill: honeydew\nBank.style: {stroke: green; font-color: green}\n(Shop.Orders -> Bank)[0].style.font-color: green\n", 1},
 		{"endpoint labels", "Orders -> Bank: {source-arrowhead: 1; target-arrowhead: n}\nOrders -> Stock: {source-arrowhead: 1; target-arrowhead: n}\n", "Bank.style.fill: honeydew\n", 2},
+		{"class", "classes.late.style.fill: honeydew\nShop: {Cart -> Orders: places}\nShop.Orders -> Bank: charges\n", "Shop.Cart.class: late\n", 1},
+		{"class with endpoint labels", "classes.late.style.fill: honeydew\nOrders -> Bank: {source-arrowhead: 1; target-arrowhead: n}\nOrders -> Stock: {source-arrowhead: 1; target-arrowhead: n}\n", "Bank.class: late\n", 2},
 		// The port projection hides the only wire from the outer scope.
 		{"ports inside a frame", "Pool: Expansion {shape: oval; label.near: top-center; Worker: {width: 120; height: 65; in.shape: port; out.shape: port; in -> out}}\n", "Pool.style.fill: honeydew\n", 2},
 	} {

@@ -419,7 +419,10 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSigna
 		b.writeBool(obj.Tooltip != nil)
 		b.writeBool(obj.Tooltip != nil && obj.Tooltip.Value != "")
 		b.writeOptionalScalar(obj.Attributes.TooltipPosition)
-		b.writeBool(len(obj.Classes) > 0)
+		if tala.noEdges || tala.anyPinned || tala.hasSelfLoop || tala.plainStyles {
+			// Only the passes for these boards ask whether a shape has a class.
+			b.writeBool(len(obj.Classes) > 0)
+		}
 		b.writeBool(obj.IconStyle != (d2graph.Style{}))
 		b.writeOptionalScalar(obj.Style.StrokeWidth)
 		b.writeOptionalScalar(obj.Style.BorderRadius)
