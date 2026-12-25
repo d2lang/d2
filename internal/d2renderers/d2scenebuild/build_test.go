@@ -105,6 +105,35 @@ func TestBuildSimpleTypedScene(t *testing.T) {
 	}
 }
 
+// The marker of a port goes on top of the lines and labels that touch it, like
+// in SVG.
+func TestBuildPortMarkersAboveConnections(t *testing.T) {
+	t.Parallel()
+
+	shape := func(id, marker string, level int) d2target.Shape {
+		return d2target.Shape{ID: id, Type: d2target.ShapeRectangle, Width: 10, Height: 10, Opacity: 1, Level: level, PortMarker: marker}
+	}
+	diagram := d2target.NewDiagram()
+	diagram.Shapes = []d2target.Shape{
+		shape("a.port", "square", 2), shape("a.hidden", "none", 2), shape("a.b.c", "", 3), shape("a", "", 1),
+	}
+	wire := d2target.Connection{ID: "wire", Src: "a.port", SrcArrow: d2target.NoArrowhead, Dst: "a.b.c", DstArrow: d2target.NoArrowhead, Route: []*geo.Point{{}, {X: 50}}, Stroke: "N1", StrokeWidth: 2, Opacity: 1}
+	above := wire
+	above.ID, above.ZIndex = "wire above", 1
+	diagram.Connections = []d2target.Connection{above, wire}
+	document, err := Build(context.Background(), diagram, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, node := range document.Root.Children[1:] {
+		got = append(got, node.ID)
+	}
+	if want := []string{"a", "a.hidden", "a.b.c", "wire", "a.port", "wire above"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("painted %q, want %q", got, want)
+	}
+}
+
 func TestBuildLogicalScaleIsSeparateFromViewBox(t *testing.T) {
 	t.Parallel()
 
