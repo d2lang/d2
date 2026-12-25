@@ -383,6 +383,42 @@ Shop.(Team.Queue -> Mail)[0] -> Shop
 	}
 }
 
+// Without a clear place, a label should rather touch a line than hide text.
+func TestTALABranchLabelsApart(t *testing.T) {
+	for name, src := range map[string]string{
+		"onto a line": `layout: hierarchical
+Search -> Queue
+DB -> Search: every night
+Bank -> Queue
+Admin -> Search
+DB -> Admin: writes
+Queue -> (DB -> Admin)[0]: HTTPS
+`,
+		"off a line": `Team.Bank -> Team.Logs: HTTPS
+Web -> Team.Logs
+(Web -> Team.Logs)[0] -> Team.Bank: retries
+Team.Logs -> Web
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := compileTALAPorts(t, src)
+			var labels []geo.Box
+			for _, c := range d.Connections {
+				if c.Label == "" {
+					continue
+				}
+				box := geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))
+				for _, other := range labels {
+					if box.Overlaps(other) {
+						t.Errorf("the label of %s at %s covers one at %s", c.ID, box.ToString(), other.ToString())
+					}
+				}
+				labels = append(labels, *box)
+			}
+		})
+	}
+}
+
 // Check the exported marker and label geometry, including the fill behind
 // the text. Centerline intersection checks alone miss these collisions.
 func checkJunctionInk(t *testing.T, d *d2target.Diagram) {

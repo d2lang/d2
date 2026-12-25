@@ -184,7 +184,7 @@ func paintedCaption(e *d2graph.Edge, pt *geo.Point) geo.Box {
 	return geo.Box{TopLeft: geo.NewPoint(x, y), Width: w, Height: h}
 }
 
-// Try both sides of each straight run. Prefer the fewest collisions, then
+// Try both sides of each straight run. Prefer the least collisions, then
 // the most room on either side of the caption along that run.
 // When revisiting an existing label, accept only a completely clear
 // alternative, using the entire painted area for all captions.
@@ -308,6 +308,11 @@ func (p *plan) placeWireLabel(e *d2graph.Edge, occupied []*geo.Box, current *geo
 				for _, other := range occupied {
 					if other != current && other != skip && area.Overlaps(*other) {
 						hits++
+						// Hiding text, a shape or an arrowhead is worse than
+						// touching a wire or the border of a container.
+						if min(other.Width, other.Height) > 6 {
+							hits += 9
+						}
 						if current != nil || hits > minHits {
 							break
 						}
