@@ -11,6 +11,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/appendixplan"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -155,9 +156,9 @@ func (b *builder) connectionLinkRegion(object string, connection d2target.Connec
 	}
 	urlValue, target := linkDestination(connection.Link)
 	region := d2scene.LinkRegion{URL: urlValue, Tooltip: connection.Tooltip, Target: target}
-	if connection.SequenceRole == "message" && !connection.HasLabel() {
-		// An unnumbered message or a wait can have a visible icon
-		// without any label. Use the icon itself as the target.
+	if !connection.HasLabel() {
+		// A connection can have a visible icon without any label.
+		// Use the icon itself as the target.
 		if p := connection.GetIconPosition(); p != nil {
 			size := float64(connection.IconSize())
 			region.Box = d2scene.Box{X: p.X, Y: p.Y, Width: size, Height: size}
@@ -172,11 +173,13 @@ func (b *builder) connectionLinkRegion(object string, connection d2target.Connec
 		}
 		if lo, hi, ok := head.ProjectedBounds(a, z, connection.StrokeWidth); ok {
 			region.Box = d2scene.Box{X: lo.X, Y: lo.Y, Width: hi.X - lo.X, Height: hi.Y - lo.Y}
-		} else if len(r) == 2 && a.Y == z.Y {
+		} else if len(r) == 2 && a.Y == z.Y && connection.StrokeWidth > 0 {
 			// A plain wait is itself a horizontal rule.
 			region.Box = d2scene.Box{X: min(a.X, z.X), Y: a.Y - connection.StrokeWidth/2, Width: math.Abs(a.X - z.X), Height: connection.StrokeWidth}
 		} else {
-			return d2scene.LinkRegion{}, unsupported(object, "link/tooltip metadata without a visible message mark")
+			const size = 16
+			tl, _ := label.InsideMiddleCenter.GetPointOnRoute(r, 0, 0, size, size)
+			region.Box = d2scene.Box{X: tl.X, Y: tl.Y, Width: size, Height: size}
 		}
 		return region, nil
 	}
