@@ -819,10 +819,11 @@ func (f *Field) LastPrimaryRef() Reference {
 	return bare
 }
 
-// An array without a value, such as [a; b], only names its shapes. Edits and
-// diagnostics about a value belong to another declaration if there is one.
+// An array without a value, such as [a; b], only names its shapes, and so does
+// a grid map. Edits and diagnostics about a value belong to another declaration
+// if there is one.
 func (r *FieldReference) bareItem() bool {
-	return r.context.ArrayItem != nil && r.context.Key.Primary.Unbox() == nil && r.context.Key.Value.Unbox() == nil
+	return (r.context.ArrayItem != nil || r.context.gridMapID != 0) && r.context.Key.Primary.Unbox() == nil && r.context.Key.Value.Unbox() == nil
 }
 
 // PrimarySourceRef returns the reference that supplied f's primary value for
