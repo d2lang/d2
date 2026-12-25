@@ -309,6 +309,54 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "delete app.svc",
 			want:   "app: {\n  api\n}\n",
 		},
+		{
+			name:   "delete_container_keeps_paths_inside_it",
+			source: "zone: {\n  svc: {\n    api: {in -> _.db; out -> _._.lb}\n  }\n}\n",
+			edit:   "delete zone.svc",
+			want:   "zone: {\n  api: {in -> _.db; out -> _.lb}\n}\n",
+		},
+		{
+			name:   "delete_dotted_container_with_outer_path",
+			source: "zone.svc: {\n  api -> _.lb\n}\nzone.svc.db: {log -> _._.disk}\n",
+			edit:   "delete zone.svc",
+			want:   "zone: {\n  api -> lb\n}\nzone.db: {log -> _.disk}\n",
+		},
+		{
+			name:   "move_container_with_nested_outer_path",
+			source: "svc: {\n  api: {in -> _.db; out -> _._.lb}\n}\nzone\n",
+			edit:   "moveall svc zone.svc",
+			want:   "zone: {\n  svc: {\n    api: {in -> _.db; out -> _._._.lb}\n  }\n}\n",
+		},
+		{
+			name:   "move_dotted_container_with_outer_path",
+			source: "rack.svc: {\n  api -> _.lb\n}\nzone\n",
+			edit:   "moveall rack.svc zone.svc",
+			want:   "rack\nzone: {\n  svc: {\n    api -> _._.rack.lb\n  }\n}\n",
+		},
+		{
+			name:   "move_container_that_names_itself",
+			source: "app: {\n  api -> _.app: calls\n  db: {log -> _._.app; dump -> _._.app.api}\n}\nzone\n",
+			edit:   "move app zone.app",
+			want:   "api -> zone.app: calls\ndb: {log -> _.zone.app; dump -> _.api}\n\nzone: {\n  app\n}\n",
+		},
+		{
+			name:   "move_container_that_names_itself_with_children",
+			source: "app: {\n  api -> _.app: calls\n  db: {log -> _._.app}\n}\nzone\n",
+			edit:   "moveall app zone.web",
+			want:   "zone: {\n  web: {\n    api -> _.web: calls\n    db: {log -> _._.web}\n  }\n}\n",
+		},
+		{
+			name:   "move_container_into_shape_that_it_names",
+			source: "app: {\n  api -> _.bank\n}\nbank\n",
+			edit:   "moveall app bank.app",
+			want:   "bank: {\n  app: {\n    api -> _._.bank\n  }\n}\n",
+		},
+		{
+			name:   "move_container_with_quoted_outer_path",
+			source: "app: {\n  api -> _.\"db.v2\"\n}\nzone\n",
+			edit:   "moveall app zone.app",
+			want:   "zone: {\n  app: {\n    api -> _._.\"db.v2\"\n  }\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
