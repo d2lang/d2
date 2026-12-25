@@ -199,7 +199,51 @@ func (p cyclePath) route(e *d2graph.Edge, src, dst *cycleOutline) bool {
 		start, from = next, tangent
 	}
 	e.Route[3*n] = &endRoute
-	return true
+	if p.tips == nil {
+		return true
+	}
+	// A tip on the long face of a wide shape can turn back across the
+	// shape. That end follows the chord instead.
+	tips := *p.tips
+	for i, b := range [2]*cycleOutline{src, dst} {
+		if tips[i] != (cycleTip{}) && b.reentered(e.Route, i == 1) {
+			tips[i] = cycleTip{}
+		}
+	}
+	if tips == *p.tips {
+		return true
+	}
+	p.tips = &tips
+	if tips == ([2]cycleTip{}) {
+		p.tips = nil
+	}
+	return p.route(e, src, dst)
+}
+
+// reentered reports whether a curve that starts at the outline, or ends there,
+// leaves it and comes back.
+func (b *cycleOutline) reentered(route []*geo.Point, end bool) bool {
+	const steps = 12
+	n := len(route) / 3 * steps
+	far := 0.
+	for i := 0; i <= n; i++ {
+		k := i
+		if end {
+			k = n - i
+		}
+		s := min(k/steps, n/steps-1)
+		pt := geo.NewBezierCurve(route[3*s : 3*s+4]).At(float64(k-s*steps) / steps)
+		near := math.Inf(1)
+		for o := b; o != nil; o = o.extra {
+			d, _ := o.separation(*pt)
+			near = min(near, d)
+		}
+		if near < min(2, far/2) {
+			return true
+		}
+		far = max(far, near)
+	}
+	return false
 }
 
 // Outer and nested layouts attach ordinary wires to a measured proxy.

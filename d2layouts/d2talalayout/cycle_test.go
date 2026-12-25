@@ -140,6 +140,33 @@ func TestCycleMarkerClearance(t *testing.T) {
 	}
 }
 
+// A chord whose tip is moved to the long face of a wide shape must not turn
+// back across that shape on its way to the other side.
+func TestCycleChordsStayOutOfTheirShapes(t *testing.T) {
+	for _, src := range []string{
+		`Orders; Customer notifications service; Shipping; Billing; Payment reconciliation service
+Customer notifications service -> Payment reconciliation service: replay`,
+		`Orders; Customer notifications; Shipping; Billing; Payment reconciliation
+Payment reconciliation -> Customer notifications: receipt`,
+	} {
+		shapes, conns := scopeDrawing(t, "layout: cycle {center: Hub}\nHub -> *\n"+src)
+		c := conns[len(conns)-1]
+		if c.Label == "" {
+			t.Fatal("the last connection is not the chord")
+		}
+		for _, id := range []string{c.Src, c.Dst} {
+			s := shapes[id]
+			for _, p := range lineOf(c) {
+				x, y := p.X-float64(s.Pos.X), p.Y-float64(s.Pos.Y)
+				if min(x, y, float64(s.Width)-x, float64(s.Height)-y) > 1 {
+					t.Errorf("%s runs over %s at (%.0f, %.0f)", c.ID, id, p.X, p.Y)
+					break
+				}
+			}
+		}
+	}
+}
+
 func BenchmarkCycleLayout(b *testing.B) {
 	for _, n := range []int{6, 32, 128} {
 		for _, hub := range []bool{false, true} {
