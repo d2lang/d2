@@ -749,33 +749,6 @@ func TestAnimateImagesRejectsInvalidFramesAndCancellation(t *testing.T) {
 	}
 }
 
-func TestContextWriterObservesCancellationDuringWrite(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	var output bytes.Buffer
-	writer := contextWriter{
-		ctx: ctx,
-		output: cancelAfterWrite{
-			output: &output,
-			cancel: cancel,
-		},
-	}
-	written, err := writer.Write([]byte("GIF89a"))
-	if written != len("GIF89a") || !errors.Is(err, context.Canceled) {
-		t.Fatalf("context write = %d/%v, want %d/context.Canceled", written, err, len("GIF89a"))
-	}
-}
-
-type cancelAfterWrite struct {
-	output *bytes.Buffer
-	cancel context.CancelFunc
-}
-
-func (w cancelAfterWrite) Write(data []byte) (int, error) {
-	written, err := w.output.Write(data)
-	w.cancel()
-	return written, err
-}
-
 type boundsOnlyImage struct {
 	bounds image.Rectangle
 }

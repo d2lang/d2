@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"image"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,9 +79,9 @@ type watcher struct {
 
 	compileCh chan struct{}
 
-	fw               *fsnotify.Watcher
-	l                net.Listener
-	staticFileServer http.Handler
+	fw          *fsnotify.Watcher
+	l           net.Listener
+	staticFiles fs.FS // has the directory static
 
 	boardpathMu sync.Mutex
 	wsclientsMu sync.Mutex
@@ -147,32 +149,36 @@ func (w *watcher) init() error {
 		return err
 	}
 	w.fw = fw
-	err = w.initStaticFileServer()
-	if err != nil {
-		return err
-	}
-	return w.listen()
-}
-
-func (w *watcher) initStaticFileServer() error {
+	w.staticFiles = staticFS
 	// Serve files directly in dev mode for fast iteration.
 	if w.devMode {
 		_, file, _, ok := runtime.Caller(0)
 		if !ok {
 			return errors.New("d2: runtime failed to provide path of watch.go")
 		}
-
-		staticFilesDir := filepath.Join(filepath.Dir(file), "./static")
-		w.staticFileServer = http.FileServer(http.Dir(staticFilesDir))
-		return nil
+		w.staticFiles = os.DirFS(filepath.Dir(file))
 	}
+	return w.listen()
+}
 
-	sfs, err := fs.Sub(staticFS, "static")
+// handleStatic serves the few small files of the watch page. http.FileServer
+// would link directory listings, byte ranges and conditional requests for them.
+func (w *watcher) handleStatic(hw http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(w.staticFiles, strings.TrimPrefix(r.URL.Path, "/"))
 	if err != nil {
-		return err
+		http.NotFound(hw, r)
+		return
 	}
-	w.staticFileServer = http.FileServer(http.FS(sfs))
-	return nil
+	contentType := mime.TypeByExtension(filepath.Ext(r.URL.Path))
+	if contentType == "" {
+		contentType = http.DetectContentType(data)
+	}
+	hw.Header().Set("Content-Type", contentType)
+	hw.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	hw.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		hw.Write(data)
+	}
 }
 
 func (w *watcher) run() error {
@@ -555,10 +561,10 @@ func (w *watcher) goServe() error {
 	// TODO: Add cmdlog logging and error reporting middleware
 	// TODO: Add standard debug/profiling routes
 	m.HandleFunc("/", w.handleRoot)
-	m.Handle("/static/", http.StripPrefix("/static", w.staticFileServer))
+	m.HandleFunc("/static/", w.handleStatic)
 	m.Handle("/watch", xhttp.HandlerFuncAdapter{Log: w.ms.Log, Func: w.handleWatch})
 
-	logged := xhttp.Log(w.ms.Log, m)
+	logged := logWatchRequests(w.ms.Log, m)
 	authenticated := http.HandlerFunc(func(hw http.ResponseWriter, r *http.Request) {
 		if w.authorizeRequest(hw, r) {
 			logged.ServeHTTP(hw, r)

@@ -1,4 +1,4 @@
-//go:build !tinygo
+//go:build !tinygo && !d2release
 
 package version
 
