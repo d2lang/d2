@@ -512,6 +512,15 @@ func (c *compiler) compileSequenceDiagrams(g, base *d2graph.Graph) {
 				c.errorf(obj.Direction.MapKey, "sequence-diagram lays out messages from top to bottom; direction must be down")
 			}
 		}
+		if obj.IsGridDiagram() && len(obj.ChildrenArray) != 0 && obj.SequenceTimelineOwner() != nil {
+			// The timeline places the contents of participants and frames.
+			for _, grid := range []*d2graph.Scalar{obj.GridRows, obj.GridColumns} {
+				if grid != nil && c.gridDefaults[grid] == gridExplicit {
+					c.errorf(grid.MapKey, "layout cannot be set inside a sequence diagram")
+				}
+			}
+			obj.GridRows, obj.GridColumns, obj.GridRowsFirst, obj.GridMap = nil, nil, nil, nil
+		}
 		switch obj.Shape.Value {
 		case d2target.ShapeSequenceDiagramEdgeGroup:
 			if obj.WidthAttr != nil {

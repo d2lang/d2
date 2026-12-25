@@ -111,6 +111,8 @@ func TestLayoutDiagnostics(t *testing.T) {
 		{"layout: sequence {columns: 2}", "unknown sequence layout option"},
 		{"layout: sequence; direction: right; A -> B", "direction must be down"},
 		{"layout: sequence; A.layout: grid; A -> B", "layout cannot be set"},
+		{"layout: sequence; A: {grid-columns: 2; api -> db}; B -> A", "1:23: layout cannot be set"},
+		{"layout: sequence; team: {shape: actor-group; grid-rows: 1; A -> B}", "layout cannot be set"},
 		{"shape: sequence-diagram; layout: sequence", "cannot be set alongside"},
 		{"layout: orthogonal {orthogonal: false}", "unknown orthogonal layout option"},
 		{"layout: orthogonal; grid-rows: 1", "conflicts"},
