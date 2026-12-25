@@ -558,7 +558,7 @@ func (c *compiler) compileSequenceDiagrams(g, base *d2graph.Graph) {
 			!(strings.HasPrefix(obj.Label.Value, "[") && strings.HasSuffix(obj.Label.Value, "]")) {
 			obj.Label.Value = "[" + obj.Label.Value + "]"
 		}
-		if obj.IsSequenceDiagramSpan() && !c.hasExplicitLabel(&obj.Attributes) {
+		if obj.IsSequenceDiagramSpan() && obj.SequenceTimelineOwner() != nil && !c.hasExplicitLabel(&obj.Attributes) {
 			obj.Label.Value = ""
 			if obj.SequenceEndpointOnly() {
 				unused[obj] = true
@@ -603,6 +603,10 @@ func (c *compiler) compileSequenceDiagrams(g, base *d2graph.Graph) {
 		if (!e.Src.IsSequenceDiagramActor() && !e.Src.IsSequenceDiagramSpan()) ||
 			(!e.Dst.IsSequenceDiagramActor() && !e.Dst.IsSequenceDiagramSpan()) {
 			c.errorf(e.GetAstEdge(), "sequence diagram messages can only connect actors or spans")
+			continue
+		}
+		if e.Src.SequenceTimelineOwner() == nil || e.Dst.SequenceTimelineOwner() == nil {
+			// A connection of a constant-near object is not a message.
 			continue
 		}
 		byDiagram[srcDiagram] = append(byDiagram[srcDiagram], e)
