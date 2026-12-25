@@ -147,6 +147,11 @@ c -> d: {
 	require.NotNil(t, terminal.Connections[0].SrcLabel.LabelBorderRadius)
 	require.Equal(t, 0.0, *terminal.Connections[0].SrcLabel.LabelBorderRadius)
 
+	// C4's B5 is too dark to read the label on.
+	c4 := compileExportArrowheads(t, `a -> b: { source-arrowhead: "GET"; target-arrowhead: "OK" {style.fill: pink} }`, 303)
+	require.Equal(t, "N7", c4.Connections[0].SrcLabel.LabelFill)
+	require.Equal(t, "pink", c4.Connections[0].DstLabel.LabelFill)
+
 	// Verify SVG rendering succeeds and emits pill rect + styled text
 	for i := range d.Connections {
 		d.Connections[i].Route = []*geo.Point{geo.NewPoint(0, float64(i*80)), geo.NewPoint(240, float64(i*80))}

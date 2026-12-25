@@ -1035,6 +1035,10 @@ func exportArrowheadLabel(edge *d2graph.Edge, attrs *d2graph.Attributes, theme *
 
 	if !fillExplicit {
 		label.LabelFill = color.B5
+		if theme != nil && theme.SpecialRules.C4 {
+			// C4's B5 is the dark outline of root shapes, not a pale tint.
+			label.LabelFill = color.N7
+		}
 	} else if !fillTransparent {
 		label.LabelFill = attrs.Style.Fill.Value
 	}
