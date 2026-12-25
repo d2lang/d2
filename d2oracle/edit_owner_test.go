@@ -168,6 +168,18 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "moveall rack.db db",
 			want:   "api\nlayers.rush: {\n  rack: {}\n  db: DB {shape: cylinder}\n}\n",
 		},
+		{
+			name:   "move_cycle_with_center",
+			source: "ring: {\n  layout: cycle {center: hub; start: right}\n  hub\n  a -> b -> a\n}\nzone\n",
+			edit:   "move ring zone.ring",
+			want:   "hub\na -> b -> a\n\nzone: {\n  ring: {\n    layout: cycle {start: right}\n  }\n}\n",
+		},
+		{
+			name:   "move_cycle_with_center_from_class",
+			source: "classes.wheel.layout: cycle {center: hub}\nring: {class: wheel; hub}\nzone\n",
+			edit:   "move ring zone.ring",
+			want:   "classes.wheel.layout: cycle {center: hub}\nhub\nzone: {\n  ring: {class: wheel}\n  ring.layout.center: null\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

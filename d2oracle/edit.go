@@ -3227,6 +3227,19 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 			return move(tmp, boardPath, newKey+"."+namesake, strings.Join(append(source.Parent.AbsIDArray(), namesake), "."), true)
 		}
 	}
+	if found && isCrossScope && !includeDescendants && source.Cycle != nil && slices.ContainsFunc(source.ChildrenArray, func(ch *d2graph.Object) bool {
+		return strings.EqualFold(ch.IDVal, source.Cycle.Center) && len(writeableReferences(ch, baseAST)) > 0
+	}) {
+		// The shape in the center stays behind like the others.
+		tmp, err := Delete(g, boardPath, source.AbsID()+".layout.center")
+		if err != nil {
+			return nil, err
+		}
+		if ring := GetObj(tmp, boardPath, key); ring.Cycle != nil && ring.Cycle.Center != "" {
+			return nil, OutsideScopeError{}
+		}
+		return move(tmp, boardPath, key, newKey, false)
+	}
 	if isCrossScope && !includeDescendants {
 		boardG, err = renameConflictsToParent(boardG, mk.Key)
 		if err != nil {
