@@ -162,6 +162,33 @@ func TestAnnotationNoteAvoidsObstacles(t *testing.T) {
 	if got := side(inside); got != "right" {
 		t.Fatalf("note inside a container went %s, want right", got)
 	}
+	// But not on its title.
+	web := annotatedShape("web", 100, 150, 400, 300, nil)
+	web.Label, web.LabelWidth, web.LabelHeight = "Web", 200, 36
+	web.LabelPosition = label.InsideTopCenter.String()
+	titled := &Diagram{Shapes: []Shape{web, target, annotatedShape("b", 320, 200, 100, 60, nil)}}
+	if got := side(titled); got != "bottom" {
+		t.Fatalf("note under the title of a container went %s, want bottom", got)
+	}
+	// A name that stands beside the target, or beside another shape, pushes it above.
+	named := target
+	named.Label, named.LabelWidth, named.LabelHeight = "Check stock", 80, 20
+	named.LabelPosition = label.OutsideRightMiddle.String()
+	if got := side(&Diagram{Shapes: []Shape{named}}); got != "top" {
+		t.Fatalf("note beside a name went %s, want top", got)
+	}
+	named.Annotation, named.Pos.X = nil, 450
+	named.LabelPosition = label.OutsideLeftMiddle.String()
+	if got := side(&Diagram{Shapes: []Shape{target, named}}); got != "top" {
+		t.Fatalf("note beside the name of a neighbor went %s, want top", got)
+	}
+	// So does the number of a message without a label.
+	numbered := straight("c", 300, 255, 400, 255, nil)
+	numbered.LabelPosition, numbered.LabelWidth, numbered.LabelHeight = label.OutsideTopCenter.String(), 24, 24
+	numbered.SequenceNumber = 1
+	if got := side(&Diagram{Shapes: []Shape{target}, Connections: []Connection{numbered}}); got != "top" {
+		t.Fatalf("note beside a message number went %s, want top", got)
+	}
 }
 
 func TestAnnotationNoteHoldsStillWhileDrawn(t *testing.T) {
