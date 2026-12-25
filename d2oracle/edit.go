@@ -1955,7 +1955,7 @@ func renameConflictsToParent(g *d2graph.Graph, boardPath []string, key *d2ast.Ke
 		for _, absKey := range absKeys {
 			ida := d2graph.Key(absKey)
 			absKeyStr := strings.Join(ida, ".")
-			if _, ok := dedupedRenames[absKeyStr]; ok {
+			if _, ok := dedupedRenames[strings.ToLower(absKeyStr)]; ok {
 				continue
 			}
 			// Frame-local participant declarations and message endpoints already
@@ -1966,7 +1966,7 @@ func renameConflictsToParent(g *d2graph.Graph, boardPath []string, key *d2ast.Ke
 				}
 			}
 			// Stale reference
-			dedupedRenames[absKeyStr] = struct{}{}
+			dedupedRenames[strings.ToLower(absKeyStr)] = struct{}{}
 			// Do not consider the parent for conflicts, assume the parent will be deleted
 			if strings.EqualFold(ida[len(ida)-1], ida[len(ida)-2]) {
 				continue
@@ -1975,20 +1975,12 @@ func renameConflictsToParent(g *d2graph.Graph, boardPath []string, key *d2ast.Ke
 			hoistedAbsKey := cloneKey(parentKey)
 			hoistedAbsKey.Path = append(hoistedAbsKey.Path, absKey.Path[len(absKey.Path)-1])
 
-			// Can't generate a key that'd conflict with sibling
+			// Can't generate a key that'd conflict with a sibling, whichever reference names it
 			var siblingHoistedIDs []string
-			for _, otherAbsKey := range absKeys {
-				if absKey == otherAbsKey {
-					continue
+			for _, ch := range obj.ChildrenArray {
+				if _, ok := dedupedRenames[strings.ToLower(ch.AbsID())]; !ok {
+					siblingHoistedIDs = append(siblingHoistedIDs, strings.Join(append(d2graph.Key(parentKey), ch.ID), "."))
 				}
-				ida := d2graph.Key(otherAbsKey)
-				absKeyStr := strings.Join(ida, ".")
-				if _, ok := dedupedRenames[absKeyStr]; ok {
-					continue
-				}
-				hoistedAbsKey := cloneKey(parentKey)
-				hoistedAbsKey.Path = append(hoistedAbsKey.Path, otherAbsKey.Path[len(otherAbsKey.Path)-1])
-				siblingHoistedIDs = append(siblingHoistedIDs, strings.Join(d2graph.Key(hoistedAbsKey), "."))
 			}
 
 			uniqueKeyStr, _, err := generateUniqueKey(boardG, strings.Join(d2graph.Key(hoistedAbsKey), "."), ignored, append(newIDs, siblingHoistedIDs...))
@@ -2008,7 +2000,7 @@ func renameConflictsToParent(g *d2graph.Graph, boardPath []string, key *d2ast.Ke
 			if absKeyStr != renamedKeyStr {
 				renames[absKeyStr] = renamedKeyStr
 			}
-			dedupedRenames[renamedKeyStr] = struct{}{}
+			dedupedRenames[strings.ToLower(renamedKeyStr)] = struct{}{}
 		}
 		// We need to rename in a conflict-free order
 		// E.g. imagine you have children `Text 4` and `Text`.
@@ -4127,7 +4119,7 @@ func generateUniqueKey(g *d2graph.Graph, prefix string, ignored *d2graph.Object,
 	i := 0
 	for {
 		formatted := d2format.Format(&d2ast.Key{Key: k2})
-		conflictsWithIncluded := slices.Contains(included, formatted)
+		conflictsWithIncluded := slices.ContainsFunc(included, func(id string) bool { return strings.EqualFold(id, formatted) })
 		if !conflictsWithIncluded {
 			obj, ok := g.Root.HasChild(d2graph.Key(k2))
 			if !ok && (ignored == nil || ignored.Shape.Value != d2target.ShapeSequenceDiagramEdgeGroup) {
