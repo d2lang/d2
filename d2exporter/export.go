@@ -26,7 +26,8 @@ import (
 // names none: a brace to gather a container, a line under bare text, and a
 // ring around anything else.
 func defaultAnnotationMark(obj *d2graph.Object) string {
-	if obj.IsContainer() {
+	// The children of a sequence participant belong to its timeline.
+	if obj.IsContainer() && (obj.SequenceTimelineOwner() == nil || !obj.IsSequenceDiagramActor()) {
 		return d2target.AnnotationBrace
 	}
 	if strings.EqualFold(obj.Shape.Value, d2target.ShapeText) {
