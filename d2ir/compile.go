@@ -1884,7 +1884,7 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 			if !c.reserveImportCopy(n.Import, impn.Map()) {
 				return
 			}
-			c.extendNearKeys(impn.Map(), impn.Map(), BoardIDA(ParentField(dst)))
+			c.extendNearKeys(impn.Map(), n.Import, ParentField(dst))
 			if impnf, ok := impn.(*Field); ok {
 				if dstf := ParentField(dst); dstf != nil {
 					if isTypedOptionField(dstf) {
@@ -3055,6 +3055,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				if !c.reserveImportCopy(refctx.Key.Value.Import, n.Composite) {
 					return
 				}
+				c.extendNearKeys(n.Map(), refctx.Key.Value.Import, f)
 				beforeFields, beforeEdges := structureCounts(f.Map())
 				f.setComposite(n.Composite.Copy(f).(Composite))
 				if !isTypedOptionField(f) && !IsVar(f) && f.Map() != nil {
@@ -3076,7 +3077,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 			if !c.reserveImportCopy(refctx.Key.Value.Import, n) {
 				return
 			}
-			c.extendNearKeys(n, n, BoardIDA(f))
+			c.extendNearKeys(n, refctx.Key.Value.Import, f)
 			overlayMapIndexed(f.Map(), n)
 			impDir := refctx.Key.Value.Import.Dir()
 			c.extendLinks(f.Map(), f, impDir)
@@ -3271,41 +3272,67 @@ func isImagePath(m *Map, f *Field, keyword string) bool {
 // extendNearKeys makes the near keys of imported shapes absolute again. A near
 // key names a shape from the root of its board, so once an import lands inside
 // a shape, as in "a: @b", the key must also lead with the path of that shape.
+// If the import selects a part of the file, as in "a: @b.c", the key must no
+// longer lead with the path of that part.
 // It runs on the imported map before it is overlaid, so only keys written in
-// the imported file are changed, never ones the importing file wrote. Within
-// that, only keys that name a shape of the imported file itself (importM) are
-// changed: constants and keys that do not resolve there stay as written. Nested boards have roots of their own
-// and are skipped.
-func (c *compiler) extendNearKeys(m, importM *Map, prefix []d2ast.String) {
-	if len(prefix) == 0 {
+// the imported file are changed, never ones the importing file wrote.
+func (c *compiler) extendNearKeys(m *Map, imp *d2ast.Import, dst *Field) {
+	if m == nil {
 		return
 	}
+	prefix := BoardIDA(dst)
+	for i, id := range prefix {
+		// Variables, classes and groups of boards are not shapes, so their
+		// path cannot lead to one.
+		if keyword := d2ast.Keyword(id); keyword == "vars" || i == 0 && keyword != "" {
+			return
+		}
+	}
+	selected := imp.IDA()
+	for len(selected) > 1 {
+		if _, ok := d2ast.BoardKeywords[d2ast.Keyword(selected[0])]; !ok {
+			break
+		}
+		selected = selected[2:]
+	}
+	if len(prefix) != 0 || len(selected) != 0 {
+		m.replaceNearPrefix(m, selected, prefix)
+	}
+}
+
+// replaceNearPrefix changes only keys that name a shape of the imported map
+// itself (importM): constants and keys that do not resolve there stay as
+// written. So does the near key of importM, which cannot name a shape inside it.
+// Nested boards have roots of their own, and other keywords hold no shapes.
+func (m *Map) replaceNearPrefix(importM *Map, old, prefix []d2ast.String) {
 	for _, f := range m.Fields {
 		if f.Name == nil {
 			continue
 		}
-		switch d2ast.Keyword(f.Name) {
-		case "layers", "scenarios", "steps":
-			continue
-		case "near":
-			if f.Primary() == nil {
-				continue
-			}
-			near, err := d2parser.ParseKey(f.Primary().Value.ScalarString())
-			if err != nil {
-				continue
-			}
-			ida := near.IDA()
-			if len(ida) == 0 || importM.GetField(ida...) == nil {
-				continue
-			}
-			extended := append(slices.Clone(prefix), ida...)
-			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(d2format.FormatKeyPath(extended))).ScalarBox().Unbox()
+		keyword := d2ast.Keyword(f.Name)
+		if keyword == "" && f.Map() != nil {
+			f.Map().replaceNearPrefix(importM, old, prefix)
+		}
+		if keyword != "near" || m == importM || f.Primary() == nil {
 			continue
 		}
-		if f.Map() != nil {
-			c.extendNearKeys(f.Map(), importM, prefix)
+		near, err := d2parser.ParseKey(f.Primary().Value.ScalarString())
+		if err != nil {
+			continue
 		}
+		ida := near.IDA()
+		if len(ida) <= len(old) || !sameFilterPath(ida[:len(old)], old) || importM.GetField(ida[len(old):]...) == nil {
+			continue
+		}
+		// Keep the quotes: without them, a shape called "link" becomes the link
+		// of its container.
+		var extended d2ast.KeyPath
+		for _, id := range append(slices.Clone(prefix), ida[len(old):]...) {
+			extended.Path = append(extended.Path, d2ast.MakeValueBox(id).StringBox())
+		}
+		value := d2ast.FlatUnquotedString(d2format.Format(&extended))
+		value.Range = f.primary.Value.GetRange()
+		f.primary.Value = value
 	}
 }
 

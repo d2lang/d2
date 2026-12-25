@@ -257,7 +257,7 @@
           "style": {},
           "iconStyle": {},
           "near_key": {
-            "range": ",0:0:0-0:0:0",
+            "range": "d2/testdata/d2compiler/TestCompile/x.d2,2:8:15-2:12:19",
             "path": [
               {
                 "unquoted_string": {
@@ -360,7 +360,7 @@
           "style": {},
           "iconStyle": {},
           "near_key": {
-            "range": ",0:0:0-0:0:0",
+            "range": "d2/testdata/d2compiler/TestCompile/x.d2,2:8:15-2:12:19",
             "path": [
               {
                 "unquoted_string": {
