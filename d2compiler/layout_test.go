@@ -178,6 +178,8 @@ func TestLayoutDiagnostics(t *testing.T) {
 		{"classes.c: {shape: hierarchy; layout.orthogonal: false}; x: {class: c; a}", "specify a layout mode"},
 		{"vars.o.gap: 5; x.layout: ${o}; x.a", "specify a layout mode"},
 		{"classes.c.layout: grid {orthogonal: false}; x: {class: c; a}", "unknown grid layout option"},
+		{"classes.c.api.layout: grid; x.class: c", "api is an invalid class field"},
+		{"classes.c.api.layout: [a; b]; x.class: c", "api is an invalid class field"},
 		{"*.layout: auto; x.grid-rows: 1; x.a", "conflicts"},
 		{"layout: auto {columns: 2}", "unknown auto layout option"},
 		{"layout: grid {a -> b}", "layout options cannot contain connections"},
