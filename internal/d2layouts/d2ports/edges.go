@@ -557,7 +557,11 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 		// Recheck the painted backdrops after all wires have been routed.
 		p.refine = true
 	}
-	return p.placeWireLabels(ctx, g)
+	if err := p.placeWireLabels(ctx, g); err != nil {
+		return err
+	}
+	p.clearPortNames(g)
+	return nil
 }
 
 // socketSide returns the side of the port that an ordinary contact of a shape

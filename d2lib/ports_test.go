@@ -519,6 +519,64 @@ Worker -> Worker: retry
 	}
 }
 
+// The label of an arrowhead sits to the right of a line that runs down, like
+// the name of a port on that line. It should take the other side, unless
+// something else is there.
+func TestPortNameBesideEndLabel(t *testing.T) {
+	for _, tc := range []struct {
+		name, src string
+		flipped   bool
+	}{
+		{"both faces", `direction: down
+Orders: {
+  place: POST /orders {shape: port; shape.side: top}
+  done: order.created {shape: port; shape.side: bottom}
+  place -> Validate: {source-arrowhead: 1}
+  Validate -> done: {target-arrowhead: "0..*"}
+}
+`, true},
+		{"title in the way", `Orders: A very long title for this service {
+  place: orders {shape: port; shape.side: top}
+  place -> Validate: {source-arrowhead: from zero to many}
+}
+`, false},
+		{"wire in the way", `Orders: {
+  done: accepted {shape: port; shape.side: bottom}
+  Check -> done: {source-arrowhead: 1; target-arrowhead: "0..*"}
+  done -> Check: {source-arrowhead: 1; target-arrowhead: "0..*"}
+}
+`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			check := func(t *testing.T, d *d2target.Diagram) {
+				for _, c := range d.Connections {
+					if c.SrcLabel == nil && c.DstLabel == nil {
+						continue
+					}
+					if c.FlipEndpointLabels != tc.flipped {
+						t.Errorf("%s: flipped its labels: %t, want %t", c.ID, c.FlipEndpointLabels, tc.flipped)
+					}
+					for i, text := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
+						if text == nil || !tc.flipped {
+							continue
+						}
+						box := geo.NewBox(c.GetArrowheadLabelPosition(i == 1), float64(text.LabelWidth), float64(text.LabelHeight))
+						for _, o := range d.Shapes {
+							if o.PortMarker != "" && box.Overlaps(*captionBox(o)) {
+								t.Errorf("%q at %s covers the name of %s", text.Label, box.ToString(), o.ID)
+							}
+						}
+					}
+				}
+			}
+			testPortLayouts(t, tc.src, check)
+			t.Run("beside a cycle", func(t *testing.T) {
+				check(t, compileTALAPorts(t, tc.src+"Loop: {layout: cycle; A -> B -> C -> A}"))
+			})
+		})
+	}
+}
+
 func TestPortSQLColumn(t *testing.T) {
 	testPortLayouts(t, `direction: right
 svc.db.shape: port

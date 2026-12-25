@@ -72,38 +72,17 @@ func (p *plan) positionWireLabels(ctx context.Context, g *d2graph.Graph, repair 
 	if len(moving) == 0 {
 		return nil
 	}
-	var occupied []*geo.Box
+	occupied := objectInk(g)
 	inside := func(a, b *d2graph.Object) bool {
 		pin := p.pins[a]
 		return pin != nil && pin.innerW > 0 && b != nil && b.IsDescendantOf(a.Parent)
-	}
-	for _, o := range g.Objects {
-		if o.IsContainer() {
-			// A wire can run inside a container, but its label shouldn't
-			// straddle the border.
-			x, y, w, h := o.TopLeft.X, o.TopLeft.Y, o.Width, o.Height
-			occupied = append(occupied, geo.NewBox(o.TopLeft, w, 0), geo.NewBox(o.TopLeft, 0, h),
-				geo.NewBox(geo.NewPoint(x+w, y), 0, h), geo.NewBox(geo.NewPoint(x, y+h), w, 0))
-		} else {
-			occupied = append(occupied, o.Box)
-		}
-		if o.HasLabel() {
-			if pt := o.GetLabelTopLeft(); pt != nil {
-				occupied = append(occupied, geo.NewBox(pt, float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height)))
-			}
-		}
 	}
 	for _, e := range g.Edges {
 		if len(e.Route) < 2 {
 			continue
 		}
-		r := e.StrokeWidth() / 2
-		line := p.track(e)
 		start := len(occupied)
-		for i, b := range line[1:] {
-			a := line[i]
-			occupied = append(occupied, geo.NewBox(geo.NewPoint(min(a.X, b.X)-r, min(a.Y, b.Y)-r), math.Abs(a.X-b.X)+2*r, math.Abs(a.Y-b.Y)+2*r))
-		}
+		occupied = p.appendLine(occupied, e)
 		_, movable := moving[e]
 		if movable && (p.junctions || p.refine && (inside(e.Src, e.Dst) || inside(e.Dst, e.Src))) {
 			moving[e] = occupied[start:len(occupied):len(occupied)]
@@ -174,6 +153,87 @@ func (p *plan) positionWireLabels(ctx context.Context, g *d2graph.Graph, repair 
 		}
 	}
 	return nil
+}
+
+// objectInk returns the space that a label of a wire should stay off, except
+// for that of the wires.
+func objectInk(g *d2graph.Graph) []*geo.Box {
+	var occupied []*geo.Box
+	for _, o := range g.Objects {
+		if o.IsContainer() {
+			// A wire can run inside a container, but its label shouldn't
+			// straddle the border.
+			x, y, w, h := o.TopLeft.X, o.TopLeft.Y, o.Width, o.Height
+			occupied = append(occupied, geo.NewBox(o.TopLeft, w, 0), geo.NewBox(o.TopLeft, 0, h),
+				geo.NewBox(geo.NewPoint(x+w, y), 0, h), geo.NewBox(geo.NewPoint(x, y+h), w, 0))
+		} else {
+			occupied = append(occupied, o.Box)
+		}
+		if o.HasLabel() {
+			if pt := o.GetLabelTopLeft(); pt != nil {
+				occupied = append(occupied, geo.NewBox(pt, float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height)))
+			}
+		}
+	}
+	return occupied
+}
+
+// appendLine adds the segments of a wire as painted.
+func (p *plan) appendLine(ink []*geo.Box, e *d2graph.Edge) []*geo.Box {
+	r := e.StrokeWidth() / 2
+	line := p.track(e)
+	for i := 1; i < len(line); i++ {
+		a, b := line[i-1], line[i]
+		ink = append(ink, geo.NewBox(geo.NewPoint(min(a.X, b.X)-r, min(a.Y, b.Y)-r), math.Abs(a.X-b.X)+2*r, math.Abs(a.Y-b.Y)+2*r))
+	}
+	return ink
+}
+
+// clearPortNames moves the labels at the ends of a wire to its other side if
+// one of them covers the name of a port and the other side is clear.
+func (p *plan) clearPortNames(g *d2graph.Graph) {
+	for _, e := range p.wires {
+		// A second layout of the same board starts over.
+		e.FlipEndpointLabels = false
+		if p.pins[e.Src] == nil && p.pins[e.Dst] == nil || e.SrcArrowhead == nil && e.DstArrowhead == nil {
+			continue
+		}
+		var c d2target.Connection
+		d2exporter.ExportConnectionForLayout(&c, e, g.Theme)
+		bottom, _ := c.EndpointLabelLane()
+		var flipped []*geo.Box
+		covered := false
+		for i, text := range [2]*d2target.Text{c.SrcLabel, c.DstLabel} {
+			if text == nil {
+				continue
+			}
+			w, h := float64(text.LabelWidth), float64(text.LabelHeight)
+			o := [2]*d2graph.Object{e.Src, e.Dst}[i]
+			if pin := p.pins[o]; pin != nil && !lateral(pin.side) && o.HasLabel() {
+				box := geo.NewBox(c.ArrowheadLabelDock(i == 1, bottom, text), w, h)
+				if pt := o.GetLabelTopLeft(); pt != nil && box.Overlaps(*geo.NewBox(pt, float64(o.LabelDimensions.Width), float64(o.LabelDimensions.Height))) {
+					covered = true
+				}
+			}
+			flipped = append(flipped, geo.NewBox(c.ArrowheadLabelDock(i == 1, !bottom, text), w, h))
+		}
+		if !covered {
+			continue
+		}
+		ink := objectInk(g)
+		for _, other := range g.Edges {
+			ink = append(ink, routedLabels([]*d2graph.Edge{other}, other != e)...)
+			ink = p.appendLine(ink, other)
+		}
+		e.FlipEndpointLabels = true
+		for _, box := range flipped {
+			for _, b := range ink {
+				if box.Overlaps(*b) {
+					e.FlipEndpointLabels = false
+				}
+			}
+		}
+	}
 }
 
 // The renderer paints beyond the measured text for plain captions.
