@@ -838,8 +838,9 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 		}
 	} else if (edge.Language == "" && connection.SequenceRole != "divider" && connection.SequenceRole != "lifeline" ||
 		(edge.Language == "markdown" || edge.Language == "latex") && connection.SequenceRole == "message") && !isRootFillTransparent(edge) {
-		connection.Fill = color.N7
-		connection.FillOpacity = d2target.DEFAULT_LABEL_FILL_OPACITY
+		if connection.Fill = labelWash(edge, theme); connection.Fill != "" {
+			connection.FillOpacity = d2target.DEFAULT_LABEL_FILL_OPACITY
+		}
 	}
 
 	connection.FontSize = text.FontSize
@@ -1086,4 +1087,48 @@ func isRootFillTransparent(edge *d2graph.Edge) bool {
 		return false
 	}
 	return isTransparentPaint(edge.Src.Graph.Root.Style.Fill.Value)
+}
+
+// labelWash is the color of the patch behind a connection's label. The theme's
+// canvas suits the theme's text and any other that reads on it. A label that is
+// lost on the canvas, such as white in a light theme, was matched to the fill
+// it is drawn on, so its patch blends into that. The theme's own fills are as
+// light as its canvas: look through them.
+func labelWash(edge *d2graph.Edge, theme *d2themes.Theme) string {
+	if edge.Style.FontColor == nil {
+		return color.N7
+	}
+	luminance, _ := color.Luminance(edge.Style.FontColor.Value)
+	if theme != nil && theme.IsDark() {
+		luminance = 1 - luminance
+	}
+	// Past this the contrast falls under 3:1.
+	if luminance < .6 {
+		return color.N7
+	}
+	surface := edge.Src
+	if refs := edge.References; len(refs) > 0 && refs[0].ScopeObj.OuterSequenceDiagram() != nil {
+		// The frame around a message does not contain its actors.
+		surface = refs[0].ScopeObj
+	}
+	for ; surface != nil; surface = surface.Parent {
+		fill := surface.Style.Fill
+		if fill == nil || isTransparentPaint(fill.Value) {
+			continue
+		}
+		// A group's fill is painted at half strength. Like a gradient or a
+		// see-through container it has no one color to blend into.
+		if surface.IsSequenceDiagramGroup() {
+			return ""
+		}
+		// Messages are drawn between the actors, not on them.
+		if surface.OuterSequenceDiagram() != nil || !edge.Dst.IsDescendantOf(surface) || surface == edge.Src && surface == edge.Dst {
+			continue
+		}
+		if surface.Style.Opacity != nil || color.IsGradient(fill.Value) {
+			return ""
+		}
+		return fill.Value
+	}
+	return color.N7
 }
