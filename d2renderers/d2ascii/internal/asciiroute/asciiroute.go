@@ -121,9 +121,12 @@ func (g *Grid) DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 	corners, arrows := getCharacterMaps(rd)
 
 	log.Debug(ctx, "drawing segments", slog.Int("count", len(routes)-1))
+	// Merging or splitting legs changes which one is the last.
+	drawn := conn
+	drawn.Route = routes
 	for i := 1; i < len(routes); i++ {
 		log.Debug(ctx, "drawing segment", slog.Int("index", i-1), slog.Float64("x1", routes[i-1].X), slog.Float64("y1", routes[i-1].Y), slog.Float64("x2", routes[i].X), slog.Float64("y2", routes[i].Y))
-		drawSegmentBetweenPoints(ctx, rd, routes[i-1], routes[i], i, conn, corners, arrows, turnDir, frmShapeBoundary, toShapeBoundary, labelPos, label)
+		drawSegmentBetweenPoints(ctx, rd, routes[i-1], routes[i], i, drawn, corners, arrows, turnDir, frmShapeBoundary, toShapeBoundary, labelPos, label)
 	}
 	drawShortLegs(rd, &conn, routes, corners, arrows, frmShapeBoundary, toShapeBoundary)
 	log.Debug(ctx, "edge route completed", slog.String("src", conn.Src), slog.String("dst", conn.Dst))

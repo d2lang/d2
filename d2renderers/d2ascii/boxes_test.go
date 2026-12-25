@@ -488,6 +488,16 @@ func TestSlantedArrowheadClearOfTitle(t *testing.T) {
 	}
 }
 
+// Legs in line are drawn as one, which makes an earlier leg the last.
+func TestArrowheadOfMergedLegs(t *testing.T) {
+	d := d2target.NewDiagram()
+	d.Shapes = []d2target.Shape{textBox("Shop", 0, 0, 78, 44), textBox("Logs", 0, 140, 78, 44)}
+	d.Connections = []d2target.Connection{textWire("Shop", "Logs", geo.NewPoint(39, 44), geo.NewPoint(39, 90), geo.NewPoint(39, 140))}
+	if got := renderText(t, d); strings.Count(got, "▼") != 1 {
+		t.Errorf("expected an arrowhead:\n%s", got)
+	}
+}
+
 // A tab would move the rest of its row in a terminal.
 func TestTabsInLabels(t *testing.T) {
 	want := `
