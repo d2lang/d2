@@ -51,10 +51,13 @@ const (
 // Check for blocked lanes and shared ports at the final cell positions.
 // A nested panel may still stretch. Only adjust a caption on the
 // outside of the grid before Fit measures the space it needs.
-// Grids with outside names handle both jobs together in placeNames.
+// Grids with outside names on linked cells handle both jobs together in
+// placeNames. Any other name moves out of the way of the finished routes.
 func (p *Placement) finishRoutes(container *d2graph.Object) {
 	if len(p.gd.names) > 0 {
-		p.placeNames(container)
+		defer p.placeNames(container)
+	}
+	if p.gd.linkedNames {
 		return
 	}
 	if !p.moveTips {

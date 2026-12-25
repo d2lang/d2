@@ -127,7 +127,7 @@ func (gd *gridDiagram) measureLinks(g *d2graph.Graph) {
 			}
 		case (a.Row+a.Rows == b.Row || b.Row+b.Rows == a.Row) && a.Column < b.Column+b.Columns && b.Column < a.Column+a.Columns:
 			width = gridspacing.Face(false, count, pitch, p.labelWidth)
-			if count > 2 && p.labels > 0 && len(gd.names) > 0 &&
+			if count > 2 && p.labels > 0 && gd.linkedNames &&
 				(k.a.Shape.Value == d2target.ShapePerson || k.b.Shape.Value == d2target.ShapePerson) {
 				if busy && gd.frame == nil {
 					// A staggered caption can also face a call from a neighboring cell.

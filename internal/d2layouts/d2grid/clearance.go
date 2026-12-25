@@ -387,7 +387,7 @@ func (p *Placement) ReserveTitleGap(parent CrossLinks) {
 
 // Most grids have only short, unlabeled links. Skip indexing them entirely.
 func (gd *gridDiagram) needsClearance(edges []*d2graph.Edge) bool {
-	if len(gd.names) != 0 {
+	if gd.linkedNames {
 		return true
 	}
 	for _, e := range edges {
@@ -733,7 +733,7 @@ func (gd *gridDiagram) withClearance(ctx context.Context, edges []*d2graph.Edge,
 			}
 			along.gutters[to.track].facing(extent)
 			need := minimumLinkGap(e, extent, !horizontal || !simple)
-			if len(gd.names) != 0 {
+			if gd.linkedNames {
 				need = gd.nameClearance(a, b, horizontal, group.count > 1 && len(edges) > group.count, extent, need)
 			}
 			if group.count > 1 {
