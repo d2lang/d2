@@ -546,6 +546,10 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		if shape.SequenceRole == "group" || sequenceOutsideLabel(&shape) {
 			shape.Label = ""
 		}
+		if shape.Blend {
+			// The title of an old sequence group would cover the first lifeline.
+			shape.LabelPosition = label.InsideTopCenter.String()
+		}
 		log.Debug(ctx, "processing shape", slog.Int("index", i), slog.String("id", shape.ID), slog.String("type", shape.Type), slog.Float64("x", float64(shape.Pos.X)), slog.Float64("y", float64(shape.Pos.Y)), slog.Float64("width", float64(shape.Width)), slog.Float64("height", float64(shape.Height)))
 
 		originalX, originalY := shape.Pos.X, shape.Pos.Y
@@ -610,16 +614,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			right, bottom := a.calibrateXY(float64(adjustedX+shape.Width), float64(adjustedY+shape.Height))
 			x, y, r, b := int(left), int(top), int(right), int(bottom)
 			asciishapes.DrawBorder(shapeCtx, x, y, r, b)
-			// A title at one side leaves its row to the captions of the ports.
-			labelX, width := x, r-x
-			if cols, _ := labelCells(shape.Label); cols+4 < width {
-				if strings.Contains(shape.LabelPosition, "LEFT") {
-					width = cols + 4
-				} else if strings.Contains(shape.LabelPosition, "RIGHT") {
-					labelX, width = r-cols-3, cols+3
-				}
-			}
-			asciishapes.DrawShapeLabel(shapeCtx, labelX, y, r, b, width, b-y, shape.Label, shape.LabelPosition)
+			asciishapes.DrawBoxLabel(shapeCtx, x, y, r, b, shape.Label, shape.LabelPosition)
 			continue
 		}
 		originalWidth := shape.Width

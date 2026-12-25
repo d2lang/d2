@@ -48,5 +48,5 @@ func DrawRect(ctx *Context, x, y, w, h float64, label, labelPosition, symbol str
 	}
 	log.Debug(ctx.Ctx, "drew border characters", slog.Int("count", charsDrawn))
 
-	DrawShapeLabel(ctx, x1, y1, x2, y2, wC, hC, label, labelPosition)
+	DrawBoxLabel(ctx, x1, y1, x2, y2, label, labelPosition)
 }

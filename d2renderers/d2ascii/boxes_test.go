@@ -384,6 +384,42 @@ func TestPortOwnerTitleAtSide(t *testing.T) {
 	}
 }
 
+// The layout also moves the title of a container to one side to clear the
+// connections to the shapes inside.
+func TestContainerTitleAtSide(t *testing.T) {
+	want := `
+        │                    │
+┌───────│──────┐     ┌───────│──────┐    ┌──────────────┐     ┌──────────────┐
+│ Web   ▼      │     │       ▼ Web  │    │              │     │     Web      │
+│    ┌────┐    │     │    ┌────┐    │    │    ┌────┐    │     │    ┌────┐    │
+│    │App │    │     │    │App │    │    │    │App │    │     │    │App │    │
+│    └────┘    │     │    └────┘    │    │    └────┘    │     │    └────┘    │
+│              │     │              │    │       ▲      │     │              │
+│              │     │              │    │ Web   │      │     │              │
+└──────────────┘     └──────────────┘    └───────│──────┘     └──────────────┘
+                                                 │
+`[1:]
+	d := d2target.NewDiagram()
+	for i, position := range []label.Position{label.InsideTopLeft, label.InsideTopRight, label.InsideBottomLeft, label.InsideTopLeft} {
+		id, x, y := string(rune('a'+i)), 200*i, 60.
+		if position == label.InsideBottomLeft {
+			y = 250
+		}
+		frame, app := textBox("Web", x, 90, 156, 126), textBox("App", x+49, 126, 58, 44)
+		frame.ID, app.ID, frame.LabelPosition = id, id+".App", position.String()
+		d.Shapes = append(d.Shapes, frame, app)
+		if i < 3 {
+			wire := textWire("Git", app.ID, geo.NewPoint(float64(x+78), y), geo.NewPoint(float64(x+78), min(max(y, 126), 170)))
+			d.Connections = append(d.Connections, wire)
+		}
+	}
+	// The title of an old sequence group stays off the first lifeline.
+	d.Shapes[6].Blend = true
+	if got := renderText(t, d); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // A tab would move the rest of its row in a terminal.
 func TestTabsInLabels(t *testing.T) {
 	want := `
