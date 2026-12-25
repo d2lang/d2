@@ -3212,6 +3212,9 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		if err != nil {
 			return nil, err
 		}
+		if len(boardPath) == 0 {
+			baseAST = boardG.AST
+		}
 	}
 
 	obj, ok := boardG.Root.HasChild(ak)
@@ -3268,6 +3271,10 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		if err := editGridCell(baseAST, obj, replacement); err != nil {
 			return nil, err
 		}
+		// Move the keys of the cell. It can do without them if only the map names it.
+		if refs := writeableReferences(obj, baseAST); isCrossScope && len(refs) > 0 {
+			obj.References = refs
+		}
 	}
 	if err := editCycleCenter(boardG, boardPath, baseAST, obj, replacement); err != nil {
 		return nil, err
@@ -3305,9 +3312,10 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		}
 	}
 	if isCrossScope && len(ak2) > 1 && needsLandingMap {
-		if slices.ContainsFunc(toParent.References, func(r d2graph.Reference) bool { return r.ArrayItem != nil }) {
-			// The arrays in this board were split above. One that remains is
-			// inherited or imported, so open the container here instead.
+		toParent.References = writeableReferences(toParent, baseAST)
+		if len(toParent.References) == 0 {
+			// The container is only declared in a grid map, an import or an
+			// inherited board, so open it here.
 			landingMK := &d2ast.Key{Key: &d2ast.KeyPath{Path: slices.Clone(mk2.Key.Path[:len(mk2.Key.Path)-1])}, Range: d2ast.MakeRange(",1:0:0-1:0:0")}
 			appendMapKey(baseAST, landingMK)
 			toParent.References = []d2graph.Reference{{

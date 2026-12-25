@@ -95,6 +95,17 @@ func editGridCell(baseAST *d2ast.Map, obj *d2graph.Object, replacement d2ast.Str
 	return nil
 }
 
+// writeableReferences drops references that have no key in the source, such as
+// those that a grid map makes to its cells. It keeps connections.
+func writeableReferences(obj *d2graph.Object, baseAST *d2ast.Map) (refs []d2graph.Reference) {
+	for _, ref := range obj.References {
+		if isWriteableASTKey(baseAST, ref.MapKey) {
+			refs = append(refs, ref)
+		}
+	}
+	return refs
+}
+
 // GetWriteableRefs only returns declarations. A local map also declares
 // each endpoint, so its local connections are safe to edit alongside it.
 func canEditReferences(obj *d2graph.Object, baseAST *d2ast.Map) bool {

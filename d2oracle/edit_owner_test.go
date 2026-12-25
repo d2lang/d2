@@ -85,6 +85,37 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "moveall db rack.db",
 			want:   "rack: {\n  api: API {shape: circle}\n  db\n}\n",
 		},
+		{
+			name:   "move_into_mapped_cell",
+			source: "rack.layout: grid {map: | api  db |}\nrack.api -> rack.db\ncache: Cache {shape: cylinder}\n",
+			edit:   "moveall cache rack.api.cache",
+			want:   "rack.layout: grid {map: | api  db |}\nrack.api -> rack.db\nrack.api: {\n  cache: Cache {shape: cylinder}\n}\n",
+		},
+		{
+			name:   "move_into_inherited_cell",
+			board:  "rush",
+			source: "rack.layout: grid {map: | api  db |}\nscenarios.rush: {\n  cache\n}\n",
+			edit:   "moveall cache rack.api.cache",
+			want:   "rack.layout: grid {map: | api  db |}\nscenarios.rush: {\n  rack.api: {\n    cache\n  }\n}\n",
+		},
+		{
+			name:   "move_labeled_cell",
+			source: "rack.layout: grid {map: | api  db |}\nrack.api: API server\nzone\n",
+			edit:   "moveall rack.api zone.api",
+			want:   "rack.layout: grid {map: | _  db |}\nrack\nzone: {\n  api: API server\n}\n",
+		},
+		{
+			name:   "move_cell_from_block",
+			source: "rack: {\n  layout: grid {map: | api  db |}\n  db: DB {shape: cylinder}\n}\nzone\n",
+			edit:   "moveall rack.db zone.db",
+			want:   "rack: {\n  layout: grid {map: | api  _ |}\n}\nzone: {\n  db: DB {shape: cylinder}\n}\n",
+		},
+		{
+			name:   "move_cell_named_only_in_map",
+			source: "rack.layout: grid {map: | api  db |}\n",
+			edit:   "moveall rack.db rack.api.db",
+			want:   "rack.layout: grid {map: | api  _ |}\nrack.api: {\n  db\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
