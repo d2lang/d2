@@ -986,32 +986,47 @@ func TestNonOrthogonalLoopsTakeFreeCorner(t *testing.T) {
   Cron -> Worker: wakes
 `
 	const opt = "layout: hierarchical {orthogonal: false}\n"
-	for _, src := range []string{opt + body, "Shop: {" + opt + body + "}\nWeb -> Shop"} {
-		_, conns := scopeDrawing(t, src)
-		var loop d2target.Connection
-		for _, c := range conns {
-			if c.Src == c.Dst {
-				loop = c
-			}
-		}
-		box := geo.NewBox(loop.GetLabelTopLeft(), float64(loop.LabelWidth), float64(loop.LabelHeight))
-		for _, c := range conns {
-			if c.Src == c.Dst {
-				continue
-			}
-			if c.Label != "" && box.Overlaps(*geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))) {
-				t.Errorf("the labels of %s and the loop overlap", c.ID)
-			}
-			for _, p := range lineOf(c) {
-				if box.Contains(&p) {
-					t.Fatalf("%s passes through the label of the loop", c.ID)
+	for _, src := range []string{
+		opt + body,
+		"Shop: {" + opt + body + "}\nWeb -> Shop",
+		// The loops of two shapes must not look joined.
+		opt + "App -> Web -> Store -> Cache; Store -> Worker; App -> Web; Store -> Store; Web -> Web: retry",
+		"Shop: {" + opt + "App -> Web -> Store; App -> Web; Web -> Web; Store -> Store}",
+		// Nor may one of them go back over an arrow for that.
+		"Shop: {" + opt + "app -> web -> cache; app -> store -> worker; web -> web; store -> store; cache -> cache}",
+		// The loop that is placed first has to make way.
+		"Shop: {" + opt + "direction: right; app -> web; app -> store -> cache; app -> store; cache -> app; web -> web; store -> store}",
+	} {
+		t.Run("", func(t *testing.T) {
+			_, conns := scopeDrawing(t, src)
+			for _, loop := range conns {
+				if loop.Src != loop.Dst {
+					continue
 				}
-				for i, q := range loop.Route[1:] {
-					if cycleDistance2(*loop.Route[i], p, *q) < 25 {
-						t.Fatalf("%s meets the loop at (%.0f, %.0f)", c.ID, p.X, p.Y)
+				box := geo.NewBox(loop.GetLabelTopLeft(), float64(loop.LabelWidth), float64(loop.LabelHeight))
+				for _, c := range conns {
+					if c.ID == loop.ID {
+						continue
+					}
+					gap := 5.
+					if c.Src == c.Dst {
+						gap = 2
+					}
+					if loop.Label != "" && c.Label != "" && box.Overlaps(*geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))) {
+						t.Errorf("the labels of %s and %s overlap", c.ID, loop.ID)
+					}
+					for _, p := range lineOf(c) {
+						if loop.Label != "" && box.Contains(&p) {
+							t.Fatalf("%s passes through the label of %s", c.ID, loop.ID)
+						}
+						for i, q := range loop.Route[1:] {
+							if cycleDistance2(*loop.Route[i], p, *q) < gap*gap {
+								t.Fatalf("%s meets %s at (%.0f, %.0f)", c.ID, loop.ID, p.X, p.Y)
+							}
+						}
 					}
 				}
 			}
-		}
+		})
 	}
 }
