@@ -3082,6 +3082,69 @@ func TestEditFrameAndCaptionFills(t *testing.T) {
 	}
 }
 
+// A label from a class, variable, glob or another file is overridden on the
+// shape. The source that supplies it can serve other shapes too, and its other
+// properties stay.
+func TestSetSharedLabel(t *testing.T) {
+	t.Parallel()
+	const class = "classes: {db: {label: Database}}\n"
+	const variable = "vars: {db: {label: Database; shape: cylinder}}\n"
+	fs := fstest.MapFS{
+		"db.d2":   {Data: []byte("label: Database\nshape: cylinder\n")},
+		"shop.d2": {Data: []byte("x: {label: Database; shape: cylinder}\n")},
+	}
+	for _, tc := range []struct{ src, key, tag, exp string }{
+		{src: class + "x: {class: db}", exp: class + "x: {\n  class: db\n  label: Orders\n}\n"},
+		{src: class + "x: {class: db}", tag: "md", exp: class + "x: {\n  class: db\n  label: |md Orders |\n}\n"},
+		{src: class + "x.class: db", exp: class + "x.class: db\nx: Orders\n"},
+		{src: class + "a: {\n  x: {class: db}\n}", key: "a.x", exp: class + "a: {\n  x: {\n    class: db\n    label: Orders\n  }\n}\n"},
+		{src: variable + "x: {...${db}}", exp: variable + "x: {\n  ...${db}\n  label: Orders\n}\n"},
+		{src: variable + "x: ${db}", exp: variable + "x: ${db}\nx.label: Orders\n"},
+		{src: "*.label: Database\nx: {shape: circle}", exp: "*.label: Database\nx: {\n  shape: circle\n  label: Orders\n}\n"},
+		{src: "x: {shape: circle}\n*.label: Database", exp: "x: {\n  shape: circle\n  label: Orders\n}\n*.label: Database\n"},
+		{src: "x: {...@db}", exp: "x: {\n  ...@db\n  label: Orders\n}\n"},
+		{src: "x: @db", exp: "x: @db\nx.label: Orders\n"},
+		{src: "...@shop", exp: "...@shop\nx.label: Orders\n"},
+		{src: "a: @shop", key: "a.x", exp: "a: @shop\na.x.label: Orders\n"},
+	} {
+		key := tc.key
+		if key == "" {
+			key = "x"
+		}
+		var tag *string
+		if tc.tag != "" {
+			tag = &tc.tag
+		}
+		compile := func() *d2graph.Graph {
+			g, _, err := d2compiler.Compile("root.d2", strings.NewReader(tc.src), &d2compiler.CompileOptions{FS: fs})
+			assert.Success(t, err)
+			return g
+		}
+		shape := d2oracle.GetObj(compile(), nil, key).Shape.Value
+		g, err := d2oracle.Set(compile(), nil, key, tag, go2.Pointer("Orders"))
+		if err != nil {
+			t.Errorf("%s: %v", tc.src, err)
+			continue
+		}
+		if got := d2format.Format(g.AST); got != tc.exp {
+			t.Errorf("%s: got\n%s", tc.src, got)
+		}
+		if label := d2oracle.GetObj(g, nil, key).Label.Value; label != "Orders" {
+			t.Errorf("%s: got label %q", tc.src, label)
+		}
+		if got := d2oracle.GetObj(g, nil, key).Shape.Value; got != shape && tag == nil {
+			t.Errorf("%s: got shape %s, want %s", tc.src, got, shape)
+		}
+		// Without a value, the shared label stays.
+		g, err = d2oracle.Set(compile(), nil, key, nil, nil)
+		if err != nil {
+			t.Errorf("%s: %v", tc.src, err)
+		} else if label := d2oracle.GetObj(g, nil, key).Label.Value; label != "Database" {
+			t.Errorf("%s: got label %q after a reset", tc.src, label)
+		}
+	}
+}
+
 func TestDeleteInheritedFrameCaptionFill(t *testing.T) {
 	t.Parallel()
 	const group = "f: {shape: edge-group; a -> b; style.fill: blue}"

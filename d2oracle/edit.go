@@ -706,6 +706,9 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 				}
 			}
 			if objK == nil {
+				if found && !reserved && len(mk.Edges) == 0 && value != nil && setByLabelKey(obj.Label.MapKey) {
+					mk.Key.Path = append(mk.Key.Path, d2ast.MakeKeyPath([]string{"label"}).Path...)
+				}
 				appendMapKey(scope, mk)
 				return nil
 			}
@@ -1195,8 +1198,30 @@ func _set(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, key string, 
 	if fallbackMK != nil {
 		mk = fallbackMK
 	}
+	if !reserved && len(mk.Edges) == 0 {
+		// The label comes from a class, variable, glob or another file.
+		from := attrs.Label.MapKey
+		if mk.Key == nil {
+			// The scope is the shape's own map.
+			if value == nil {
+				return nil
+			}
+			mk.Key = d2ast.MakeKeyPath([]string{"label"})
+		} else if value != nil && setByLabelKey(from) && !ir.InClass(from) {
+			// A later primary value loses to an imported label, and replaces
+			// a whole variable with its other properties.
+			mk.Key.Path = append(mk.Key.Path, d2ast.MakeKeyPath([]string{"label"}).Path...)
+		}
+	}
 	appendMapKey(scope, mk)
 	return nil
+}
+
+// setByLabelKey reports whether from sets a label as `x.label: a` does, which
+// wins over a later `x: b`.
+func setByLabelKey(from *d2ast.Key) bool {
+	return from != nil && from.Key != nil && len(from.Key.Path) > 0 && !from.HasGlob() &&
+		d2ast.Keyword(from.Key.Path[len(from.Key.Path)-1].Unbox()) == "label"
 }
 
 // editShapeProperty uses the full IR path to edit shape and layout options
