@@ -259,6 +259,28 @@ Payments.settled -> Email
 	})
 }
 
+// A connection between a shape and its own port is a loop beside the port, not
+// a stroke hidden under its marker or one that folds back.
+func TestPortToOwnShape(t *testing.T) {
+	for _, ends := range [][2]string{{"Shop", "Shop.api"}, {"Shop.api", "Shop"}} {
+		for _, side := range []string{"top", "right", "bottom", "left"} {
+			t.Run(ends[0]+" on the "+side, func(t *testing.T) {
+				testPortLayouts(t, "Shop: {api: {shape: port {side: "+side+"}}}\n"+ends[0]+" -> "+ends[1]+"\nShop.api -> Bank\nMail -> Shop\n", func(t *testing.T, d *d2target.Diagram) {
+					route := portWire(t, d, ends[0], ends[1])
+					if n := geo.Route(route).Length(); n < 40 {
+						t.Errorf("the connection is %g px long: %s", n, geo.Points(route).ToString())
+					}
+					for i := 2; i < len(route)-1; i++ {
+						if math.Hypot(route[i].X-route[i-1].X, route[i].Y-route[i-1].Y) < 4 {
+							t.Errorf("the connection has a kink: %s", geo.Points(route).ToString())
+						}
+					}
+				})
+			})
+		}
+	}
+}
+
 func TestPortSQLColumn(t *testing.T) {
 	testPortLayouts(t, `direction: right
 svc.db.shape: port

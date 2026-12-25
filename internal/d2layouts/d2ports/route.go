@@ -39,7 +39,8 @@ func straightRoute(start, end *geo.Point, from, to int, inset float64, obstacles
 // Use the same clearance and crossing costs as a grid edge.
 func clearTrack(a, b, at float64, vertical bool, boxes, sockets []*geo.Box, existing [][]*geo.Point) bool {
 	var penalty [2]float64
-	routeCosts(penalty[:], []float64{min(a, b), max(a, b)}, []float64{at}, vertical, boxes, sockets, existing, nil)
+	tracks := []float64{at}
+	routeCosts(penalty[:], []float64{min(a, b), max(a, b)}, tracks, vertical, boxes, sockets, existing, nil, tracks)
 	return penalty[0] == 0
 }
 
@@ -56,7 +57,27 @@ func routeWithMarkers(start, end *geo.Point, startSide, endSide string, obstacle
 	if direct := straightRoute(start, end, from, to, 0, obstacles, sockets, existing); direct != nil {
 		return direct
 	}
+	path, cost := searchRoute(start, end, from, to, obstacles, sockets, existing, gaps, turn, runs, 4)
+	if cost >= 1e7 {
+		// No way, or only through a box. Try the lanes right beside the ends.
+		if tight, c := searchRoute(start, end, from, to, obstacles, sockets, existing, gaps, turn, runs, 0); path == nil || c < 1e7 {
+			path = tight
+		}
+	}
+	if path != nil {
+		return path
+	}
+	// Degenerate coordinates can leave no grid segment in the required
+	// direction. Prefer an orthogonal fallback to a missing connection.
+	if start.X != end.X && start.Y != end.Y {
+		return []*geo.Point{start, geo.NewPoint(start.X, end.Y), end}
+	}
+	return []*geo.Point{start, end}
+}
 
+// searchRoute leaves out lanes that are less than beside away from an end.
+// Without a route it returns nil and an infinite cost.
+func searchRoute(start, end *geo.Point, from, to int, obstacles, sockets []*geo.Box, existing [][]*geo.Point, gaps []float64, turn *geo.Point, runs [2]float64, beside float64) ([]*geo.Point, float64) {
 	head, tail := runs[0], runs[1]
 	// A rectilinear visibility grid. Include the center line for balanced
 	// doglegs, tracks clear of each obstacle and a lane beside each wire.
@@ -85,8 +106,8 @@ func routeWithMarkers(start, end *geo.Point, startSide, endSide string, obstacle
 	if turn == nil {
 		turn = geo.NewPoint((start.X+end.X)/2, (start.Y+end.Y)/2)
 	}
-	xs = routeTracks(xs, start.X, end.X, source.X, target.X, turn.X)
-	ys = routeTracks(ys, start.Y, end.Y, source.Y, target.Y, turn.Y)
+	xs = routeTracks(xs, start.X, end.X, source.X, target.X, turn.X, beside)
+	ys = routeTracks(ys, start.Y, end.Y, source.Y, target.Y, turn.Y, beside)
 	w, h := len(xs), len(ys)
 	index := func(p *geo.Point) int { return sort.SearchFloat64s(ys, p.Y)*w + sort.SearchFloat64s(xs, p.X) }
 	point := func(i int) geo.Point { return geo.Point{X: xs[i%w], Y: ys[i/w]} }
@@ -98,8 +119,8 @@ func routeWithMarkers(start, end *geo.Point, startSide, endSide string, obstacle
 	dist := make([]float64, 4*w*h+1)
 	prev := make([]int, len(dist))
 	prices := make([]float64, 2*w*h)
-	routeCosts(prices[:w*h], xs, ys, false, obstacles, sockets, existing, gaps)
-	routeCosts(prices[w*h:], ys, xs, true, obstacles, sockets, existing, gaps)
+	routeCosts(prices[:w*h], xs, ys, false, obstacles, sockets, existing, gaps, []float64{start.Y, end.Y})
+	routeCosts(prices[w*h:], ys, xs, true, obstacles, sockets, existing, gaps, []float64{start.X, end.X})
 	first := len(dist) - 1
 	q := routeQueue{{state: first}}
 	for len(q) > 0 {
@@ -121,7 +142,7 @@ func routeWithMarkers(start, end *geo.Point, startSide, endSide string, obstacle
 			}
 			path = append(path, start)
 			slices.Reverse(path)
-			return path
+			return path, item.cost
 		}
 		a := point(cur)
 		for d, step := range deltas {
@@ -160,12 +181,7 @@ func routeWithMarkers(start, end *geo.Point, startSide, endSide string, obstacle
 			q.push(routeItem{state, cost, cost + math.Abs(b.X-end.X) + math.Abs(b.Y-end.Y)})
 		}
 	}
-	// Degenerate coordinates can leave no grid segment in the required
-	// direction. Prefer an orthogonal fallback to a missing connection.
-	if start.X != end.X && start.Y != end.Y {
-		return []*geo.Point{start, geo.NewPoint(start.X, end.Y), end}
-	}
-	return []*geo.Point{start, end}
+	return nil, math.Inf(1)
 }
 
 // The low bit selects the direction on the axis, so d^1 reverses it.
@@ -209,7 +225,7 @@ func routeLead(p *geo.Point, dir int, boxes []*geo.Box, run float64) geo.Point {
 	return geo.Point{X: p.X + off.X, Y: p.Y + off.Y}
 }
 
-func routeTracks(tracks []float64, a, b, source, target, turn float64) []float64 {
+func routeTracks(tracks []float64, a, b, source, target, turn, beside float64) []float64 {
 	sort.Float64s(tracks)
 	tracks = slices.Compact(tracks)
 	// Bound grid size. Prioritize local escape lanes at both ends and
@@ -231,14 +247,27 @@ func routeTracks(tracks []float64, a, b, source, target, turn float64) []float64
 	if a == b {
 		tracks = append(tracks, a-40, a+40)
 	}
+	// A track right beside an end is no lane of its own. It would only let
+	// the path turn back on itself, or bend for a pixel or two. The lead of
+	// a tight exit can be that close to its own end, and two ends beside
+	// each other can need the lane between them.
+	n, apart := 0, math.Abs(a-b)
+	for _, v := range tracks {
+		if v == a || v == b || v == turn && apart >= 1 && apart < 2*beside || (v == source || math.Abs(v-a) >= beside) && (v == target || math.Abs(v-b) >= beside) {
+			tracks[n] = v
+			n++
+		}
+	}
+	tracks = tracks[:n]
 	sort.Float64s(tracks)
 	return slices.Compact(tracks)
 }
 
 // Project obstacles and previous connections onto the grid one axis at a
 // time. Only enumerate grid segments within each feature's footprint instead
-// of scanning the entire board for every step in the search.
-func routeCosts(costs, xs, ys []float64, vertical bool, boxes, sockets []*geo.Box, existing [][]*geo.Point, gaps []float64) {
+// of scanning the entire board for every step in the search. A straight run
+// from one of the ends may pass a feature a little closer than others.
+func routeCosts(costs, xs, ys []float64, vertical bool, boxes, sockets []*geo.Box, existing [][]*geo.Point, gaps, ends []float64) {
 	project := func(p *geo.Point) (float64, float64) {
 		if vertical {
 			return p.Y, p.X
@@ -252,6 +281,10 @@ func routeCosts(costs, xs, ys []float64, vertical bool, boxes, sockets []*geo.Bo
 		for j := sort.SearchFloat64s(ys, top-margin); j < len(ys) && ys[j] < bottom+margin; j++ {
 			gap := max(top-ys[j], ys[j]-bottom)
 			rate := margin - gap
+			// routeTracks leaves no lane this close to an end.
+			if rate < margin/3 && slices.Contains(ends, ys[j]) {
+				continue
+			}
 			if !solid {
 				// Keep unrelated wires distinct even when a short overlap
 				// would cost less than the bends to get around it.

@@ -333,6 +333,43 @@ C1: {left: 90; top: 200; width: 80; height: 60}
 	}
 }
 
+// The two ends of a branch are often almost level. It should not bend for a
+// pixel or two, or fold back on itself so that its arrow points nowhere.
+func TestTALABranchWithoutKinks(t *testing.T) {
+	for name, src := range map[string]string{
+		"bridge": `direction: right
+Packed -> In transit: Carrier pickup
+Authorized -> Funds held: Capture
+(Packed -> In transit)[0] -> (Authorized -> Funds held)[0]: Charge buyer
+Hold -> (Packed -> In transit)[0]
+`,
+		"detour": `direction: left
+layout: hierarchical
+Admin -> Bank: HTTPS
+Bank -> Admin
+(Bank -> Admin)[0] -> Web
+`,
+		"to own container": `Shop: {
+  Web; Mail
+  Team: {Queue; Logs}
+  Team.Queue -> Mail
+}
+Shop.(Team.Queue -> Mail)[0] -> Shop
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := compileTALAPorts(t, src)
+			for _, c := range d.Connections {
+				for i := 2; i < len(c.Route)-1; i++ {
+					if a, b := c.Route[i-1], c.Route[i]; math.Hypot(b.X-a.X, b.Y-a.Y) < 4 {
+						t.Errorf("%s has a kink: %s", c.ID, geo.Points(c.Route).ToString())
+					}
+				}
+			}
+		})
+	}
+}
+
 // Check the exported marker and label geometry, including the fill behind
 // the text. Centerline intersection checks alone miss these collisions.
 func checkJunctionInk(t *testing.T, d *d2target.Diagram) {

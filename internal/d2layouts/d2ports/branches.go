@@ -158,13 +158,14 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 		}
 		from, to := chooseBranchPair(left, right, [2]float64{a.run, b.run})
 		// Projection on the rendered path can round a straight run to
-		// two coordinates a few ulps apart. Don't add two bends for that.
-		if from.side == opposite(to.side) {
-			if lateral(from.side) && math.Abs(from.point.Y-to.point.Y) < .001 {
-				from.point.Y = to.point.Y
-			} else if !lateral(from.side) && math.Abs(from.point.X-to.point.X) < .001 {
-				from.point.X = to.point.X
-			}
+		// two coordinates a few ulps apart. Don't add two bends for that,
+		// or a turn from one to the other.
+		if lateral(from.side) && lateral(to.side) && math.Abs(from.point.Y-to.point.Y) < .01 {
+			from.point.Y = to.point.Y
+		} else if !lateral(from.side) && !lateral(to.side) && math.Abs(from.point.X-to.point.X) < .01 {
+			from.point.X = to.point.X
+		} else if guide == nil && from.side == opposite(to.side) && !b.wire.slide(&to, from.point) {
+			a.wire.slide(&from, to.point)
 		}
 		e.SrcEdgePosition, e.DstEdgePosition = from.fraction, to.fraction
 		boxes := board.boxes
@@ -320,6 +321,31 @@ func (w *branchWire) approach(p geo.Point) float64 {
 		return w.path.Length() / 2
 	}
 	return max(w.start+clearance, min(w.project(p), w.path.Length()-w.end-clearance))
+}
+
+// slide moves a tap that is almost level with the opposite end along a
+// straight run of its host, which saves the route two bends.
+func (w *branchWire) slide(site *branchSite, level geo.Point) bool {
+	if lateral(site.side) {
+		level.X = site.point.X
+	} else {
+		level.Y = site.point.Y
+	}
+	dx, dy := level.X-site.point.X, level.Y-site.point.Y
+	if w == nil || math.Abs(dx+dy) >= 8 {
+		return false
+	}
+	length := w.path.Length()
+	at := site.fraction * length
+	tap := w.path.PointAt(at)
+	for _, d := range [2]float64{at - dx - dy, at + dx + dy} {
+		p := w.path.PointAt(d)
+		if d >= w.start+10 && d <= length-w.end-10 && math.Abs(p.X-tap.X-dx)+math.Abs(p.Y-tap.Y-dy) < .01 {
+			site.point, site.fraction = level, d/length
+			return true
+		}
+	}
+	return false
 }
 
 type branchSite struct {
