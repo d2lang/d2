@@ -48,6 +48,57 @@ func CurveClearance(g *layoutgraph.Graph) (crossings int64, labels, boxes int, w
 	return
 }
 
+// ConnectionsOver counts the connections that run, or have a label, over box.
+func ConnectionsOver(g *layoutgraph.Graph, box geo.Box) int {
+	n := 0
+	for _, e := range g.Edges {
+		if e.IsInvisible || !nearBox(e, box) {
+			continue
+		}
+		hit := curveHitsBox(sampleRoute(e.Points, e.IsCurve), box.TopLeft, box.Width, box.Height)
+		for i, l := range connectionLabels(e) {
+			if l == nil || hit {
+				continue
+			}
+			var tl *geo.Point
+			if i == 0 {
+				tl = e.RenderedLabelTopLeft()
+			} else {
+				tl = e.ArrowheadLabelTopLeft(e.Points, i == 2)
+			}
+			hit = box.Overlaps(geo.Box{TopLeft: tl, Width: l.Width, Height: l.Height})
+		}
+		if hit {
+			n++
+		}
+	}
+	return n
+}
+
+func connectionLabels(e *layoutgraph.Edge) [3]*layoutgraph.Label {
+	return [...]*layoutgraph.Label{e.Label, e.SourceArrowheadLabel, e.TargetArrowheadLabel}
+}
+
+// nearBox is a quick check for whether e or a label of it may touch box. A
+// curve stays within the bounds of its control points, and a label lies close
+// to the line.
+func nearBox(e *layoutgraph.Edge, box geo.Box) bool {
+	pad := 0.
+	for _, l := range connectionLabels(e) {
+		if l != nil {
+			pad = max(pad, l.Width+l.Height+20)
+		}
+	}
+	var left, right, above, below bool
+	for _, p := range e.Points {
+		left = left || p.X <= box.TopLeft.X+box.Width+pad
+		right = right || p.X >= box.TopLeft.X-pad
+		above = above || p.Y <= box.TopLeft.Y+box.Height+pad
+		below = below || p.Y >= box.TopLeft.Y-pad
+	}
+	return left && right && above && below
+}
+
 // Count each pair once, including a contact on a sampled vertex. A strict
 // segment intersection there would discard both halves of a real crossing.
 // Two connections meeting at their common port do not cross.
