@@ -407,6 +407,7 @@ type boardCompiler struct {
 	renderedSequence *d2target.Diagram
 	tweenPlanned     map[*d2target.Diagram]bool
 	prepared         map[*d2graph.Graph]bool
+	layouts          LayoutCache // Core layouts of related boards that cannot replay as a whole.
 }
 
 // Scenarios keep their parent's coordinate frame even as their paint moves
@@ -607,13 +608,19 @@ func (boards *boardCompiler) compileBoard(ctx context.Context, g *d2graph.Graph,
 			layout := func(ctx context.Context, board *d2graph.Graph) error {
 				return d2layouts.LayoutNested(ctx, board, graphInfo, coreLayout, edgeRouter)
 			}
-			if base.cache != nil {
+			cache := base.cache
+			if cache == nil && !reusable && compileOpts.LayoutReuse && strings.EqualFold(engine, "tala") && (needsGeometry || base.graph != nil) {
+				// A detached title is placed again on every board. The layout
+				// under it need not be.
+				cache = &boards.layouts
+			}
+			if cache != nil {
 				if d2ports.NeedsProjection(g) {
 					// Each projected scope is a different graph. Replay the
 					// original board with its placed ports and routed wires.
-					layout = base.cache.wrap(g, layout)
+					layout = cache.wrap(g, layout)
 				} else {
-					coreLayout = base.cache.wrap(g, coreLayout)
+					coreLayout = cache.wrap(g, coreLayout)
 				}
 			}
 			err = layout(ctx, g)

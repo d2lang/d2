@@ -236,6 +236,8 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		b.writeBool(g.IsPartialLayout)
 		_, hasSeeds := g.Data["tala-seeds"]
 		b.writeBool(hasSeeds)
+		// TALA skips some passes on the samples of a transition.
+		b.writeBool(g.Parent != nil && slices.Contains(g.Parent.TweenFrames, g))
 		// Port and cycle boards are measured before projection. Use the same
 		// body and ancestor checks as exact board replay in that case.
 		if !projected {
