@@ -6,9 +6,43 @@ import (
 
 	"github.com/rivo/uniseg"
 
+	"github.com/d2lang/d2/d2renderers/d2ascii/internal/asciishapes"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
+
+// Reflow only labels narrower than their natural size. A terminal line
+// holds a different number of characters than a proportional SVG line.
+// The shapes here are the renderer's private copy from expandTabs.
+func (a *ASCIIartist) wrapMarkdownShapes(d *d2target.Diagram) error {
+	for i := range d.Shapes {
+		s := &d.Shapes[i]
+		if !s.MarkdownWrapped || s.SequenceRole != "" || d.Root.SequenceRole == "container" {
+			continue
+		}
+		visible, err := textmeasure.MarkdownText(s.Label)
+		if err != nil {
+			return err
+		}
+		pos := label.FromString(s.LabelPosition)
+		if pos == label.Unset {
+			s.LabelPosition = label.InsideMiddleCenter.String()
+		}
+		// Outside captions get their own viewport. Inside captions also
+		// need to leave the terminal border clear on all four sides.
+		cols := int(float64(s.LabelWidth) * a.scale / a.fw)
+		height, border := s.LabelHeight, 0
+		if !pos.IsOutside() {
+			cols = min(cols, int(math.Round(float64(s.Width)*a.scale/a.fw))-asciishapes.MinLabelPadding)
+			height, border = s.Height, 1
+		}
+		s.Label = wrapCaption(visible, "", max(1, cols))
+		rows := strings.Count(s.Label, "\n") + 1 + border
+		a.fh = min(a.fh, max(1, float64(height)*a.scale/float64(rows)))
+	}
+	return nil
+}
 
 // A Markdown link can have a much longer destination than its visible
 // text. Use its caption and number for terminal layout, leaving the source
@@ -23,7 +57,10 @@ func (a *ASCIIartist) markdownCaption(c *d2target.Connection) (string, error) {
 	// A narrow proportional glyph still needs one cell in a terminal.
 	// Use the measured box plus one cell of slack on either side.
 	cols := int(math.Ceil(float64(c.LabelWidth)*a.scale/a.fw)) + 2
-	cols = min(cols, a.canvas.Width())
+	return wrapCaption(label, ordinal, min(cols, a.canvas.Width())), nil
+}
+
+func wrapCaption(label, ordinal string, cols int) string {
 	var out strings.Builder
 	for line := range strings.SplitSeq(label, "\n") {
 		if out.Len() > 0 {
@@ -59,5 +96,5 @@ func (a *ASCIIartist) markdownCaption(c *d2target.Connection) (string, error) {
 			out.WriteByte('\n')
 		}
 	}
-	return out.String(), nil
+	return out.String()
 }

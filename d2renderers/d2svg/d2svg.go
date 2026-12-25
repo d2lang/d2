@@ -2217,7 +2217,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			}
 			fmt.Fprint(writer, gEl.Render())
 		} else if targetShape.Language == "markdown" {
-			layout, err := markdown.layout(targetShape.Label, targetShape.FontFamily, targetShape.FontSize, targetShape.MarkdownStrike)
+			layout, err := markdown.layoutShape(&targetShape)
 			if err != nil {
 				return labelMask, err
 			}
@@ -2751,11 +2751,26 @@ func renderText(text string, x, height float64, visit func(string)) string {
 	return svgassets.RenderTextVisit(text, x, height, visit)
 }
 
+// Animations, legends and legacy styles may combine runs from separate
+// Markdown renderers. Recover generated glyphs such as bullets and decoded
+// entities from the SVG when one renderer cannot provide the full corpus.
+func appendMarkdownCorpus(source, corpus string) string {
+	if !strings.Contains(source, "md-text") {
+		return corpus
+	}
+	var rendered strings.Builder
+	rendered.WriteString(corpus)
+	for _, match := range nativeMarkdownTextPattern.FindAllStringSubmatch(source, -1) {
+		rendered.WriteString(htmlentity.Unescape(match[1]))
+	}
+	return rendered.String()
+}
+
 func embedFonts(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, corpus string, corpora fontCorpora) {
 	start := buf.Len()
 	buf.WriteString(legacyStyleOpen)
 	contentStart := buf.Len()
-	writeFontCSS(buf, diagramHash, source, fontFamily, monoFontFamily, corpus, corpora, false)
+	writeFontCSS(buf, diagramHash, source, fontFamily, monoFontFamily, appendMarkdownCorpus(source, corpus), corpora, false)
 	if buf.Len() == contentStart {
 		buf.Truncate(start)
 		return
@@ -2778,17 +2793,6 @@ func writeFontCSS(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2f
 		monoFontFamily = &family
 	}
 
-	// Markdown generates text that may not exist literally in the D2 source,
-	// such as list markers and decoded entities. Include those rendered runs in
-	// every font subset, including multi-board animations where render-local
-	// Markdown layout state is not available here.
-	// The pattern can only match where the class name occurs, which most
-	// diagrams never contain; skip scanning the whole document for those.
-	if strings.Contains(source, "md-text") {
-		for _, match := range nativeMarkdownTextPattern.FindAllStringSubmatch(source, -1) {
-			corpus += htmlentity.Unescape(match[1])
-		}
-	}
 	corpora = restrictFontCorpora(corpora, corpus)
 	appendFace := func(class, face string, font *d2fonts.FontFamily, style d2fonts.FontStyle, triggers ...string) {
 		appendFontOnTrigger(buf, source, triggers, corpora, class, corpus, func(corpus string) string {
@@ -3419,8 +3423,12 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 			}
 			themeStylesheet = pruneThemeCSSWithClasses(themeStylesheet, classes, backgroundStr, doubleBorderElStr)
 		}
+		corpus := diagram.GetCorpus() + markdown.generatedCorpus()
+		if compact && hasLegend(diagram) {
+			corpus = appendMarkdownCorpus(bufStr, corpus)
+		}
 		styleStart = writeDiagramCSS(upperBuf, diagramHash, bufStr, diagram.FontFamily, diagram.MonoFontFamily,
-			diagram.GetCorpus()+markdown.generatedCorpus(), corpora, classes, themeStylesheet, compact)
+			corpus, corpora, classes, themeStylesheet, compact)
 
 		if sketch && !compact {
 			writeSketchPatterns(upperBuf, diagramHash)
@@ -3585,7 +3593,11 @@ func WriteAnimationStylesWithTransitions(buf *bytes.Buffer, diagramHash, source 
 			stylesheet = pruneThemeCSSWithClasses(stylesheet, classes)
 		}
 	}
-	start := writeDiagramCSS(buf, diagramHash, source, diagram.FontFamily, diagram.MonoFontFamily, diagram.GetNestedCorpus(), corpora, classes, stylesheet, compact)
+	corpus := diagram.GetNestedCorpus()
+	if compact {
+		corpus = appendMarkdownCorpus(source, corpus)
+	}
+	start := writeDiagramCSS(buf, diagramHash, source, diagram.FontFamily, diagram.MonoFontFamily, corpus, corpora, classes, stylesheet, compact)
 	if compact {
 		buf.Write(transitions)
 		closeStyle(buf, start)

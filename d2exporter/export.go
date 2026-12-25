@@ -636,6 +636,7 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 	}
 	shape.Label = text.Text
 	shape.LabelWidth = text.Dimensions.Width
+	shape.MarkdownWrapped = obj.MarkdownWrapped
 
 	shape.LabelHeight = text.Dimensions.Height
 	if obj.LabelPosition != nil {

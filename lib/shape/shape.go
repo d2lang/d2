@@ -36,6 +36,10 @@ const (
 
 	defaultPaddingX = 26.
 	defaultPaddingY = 18.
+
+	// DefaultContainerPadding is the space reserved on each side of
+	// children by ordinary containers and legacy grids.
+	DefaultContainerPadding = 60
 )
 
 type Shape interface {

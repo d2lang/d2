@@ -14,6 +14,31 @@ import (
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
+func TestMarkdownWidthPremeasured(t *testing.T) {
+	const md = "The same **Markdown** text appears in three different widths."
+	g, _, err := d2compiler.Compile("", strings.NewReader(
+		"a: |md "+md+" | {width: 100}\nb: |md "+md+" | {width: 200}\nc: |md "+md+" |"), nil)
+	require.NoError(t, err)
+	texts := g.Texts()
+	require.Len(t, texts, 1)
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	w, h, err := textmeasure.MeasureMarkdown(md, ruler, nil, nil, texts[0].FontSize)
+	require.NoError(t, err)
+	texts[0].Dimensions.Width, texts[0].Dimensions.Height = w, h
+	natural := texts[0].Dimensions
+	for _, r := range []*textmeasure.Ruler{nil, ruler} {
+		require.NoError(t, g.SetDimensions(texts, r, nil, nil))
+		a, b, c := g.Objects[0], g.Objects[1], g.Objects[2]
+		require.Equal(t, 100, a.LabelDimensions.Width)
+		require.Equal(t, 200, b.LabelDimensions.Width)
+		require.Greater(t, a.LabelDimensions.Height, b.LabelDimensions.Height)
+		require.Greater(t, b.LabelDimensions.Height, h)
+		require.Equal(t, natural, c.LabelDimensions)
+		require.Equal(t, natural, texts[0].Dimensions)
+	}
+}
+
 func TestStyleFontDefaultAndMonoMeasurementParity(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)

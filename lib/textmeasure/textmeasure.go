@@ -100,6 +100,8 @@ type Ruler struct {
 
 	ttfs  map[d2fonts.Font]*parsedFont
 	faces map[d2fonts.Font]font.Face
+	// Reuse the glyph lookup buffer across a label's line-break probes.
+	glyphBuffer sfnt.Buffer
 
 	buf    []byte
 	prevR  rune
@@ -225,9 +227,8 @@ func (t *Ruler) measureFontWidth(fontSpec d2fonts.Font, s string) (float64, bool
 		return 0, false
 	}
 
-	var buffer sfnt.Buffer
 	for _, r := range s {
-		index, err := ttf.font.GlyphIndex(&buffer, r)
+		index, err := ttf.font.GlyphIndex(&t.glyphBuffer, r)
 		if err != nil || (index == 0 && r != 0) {
 			return 0, false
 		}
@@ -252,9 +253,8 @@ func (t *Ruler) measureFontAdvance(fontSpec d2fonts.Font, s string) (float64, bo
 		return 0, false
 	}
 
-	var buffer sfnt.Buffer
 	for _, r := range s {
-		index, err := ttf.font.GlyphIndex(&buffer, r)
+		index, err := ttf.font.GlyphIndex(&t.glyphBuffer, r)
 		if err != nil || (index == 0 && r != 0) {
 			return 0, false
 		}

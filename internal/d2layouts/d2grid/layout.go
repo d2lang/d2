@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	CONTAINER_PADDING = 60
-	DEFAULT_GAP       = 40
+	CONTAINER_PADDING = shape.DefaultContainerPadding
+	DEFAULT_GAP       = d2graph.DefaultGridGap
 )
 
 // Layout places the grid and routes connections using straight joins between cells.
@@ -135,20 +135,7 @@ func checkExtent(width, height float64) error {
 }
 
 func (gd *gridDiagram) padding(obj *d2graph.Object) (int, int) {
-	if s := obj.GridSizing; s != nil && s.Padding != nil {
-		return *s.Padding, *s.Padding
-	}
-	if obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid {
-		return gd.horizontalGap, gd.verticalGap
-	}
-	x, y := CONTAINER_PADDING, CONTAINER_PADDING
-	if obj.GridGap != nil || obj.HorizontalGap != nil {
-		x = gd.horizontalGap
-	}
-	if obj.GridGap != nil || obj.VerticalGap != nil {
-		y = gd.verticalGap
-	}
-	return x, y
+	return obj.GridPadding(gd.horizontalGap, gd.verticalGap)
 }
 
 func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {

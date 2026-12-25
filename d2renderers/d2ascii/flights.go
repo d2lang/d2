@@ -107,7 +107,7 @@ func (a *ASCIIartist) reserveTextCells(rows, cols gridGaps) {
 			}
 			continue
 		}
-		if sequenceOutsideLabel(s) {
+		if outsideCaption(s) {
 			// A pinned side caption must fit between the body and
 			// the neighboring lane, including a gap next to the outline.
 			extra := int(math.Ceil(float64(w+1)*a.fw/a.scale)) - s.LabelWidth

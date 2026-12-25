@@ -20,6 +20,7 @@ type Context struct {
 	Scale         float64
 	Ctx           context.Context
 	SequenceLabel bool
+	MarkdownLabel bool
 	SideWires     [3]float64 // the nearest to the middle of the shape, highest and lowest connection at its sides
 }
 
@@ -61,7 +62,7 @@ func (ctx *Context) FitRows(y, h float64, y1, hC int, label, labelPosition strin
 			bottom = max(bottom, min(row(y+h)-1, row(y+h/2+ctx.SideWires[2])))
 		}
 		return top - 1, bottom + 2 - top
-	case label == "" || hC%2 != 0 || !strings.Contains(labelPosition, "INSIDE_MIDDLE"):
+	case ctx.MarkdownLabel || label == "" || hC%2 != 0 || !strings.Contains(labelPosition, "INSIDE_MIDDLE"):
 	case hC > 2:
 		return y1 + 1, hC - 1
 	default:
@@ -138,7 +139,7 @@ func DrawShapeLabel(ctx *Context, x1, y1, x2, y2, width, height int, label, labe
 
 	ly := LabelY(ctx.Ctx, y1, y2, height, label, labelPosition)
 
-	if ctx.SequenceLabel {
+	if ctx.SequenceLabel || ctx.MarkdownLabel {
 		caption := asciicanvas.Caption{Text: label, DisplayWidth: true}
 		columns, rows := caption.Size()
 		if strings.Contains(labelPosition, "MIDDLE") {
@@ -182,7 +183,7 @@ func AdjustWidthForLabel(ctx *Context, x, y, w, h float64, width int, label stri
 		return width
 	}
 
-	columns, _ := (asciicanvas.Caption{Text: label, DisplayWidth: ctx.SequenceLabel}).Size()
+	columns, _ := (asciicanvas.Caption{Text: label, DisplayWidth: ctx.SequenceLabel || ctx.MarkdownLabel}).Size()
 	originalWidth := width
 	availableSpace := width - columns
 	log.Debug(ctx.Ctx, "width adjustment for label", slog.String("label", label), slog.Int("chars", columns), slog.Int("width", width), slog.Int("available", availableSpace))

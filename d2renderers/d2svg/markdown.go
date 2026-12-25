@@ -22,6 +22,7 @@ import (
 type markdownRenderer struct {
 	ruler          *textmeasure.Ruler
 	rulerErr       error
+	lastShape      markdownShapeLayout
 	fontFamily     *d2fonts.FontFamily
 	monoFontFamily *d2fonts.FontFamily
 	inlineTheme    *d2themes.Theme
@@ -51,15 +52,39 @@ func newMarkdownRenderer(fontFamily, monoFontFamily *d2fonts.FontFamily, inlineT
 	}
 }
 
+// Repeated cells frequently carry the same note. Retain just the last
+// shaped label so unique captions do not accumulate for the whole render.
+type markdownShapeLayout struct {
+	source, family string
+	size, width    int
+	layout         *textmeasure.MarkdownLayout
+}
+
+func (r *markdownRenderer) layoutShape(s *d2target.Shape) (*textmeasure.MarkdownLayout, error) {
+	if s.MarkdownStrike != nil || !s.MarkdownWrapped {
+		return r.layoutText(s.Label, s.FontFamily, s.FontSize, s.LabelWidth, s.MarkdownStrike, false)
+	}
+	last := &r.lastShape
+	if last.layout != nil && last.source == s.Label && last.family == s.FontFamily && last.size == s.FontSize && last.width == s.LabelWidth {
+		r.corpus.WriteString(last.layout.Corpus)
+		return last.layout, nil
+	}
+	l, err := r.layoutText(s.Label, s.FontFamily, s.FontSize, s.LabelWidth, nil, false)
+	if err == nil {
+		*last = markdownShapeLayout{s.Label, s.FontFamily, s.FontSize, s.LabelWidth, l}
+	}
+	return l, err
+}
+
 func (r *markdownRenderer) layout(markdown, fontName string, fontSize int, strike *d2target.MarkdownStrikeTransition) (*textmeasure.MarkdownLayout, error) {
-	return r.layoutText(markdown, fontName, fontSize, strike, false)
+	return r.layoutText(markdown, fontName, fontSize, 0, strike, false)
 }
 
 func (r *markdownRenderer) layoutCallout(markdown, fontName string, fontSize int) (*textmeasure.MarkdownLayout, error) {
-	return r.layoutText(markdown, fontName, fontSize, nil, true)
+	return r.layoutText(markdown, fontName, fontSize, 0, nil, true)
 }
 
-func (r *markdownRenderer) layoutText(markdown, fontName string, fontSize int, strike *d2target.MarkdownStrikeTransition, callout bool) (*textmeasure.MarkdownLayout, error) {
+func (r *markdownRenderer) layoutText(markdown, fontName string, fontSize, maxWidth int, strike *d2target.MarkdownStrikeTransition, callout bool) (*textmeasure.MarkdownLayout, error) {
 	fontFamily := r.fontFamily
 	if strings.EqualFold(fontName, "mono") {
 		fontFamily = r.monoFontFamily
@@ -75,11 +100,11 @@ func (r *markdownRenderer) layoutText(markdown, fontName string, fontSize int, s
 	var layout *textmeasure.MarkdownLayout
 	var err error
 	if strike != nil {
-		layout, err = textmeasure.LayoutMarkdownStrikeFrame(strike.From, markdown, strike.Progress, r.ruler, fontFamily, r.monoFontFamily, fontSize)
+		layout, err = textmeasure.LayoutMarkdownStrikeFrameWithWidth(strike.From, markdown, strike.Progress, r.ruler, fontFamily, r.monoFontFamily, fontSize, maxWidth)
 	} else if callout {
 		layout, err = textmeasure.LayoutMarkdownCallout(markdown, r.ruler, fontFamily, r.monoFontFamily, fontSize)
 	} else {
-		layout, err = textmeasure.LayoutMarkdown(markdown, r.ruler, fontFamily, r.monoFontFamily, fontSize)
+		layout, err = textmeasure.LayoutMarkdownWithWidth(markdown, r.ruler, fontFamily, r.monoFontFamily, fontSize, maxWidth)
 	}
 	if err != nil {
 		return nil, err
@@ -106,6 +131,7 @@ func (r *markdownRenderer) connectionLayout(c *d2target.Connection) (*textmeasur
 	var badge *d2target.SequenceBadge
 	if codestyle.IsMessageLabel(c) {
 		badge = codestyle.StyleMessage(c, layout, r.monoFontFamily, r.ruler)
+		r.corpus.WriteString(c.RichNumber())
 	}
 	return layout, badge, nil
 }
