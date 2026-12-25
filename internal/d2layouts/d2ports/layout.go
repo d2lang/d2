@@ -451,8 +451,10 @@ func branchPeer(e *d2graph.Edge, src bool) *d2graph.Object {
 // wires on the same pair of boxes need just one placement constraint.
 func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	seen := make(map[[2]*d2graph.Object]bool)
+	hosts := make(map[*d2graph.Edge]bool)
 	for _, e := range g.Edges {
 		if e.IsBranch() {
+			hosts[e.SrcEdge], hosts[e.DstEdge] = true, true
 			continue
 		}
 		a, b := ownerOf(e.Src), ownerOf(e.Dst)
@@ -521,6 +523,11 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 		}
 		if b != e.Dst {
 			edge.DstTableColumnIndex = nil
+		}
+		if (wire || hosts[e]) && a.Shape.Value == d2target.ShapeStep && b.Shape.Value == d2target.ShapeStep && edge.Tooltip == nil {
+			// TALA would fuse the two steps and drop the connection, with no
+			// path left for a branch or a port. A tooltip keeps them apart.
+			edge.Tooltip = &d2graph.Scalar{}
 		}
 		if !wire {
 			s.edges[edge.AbsID()] = e
