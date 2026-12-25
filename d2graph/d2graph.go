@@ -2712,6 +2712,12 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 
 		contentBox := geo.NewBox(geo.NewPoint(0, 0), float64(defaultDims.Width), float64(defaultDims.Height))
 		shapeType := d2target.DSL_SHAPE_TO_SHAPE_TYPE[dslShape]
+		if shapeType == shape.SQUARE_TYPE && obj.isOriginalSequenceNote() {
+			// The layout draws these notes as pages. Leave room for the
+			// folded corner.
+			shapeType = shape.PAGE_TYPE
+			obj.Shape.Value = d2target.ShapePage
+		}
 		s := shape.NewShape(shapeType, contentBox)
 		paddingX, paddingY := s.GetDefaultPadding()
 		if compactHeader {
