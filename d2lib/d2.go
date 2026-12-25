@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
@@ -138,7 +139,16 @@ type CompileOptions struct {
 	MonoFontFamily *d2fonts.FontFamily
 
 	InputPath string
+
+	// The engine Compile itself stored in Layout. It is not the caller's choice
+	// when the options are used again.
+	inferredLayout *string
+	inferredEngine string
 }
+
+// inferredLayoutMu guards the engine that Compile stores in its caller's options,
+// so that several calls can share them.
+var inferredLayoutMu sync.Mutex
 
 func Parse(ctx context.Context, input string, compileOpts *CompileOptions) (*d2ast.Map, error) {
 	if compileOpts == nil {
@@ -162,6 +172,17 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 	if compileOpts == nil {
 		compileOpts = &CompileOptions{}
 	}
+	// Defaults such as the ruler belong to this call. Only the engine is
+	// reported back to the caller.
+	caller := compileOpts
+	inferredLayoutMu.Lock()
+	local := *caller
+	inferredLayoutMu.Unlock()
+	compileOpts = &local
+	if l := local.Layout; l != nil && l == local.inferredLayout && *l == local.inferredEngine {
+		local.Layout = nil
+	}
+	inferred := local.Layout == nil
 	if compileOpts.SequenceWidth != nil && *compileOpts.SequenceWidth <= 0 {
 		return nil, nil, errors.New("sequenceWidth must be positive")
 	}
@@ -211,6 +232,11 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		}
 	}
 	applyCompileConfig(config, compileOpts)
+	if inferred {
+		inferredLayoutMu.Lock()
+		caller.Layout, caller.inferredLayout, caller.inferredEngine = local.Layout, local.Layout, *local.Layout
+		inferredLayoutMu.Unlock()
+	}
 	// Resolve this once, before layout, so every renderer and language binding
 	// inherits the same margin. A board set keeps a common canvas policy.
 	sequence := standaloneSequence(g, compileOpts.SequenceTarget)
