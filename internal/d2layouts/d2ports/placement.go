@@ -30,7 +30,7 @@ type pin struct {
 	lane            float64 // normal coordinate of a proposed turn
 	hasLane         bool
 	labelW, labelH  float64
-	innerW, innerH  float64 // Captions on the side facing the grid body.
+	innerW, innerH  float64 // Captions on the side facing the body.
 }
 
 var sides = [...]string{"left", "right", "top", "bottom"}
@@ -93,8 +93,7 @@ func (p *plan) collect(g *d2graph.Graph) {
 			if b.IsDescendantOf(a.Parent) {
 				incoming = !incoming
 				pin.inside = append(pin.inside, b)
-				if e.Label.Value != "" && a.Parent.Layout != nil && a.Parent.Layout.Value == d2target.LayoutGrid &&
-					(b.Port == nil || b.Parent != a.Parent) {
+				if e.Label.Value != "" && (b.Port == nil || b.Parent != a.Parent) {
 					pin.innerW = max(pin.innerW, float64(e.LabelDimensions.Width))
 					pin.innerH = max(pin.innerH, float64(e.LabelDimensions.Height))
 				}
@@ -190,7 +189,7 @@ func (h *host) measureSide(side string) (span, inset float64) {
 		pitch = max(pitch, ht+20)
 		if pin.innerW > 0 {
 			// Leave enough straight wire between the port and the first
-			// cell for the caption, even if the host also has outer links.
+			// child for the caption, even if the host also has outer links.
 			if lateral(side) {
 				channel = max(channel, depth+pin.innerW+2*shapeGap)
 				pitch = max(pitch, pin.innerH+20)
@@ -498,7 +497,7 @@ func (h *host) place() {
 			desired[i] = v - float64(i)*gap
 		}
 		// One side port needs to clear the header, but needs no
-		// inter-port spacing. Let the wire line up with its grid cell.
+		// inter-port spacing. Let the wire line up with its child.
 		if n == 1 && lateral(side) && len(pins[0].inside) == 1 && pins[0].innerW > 0 {
 			_, onFace := pins[0].footprint()
 			gap = min(gap, onFace+2)
