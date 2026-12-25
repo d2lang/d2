@@ -300,6 +300,9 @@ func wrapFrames(rootDiagram *d2target.Diagram, boardPath []string, frames []Fram
 		// remain keyboard-focusable. Keep their paint servers available to
 		// other frames by changing visibility only on the links themselves.
 		fmt.Fprintf(&transitions, ".%s a{visibility:var(--d2-link-visibility,inherit)}", diagramHash)
+		if strings.Contains(svgsStr, `class="tooltip-trigger"`) {
+			fmt.Fprintf(&transitions, ".%s .tooltip-trigger{visibility:var(--d2-link-visibility,inherit)}", diagramHash)
+		}
 		hidden += ";pointer-events:none;--d2-link-visibility:hidden"
 		visible += ";pointer-events:inherit;--d2-link-visibility:initial"
 	}

@@ -57,6 +57,7 @@ func TestShortSVGSwitchesOnlyAtBoardBoundaries(t *testing.T) {
 func TestHiddenFrameInteraction(t *testing.T) {
 	link := []byte(`<g><a href="https://example.org"><rect/></a></g>`)
 	tooltip := []byte(`<g><rect/><title>Next stage</title></g>`)
+	trigger := []byte(`<g class="tooltip-trigger" tabindex="0"><title>Next stage</title></g>`)
 	for _, tc := range []struct {
 		name      string
 		durations []int
@@ -66,6 +67,7 @@ func TestHiddenFrameInteraction(t *testing.T) {
 		{"linked board followed by a plain board", []int{1000, 1000}, [][]byte{link, []byte("<g/>")}, "opacity:0"},
 		{"links in sampled frames", []int{1000, 25}, [][]byte{link, link}, "clip-path:inset(50%)"},
 		{"tooltip without a link", []int{1000, 1000}, [][]byte{tooltip, tooltip}, "opacity:0"},
+		{"focusable tooltip", []int{1000, 1000}, [][]byte{trigger, trigger}, "opacity:0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := WrapTimed(d2target.NewDiagram(), tc.frames, d2svg.RenderOpts{}, tc.durations)
@@ -81,6 +83,10 @@ func TestHiddenFrameInteraction(t *testing.T) {
 				if !strings.Contains(style, rule) {
 					t.Errorf("missing frame interaction rule %q", rule)
 				}
+			}
+			focusable := strings.Contains(string(tc.frames[0]), "tooltip-trigger")
+			if strings.Contains(style, " .tooltip-trigger{visibility:var(--d2-link-visibility,inherit)}") != focusable {
+				t.Errorf("tooltip visibility rule present = %v, want %v", !focusable, focusable)
 			}
 		})
 	}
