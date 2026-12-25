@@ -51,8 +51,8 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		implicit = entry.fromClass || f.PrimaryImplicit()
 	}
 	if mode == "" {
-		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal, grid, cycle or sequence)")
-		return nil
+		// Keys such as grid-rows, compiled later, tell whether these matter.
+		return entries
 	}
 	if obj.OuterSequenceDiagram() != nil || cannotHaveChildren(obj) ||
 		obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass {
@@ -71,6 +71,46 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 	}
 	obj.Layout = layout
 	return entries[start:]
+}
+
+// isLayoutOption reports whether f names an option of any layout mode.
+func isLayoutOption(f *d2ir.Field) bool {
+	for _, mode := range d2target.Layouts {
+		if d2target.FindLayoutOption(mode, f.Name.ScalarString()) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// checkLayoutOptions reports options for a container without a mode. A class or
+// glob can set one on every container. It is ignored where it has no effect,
+// just as with another mode, but not where an older key or shape selects its mode.
+func (c *compiler) checkLayoutOptions(obj *d2graph.Object, entries []shapeOptionEntry) {
+	var mode string
+	switch {
+	case obj.IsGridDiagram():
+		mode = d2target.LayoutGrid
+	case obj.IsSequenceDiagram():
+		mode = d2target.LayoutSequence
+	case obj.IsHierarchical():
+		mode = d2target.LayoutHierarchical
+	}
+	var options, ignored int
+	for _, entry := range entries {
+		fields := entry.field.Map().Fields
+		options += len(fields)
+		for _, f := range fields {
+			// Cells of a map are children, which need their grid.
+			if name := f.Name.ScalarString(); (entry.fromClass || f.Primary().FromGlob()) && isLayoutOption(f) &&
+				!strings.EqualFold(name, "map") && d2target.FindLayoutOption(mode, name) == nil {
+				ignored++
+			}
+		}
+	}
+	if options == 0 || options != ignored {
+		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal, grid, cycle or sequence)")
+	}
 }
 
 func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOptionEntry) {
@@ -142,9 +182,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 			name := f.Name.ScalarString()
 			spec := d2target.FindLayoutOption(mode, name)
 			if spec == nil {
-				if f.Implicit() && slices.ContainsFunc(d2target.Layouts, func(other string) bool {
-					return d2target.FindLayoutOption(other, name) != nil
-				}) {
+				if (entry.fromClass && entry.field.Primary() == nil || f.Implicit()) && isLayoutOption(f) {
 					continue
 				}
 				c.errorf(f.LastRef().AST(), "unknown %s layout option %q", mode, name)

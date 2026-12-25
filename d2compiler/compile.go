@@ -759,6 +759,8 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 		if obj.Cycle != nil {
 			c.resolveCycle(obj, m, layoutOptions)
 		}
+	} else if len(layoutOptions) != 0 {
+		c.checkLayoutOptions(obj, layoutOptions)
 	}
 	if c.stopped() {
 		return
