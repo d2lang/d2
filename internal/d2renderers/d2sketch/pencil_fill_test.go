@@ -80,13 +80,17 @@ func TestSketchPencilFillBehindMarkdown(t *testing.T) {
 		name, position string
 		progress       float64
 		wantBacking    bool
+		port           string
 	}{
-		{"default", "", .5, false},
-		{"inside", "INSIDE_TOP_LEFT", .5, false},
-		{"outside", "OUTSIDE_TOP_CENTER", .5, true},
-		{"border", "BORDER_TOP_CENTER", .5, true},
-		{"start", "", 0, true},
-		{"end", "", 1, true},
+		{"default", "", .5, false, ""},
+		{"inside", "INSIDE_TOP_LEFT", .5, false, ""},
+		{"outside", "OUTSIDE_TOP_CENTER", .5, true, ""},
+		{"border", "BORDER_TOP_CENTER", .5, true, ""},
+		{"start", "", 0, true, ""},
+		{"end", "", 1, true, ""},
+		// The name of a port sits on its owner, but a tab holds its own name.
+		{"port", "OUTSIDE_RIGHT_MIDDLE", 1, false, "square"},
+		{"port tab", "INSIDE_MIDDLE_CENTER", 1, true, "tab"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := d2target.NewDiagram()
@@ -94,7 +98,7 @@ func TestSketchPencilFillBehindMarkdown(t *testing.T) {
 			s.ID, s.Type, s.Width, s.Height = "cache", d2target.ShapeRectangle, 160, 80
 			s.Fill, s.Stroke, s.LabelPosition = "#ffaa77", "#112233", tc.position
 			s.FontSize, s.Language, s.Label = 16, "markdown", "**partition**"
-			s.LabelWidth, s.LabelHeight = 100, 30
+			s.LabelWidth, s.LabelHeight, s.PortMarker = 100, 30, tc.port
 			s.SketchFillTransition = &d2target.SketchFillTransition{From: "#ffffff", To: s.Fill, Progress: tc.progress}
 			d.Shapes = []d2target.Shape{*s}
 

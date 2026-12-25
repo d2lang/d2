@@ -165,6 +165,10 @@ func TexturePaint(s d2target.Shape, renderedFill string) string {
 // strokes are visible. A label outside or across the border still needs its
 // own backing. At either endpoint use the authored board's normal backing.
 func MarkdownBackground(s d2target.Shape, sketch bool) string {
+	if s.PortMarker == "square" {
+		// The caption sits on the port's owner, not on the marker.
+		return ""
+	}
 	if !sketch || s.SketchFillTransition == nil {
 		return s.Fill
 	}
