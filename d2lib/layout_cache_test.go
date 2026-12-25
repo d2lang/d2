@@ -334,6 +334,39 @@ func TestLayoutCacheVisibleRecolor(t *testing.T) {
 	}
 }
 
+// Captions of a fused row only move away from each other on plain steps.
+func TestLayoutCacheFusedCaptions(t *testing.T) {
+	const board = `Payments: {
+  direction: right
+  Intake: Validate incoming payment {shape: step; width: 120; height: 60}
+  Review: Check settlement window {shape: step; width: 120; height: 60}
+  Release: Release payment to merchant {shape: step; width: 120; height: 60}
+  Record: Record transaction state {shape: step; width: 120; height: 60}
+  Archive: Archive customer ledger {shape: step; width: 120; height: 60}
+  Intake -> Review -> Release -> Record -> Archive
+}
+`
+	var c LayoutCache
+	var calls int
+	plain, _, err := Compile(t.Context(), board, previewOptions(t, &c, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const recolor = "Payments.Intake.style.fill: honeydew\n"
+	got, _, err := Compile(t.Context(), board+recolor, previewOptions(t, &c, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _, err := Compile(t.Context(), board+recolor, previewOptions(t, nil, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(diagramGeometryOf(want), diagramGeometryOf(plain)) {
+		t.Fatal("the example no longer depends on paint")
+	}
+	assertExactDiagramAndSVG(t, got, want)
+}
+
 func TestLayoutCachePortEdits(t *testing.T) {
 	const board = `direction: right
 svc: {

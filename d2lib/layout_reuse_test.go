@@ -76,6 +76,30 @@ steps: {
 	}
 }
 
+// A few TALA passes only adjust shapes and wires that have their default paint.
+// The first color given to one can therefore move something on some boards.
+func TestTALALayoutReuseFirstRecolor(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, recolor string
+		layouts               int
+	}{
+		{"wired board", "Shop: {Cart -> Orders: places}\nShop.Orders -> Bank: charges\n", "Shop.Cart.style.fill: honeydew\nBank.style: {stroke: green; font-color: green}\n(Shop.Orders -> Bank)[0].style.font-color: green\n", 1},
+		{"endpoint labels", "Orders -> Bank: {source-arrowhead: 1; target-arrowhead: n}\nOrders -> Stock: {source-arrowhead: 1; target-arrowhead: n}\n", "Bank.style.fill: honeydew\n", 2},
+		// The port projection hides the only wire from the outer scope.
+		{"ports inside a frame", "Pool: Expansion {shape: oval; label.near: top-center; Worker: {width: 120; height: 65; in.shape: port; out.shape: port; in -> out}}\n", "Pool.style.fill: honeydew\n", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := tc.source + "steps: {\nrecolor: {\n" + tc.recolor + "}\n}\n"
+			got, calls := compilePortReplay(t, source, "tala", true)
+			want, _ := compilePortReplay(t, source, "tala", false)
+			assertExactDiagramAndSVG(t, got, want)
+			if calls != tc.layouts {
+				t.Errorf("got %d layout calls, want %d", calls, tc.layouts)
+			}
+		})
+	}
+}
+
 func TestCompileLayoutReuseRejectsGeometryChangesAndLayers(t *testing.T) {
 	input := `a -> b
 
