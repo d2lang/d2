@@ -57,6 +57,12 @@ func renderAPNG(ctx context.Context, inputPath string, cacheImages bool, diagram
 			return nil
 		}
 		delay := min(remaining, ticks*apngTicksPerSample)
+		// Browsers display a frame of 10ms or less for 100ms. Show this one
+		// through the end of the loop instead of leaving such a remainder,
+		// unless the remainder is the only picture of the last board.
+		if remaining-delay <= apngTickRate/100 && !plan.finishOnLast {
+			delay = remaining
+		}
 		remaining -= delay
 		return encoder.WriteFrame(frame, delay)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,7 @@ type apngSummary struct {
 	frames, plays uint32
 	fcTL          int
 	durationS     float64
+	delays        []float64
 }
 
 func readAPNGSummary(t *testing.T, data []byte) apngSummary {
@@ -30,7 +32,9 @@ func readAPNGSummary(t *testing.T, data []byte) apngSummary {
 			s.frames, s.plays = binary.BigEndian.Uint32(body), binary.BigEndian.Uint32(body[4:])
 		case "fcTL":
 			s.fcTL++
-			s.durationS += float64(binary.BigEndian.Uint16(body[20:])) / float64(binary.BigEndian.Uint16(body[22:]))
+			delay := float64(binary.BigEndian.Uint16(body[20:])) / float64(binary.BigEndian.Uint16(body[22:]))
+			s.durationS += delay
+			s.delays = append(s.delays, delay)
 		}
 		b = b[12+n:]
 	}
@@ -61,6 +65,8 @@ func TestAPNGExport(t *testing.T) {
 		{"animated connection", "a -> b: {style.animated: true}", nil, 0.37, 2},
 		// Automatic loops need not be whole numbers of 60fps samples.
 		{"exact icon loop period", "a -> b: {icon.style.animated: 200ms}", nil, 0.2, 2},
+		// The third board only shows in the last sample, which is 7ms long.
+		{"short last board", "a\nsteps: {1: {b}; 2: {c}; 3: {d}}", []string{"--animate-interval=6"}, 0.024, 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			args := append([]string{"--scale=.5", "--stdout-format=apng"}, tt.args...)
@@ -77,6 +83,10 @@ func TestAPNGExport(t *testing.T) {
 			}
 			if tt.wantS > 0 && math.Abs(s.durationS-tt.wantS) > 1e-6 {
 				t.Errorf("duration %gs, want %gs", s.durationS, tt.wantS)
+			}
+			// Browsers stretch a frame of 10ms or less to 100ms.
+			if shortest := slices.Min(s.delays); strings.Contains(tt.source, "animated") && shortest <= .01 {
+				t.Errorf("shortest frame %gs stalls the loop", shortest)
 			}
 		})
 	}
