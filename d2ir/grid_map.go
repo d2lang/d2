@@ -63,6 +63,7 @@ func (c *compiler) declareGridAreas(scope *Map, value *Scalar, ref *RefContext, 
 		c.gridMapID++
 		value.gridMapID = c.gridMapID
 	}
+	scope.gridMapID = value.gridMapID
 	for _, area := range layout.Areas {
 		if c.stopped() {
 			return
@@ -89,22 +90,38 @@ func (c *compiler) declareGridAreas(scope *Map, value *Scalar, ref *RefContext, 
 	}
 }
 
+// undeclaredGridMap returns the map option of a layout whose cells are not
+// declared in the container yet. Cells deleted since then do not count.
+func (f *Field) undeclaredGridMap() *Field {
+	if f.Map() == nil || d2ast.Keyword(f.Name) != "layout" {
+		return nil
+	}
+	area := f.Map().lookupField(d2ast.FlatUnquotedString("map"))
+	if area == nil || area.primary == nil {
+		return nil
+	}
+	if block, ok := area.primary.Value.(*d2ast.BlockString); !ok || hasSubstitution(block) {
+		return nil
+	}
+	if id := area.primary.gridMapID; id != 0 && id == ParentMap(f).gridMapID {
+		return nil
+	}
+	return area
+}
+
 // A variable may supply a whole layout, or spread just its options. In
 // either case the original map is ordinary variable data, so its cells
 // must be declared at the use site rather than under the variable.
 func (c *compiler) resolveLayoutTemplate(layout *Field) {
-	area := layout.Map().lookupField(d2ast.FlatUnquotedString("map"))
-	if area == nil || area.primary == nil || area.primary.implicit&implicitVar == 0 {
-		return
-	}
-	block, ok := area.primary.Value.(*d2ast.BlockString)
-	if !ok {
+	area := layout.undeclaredGridMap()
+	if area == nil {
 		return
 	}
 	source := area
 	if layout.primary != nil {
 		source = layout
 	}
+	block := area.primary.Value.(*d2ast.BlockString)
 	if c.reserveVariableExpansion(block, int64(len(block.Value))) {
 		c.resolveGridAreas(source, ParentMap(layout), area.primary, true)
 	}

@@ -216,6 +216,42 @@ func TestLayoutGridMapScopes(t *testing.T) {
 	}
 }
 
+func TestLayoutGridMapImports(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"wide.d2":   {Data: []byte("vars.cell: b; layout: grid {map: | a ${cell} |}")},
+		"cells.d2":  {Data: []byte("map: | a b |")},
+		"shared.d2": {Data: []byte("wide: grid {map: | a b |}")},
+		"box.d2":    {Data: []byte("g.layout: @wide.layout")},
+	}
+	for _, src := range []string{
+		"g.layout: @wide.layout",
+		"g: {layout: @wide.layout}",
+		"g.layout: grid {...@cells}",
+		"g.layout: @shared.wide",
+		"g; *.layout: @wide.layout",
+		"...@box",
+		"vars.wide: @wide.layout; g.layout: ${wide}",
+		"vars.shared: @shared; g.layout: ${shared.wide}; g.layout.gap: 5",
+		"vars.cells: @cells; g.layout: grid {...${cells}}",
+	} {
+		g := fieldAt(compileIRTest(t, src+"; *.*.style.fill: red", files), "g").Map()
+		if names := gridAreaNames(g); !slices.Equal(names, []string{"a", "b"}) {
+			t.Fatalf("%s: unexpected children %v", src, names)
+		}
+		assertLazyGlobScalar(t, g, "red", "b", "style", "fill")
+	}
+	// Neither a later option nor a repeated mode restores a deleted cell.
+	for _, src := range []string{
+		"g.layout: @wide.layout; g.a: null; g.layout: {gap: 5}",
+		"g.layout.map: | a b |; g.a: null; g.layout: grid",
+	} {
+		if names := gridAreaNames(fieldAt(compileIRTest(t, src, files), "g").Map()); !slices.Equal(names, []string{"b"}) {
+			t.Fatalf("%s: unexpected children %v", src, names)
+		}
+	}
+}
+
 func TestLayoutGridMapInheritance(t *testing.T) {
 	t.Parallel()
 	m := compileIRTest(t, `

@@ -210,6 +210,7 @@ type Map struct {
 	globs             []*globContext
 	edgePropertyRules *spreadEdgeRule
 	pendingSpreads    []*Field
+	gridMapID         uint32 // Identifies the last grid map that declared cells here.
 
 	// Fields and Edges retain source order. These indexes are derived lookup
 	// accelerators only; they never determine iteration order.
