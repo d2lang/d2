@@ -1741,6 +1741,12 @@ func withoutAttachedPorts(g *d2graph.Graph, path []string, owner *d2graph.Object
 	return result, nil
 }
 
+// continuesChain reports whether the edge starts at the end of the previous one,
+// as the second one in a -> b -> c does. They share the key of b.
+func continuesChain(mk *d2ast.Key, i int) bool {
+	return i > 0 && mk.Edges[i].Src == mk.Edges[i-1].Dst
+}
+
 func bumpChildrenUnderscores(m *d2ast.Map) {
 	for _, n := range m.Nodes {
 		if n.MapKey == nil {
@@ -1751,8 +1757,8 @@ func bumpChildrenUnderscores(m *d2ast.Map) {
 				n.MapKey.Key.Path = n.MapKey.Key.Path[1:]
 			}
 		}
-		for _, e := range n.MapKey.Edges {
-			if len(e.Src.Path) != 0 && e.Src.Path[0].Unbox().ScalarString() == "_" {
+		for i, e := range n.MapKey.Edges {
+			if !continuesChain(n.MapKey, i) && len(e.Src.Path) != 0 && e.Src.Path[0].Unbox().ScalarString() == "_" {
 				e.Src.Path = e.Src.Path[1:]
 			}
 			if len(e.Dst.Path) != 0 && e.Dst.Path[0].Unbox().ScalarString() == "_" {
@@ -3194,8 +3200,14 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 			if err != nil {
 				return nil, err
 			}
+			namesake := ""
 			for _, child := range source.ChildrenArray {
 				if child.Port != nil {
+					continue
+				}
+				if strings.EqualFold(child.ID, source.ID) {
+					// Its new ID is free once the owner has moved.
+					namesake = child.ID
 					continue
 				}
 				target := strings.Join(append(source.Parent.AbsIDArray(), child.ID), ".")
@@ -3204,7 +3216,11 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 					return nil, err
 				}
 			}
-			return move(tmp, boardPath, key, newKey, true)
+			tmp, err = move(tmp, boardPath, key, newKey, true)
+			if err != nil || namesake == "" {
+				return tmp, err
+			}
+			return move(tmp, boardPath, newKey+"."+namesake, strings.Join(append(source.Parent.AbsIDArray(), namesake), "."), true)
 		}
 	}
 	if isCrossScope && !includeDescendants {
@@ -3506,8 +3522,8 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 									n.MapKey.Key.Path = newPath
 								}
 							}
-							for _, e := range n.MapKey.Edges {
-								if len(e.Src.Path) != 0 && e.Src.Path[0].Unbox().ScalarString() == "_" {
+							for i, e := range n.MapKey.Edges {
+								if !continuesChain(n.MapKey, i) && len(e.Src.Path) != 0 && e.Src.Path[0].Unbox().ScalarString() == "_" {
 									resolvedParent, resolvedScopeKey, err := d2graph.ResolveUnderscoreKey(d2graph.Key(e.Src), obj)
 									if err != nil {
 										return nil, err
@@ -4069,9 +4085,10 @@ func cloneKey(k *d2ast.KeyPath) *d2ast.KeyPath {
 func getCommonPath(a, b []string) []string {
 	var out []string
 	for i := 0; i < len(a) && i < len(b); i++ {
-		if a[i] == b[i] {
-			out = a[:i+1]
+		if a[i] != b[i] {
+			break
 		}
+		out = a[:i+1]
 	}
 	return out
 }

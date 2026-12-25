@@ -116,6 +116,30 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "moveall rack.db rack.api.db",
 			want:   "rack.layout: grid {map: | api  _ |}\nrack.api: {\n  db\n}\n",
 		},
+		{
+			name:   "move_port_owner_out_of_chain",
+			source: "svc: {\n  api -> cache -> db\n  p.shape: port\n  p -> api\n}\nclient -> svc.p\nzone\n",
+			edit:   "move svc zone.svc",
+			want:   "client -> zone.svc.p\nzone: {\n  svc: {\n    _._.api -> _._.cache -> _._.db\n    p.shape: port\n    p -> _._.api\n  }\n}\n",
+		},
+		{
+			name:   "move_port_owner_with_its_name_in_a_path",
+			source: "svc: {\n  p -> db.svc\n  p.shape: port\n}\nzone\n",
+			edit:   "move svc zone.svc",
+			want:   "zone: {\n  svc: {\n    p -> _._.db.svc\n    p.shape: port\n  }\n}\n",
+		},
+		{
+			name:   "move_port_owner_away_from_namesake",
+			source: "svc: {\n  svc: Service {api -> db}\n  svc -> cache\n  p.shape: port\n}\nzone\n",
+			edit:   "move svc zone.svc",
+			want:   "zone: {\n  svc: {\n    _._.svc -> _._.cache\n    p.shape: port\n  }\n}\nsvc: Service {api -> db}\n",
+		},
+		{
+			name:   "delete_container_with_chain_to_outer_shape",
+			source: "app: {\n  svc: {api -> _._.queue -> db}\n}\n",
+			edit:   "delete app.svc",
+			want:   "app: {\n  api -> _.queue -> db\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
