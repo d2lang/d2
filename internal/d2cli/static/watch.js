@@ -90,16 +90,12 @@ function syncBodyBackground(svgEl) {
   // An animated SVG wraps each board in a group, or in several when layers are linked.
   const bgRect =
     svgEl.querySelector(":scope > rect") ?? svgEl.querySelector(":scope > g rect");
-  if (!bgRect) {
-    document.body.style.backgroundColor = "";
-    return;
+  // Clear the previous color first. The browser ignores a fill that is not a color,
+  // such as the url() of a gradient.
+  document.body.style.backgroundColor = "";
+  if (bgRect) {
+    document.body.style.backgroundColor = window.getComputedStyle(bgRect).fill;
   }
-  const fill = window.getComputedStyle(bgRect).fill;
-  if (!fill || fill === "none" || fill === "transparent" || fill === "rgba(0, 0, 0, 0)") {
-    document.body.style.backgroundColor = "";
-    return;
-  }
-  document.body.style.backgroundColor = fill;
 }
 
 const changeFavicon = function (iconURL) {

@@ -298,7 +298,9 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 		if theme.SpecialRules.Mono {
 			shape.FontFamily = "mono"
 		}
-		if theme.SpecialRules.C4 && obj.IsContainer() {
+		// A sequence frame encloses its messages even when it holds no shapes.
+		container := obj.IsContainer() || obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup
+		if theme.SpecialRules.C4 && container {
 			if obj.Style.Fill == nil {
 				shape.Fill = "transparent"
 			}
@@ -312,7 +314,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 				shape.Color = color.N1
 			}
 		}
-		if theme.SpecialRules.C4 && obj.Level() == 1 && !obj.IsContainer() &&
+		if theme.SpecialRules.C4 && obj.Level() == 1 && !container &&
 			obj.Shape.Value != d2target.ShapePerson && obj.Shape.Value != d2target.ShapeC4Person {
 			if obj.Style.Fill == nil {
 				shape.Fill = color.B6
@@ -329,7 +331,7 @@ func applyTheme(shape *d2target.Shape, obj *d2graph.Object, theme *d2themes.Them
 				shape.Stroke = color.B1
 			}
 		}
-		if theme.SpecialRules.C4 && obj.Level() > 1 && !obj.IsContainer() &&
+		if theme.SpecialRules.C4 && obj.Level() > 1 && !container &&
 			obj.Shape.Value != d2target.ShapePerson && obj.Shape.Value != d2target.ShapeC4Person {
 			if obj.Style.Fill == nil {
 				shape.Fill = color.B4
@@ -603,6 +605,9 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			shape.ContentAspectRatio = go2.Pointer(*obj.ContentAspectRatio)
 		}
 	}
+	// The usual backdrops of frame titles and branch captions are box fills in
+	// C4, too dark for its container text. A light one suits dark themes too.
+	c4Caption := g.Theme != nil && g.Theme.SpecialRules.C4 && obj.Style.FontColor == nil
 	if obj.IsSequenceDiagramBranch() {
 		shape.StrokeWidth = 0
 		// The caption paints above activations. Keep its small backdrop on
@@ -612,6 +617,8 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			shape.LabelFill = obj.Parent.GetFill()
 			if obj.Parent.Style.Fill != nil {
 				shape.LabelFill = obj.Parent.Style.Fill.Value
+			} else if c4Caption {
+				shape.LabelFill, shape.Color = color.AA5, color.N1
 			}
 		} else {
 			shape.LabelFill = shape.Fill
@@ -631,11 +638,13 @@ func toShape(obj *d2graph.Object, g *d2graph.Graph) d2target.Shape {
 			}
 		} else if obj.IsSequenceDiagramGroup() {
 			shape.LabelFill = shape.Fill
-			if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Fill == nil {
-				shape.LabelFill = color.B4
-			}
 			if obj.LabelFill != nil {
 				shape.LabelFill = obj.LabelFill.Value
+			} else if obj.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup && obj.Style.Fill == nil {
+				shape.LabelFill = color.B4
+				if c4Caption {
+					shape.LabelFill, shape.Color = color.AA5, color.N1
+				}
 			}
 		}
 	}

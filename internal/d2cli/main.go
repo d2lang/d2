@@ -890,7 +890,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 			var preview []byte
 			written, err := writeVideoWithStatus(ctx, ms, outputPath, ext, video.quality, work.steadyTicks(plan.frames), func(emit func(image.Image, int) error) error {
 				if wantPreview {
-					emit = withVideoWatchPreview(ctx, renderOpts.Scale, &preview, emit)
+					emit = withVideoWatchPreview(ctx, renderOpts.Scale, plan.previewFill(renderOpts), &preview, emit)
 				}
 				return plan.renderFrames(ctx, work, inputPath, cacheImages, renderOpts, forceAppendix, video.size, emit)
 			})

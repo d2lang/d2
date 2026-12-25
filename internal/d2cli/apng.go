@@ -68,7 +68,7 @@ func renderAPNG(ctx context.Context, inputPath string, cacheImages bool, diagram
 		return encoder.WriteFrame(frame, delay)
 	}
 	if wantPreview {
-		emit = withVideoWatchPreview(ctx, opts.Scale, &previewSVG, emit)
+		emit = withVideoWatchPreview(ctx, opts.Scale, plan.previewFill(opts), &previewSVG, emit)
 	}
 	if err := plan.renderFrames(ctx, work, inputPath, cacheImages, opts, forceAppendix, video.size, emit); err != nil {
 		return nil, nil, err

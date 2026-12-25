@@ -14,7 +14,8 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2compiler"
-
+	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/localfile"
 )
 
@@ -99,7 +100,7 @@ func TestVideoWatchPreviewUsesFirstFrame(t *testing.T) {
 	var preview []byte
 	var sent int
 	scale := 2.
-	emit := withVideoWatchPreview(t.Context(), &scale, &preview, func(_ image.Image, repeats int) error {
+	emit := withVideoWatchPreview(t.Context(), &scale, "#320000ff", &preview, func(_ image.Image, repeats int) error {
 		sent += repeats
 		return nil
 	})
@@ -117,7 +118,10 @@ func TestVideoWatchPreviewUsesFirstFrame(t *testing.T) {
 			Class  string `xml:"class,attr"`
 			Width  int    `xml:"width,attr"`
 			Height int    `xml:"height,attr"`
-			Image  struct {
+			Rect   struct {
+				Fill string `xml:"fill,attr"`
+			} `xml:"rect"`
+			Image struct {
 				Href string `xml:"href,attr"`
 			} `xml:"image"`
 		} `xml:"svg"`
@@ -125,7 +129,7 @@ func TestVideoWatchPreviewUsesFirstFrame(t *testing.T) {
 	if err := xml.Unmarshal(preview, &document); err != nil {
 		t.Fatal(err)
 	}
-	if sent != 5 || document.Inner.Class != "d2-svg" || document.Inner.Width != 2 || document.Inner.Height != 1 {
+	if sent != 5 || document.Inner.Class != "d2-svg" || document.Inner.Width != 2 || document.Inner.Height != 1 || document.Inner.Rect.Fill != "#320000ff" {
 		t.Fatalf("sent %d frames with watch preview %+v", sent, document.Inner)
 	}
 	packed, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(document.Inner.Image.Href, "data:image/png;base64,"))
@@ -138,5 +142,35 @@ func TestVideoWatchPreviewUsesFirstFrame(t *testing.T) {
 	}
 	if pixel := color.NRGBAModel.Convert(picture.At(0, 0)); pixel != (color.NRGBA{R: 50, A: 255}) {
 		t.Fatalf("watch preview pixel = %v", pixel)
+	}
+}
+
+// The page around the preview takes this color, as it takes the color of the
+// background in an SVG.
+func TestVideoWatchPreviewFill(t *testing.T) {
+	theme, override := int64(200), "#123"
+	for _, tc := range []struct {
+		fill, want string
+		opts       d2svg.RenderOpts
+	}{
+		{fill: d2target.BG_COLOR, want: "#ffffffff"},
+		{fill: d2target.BG_COLOR, opts: d2svg.RenderOpts{ThemeID: &theme}, want: "#1e1e2eff"},
+		{fill: d2target.BG_COLOR, opts: d2svg.RenderOpts{ThemeOverrides: &d2target.ThemeOverrides{N7: &override}}, want: "#112233ff"},
+		{fill: "navy", want: "#000080ff"},
+		{fill: "rgba(255, 0, 0, 0.5)", want: "#ff000080"},
+		{fill: "transparent", want: "#00000000"},
+		{fill: "linear-gradient(#f00, #00f)", want: "none"},
+	} {
+		// The folder has no picture of its own, so the first step is the preview.
+		root, step := simpleRasterDiagramWithSize(11, 11), simpleRasterDiagramWithSize(11, 11)
+		root.IsFolderOnly, root.Root.Fill, step.Root.Fill = true, "lime", tc.fill
+		root.Steps = []*d2target.Diagram{step}
+		plan, err := planVideo(root, 1000, gifLayerOptions{}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := plan.previewFill(tc.opts); got != tc.want {
+			t.Errorf("preview fill for %q = %s, want %s", tc.fill, got, tc.want)
+		}
 	}
 }

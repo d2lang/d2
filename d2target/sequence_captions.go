@@ -90,12 +90,13 @@ func (s *Shape) HasSequenceFrameTitle() bool {
 // connection mask would also punch holes in the fill behind every message.
 func (s *Shape) SequenceFrameMask(sketch bool) (geo.Box, SequenceLabelGap) {
 	half := math.Ceil(s.StrokeWidth / 2)
+	margin := half + 4
 	if sketch {
-		half += sketchLineDeviation(float64(s.Width), s.Animated)
+		half += sketchSideDeviation(s.Width)
+		margin += sketchSideDeviation(max(s.Width, s.Height))
 	}
 	tl := s.LabelTopLeft(label.BorderTopCenter, s.LabelBox(label.BorderTopCenter, s.Geometry()))
 	x, y := float64(s.Pos.X), float64(s.Pos.Y)
-	margin := half + 4
 	backing := geo.Box{TopLeft: geo.NewPoint(x-margin, y-margin), Width: float64(s.Width) + 2*margin, Height: float64(s.Height) + 2*margin}
 	gap := geo.Box{TopLeft: geo.NewPoint(tl.X-SequenceTitlePadding, y-half), Width: float64(s.LabelWidth) + 2*SequenceTitlePadding, Height: 2 * half}
 	s.includeTitleIcon(&gap)
