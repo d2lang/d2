@@ -164,6 +164,10 @@ func TestInvalidEdgeEndpoints(t *testing.T) {
 		{"a -> b; layers.x:{(a -> b)[0] -> c}", "does not exist on this board"},
 		{"shape: sequence-diagram; a -> b; c -> (a -> b)[0]", "not supported in sequence diagrams"},
 		{"seq: {shape: sequence_diagram; a -> b}; seq.(a -> b)[0] -> c", "not supported in sequence diagrams"},
+		{"seq: {layout: sequence; a -> b}; seq.(a -> b)[0] -> c", "not supported in sequence diagrams"},
+		{"seq: {layout: sequence; a -> b}; c -> (seq.a -> seq.b)[0]", "not supported in sequence diagrams"},
+		{"x -> y; seq: {layout: sequence; f: {shape: edge-group; a -> b}}; (x -> y)[0] -> seq.f.(a -> b)[0]", "not supported in sequence diagrams"},
+		{"seq: {layout: sequence; a -> b}; c -> (seq -> d)[0]", "does not exist on this board"},
 		{"vars.d2-legend: {a -> b; c -> (a -> b)[0]}", "not supported in legends"},
 	} {
 		_, _, err := d2compiler.Compile("input.d2", strings.NewReader(tc.code), nil)

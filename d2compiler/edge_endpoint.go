@@ -149,13 +149,21 @@ func (c *compiler) registerConnection(obj *d2graph.Object, id *d2ir.EdgeID, edge
 
 const sequenceBranchError = "connection endpoints are not supported in sequence diagrams"
 
-func (c *compiler) endpointConnection(scope []d2ast.String, key *d2ast.KeyPath, host *d2ir.EdgeID) *d2graph.Edge {
+func (c *compiler) endpointConnection(obj *d2graph.Object, key *d2ast.KeyPath, host *d2ir.EdgeID) *d2graph.Edge {
 	if host == nil {
 		return nil
 	}
-	family := c.connections[familyKey(scope, host)]
+	family := c.connections[familyKey(edgeScope(obj), host)]
 	edge, exists := family[*host.Index]
 	if !exists {
+		// Messages are not registered, since they cannot be hosts.
+		src := d2graph.Key(host.AST().Src)
+		for i := range src {
+			if parent, _ := obj.HasChild(src[:i]); parent.IsSequenceDiagram() {
+				c.errorf(key, sequenceBranchError)
+				return nil
+			}
+		}
 		c.errorf(key, "connection endpoint %s does not exist on this board", d2format.Format(key))
 		return nil
 	}
@@ -176,9 +184,8 @@ func (c *compiler) connectBranch(obj *d2graph.Object, e *d2ir.Edge) (*d2graph.Ed
 		c.errorf(decl, sequenceBranchError)
 		return nil, nil
 	}
-	scope := edgeScope(obj)
-	src := c.endpointConnection(scope, decl.Src, e.ID.SrcEdge)
-	dst := c.endpointConnection(scope, decl.Dst, e.ID.DstEdge)
+	src := c.endpointConnection(obj, decl.Src, e.ID.SrcEdge)
+	dst := c.endpointConnection(obj, decl.Dst, e.ID.DstEdge)
 	if src == nil && e.ID.SrcEdge != nil || dst == nil && e.ID.DstEdge != nil {
 		return nil, nil
 	}
