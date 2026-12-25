@@ -75,6 +75,7 @@ func perpHierarchicalContainers(
 		// least one cross-boundary edge connects a descendant of c into parent.
 		type pair struct{ from, to *layoutgraph.Node }
 		seenPairs := make(map[pair]bool)
+		var pairs []pair
 		adj := make(map[*layoutgraph.Node][]*layoutgraph.Node, len(kids))
 		inDeg := make(map[*layoutgraph.Node]int, len(kids))
 		hasBoundaryFlow := false
@@ -110,6 +111,7 @@ func perpHierarchicalContainers(
 				continue
 			}
 			seenPairs[k] = true
+			pairs = append(pairs, k)
 			adj[u] = append(adj[u], v)
 			inDeg[v]++
 		}
@@ -160,7 +162,8 @@ func perpHierarchicalContainers(
 		horizontalParent := parentDir.IsHorizontal()
 		sumAlong, netAlong, sumPerp, netPerp := 0.0, 0.0, 0.0, 0.0
 		counted := 0
-		for p := range seenPairs {
+		// Map order would round the sums differently and tip an even split.
+		for _, p := range pairs {
 			a, b := p.from.Center(), p.to.Center()
 			if a == nil || b == nil {
 				continue
