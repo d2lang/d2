@@ -12,6 +12,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/shape"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -135,6 +136,85 @@ func TestCycleMarkerClearance(t *testing.T) {
 						}
 					}
 				}
+			}
+		}
+	}
+}
+
+// A chord whose tip is moved to the long face of a wide shape must not turn
+// back across that shape on its way to the other side.
+func TestCycleChordsStayOutOfTheirShapes(t *testing.T) {
+	for _, src := range []string{
+		`Orders; Customer notifications service; Shipping; Billing; Payment reconciliation service
+Customer notifications service -> Payment reconciliation service: replay`,
+		`Orders; Customer notifications; Shipping; Billing; Payment reconciliation
+Payment reconciliation -> Customer notifications: receipt`,
+	} {
+		shapes, conns := scopeDrawing(t, "layout: cycle {center: Hub}\nHub -> *\n"+src)
+		c := conns[len(conns)-1]
+		if c.Label == "" {
+			t.Fatal("the last connection is not the chord")
+		}
+		for _, id := range []string{c.Src, c.Dst} {
+			s := shapes[id]
+			for _, p := range lineOf(c) {
+				x, y := p.X-float64(s.Pos.X), p.Y-float64(s.Pos.Y)
+				if min(x, y, float64(s.Width)-x, float64(s.Height)-y) > 1 {
+					t.Errorf("%s runs over %s at (%.0f, %.0f)", c.ID, id, p.X, p.Y)
+					break
+				}
+			}
+		}
+	}
+}
+
+// Connections between the same two shapes stay apart where they bend around
+// the hub, on one side of it or on both.
+func TestCycleParallelChordsStayApart(t *testing.T) {
+	const ring = "layout: cycle {center: Web}\nWeb; API; Payments; Search; Worker; Orders\n"
+	for _, src := range []string{
+		ring + "Worker -> API: request\nAPI -> Worker: reply",
+		ring + "Worker -> API: request\nAPI -> Worker: reply\nWorker -> API: retry",
+		ring + "Stock\nWorker -> API: request\nAPI -> Worker: reply\nWorker -> API: retry\nWorker -> API",
+	} {
+		_, conns := scopeDrawing(t, src)
+		for i, c := range conns {
+			for _, other := range conns[:i] {
+				near := math.Inf(1)
+				a, b := lineOf(c), lineOf(other)
+				for range 2 {
+					for _, p := range a {
+						for j := range b[1:] {
+							near = min(near, math.Sqrt(cycleDistance2(b[j], p, b[j+1])))
+						}
+					}
+					a, b = b, a
+				}
+				if near < 8 {
+					t.Errorf("%d connections: %s and %s are %.1f px apart", len(conns), c.ID, other.ID, near)
+				}
+			}
+		}
+	}
+}
+
+// A callout's tail can be in the way of a wire that has already left the body.
+func TestCycleWireStartsBeyondCalloutTail(t *testing.T) {
+	shapes, conns := scopeDrawing(t, `layout: cycle
+Reconciliation: Payment reconciliation service
+Event log
+Shipping.shape: callout
+Reconciliation -> Event log -> Shipping -> Reconciliation
+Shipping -- Event log: writes to`)
+	s := shapes["Shipping"]
+	box := geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))
+	var outline cycleOutline
+	outline.trace(shape.GetPathCommands(shape.NewShape(shape.CALLOUT_TYPE, box))[0])
+	for _, c := range conns {
+		for _, p := range lineOf(c) {
+			if d, _ := outline.separation(p); d < 0 {
+				t.Errorf("%s runs over the callout at (%.0f, %.0f)", c.ID, p.X, p.Y)
+				break
 			}
 		}
 	}

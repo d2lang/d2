@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -347,6 +348,8 @@ func TestDenseLayoutOnlyWhenItKeepsEveryScope(t *testing.T) {
 		{"a plain container", "shape: hierarchy {orthogonal: false}\na -> g.x\ng: {\n  x -> y\n}\ng.y -> b\n", false},
 		{"an orthogonal keyworded container", "shape: hierarchy {orthogonal: false}\na -> g.x\ng: {\n  shape: hierarchy\n  x -> y\n}\ng.y -> b\n", false},
 		{"a container ranked another way", "shape: hierarchy {orthogonal: false}\ndirection: right\na -> g.x\ng: {\n  shape: hierarchy {orthogonal: false}\n  x -> y\n}\ng.y -> b\n", false},
+		{"an icon", "shape: hierarchy {orthogonal: false}\na.icon: https://icons.terrastruct.com/essentials%2F112-server.svg\na -> b\na -> c\n", true},
+		{"an icon on a container", "shape: hierarchy {orthogonal: false}\na -> g.x\ng: {\n  shape: hierarchy {orthogonal: false}\n  icon: https://icons.terrastruct.com/essentials%2F112-server.svg\n  x -> y\n}\n", true},
 		{"a dense mesh in a plain container", mesh("down", ""), true},
 		// Without the option the choice is TALA's own, as it was.
 		{"a dense mesh in a keyworded container", mesh("down", "  shape: hierarchy\n"), true},
@@ -372,8 +375,14 @@ func TestDenseLayoutOnlyWhenItKeepsEveryScope(t *testing.T) {
 			}
 			// Once the ordinary layout has failed on its limits, the dense
 			// one is the only drawing left.
-			if _, got := eligibleForDenseDirected(dg, input.graph, true); !got {
-				t.Error("dense layout refused after the ordinary one failed")
+			res, got, err := tryDenseDirectedLayout(t.Context(), dg, input, true)
+			if err != nil || !got {
+				t.Fatalf("dense layout refused after the ordinary one failed: %v", err)
+			}
+			for _, n := range res.graph.Nodes {
+				if n.Icon != nil && n.Icon.Position == label.Unset {
+					t.Error("the dense layout left an icon without a position, which PNG and PDF export refuse")
+				}
 			}
 		})
 	}
@@ -474,7 +483,7 @@ dome -- yard.gem
 	}
 }
 
-func TestNonOrthogonalCurvesGoAroundContainerLabels(t *testing.T) {
+func TestNonOrthogonalCurvesGoAroundNames(t *testing.T) {
 	for _, src := range []string{
 		`shape: hierarchy {orthogonal: false}
 factory: Manufacturing facility {shape: hierarchy {orthogonal: false}}
@@ -502,6 +511,36 @@ svc: Service {
 client -> svc.api
 client -> svc.db
 `,
+		// The title of a container that a connection leaves through its top.
+		`shape: hierarchy {orthogonal: false}
+Services: {
+  API
+  Auth
+}
+Logs -> Services
+Services -> Logs
+Services -> Admin
+Logs -> Metrics
+`,
+		// Names outside their shapes, next to an icon.
+		`shape: hierarchy {orthogonal: false}
+Customer.shape: person
+Server.icon: https://icons.terrastruct.com/essentials%2F112-server.svg
+Photo: {shape: image; icon: https://icons.terrastruct.com/essentials%2F112-server.svg}
+Customer -> Shop -> Server
+Server -> Shop: ok
+Shop -> Photo -> Disk
+`,
+		// A name inside a container, which has room for it beside its shape.
+		`shape: hierarchy {orthogonal: false}
+Support: {
+  shape: hierarchy {orthogonal: false}
+  Engineer.shape: person
+  Intake: Customer support intake form
+  Intake -> Engineer -> Fix
+}
+Web -> Support
+`,
 	} {
 		shapes, conns := scopeDrawing(t, src)
 		for _, c := range conns {
@@ -509,7 +548,7 @@ client -> svc.db
 				continue
 			}
 			for id, s := range shapes {
-				if s.LabelPosition == "" || !strings.HasPrefix(c.Src, id+".") && !strings.HasPrefix(c.Dst, id+".") {
+				if s.LabelPosition == "" {
 					continue
 				}
 				tl := auditShapeLabelTL(s)
@@ -519,6 +558,68 @@ client -> svc.db
 					if p.X > x0 && p.X < x1 && p.Y > y0 && p.Y < y1 {
 						t.Fatalf("%s passes through the label of %s at (%.0f, %.0f)", c.ID, id, p.X, p.Y)
 					}
+				}
+			}
+		}
+	}
+}
+
+// The dense layout keeps no room around a shape for its icon and name. They
+// stay off each other and off the shapes, and inside their container, whatever
+// size or position is written, unless both positions are.
+func TestDenseNamesStayOffIconsAndShapes(t *testing.T) {
+	const icon = "icon: https://icons.terrastruct.com/essentials%2F112-server.svg"
+	const service = "Web -> Server -> Shop\nWeb -> Shop\nServer: {" + icon + "; "
+	for i, body := range []string{
+		service + "}\nShipping: Shipping label printer {shape: image; " + icon + "}\nPayment reconciliation service\nMail\n",
+		service + "label.near: top-center}",
+		service + "label.near: bottom-center}",
+		service + "label.near: center-center}",
+		service + "icon.near: center-center}",
+		service + "icon.near: top-center}",
+		service + "icon.near: center-center; label.near: center-center}",
+		service + "height: 40}",
+		service + "height: 40; label.near: center-center}",
+		service + "shape: circle; label.near: center-center}",
+		// Wide names and titles in narrow containers.
+		"Team: {\n  shape: hierarchy {orthogonal: false}\n  Author: Document author {shape: person}\n  Author -> Draft: writes\n}\nTeam.Author -> Editor\nTeam.Draft -> Editor\n",
+		"Web -> Team.Draft -> Mail\nTeam: Document team {\n  shape: hierarchy {orthogonal: false}\n  " + icon + "\n  Draft\n}\n",
+	} {
+		dg := compileAuditD2Graph(t, "shape: hierarchy {orthogonal: false}\n"+body)
+		input, err := newSeedInput(t.Context(), dg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, ok, err := tryDenseDirectedLayout(t.Context(), dg, input, false)
+		if err != nil || !ok {
+			t.Fatalf("no dense layout: %v\n%s", err, body)
+		}
+		makeWayForCurves(res.graph)
+		for j, n := range res.graph.Nodes {
+			if in := input.graph.Nodes[j]; in.Label.Position != label.Unset && in.Label.Position != n.Label.Position ||
+				n.Icon != nil && in.Icon.Position != label.Unset && in.Icon.Position != n.Icon.Position {
+				t.Errorf("a written position of shape %d changed:\n%s", n.ID, body)
+			}
+			if i == 0 && n.HasIconDecoration() && n.Label.Position.IsOutside() {
+				t.Error("the name is outside a box with room for it beside the icon")
+			}
+			name := geo.Box{TopLeft: n.LabelTopLeft(n.Label.Position, n.Label.Width, n.Label.Height), Width: n.Label.Width, Height: n.Label.Height}
+			if c := n.Container; c != nil && !layoutgraph.LabelBoxFits(&c.Box, &name) {
+				t.Errorf("the name of shape %d crosses the border of its container:\n%s", n.ID, body)
+			}
+			for _, o := range res.graph.Nodes {
+				box := o.Box
+				if o == n {
+					if !n.HasIconDecoration() || n.Icon.PositionFixed() && n.Label.PositionFixed() {
+						continue
+					}
+					size := n.IconSize(n.Icon.Position)
+					box = geo.Box{TopLeft: n.IconTopLeft(n.Icon.Position, size, size), Width: size, Height: size}
+				} else if n.IsDescendantOf(o) {
+					continue
+				}
+				if name.Overlaps(box) {
+					t.Errorf("the name of shape %d lies on shape %d or its icon:\n%s", n.ID, o.ID, body)
 				}
 			}
 		}
@@ -842,6 +943,72 @@ zephyr.ember.brook <-> vale: calls the service
 					p := geo.Point{X: line[k].X + (line[k+1].X-line[k].X)*float64(n)/20, Y: line[k].Y + (line[k+1].Y-line[k].Y)*float64(n)/20}
 					if p.X > x0 && p.X < x1 && p.Y > y0 && p.Y < y1 {
 						t.Fatalf("%s passes through the label of %s at (%.0f, %.0f)", o.ID, c.ID, p.X, p.Y)
+					}
+				}
+			}
+		}
+	}
+}
+
+// An arrow ends at the raised edge of a 3D or stacked shape, not on top of it.
+func TestNonOrthogonalCurvesEndAtRaisedEdges(t *testing.T) {
+	for _, dir := range []string{"down", "left"} {
+		shapes, conns := scopeDrawing(t, "shape: hierarchy {orthogonal: false}\ndirection: "+dir+`
+Cache.style.3d: true
+Queue.style.multiple: true
+App -> Cache
+App -> Queue
+`)
+		for _, c := range conns {
+			s, tip := shapes[c.Dst], c.Route[len(c.Route)-1]
+			want := float64(d2target.MULTIPLE_OFFSET)
+			if s.ThreeDee {
+				want = d2target.THREE_DEE_OFFSET
+			}
+			got := float64(s.Pos.Y) - tip.Y
+			if dir == "left" {
+				got = tip.X - float64(s.Pos.X+s.Width)
+			}
+			if math.Abs(got-want) > 1 {
+				t.Errorf("direction %s: %s ends %.1f px from the front of its shape, want %.0f", dir, c.ID, got, want)
+			}
+		}
+	}
+}
+
+// Curves are drawn after the layout has placed a loop, or before the dense
+// layout places one: either way it takes a corner that they leave free.
+func TestNonOrthogonalLoopsTakeFreeCorner(t *testing.T) {
+	const body = `
+  App -> Worker
+  App -> Cron: starts
+  Worker -> Worker: retry
+  Cron -> Worker: wakes
+`
+	const opt = "layout: hierarchical {orthogonal: false}\n"
+	for _, src := range []string{opt + body, "Shop: {" + opt + body + "}\nWeb -> Shop"} {
+		_, conns := scopeDrawing(t, src)
+		var loop d2target.Connection
+		for _, c := range conns {
+			if c.Src == c.Dst {
+				loop = c
+			}
+		}
+		box := geo.NewBox(loop.GetLabelTopLeft(), float64(loop.LabelWidth), float64(loop.LabelHeight))
+		for _, c := range conns {
+			if c.Src == c.Dst {
+				continue
+			}
+			if c.Label != "" && box.Overlaps(*geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))) {
+				t.Errorf("the labels of %s and the loop overlap", c.ID)
+			}
+			for _, p := range lineOf(c) {
+				if box.Contains(&p) {
+					t.Fatalf("%s passes through the label of the loop", c.ID)
+				}
+				for i, q := range loop.Route[1:] {
+					if cycleDistance2(*loop.Route[i], p, *q) < 25 {
+						t.Fatalf("%s meets the loop at (%.0f, %.0f)", c.ID, p.X, p.Y)
 					}
 				}
 			}

@@ -90,7 +90,7 @@ func (r *cycleRing) route(ctx context.Context) error {
 			}
 			p, ok = group.loop(boundary(a), angle, idx)
 		} else {
-			p, ok = r.connection(a, b, offset, sign, idx, group.size)
+			p, ok = r.connection(a, b, offset, sign, step, idx, group.size)
 		}
 		if !ok {
 			continue
@@ -165,7 +165,7 @@ func (g *cycleBundle) loop(body *cycleOutline, angle float64, index int) (cycleP
 	return cycleArc(center, radius, angle+math.Pi, 2*math.Pi), true
 }
 
-func (r *cycleRing) connection(a, b *cycleMember, offset, sign float64, index, count int) (cyclePath, bool) {
+func (r *cycleRing) connection(a, b *cycleMember, offset, sign, step float64, index, count int) (cyclePath, bool) {
 	n := len(r.rim)
 	if a != r.hub && b != r.hub {
 		delta := (b.index - a.index + n) % n
@@ -190,7 +190,7 @@ func (r *cycleRing) connection(a, b *cycleMember, offset, sign float64, index, c
 	if a == r.hub || b == r.hub {
 		return p, true
 	}
-	return r.chord(p, a, b, offset, count)
+	return r.chord(p, a, b, sign*offset, float64(count-1)/2*step, count)
 }
 
 // A named socket and an ordinary attachment on the same side must not

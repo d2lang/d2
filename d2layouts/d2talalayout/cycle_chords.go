@@ -87,7 +87,7 @@ func diameterSide(index, n int) float64 {
 	return side
 }
 
-func (r *cycleRing) chord(p cyclePath, a, b *cycleMember, offset float64, count int) (cyclePath, bool) {
+func (r *cycleRing) chord(p cyclePath, a, b *cycleMember, offset, outer float64, count int) (cyclePath, bool) {
 	n := len(r.rim)
 	// A chord can cut across the disk, but must not cut across the hub
 	// or an unrelated child. Bend around the hub on the nearer side.
@@ -97,11 +97,15 @@ func (r *cycleRing) chord(p cyclePath, a, b *cycleMember, offset float64, count 
 		c := r.hub.node.Center()
 		d := (c.X-p.origin.X)*p.axis.Y - (c.Y-p.origin.Y)*p.axis.X
 		p.room = math.Abs(d) - r.hub.extent - 8
-		if gap := r.hub.extent + 18 - math.Abs(d); gap > 0 {
+		// Parallel connections bend by the same amount, to stay apart: by
+		// what the one nearest to the hub needs, or if they pass on both
+		// sides of it, by the whole clearance.
+		near := max(0, math.Abs(d-offset)-outer)
+		if gap := r.hub.extent + 18 - near; gap > 0 {
 			if math.Abs(d) < 1 {
 				d = diameterSide(a.index, n)
 			}
-			p = p.bend(math.Copysign(gap+math.Abs(offset), d))
+			p = p.bend(math.Copysign(gap, d))
 		}
 	}
 	for _, m := range r.rim {
