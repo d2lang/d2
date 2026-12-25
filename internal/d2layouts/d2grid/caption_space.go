@@ -31,6 +31,23 @@ func (g captionGaps) project(v float64, after bool) float64 {
 	return x
 }
 
+// A port is rounded to a whole pixel beside its cell's side. A gap that
+// opens between the two must not pull them apart. The leg from the port to
+// next crosses that side.
+func projectPort(g captionGaps, port, next, side, size float64) float64 {
+	if math.Abs(port-side) > .5 {
+		side += size
+	}
+	if port == next || math.Abs(port-side) > .5 {
+		side = port
+	}
+	return port + g.project(side, false) - side
+}
+
+func movePort(x, y captionGaps, port, next *geo.Point, o *d2graph.Object) *geo.Point {
+	return geo.NewPoint(projectPort(x, port.X, next.X, o.TopLeft.X, o.Width), projectPort(y, port.Y, next.Y, o.TopLeft.Y, o.Height))
+}
+
 // At a crossing, the caption can slide along its own wire into the
 // new space. Coincident parallel lines cannot be separated this way.
 func (g *captionGaps) reserve(anchor, wire, lo, hi float64, along bool) {
@@ -249,6 +266,9 @@ func (p *Placement) applyCaptionGaps(x, y captionGaps) {
 		for i, v := range e.Route {
 			path[i] = geo.NewPoint(x.project(v.X, false), y.project(v.Y, false))
 		}
+		last := len(path) - 1
+		path[0] = movePort(x, y, e.Route[0], e.Route[1], e.Src)
+		path[last] = movePort(x, y, e.Route[last], e.Route[last-1], e.Dst)
 		if e.Label.Value != "" && e.LabelPosition != nil {
 			side, _, a, i := captionAnchor(e)
 			pt := geo.NewPoint(x.project(a.X, e.Route[i].Y == e.Route[i+1].Y), y.project(a.Y, e.Route[i].X == e.Route[i+1].X))
