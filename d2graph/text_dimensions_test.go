@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/lib/textmeasure"
@@ -139,4 +140,36 @@ leaf: "Hello World Service" {
 	require.NoError(t, gRawBareCR.SetDimensions(nil, ruler, nil, nil))
 	assert.Equal(t, cs.LabelDimensions.Height, cRaw.LabelDimensions.Height)
 	assert.Greater(t, ccr.LabelDimensions.Height, 0)
+}
+
+func TestCodeLabelFitsOtherShapes(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	const code = "c: |go\n  x := 1\n  y := 2\n  z := 3\n| {style.font-size: 16}\n"
+	var block *d2graph.Object
+	for _, source := range []string{
+		code,
+		code + "c.shape: rectangle",
+		code + "c.shape: cylinder",
+		code + "c.shape: rectangle; c.width: 20",
+		"layout: sequence\n" + code,
+		"layout: sequence\na." + code + "a.c.shape: rectangle",
+		"shape: sequence_diagram\n" + code + "c -> d",
+	} {
+		g, _, err := d2compiler.Compile("", strings.NewReader(source), nil)
+		require.NoError(t, err)
+		require.NoError(t, g.SetDimensions(nil, ruler, nil, nil))
+		for _, c := range g.Objects {
+			if c.Language == "" {
+				continue
+			}
+			if block == nil {
+				// A code shape is exactly as large as the block it paints.
+				block = c
+			}
+			inner := c.ToShape().GetInnerBox()
+			assert.GreaterOrEqual(t, inner.Height, block.Height, source)
+			assert.GreaterOrEqual(t, inner.Width, block.Width, source)
+		}
+	}
 }

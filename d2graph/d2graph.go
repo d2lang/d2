@@ -1534,14 +1534,14 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 				return nil, err
 			}
 			dims = d2target.NewTextDimensions(width, height)
-		} else if obj.Language != "" && obj.Language != "markdown" && obj.isSequencePageNote() {
+		} else if obj.Language != "" && obj.Language != "markdown" && shapeType != d2target.ShapeCode && shapeType != d2target.ShapePort {
 			dims = GetTextDimensionsWithMono(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily)
 			if dims != nil {
-				// A code snippet inside a v2 note has a half-em inset on each side.
+				// A code snippet inside another shape has a half-em inset on each side.
 				insets := obj.Text().FontSize
 				dims = d2target.NewTextDimensions(dims.Width+insets, dims.Height+insets)
 			}
-		} else if obj.Language != "" && shapeType != d2target.ShapeCode && (shapeType != d2target.ShapePort || obj.Language == "markdown") {
+		} else if obj.Language == "markdown" && shapeType != d2target.ShapeCode {
 			var err error
 			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily, false)
 			if err != nil {
