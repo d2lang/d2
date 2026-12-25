@@ -53,7 +53,8 @@ type RenderOpts struct {
 	ThemeID        *int64
 	ThemeOverrides *d2target.ThemeOverrides
 
-	// Scale multiplies the diagram's pixel dimensions (default 2.0 for crisp HiDPI output).
+	// Scale multiplies the diagram's pixel dimensions. The default is 2.0, for
+	// crisp HiDPI output, times the scale set in the diagram.
 	Scale *float64
 	// Background sets the canvas background color (default opaque white).
 	Background color.Color
@@ -101,6 +102,8 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) (*
 	scale := defaultScale
 	if ro.Scale != nil {
 		scale = *ro.Scale
+	} else if c := diagram.Config; c != nil && c.Scale != nil && *c.Scale > 0 {
+		scale *= *c.Scale
 	}
 	bg := ro.Background
 	if bg == nil {

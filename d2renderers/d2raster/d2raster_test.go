@@ -75,3 +75,27 @@ func TestRenderEmbeddedContent(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderScale(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	diagram, _, err := d2lib.Compile(ctx, `a: "" {width: 100; height: 100; style.stroke-width: 0}
+vars.d2-config.scale: .5`, &d2lib.CompileOptions{LayoutFunc: d2dagrelayout.DefaultLayout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	three := 3.0
+	for _, tc := range []struct {
+		scale *float64
+		width int
+	}{{nil, 100}, {&three, 300}} {
+		img, err := d2raster.Render(ctx, diagram, &d2raster.RenderOpts{Pad: new(int64), Scale: tc.scale})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := img.Bounds().Dx(); got != tc.width {
+			t.Errorf("width %d, want %d", got, tc.width)
+		}
+	}
+}
