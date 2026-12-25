@@ -291,3 +291,29 @@ func TestPortOwnerTitle(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// The label of a short vertical connection must not cover its arrowhead.
+func TestShortVerticalLabels(t *testing.T) {
+	want := `
+┌────────┐  ┌────────┐
+│  Hub   │  │  App   │
+└────────┘  └────────┘
+     │           ▲
+   ships         │
+     │         asks
+     ▼           │
+┌───────┐   ┌────────┐
+│ Bill  │   │  Pay   │
+└───────┘   └────────┘
+`[1:]
+	d := d2target.NewDiagram()
+	d.Shapes = []d2target.Shape{textBox("Hub", 0, 0, 88, 44), textBox("Bill", 0, 90, 88, 44), textBox("App", 120, 0, 88, 44), textBox("Pay", 120, 90, 88, 44)}
+	down := textWire("Hub", "Bill", geo.NewPoint(44, 44), geo.NewPoint(44, 90))
+	up := textWire("Pay", "App", geo.NewPoint(164, 90), geo.NewPoint(164, 44))
+	down.Label, up.Label = "ships", "asks"
+	down.LabelPosition, up.LabelPosition = label.InsideMiddleCenter.String(), label.InsideMiddleCenter.String()
+	d.Connections = []d2target.Connection{down, up}
+	if got := renderText(t, d); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
