@@ -34,7 +34,7 @@ func Check(name string, g *d2graph.Graph) error {
 	for _, obj := range g.Objects {
 		if obj.Top != nil || obj.Left != nil {
 			if supported&topLeft == 0 {
-				return fmt.Errorf(`Object "%s" has attribute "top" and/or "left" set, but layout engine "%s" does not support locked positions. See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, obj.AbsID(), name)
+				return fmt.Errorf(`Object "%s" has attribute "top" and/or "left" set, but layout engine "%s" does not support locked positions. Use TALA instead (--layout=tala).`, obj.AbsID(), name)
 			}
 		}
 		if (obj.WidthAttr != nil || obj.HeightAttr != nil) &&
@@ -42,7 +42,7 @@ func Check(name string, g *d2graph.Graph) error {
 			// A participant's children are timeline items. The sequence layout
 			// sizes the participant and its activations, including repeated headers.
 			if supported&containerDimensions == 0 && (obj.SequenceTimelineOwner() == nil || obj.SequenceDiagramActor() == nil) {
-				return fmt.Errorf(`Object "%s" has attribute "width" and/or "height" set, but layout engine "%s" does not support dimensions set on containers. See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, obj.AbsID(), name)
+				return fmt.Errorf(`Object "%s" has attribute "width" and/or "height" set, but layout engine "%s" does not support dimensions set on containers. Use TALA instead (--layout=tala).`, obj.AbsID(), name)
 			}
 		}
 
@@ -50,7 +50,7 @@ func Check(name string, g *d2graph.Graph) error {
 			_, isKey := obj.NearTarget()
 			if isKey {
 				if supported&nearObject == 0 {
-					return fmt.Errorf(`Object "%s" has "near" set to another object, but layout engine "%s" only supports constant values for "near". See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, obj.AbsID(), name)
+					return fmt.Errorf(`Object "%s" has "near" set to another object, but layout engine "%s" only supports constant values for "near". Use TALA instead (--layout=tala).`, obj.AbsID(), name)
 				}
 			}
 		}
@@ -65,10 +65,10 @@ func Check(name string, g *d2graph.Graph) error {
 				continue
 			}
 			if e.Src == e.Dst {
-				return fmt.Errorf(`Connection "%s" is a self loop on a container, but layout engine "%s" does not support this. See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, e.AbsID(), name)
+				return fmt.Errorf(`Connection "%s" is a self loop on a container, but layout engine "%s" does not support this. Use TALA instead (--layout=tala).`, e.AbsID(), name)
 			}
 			if e.Src.IsDescendantOf(e.Dst) || e.Dst.IsDescendantOf(e.Src) {
-				return fmt.Errorf(`Connection "%s" goes from a container to a descendant, but layout engine "%s" does not support this. See https://d2lang.com/tour/layouts/#layout-specific-functionality for more.`, e.AbsID(), name)
+				return fmt.Errorf(`Connection "%s" goes from a container to a descendant, but layout engine "%s" does not support this. Use TALA instead (--layout=tala).`, e.AbsID(), name)
 			}
 		}
 	}

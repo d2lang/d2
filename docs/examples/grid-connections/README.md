@@ -18,4 +18,4 @@ Place single-column grids side by side. Connect at least two distinct pairs of c
 
 [View the source](shared-rows.d2)
 
-The same rule aligns columns in single-row grids stacked vertically. The panels need matching track counts, spacing and compatible headings. D2 keeps their sizes independent if links connect different row numbers, if the panels have internal connections or if only one pair of rows is linked.
+The same rule aligns columns in single-row grids stacked vertically. The panels need matching track counts, spacing and compatible headings. Cells inside a panel can also link to their neighbors. D2 keeps the sizes independent if links connect different row numbers, if only one pair of rows is linked, or if a link inside a panel skips a cell, repeats a pair or loops back to its own cell.

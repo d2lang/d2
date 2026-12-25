@@ -724,12 +724,13 @@ type layoutGeometry struct {
 }
 
 type objectGeometry struct {
-	box             *geo.Box
-	motionOffset    *geo.Point
-	labelPosition   *string
-	labelDimensions d2target.TextDimensions
-	iconPosition    *string
-	layoutFontSize  *string
+	box                *geo.Box
+	contentAspectRatio *float64
+	motionOffset       *geo.Point
+	labelPosition      *string
+	labelDimensions    d2target.TextDimensions
+	iconPosition       *string
+	layoutFontSize     *string
 }
 
 type edgeGeometry struct {
@@ -772,12 +773,13 @@ func captureObjectGeometry(obj *d2graph.Object) objectGeometry {
 		layoutFontSize = &v
 	}
 	return objectGeometry{
-		box:             copyBox(obj.Box),
-		motionOffset:    copyPoint(obj.MotionOffset),
-		labelPosition:   copyString(obj.LabelPosition),
-		labelDimensions: obj.LabelDimensions,
-		iconPosition:    copyString(obj.IconPosition),
-		layoutFontSize:  layoutFontSize,
+		box:                copyBox(obj.Box),
+		contentAspectRatio: copyFloat(obj.ContentAspectRatio),
+		motionOffset:       copyPoint(obj.MotionOffset),
+		labelPosition:      copyString(obj.LabelPosition),
+		labelDimensions:    obj.LabelDimensions,
+		iconPosition:       copyString(obj.IconPosition),
+		layoutFontSize:     layoutFontSize,
 	}
 }
 
@@ -846,6 +848,7 @@ func (geometry *layoutGeometry) apply(g *d2graph.Graph, exactSignature, unionSig
 
 func applyObjectGeometry(obj *d2graph.Object, geometry objectGeometry) {
 	obj.Box = copyBox(geometry.box)
+	obj.ContentAspectRatio = copyFloat(geometry.contentAspectRatio)
 	obj.MotionOffset = copyPoint(geometry.motionOffset)
 	obj.LabelPosition = copyString(geometry.labelPosition)
 	obj.LabelDimensions = geometry.labelDimensions

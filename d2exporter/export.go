@@ -929,13 +929,13 @@ func ExportConnectionForLayout(connection *d2target.Connection, edge *d2graph.Ed
 
 	adj := roundConnectionPorts(connection, edge, theme)
 	connection.IsCurve = edge.IsCurve
-	// The last turn of a wire between scopes may be closer to its
-	// endpoint than the corner radius. Keep both terminal tangents
-	// pointing forward after the renderer applies its stroke insets.
+	// The last turn of a wire may be closer to its endpoint than the
+	// corner radius. Keep both terminal tangents pointing forward after
+	// the renderer applies its stroke insets.
 	if !edge.IsCurve && len(route) > 2 {
 		if edge.Src.InCycle() || edge.Dst.InCycle() {
 			connection.MotionCorners = true
-		} else if edge.Src.ClosestGridDiagram() != nil || edge.Dst.ClosestGridDiagram() != nil {
+		} else {
 			src, dst := edge.EndpointStrokeWidths()
 			connection.MotionCorners = connection.NeedsMotionCorners(connection.Route, src, dst)
 		}
@@ -1035,6 +1035,10 @@ func exportArrowheadLabel(edge *d2graph.Edge, attrs *d2graph.Attributes, theme *
 
 	if !fillExplicit {
 		label.LabelFill = color.B5
+		if theme != nil && theme.SpecialRules.C4 {
+			// C4's B5 is the dark outline of root shapes, not a pale tint.
+			label.LabelFill = color.N7
+		}
 	} else if !fillTransparent {
 		label.LabelFill = attrs.Style.Fill.Value
 	}

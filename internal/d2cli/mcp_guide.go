@@ -27,7 +27,7 @@ var mcpStyleDescriptions = map[string]string{
 	"stroke":         "color: a CSS name, a hex code, or a gradient",
 	"fill":           "color: a CSS name, a hex code, or a gradient",
 	"fill-pattern":   "one of the fill patterns below; `fill-pattern.color` sets the color for `dots` and `lines`",
-	"stroke-width":   "integer from 0 to 15",
+	"stroke-width":   "number from 0 to 15",
 	"stroke-dash":    "integer from 0 to 10",
 	"border-radius":  "integer, 0 or greater",
 	"font":           "`default` or `mono`",
