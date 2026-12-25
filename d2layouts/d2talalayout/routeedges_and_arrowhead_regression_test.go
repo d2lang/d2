@@ -1,6 +1,7 @@
 package d2talalayout_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,5 +53,36 @@ rhs -> avis`
 		assert.Falsef(t, box.Intersects(*seg, 0),
 			"incremental RouteEdges segment %v -> %v must not slice through Refund Options (2) box %+v",
 			ic.Route[i], ic.Route[i+1], box)
+	}
+}
+
+// A wire that turns into a table row needs room for its arrowhead, and one that
+// leaves a row must not run along the table.
+func TestTableRowEndsKeepRoom(t *testing.T) {
+	tables := func(link, name string) string {
+		return "backend: {api}\nbackend -> user\n" + link + "\nuser: " + name + " {shape: sql-table; id}\norder: {shape: sql-table; id}"
+	}
+	for name, source := range map[string]string{
+		"target row":     tables("user.id -> order.id", "user"),
+		"target row, up": "direction: up\n" + tables("user.id -> order.id", "user"),
+		"source row":     tables("user.id -> order.id", "Accounts"),
+		"both rows":      tables("user.id <-> order.id", "Accounts"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			for seed := int64(1); seed <= 3; seed++ {
+				d := compileRoutingDiagram(t, t.Context(), "layout: hierarchical\n"+source, seed, nil)
+				for _, c := range d.Connections {
+					n := len(c.Route)
+					if n < 3 {
+						continue
+					}
+					for _, end := range [2][2]*geo.Point{{c.Route[0], c.Route[1]}, {c.Route[n-1], c.Route[n-2]}} {
+						if room := math.Abs(end[0].X-end[1].X) + math.Abs(end[0].Y-end[1].Y); room < 15 {
+							t.Errorf("seed %d: %s turns %.0f px from its end", seed, c.ID, room)
+						}
+					}
+				}
+			}
+		})
 	}
 }
