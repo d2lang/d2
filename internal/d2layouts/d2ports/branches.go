@@ -182,7 +182,7 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 				return ErrBranchDetour
 			}
 		} else {
-			e.Route = routeWithMarkers(&from.point, &to.point, from.side, to.side, boxes, nil, board.lines, [2]float64{a.run, b.run})
+			e.Route = routeWithMarkers(&from.point, &to.point, from.side, to.side, boxes, nil, board.lines, nil, nil, [2]float64{a.run, b.run})
 		}
 		e.IsCurve = false
 		for j, site := range [2]branchSite{from, to} {

@@ -1,8 +1,13 @@
 package d2lib
 
 import (
+	"fmt"
+	"image"
+	"math"
+	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -73,6 +78,65 @@ sender.c -> receiver.c
 		for i, end := range route[1:] {
 			if box.Intersects(geo.Segment{Start: route[i], End: end}, 0) {
 				t.Errorf("middle caption %s crosses neighboring wire %s", box.ToString(), geo.Points(route).ToString())
+			}
+		}
+	}
+}
+
+// A small shape has less room than the usual distance between two wires
+// for each of these. They still have to leave it in order, side by side,
+// and keep their labels off the box with the ports.
+func TestPortWideFanout(t *testing.T) {
+	labels := []string{"sign in", "add item", "place order", "give back", "find", "reserve"}
+	for _, direction := range []string{"down", "right"} {
+		for _, wire := range []string{"Client -> API.p", "API.p -> Client"} {
+			for _, shape := range []string{"rectangle", "circle", "diamond", "labels"} {
+				var src strings.Builder
+				fmt.Fprintf(&src, "direction: %s\nAPI: {\n", direction)
+				for i := range 6 {
+					fmt.Fprintf(&src, "p%d.shape: port\n", i)
+				}
+				src.WriteString("}\n")
+				if shape != "labels" {
+					src.WriteString("Client: {shape: " + shape + "; width: 40; height: 40}\n")
+				}
+				for i := range 6 {
+					src.WriteString(strings.Replace(wire, "API.p", fmt.Sprintf("API.p%d", i), 1))
+					if shape == "labels" {
+						src.WriteString(": " + labels[i])
+					}
+					src.WriteString("\n")
+				}
+				t.Run(direction+"/"+wire+"/"+shape, func(t *testing.T) {
+					testPortLayouts(t, src.String(), checkPortFan)
+				})
+			}
+		}
+	}
+}
+
+func checkPortFan(t *testing.T, d *d2target.Diagram) {
+	t.Helper()
+	for i, a := range d.Connections {
+		if len(a.Route) > 4 {
+			t.Errorf("%s has needless bends: %s", a.ID, geo.Points(a.Route).ToString())
+		}
+		if pt := a.GetLabelTopLeft(); pt != nil {
+			box := image.Rect(int(pt.X), int(pt.Y), int(pt.X)+a.LabelWidth, int(pt.Y)+a.LabelHeight)
+			for _, s := range d.Shapes {
+				if box.Overlaps(continuityRect(t, d, s.ID)) {
+					t.Errorf("label of %s is on %s", a.ID, s.ID)
+				}
+			}
+		}
+		for _, b := range d.Connections[:i] {
+			for j, end := range a.Route[1:] {
+				for k, other := range b.Route[1:] {
+					run := geo.NewBox(geo.NewPoint(min(b.Route[k].X, other.X)-1, min(b.Route[k].Y, other.Y)-1), math.Abs(b.Route[k].X-other.X)+2, math.Abs(b.Route[k].Y-other.Y)+2)
+					if run.Intersects(geo.Segment{Start: a.Route[j], End: end}, 0) {
+						t.Errorf("%s runs into %s: %s, %s", a.ID, b.ID, geo.Points(a.Route).ToString(), geo.Points(b.Route).ToString())
+					}
+				}
 			}
 		}
 	}
