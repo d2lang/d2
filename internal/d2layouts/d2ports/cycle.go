@@ -62,19 +62,27 @@ func orientCycleContact(g *d2graph.Graph, projected, wire *d2graph.Edge) {
 	}
 }
 
-// A caption on a previously routed arc occupies real space. A wire
-// between the contents of two peers must go around its backdrop.
-func cycleLabels(routed []*d2graph.Edge) []*geo.Box {
+// A caption on a previously routed connection occupies real space. The wire
+// between the contents of two peers on a ring must go around its backdrop.
+// The box around a drawing has to fit the labels of arrowheads too.
+func routedLabels(routed []*d2graph.Edge, heads bool) []*geo.Box {
 	var labels []*geo.Box
 	for _, e := range routed {
-		if e.Label.Value == "" || e.LabelPosition == nil {
+		if e.Label.Value == "" && !heads || len(e.Route) < 2 {
 			continue
 		}
 		var c d2target.Connection
 		d2exporter.ExportConnectionForLayout(&c, e, e.Src.Graph.Theme)
-		pt := c.GetLabelTopLeft()
-		x, y, w, h := c.LabelFillBounds(math.Round(pt.X), math.Round(pt.Y))
-		labels = append(labels, geo.NewBox(geo.NewPoint(x, y), w, h))
+		if e.Label.Value != "" && e.LabelPosition != nil {
+			pt := c.GetLabelTopLeft()
+			x, y, w, h := c.LabelFillBounds(math.Round(pt.X), math.Round(pt.Y))
+			labels = append(labels, geo.NewBox(geo.NewPoint(x, y), w, h))
+		}
+		for i, end := range [2]*d2target.Text{c.SrcLabel, c.DstLabel} {
+			if heads && end != nil {
+				labels = append(labels, geo.NewBox(c.GetArrowheadLabelPosition(i == 1), float64(end.LabelWidth), float64(end.LabelHeight)))
+			}
+		}
 	}
 	return labels
 }

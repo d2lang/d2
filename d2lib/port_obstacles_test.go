@@ -199,3 +199,49 @@ Shop: {
 		})
 	}
 }
+
+// A box with ports, or on a cycle, is laid out apart from the rest of the
+// board. It has to fit the text next to its shapes and connections too.
+func TestPortBoxFitsLabels(t *testing.T) {
+	const image = "Primary database server: {shape: image; icon: https://icons.terrastruct.com/essentials%2F112-server.svg; width: 48; height: 48}"
+	for name, src := range map[string]string{
+		"name":       "Shop: {\n in.shape: port\n in -> db\n db: " + image + "\n}",
+		"connection": "Shop: {\n out.shape: port {side: right}\n cart -> stock: reserve every item of the order\n}",
+		"arrowhead":  "Shop: {\n in.shape: port {side: left}\n cart -> stock: {target-arrowhead: many of them {shape: cf-many}}\n in -> cart\n}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			testPortLayouts(t, src, checkBoxFitsLabels)
+		})
+	}
+	t.Run("cycle", func(t *testing.T) {
+		checkBoxFitsLabels(t, compileTALAPorts(t, "layout: cycle\nShop: {\n db: "+image+"\n}\nShop -> Billing -> Shipping -> Shop"))
+	})
+}
+
+func checkBoxFitsLabels(t *testing.T, d *d2target.Diagram) {
+	t.Helper()
+	shop := shapeByID(t, d, "Shop")
+	inner := geo.NewBox(geo.NewPoint(float64(shop.Pos.X), float64(shop.Pos.Y)), float64(shop.Width), float64(shop.Height))
+	var labels []*geo.Box
+	for _, s := range d.Shapes {
+		if s.Type == d2target.ShapeImage {
+			labels = append(labels, captionBox(s))
+		}
+	}
+	for _, c := range d.Connections {
+		if c.Label != "" {
+			labels = append(labels, geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight)))
+		}
+		if c.DstLabel != nil {
+			labels = append(labels, geo.NewBox(c.GetArrowheadLabelPosition(true), float64(c.DstLabel.LabelWidth), float64(c.DstLabel.LabelHeight)))
+		}
+	}
+	if len(labels) != 1 {
+		t.Fatalf("got %d labels", len(labels))
+	}
+	for _, box := range labels {
+		if !inner.Contains(box.TopLeft) || !inner.Contains(geo.NewPoint(box.TopLeft.X+box.Width, box.TopLeft.Y+box.Height)) || box.Overlaps(*captionBox(shop)) {
+			t.Errorf("label %s does not fit in %s", box.ToString(), inner.ToString())
+		}
+	}
+}

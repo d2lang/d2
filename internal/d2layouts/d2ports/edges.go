@@ -214,7 +214,7 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 	}
 	var fixedLabels []*geo.Box
 	if cycles && len(p.wires) > 0 {
-		fixedLabels = cycleLabels(routed)
+		fixedLabels = routedLabels(routed, false)
 	}
 	// A square straddles its owner. Price the whole marker, including
 	// the half inside the box when routing between its children.
