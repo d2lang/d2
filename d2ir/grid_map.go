@@ -63,6 +63,7 @@ func (c *compiler) declareGridAreas(scope *Map, value *Scalar, ref *RefContext, 
 		c.gridMapID++
 		value.gridMapID = c.gridMapID
 	}
+	scope.gridMapID = value.gridMapID
 	for _, area := range layout.Areas {
 		if c.stopped() {
 			return
@@ -89,22 +90,38 @@ func (c *compiler) declareGridAreas(scope *Map, value *Scalar, ref *RefContext, 
 	}
 }
 
+// undeclaredGridMap returns the map option of a layout whose cells are not
+// declared in the container yet. Cells deleted since then do not count.
+func (f *Field) undeclaredGridMap() *Field {
+	if f.Map() == nil || d2ast.Keyword(f.Name) != "layout" {
+		return nil
+	}
+	area := f.Map().lookupField(d2ast.FlatUnquotedString("map"))
+	if area == nil || area.primary == nil {
+		return nil
+	}
+	if block, ok := area.primary.Value.(*d2ast.BlockString); !ok || hasSubstitution(block) {
+		return nil
+	}
+	if id := area.primary.gridMapID; id != 0 && id == ParentMap(f).gridMapID {
+		return nil
+	}
+	return area
+}
+
 // A variable may supply a whole layout, or spread just its options. In
 // either case the original map is ordinary variable data, so its cells
 // must be declared at the use site rather than under the variable.
 func (c *compiler) resolveLayoutTemplate(layout *Field) {
-	area := layout.Map().lookupField(d2ast.FlatUnquotedString("map"))
-	if area == nil || area.primary == nil || area.primary.implicit&implicitVar == 0 {
-		return
-	}
-	block, ok := area.primary.Value.(*d2ast.BlockString)
-	if !ok {
+	area := layout.undeclaredGridMap()
+	if area == nil {
 		return
 	}
 	source := area
 	if layout.primary != nil {
 		source = layout
 	}
+	block := area.primary.Value.(*d2ast.BlockString)
 	if c.reserveVariableExpansion(block, int64(len(block.Value))) {
 		c.resolveGridAreas(source, ParentMap(layout), area.primary, true)
 	}
@@ -136,9 +153,40 @@ func (c *compiler) resolveGridAreas(f *Field, scope *Map, value *Scalar, missing
 		}
 	}
 
-	globs := scope.globs
-	if origin := ref.Context().ScopeMap; origin != nil && !isTypedOptionMap(origin) && enclosingBoardMap(origin) == enclosingBoardMap(scope) {
-		globs = origin.globs
+	globs, written := scope.globs, f.primary.order
+	origin, key := ref.Context().ScopeMap, ref.Context().Key
+	if isTypedOptionMap(origin) {
+		// Globs see the scope where the layout is written, not its options.
+		// The container's own globs apply even if they precede it.
+		written = fieldOrder{}
+		for _, r := range ParentField(origin).References {
+			if k := r.context.Key; k != nil && k.Value.Map == ref.Context().Scope {
+				key, origin = k, r.context.ScopeMap
+				break
+			}
+		}
+	}
+	if origin != nil && !isTypedOptionMap(origin) {
+		board := enclosingBoardMap(scope)
+		if NodeBoardKind(origin) != "" {
+			// A scenario or step inherits the layout, but has its own globs.
+			origin = board
+		}
+		if origin != scope && enclosingBoardMap(origin) == board {
+			globs = slices.Clip(origin.globs)
+			for _, g := range scope.globs {
+				// Globs written later in the container apply to its cells too.
+				if g.refctx.ScopeMap == scope && written.before(g.refctx.order) {
+					globs = append(globs, g)
+				}
+			}
+		}
+	}
+	for i := len(globs) - 1; i >= 0; i-- {
+		if key == globs[i].refctx.Key && key.HasMultiGlob() {
+			// A recursive glob that writes this layout skips its own cells.
+			globs = append(globs[:i:i], globs[i+1:]...)
+		}
 	}
 	c.globContextStack = append(c.globContextStack, globs)
 	c.declareGridAreas(scope, value, ref.Context(), deleted, missingOnly)

@@ -119,6 +119,49 @@ d: {class: tiles; layout: auto}
 	}
 }
 
+func TestLayoutInapplicableDefaults(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("", strings.NewReader(`
+classes.roomy.layout.gap: 40
+**.layout: {numbered: false; flow: column}
+grid: {class: roomy; layout: grid; a; b}
+ranks: {class: roomy; layout: hierarchical; a -> b}
+calls: {layout: sequence; a -> b}
+plain: {class: roomy; a}
+old: {class: roomy; shape: hierarchy; a -> b}
+leaf
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, calls := g.Root.Children["grid"], g.Root.Children["calls"]
+	if grid.GridGap.Value != "40" || *grid.GridRowsFirst || calls.Sequence.Numbered {
+		t.Fatal("options must apply to the containers with their mode")
+	}
+	for _, name := range []string{"plain", "old", "leaf"} {
+		if obj := g.Root.Children[name]; obj.Layout != nil || obj.GridGap != nil {
+			t.Fatalf("an option must not choose a layout for %s", name)
+		}
+	}
+}
+
+func TestLayoutOverridesFlatGrid(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		"classes.row.grid-rows: 1; x: {class: row; layout: auto}",
+		"*.grid-columns: 2; x.layout: hierarchical",
+		"*.grid-rows: 1; classes.calls.layout: sequence; x.class: calls",
+		"classes: {row.grid-rows: 1; ranks.layout: hierarchical}; x: {class: row; layout: auto; a.class: ranks}",
+	} {
+		g, _, err := d2compiler.Compile("", strings.NewReader(src+"; x.a -> x.b"), nil)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if x := g.Root.Children["x"]; x.IsGridDiagram() || x.Layout == nil {
+			t.Errorf("%s: kept the grid", src)
+		}
+	}
+}
+
 func TestLayoutDiagnostics(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ source, want string }{
@@ -126,6 +169,16 @@ func TestLayoutDiagnostics(t *testing.T) {
 		{"layout: hierarchy", "unknown layout"},
 		{"layout: [grid]", "layout expects"},
 		{"layout.columns: 2", "specify a layout mode"},
+		{"*.layout.gap: 5; x.layout.columns: 2; x.a", "specify a layout mode"},
+		{"*.layout.gapp: 5; x.a", "specify a layout mode"},
+		{"*.layout.map: | a b |; x", "specify a layout mode"},
+		{"*.layout.gap: 5; x: {a; grid-columns: 2}", "specify a layout mode"},
+		{"classes.c: {grid-rows: 2; layout.gap: 5}; x: {class: c; a}", "specify a layout mode"},
+		{"**.layout.numbered: false; x: {shape: sequence-diagram; a -> b}", "specify a layout mode"},
+		{"classes.c: {shape: hierarchy; layout.orthogonal: false}; x: {class: c; a}", "specify a layout mode"},
+		{"vars.o.gap: 5; x.layout: ${o}; x.a", "specify a layout mode"},
+		{"classes.c.layout: grid {orthogonal: false}; x: {class: c; a}", "unknown grid layout option"},
+		{"*.layout: auto; x.grid-rows: 1; x.a", "conflicts"},
 		{"layout: auto {columns: 2}", "unknown auto layout option"},
 		{"layout: grid {a -> b}", "layout options cannot contain connections"},
 		{"layout: grid {rows: {a}}", "expects a single value"},
