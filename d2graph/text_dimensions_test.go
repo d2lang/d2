@@ -197,3 +197,37 @@ key: {near: top-center; box: Retry later}
 	assert.Equal(t, size("idle"), size("grid", "box"), "a grid cell is not a note")
 	assert.Equal(t, size("idle"), size("key", "box"), "a box in a legend is not a note")
 }
+
+func TestThemeCapsLeaveCodeAndFormulas(t *testing.T) {
+	ruler, err := textmeasure.NewRuler()
+	require.NoError(t, err)
+	for _, layout := range []string{"", "layout: sequence\n"} {
+		g, _, err := d2compiler.Compile("", strings.NewReader(layout+`a: |go func Main() {} |
+b: |go func Main() {} | {shape: rectangle}
+c: |latex \frac{a}{b} |
+d: |md Read *this* | {shape: rectangle}
+e: Plain
+a -> b: |go func Main() {} |
+b -> c: |latex \frac{a}{b} |
+c -> d: Plain
+`), nil)
+		require.NoError(t, err)
+		require.NoError(t, g.ApplyTheme(d2themescatalog.Terminal.ID))
+		// The labels are measured from Texts and drawn as SetDimensions leaves them.
+		for _, text := range g.Texts() {
+			assert.NotRegexp(t, "FUNC|FRAC", text.Text, layout)
+		}
+		require.NoError(t, g.SetDimensions(nil, ruler, nil, nil))
+		var labels []string
+		for _, o := range g.Objects {
+			labels = append(labels, o.Label.Value)
+		}
+		for _, e := range g.Edges {
+			labels = append(labels, e.Label.Value)
+		}
+		assert.Equal(t, []string{
+			"func Main() {}", "func Main() {}", `\frac{a}{b}`, "READ *THIS*", "PLAIN",
+			"func Main() {}", `\frac{a}{b}`, "PLAIN",
+		}, labels, layout)
+	}
+}

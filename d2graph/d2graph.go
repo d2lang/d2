@@ -489,6 +489,12 @@ func (a *Annotation) Markdown() string {
 	return a.Label.Value
 }
 
+// takesThemeCaps reports whether a theme like `terminal` may capitalize the
+// label. Code and formulas mean something else in capitals.
+func (a *Attributes) takesThemeCaps() bool {
+	return !a.Style.NoneTextTransform() && (a.Language == "" || a.Language == "markdown")
+}
+
 // ApplyTextTransform will alter the `Label.Value` of the current object based
 // on the specification of the `text-transform` styling option. This function
 // has side-effects!
@@ -2675,10 +2681,8 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			continue
 		}
 
-		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !strings.EqualFold(obj.Shape.Value, d2target.ShapeCode) {
-			if obj.Language != "latex" && !obj.Style.NoneTextTransform() {
-				obj.Label.Value = strings.ToUpper(obj.Label.Value)
-			}
+		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !strings.EqualFold(obj.Shape.Value, d2target.ShapeCode) && obj.takesThemeCaps() {
+			obj.Label.Value = strings.ToUpper(obj.Label.Value)
 		}
 		obj.ApplyTextTransform()
 
@@ -2797,7 +2801,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			numberHeight = ordinal.Height
 		}
 
-		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
+		if g.Theme != nil && g.Theme.SpecialRules.CapsLock && edge.takesThemeCaps() && !edge.isRichMessage() {
 			edge.Label.Value = strings.ToUpper(edge.Label.Value)
 		}
 		edge.ApplyTextTransform()
@@ -2842,10 +2846,8 @@ func (g *Graph) Texts() []*d2target.MText {
 		if obj.Label.Value != "" {
 			obj.ApplyTextTransform()
 			text := obj.Text()
-			if capsLock && !strings.EqualFold(obj.Shape.Value, d2target.ShapeCode) {
-				if obj.Language != "latex" && !obj.Style.NoneTextTransform() {
-					text.Text = strings.ToUpper(text.Text)
-				}
+			if capsLock && !strings.EqualFold(obj.Shape.Value, d2target.ShapeCode) && obj.takesThemeCaps() {
+				text.Text = strings.ToUpper(text.Text)
 			}
 			texts = appendTextDedup(texts, text)
 			if sizing := obj.sequenceHeaderSizingText(text); sizing != nil {
@@ -2897,7 +2899,7 @@ func (g *Graph) Texts() []*d2target.MText {
 		if edge.Label.Value != "" || inline {
 			edge.ApplyTextTransform()
 			text := edge.measurementText()
-			if capsLock && !edge.Style.NoneTextTransform() && !edge.isRichMessage() {
+			if capsLock && edge.takesThemeCaps() && !edge.isRichMessage() {
 				text.Text = strings.ToUpper(text.Text)
 			}
 			texts = appendTextDedup(texts, text)
