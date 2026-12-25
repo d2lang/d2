@@ -582,6 +582,25 @@ cls: { shape: class; field: string }
 		compileImplicitErr(t, `c: { shape: class; f: { sub } }`, "class fields cannot have children")
 	})
 
+	t.Run("inherited connections skipped below class and table members", func(t *testing.T) {
+		t.Parallel()
+		g := compileImplicit(t, `
+Backend: { API: { auth -> billing } }
+Web -> Backend
+scenarios: {
+  class: { Backend.shape: class }
+  table: { Backend.shape: sql_table }
+}
+`, nil)
+		for _, board := range g.Scenarios {
+			require.Len(t, board.Objects, 2)
+			require.Len(t, board.Edges, 1)
+		}
+		require.Len(t, findObject(t, g.Scenarios[0], "Backend").Class.Fields, 1)
+		require.Len(t, findObject(t, g.Scenarios[1], "Backend").SQLTable.Columns, 1)
+		compileImplicitErr(t, `c: { shape: class; f: { a -> b } }`, "class fields cannot have children")
+	})
+
 	t.Run("sequence diagram v2 applicability via globs and classes", func(t *testing.T) {
 		t.Parallel()
 		g := compileImplicit(t, `
