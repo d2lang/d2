@@ -3374,6 +3374,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 				detachedMK := &d2ast.Key{
 					Key: cloneKey(ref.MapKey.Key),
 				}
+				detachedMK.Primary, ref.MapKey.Primary = ref.MapKey.Primary, d2ast.ScalarBox{}
 				detachedMK.Value = ref.MapKey.Value
 				detachedMK.Key.Path = ref.Key.Path[ref.KeyPathIndex+1:]
 				detachedMK.Range = d2ast.MakeRange(",1:0:0-1:0:0")
@@ -3425,11 +3426,11 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		if resolvedObj != obj {
 			ida = resolvedIDA
 		}
-		// e.g. "a.b.shape: circle"
-		endsWithReserved := reservedField(ida[len(ida)-1], false)
-		ida = go2.Filter(ida, func(x string) bool {
-			return !reservedField(x, false)
-		})
+		// e.g. "a.b.shape: circle" or "a.b.layout.gap: 5"
+		options := len(ref.Key.Path) - len(trimReservedSuffix(ref.Key.Path))
+		ida = ida[:len(ida)-options]
+		// The key and its value are all about the moved shape, or move with it.
+		whole := includeDescendants || setsOwnProperty(ref)
 
 		// There are 3 cases of what we want to do with Key references in cross scope
 		// 1. Transplant. Remove from its current scope, plop it into new scope
@@ -3448,7 +3449,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 					absKey = &d2ast.KeyPath{}
 				}
 				absKey.Path = append(absKey.Path, ref.Key.Path...)
-				if !includeDescendants {
+				if !whole {
 					hoistRefChildren(boardG, absKey, ref)
 				}
 				deleteFromMap(ref.Scope, ref.MapKey)
@@ -3459,7 +3460,7 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 				detachedMK.Value = ref.MapKey.Value
 				if ref.MapKey != nil && ref.MapKey.Value.Map != nil {
 					// Without including descendants, just copy over the reserved
-					if !includeDescendants {
+					if !whole {
 						detachedMK.Value.Map = &d2ast.Map{
 							Range: ref.MapKey.Value.Map.Range,
 						}
@@ -3527,31 +3528,21 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 					}
 				}
 				appendUniqueMapKey(toScope, detachedMK)
-			} else if len(ida) > 1 && (endsWithReserved || !isExplicit || go2.Contains(mostNestedRefs, ref)) {
+			} else if len(ida) > 1 && (options > 0 || !isExplicit || go2.Contains(mostNestedRefs, ref)) {
 				// 2. Split
 				detachedMK := &d2ast.Key{Key: cloneKey(ref.MapKey.Key)}
-				if includeDescendants {
-					detachedMK.Key.Path = append([]*d2ast.StringBox{}, ref.Key.Path[ref.KeyPathIndex:]...)
-				} else {
-					detachedMK.Key.Path = []*d2ast.StringBox{ref.Key.Path[ref.KeyPathIndex]}
+				detachedMK.Key.Path = append([]*d2ast.StringBox{}, ref.Key.Path[ref.KeyPathIndex:]...)
+				if whole || len(detachedMK.Key.Path) == 1 {
+					detachedMK.Primary, ref.MapKey.Primary = ref.MapKey.Primary, d2ast.ScalarBox{}
 				}
-				if includeDescendants {
-					if obj.Port != nil || ownsOnlyPorts(obj) {
-						detachedMK.Primary = ref.MapKey.Primary
-						ref.MapKey.Primary = d2ast.ScalarBox{}
-					}
-					detachedMK.Value = ref.MapKey.Value
-					ref.MapKey.Value = d2ast.ValueBox{}
-				} else if ref.KeyPathIndex == len(filterReservedPath(ref.Key.Path))-1 {
-					withReserved, withoutReserved := filterReserved(ref.MapKey.Value)
-					detachedMK.Value = withReserved
-					ref.MapKey.Value = withoutReserved
-					detachedMK.Key.Path = append([]*d2ast.StringBox{}, ref.Key.Path[ref.KeyPathIndex:]...)
-					ref.Key.Path = ref.Key.Path[:ref.KeyPathIndex+1]
-				}
-				if includeDescendants {
+				if whole {
+					detachedMK.Value, ref.MapKey.Value = ref.MapKey.Value, d2ast.ValueBox{}
 					ref.Key.Path = ref.Key.Path[:ref.KeyPathIndex]
 				} else {
+					if len(detachedMK.Key.Path) == 1 {
+						detachedMK.Value, ref.MapKey.Value = filterReserved(ref.MapKey.Value)
+					}
+					detachedMK.Key.Path = detachedMK.Key.Path[:1]
 					ref.Key.Path = append(ref.Key.Path[:ref.KeyPathIndex], ref.Key.Path[ref.KeyPathIndex+1:]...)
 				}
 				appendUniqueMapKey(toScope, detachedMK)
@@ -4717,16 +4708,6 @@ func getMostNestedRefs(obj *d2graph.Object) []d2graph.Reference {
 	}
 
 	return out
-}
-
-func filterReservedPath(path []*d2ast.StringBox) (filtered []*d2ast.StringBox) {
-	for _, box := range path {
-		if reservedField(d2ast.Keyword(box.Unbox()), false) {
-			return
-		}
-		filtered = append(filtered, box)
-	}
-	return
 }
 
 func UpdateImport(dsl, path string, newPath *string) (_ string, err error) {

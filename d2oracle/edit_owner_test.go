@@ -49,6 +49,42 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "delete rack",
 			want:   "api 2.style.fill: red\napi\n",
 		},
+		{
+			name:   "move_shape_with_dotted_options",
+			source: "zone.rack.layout: grid {columns: 2}\nzone.rack.api: API {shape: circle}\ndmz\n",
+			edit:   "moveall zone.rack dmz.rack",
+			want:   "zone\nzone\ndmz: {\n  rack.layout: grid {columns: 2}\n  rack.api: API {shape: circle}\n}\n",
+		},
+		{
+			name:   "move_dotted_options_without_children",
+			source: "rack.layout: grid {columns: 2}\nrack.layout.gap: 5\nrack.api -> rack.db\nzone\n",
+			edit:   "move rack zone.rack",
+			want:   "api -> db\nzone: {\n  rack.layout: grid {columns: 2}\n  rack.layout.gap: 5\n  rack\n}\n",
+		},
+		{
+			name:   "move_dotted_options_in_two_scopes",
+			source: "zone: {rack.layout: grid; rack.api}\nzone.rack.layout.columns: 2\n",
+			edit:   "moveall zone.rack rack",
+			want:   "zone: {}\nzone\nrack.layout: grid\nrack.api\nrack.layout.columns: 2\n",
+		},
+		{
+			name:   "move_dotted_label",
+			source: "zone.rack: Rack {shape: cloud; api}\ndmz\n",
+			edit:   "move zone.rack dmz.rack",
+			want:   "zone: {api}\ndmz: {\n  rack: Rack {shape: cloud}\n}\n",
+		},
+		{
+			name:   "move_into_shape_with_dotted_options",
+			source: "logo.shape: image {src: https://icons.example.com/a.svg}\nrack.layout: grid {columns: 2}\napi\n",
+			edit:   "moveall api rack.api",
+			want:   "logo.shape: image {src: https://icons.example.com/a.svg}\nrack: {\n  layout: grid {columns: 2}\n  api\n}\n",
+		},
+		{
+			name:   "move_into_shape_with_labeled_child",
+			source: "rack.api: API {shape: circle}\ndb\n",
+			edit:   "moveall db rack.db",
+			want:   "rack: {\n  api: API {shape: circle}\n  db\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
