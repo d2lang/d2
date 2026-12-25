@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
@@ -294,7 +293,7 @@ func storyboardSceneCount(plan []storyboardSample) int {
 }
 
 type storyboardTile struct {
-	pixels image.Image
+	pixels image.RGBA64Image
 	bounds image.Rectangle // world bounds within the shared playback viewport
 }
 
@@ -452,7 +451,7 @@ func renderStoryboard(ctx context.Context, plan []storyboardSample, opts d2svg.R
 		right := int(math.Round(left + scale*float64(tile.bounds.Dx())))
 		bottom := int(math.Round(top + scale*float64(tile.bounds.Dy())))
 		dest := image.Rect(x, y, max(x+1, right), max(y+1, bottom)).Add(origin)
-		xdraw.ApproxBiLinear.Scale(sheet, dest, tile.pixels, tile.pixels.Bounds(), draw.Src, nil)
+		scaleStoryboardTile(sheet, dest, tile.pixels)
 		drawStoryboardCaption(sheet, face, origin.Add(image.Pt(8, storyboardHeight+21)), sample.storyboardFrameInfo)
 		info[i] = sample.storyboardFrameInfo
 	}
@@ -460,6 +459,47 @@ func renderStoryboard(ctx context.Context, plan []storyboardSample, opts d2svg.R
 	defer encoder.close()
 	data, err := encoder.encode(ctx, sheet)
 	return data, info, err
+}
+
+// scaleStoryboardTile draws src over dest with the arithmetic of
+// golang.org/x/image/draw's ApproxBiLinear. That Interpolator links a scaler
+// and a transformer for every pair of image types, about 100 KB of code.
+func scaleStoryboardTile(dst *image.NRGBA, dest image.Rectangle, src image.RGBA64Image) {
+	bounds := src.Bounds()
+	if dest.Size() == bounds.Size() {
+		draw.Draw(dst, dest, src, bounds.Min, draw.Src)
+		return
+	}
+	// The two source samples around pixel i of n and the share of the second.
+	// The conversions keep the compiler from fusing the operations.
+	samples := func(i, n, size int) (int, int, float64) {
+		at := float64((float64(i)+0.5)*(float64(size)/float64(n))) - 0.5
+		first := int(at)
+		if at < 0 {
+			return 0, 0, 0
+		}
+		if first+1 > size-1 {
+			return size - 1, size - 1, 1
+		}
+		return first, first + 1, at - float64(first)
+	}
+	clip := dest.Intersect(dst.Rect)
+	for y := clip.Min.Y; y < clip.Max.Y; y++ {
+		y0, y1, fy := samples(y-dest.Min.Y, dest.Dy(), bounds.Dy())
+		for x := clip.Min.X; x < clip.Max.X; x++ {
+			x0, x1, fx := samples(x-dest.Min.X, dest.Dx(), bounds.Dx())
+			a := src.RGBA64At(bounds.Min.X+x0, bounds.Min.Y+y0)
+			b := src.RGBA64At(bounds.Min.X+x1, bounds.Min.Y+y0)
+			c := src.RGBA64At(bounds.Min.X+x0, bounds.Min.Y+y1)
+			d := src.RGBA64At(bounds.Min.X+x1, bounds.Min.Y+y1)
+			mix := func(a, b, c, d uint16) uint16 {
+				top := float64((1-fx)*float64(a)) + float64(fx*float64(b))
+				bottom := float64((1-fx)*float64(c)) + float64(fx*float64(d))
+				return uint16(float64((1-fy)*top) + float64(fy*bottom))
+			}
+			dst.SetRGBA64(x, y, color.RGBA64{R: mix(a.R, b.R, c.R, d.R), G: mix(a.G, b.G, c.G, d.G), B: mix(a.B, b.B, c.B, d.B), A: mix(a.A, b.A, c.A, d.A)})
+		}
+	}
 }
 
 func storyboardScale(width, height float64) float64 {
