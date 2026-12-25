@@ -466,6 +466,8 @@ export interface Connection extends Text {
   sequenceLost?: boolean;
   motionClip?: MotionClip;
   motionLabel?: Point & { opacity: number };
+  /** Keep terminal corners inside short approach segments. */
+  motionCorners?: boolean;
   /** Free end of a partially drawn polyline connection. */
   motionTip?: "source" | "destination";
   motionDashOffset?: number;
