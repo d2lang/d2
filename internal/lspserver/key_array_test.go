@@ -59,4 +59,10 @@ func TestKeyArraySymbols(t *testing.T) {
 	assert.Equal(t, 1, len(got[0].Children))
 	assert.Equal(t, "c", got[0].Children[0].Name)
 	assert.Equal(t, "[d; e].core", got[1].Name)
+
+	// An array that is still empty declares nothing.
+	c.change(uri, 2, "[;]\n[ # core\n].style.fill: red\n[;].x: {y}\nz")
+	got = decode[[]documentSymbol](t, c.request("textDocument/documentSymbol", docParams(uri)))
+	assert.Equal(t, 1, len(got))
+	assert.Equal(t, "z", got[0].Name)
 }

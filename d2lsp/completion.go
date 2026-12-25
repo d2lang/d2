@@ -222,7 +222,11 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 		if n.MapKey == nil {
 			continue
 		}
-		n.MapKey = d2key.Shapes(n.MapKey)[0] // Its fields are those of the others.
+		shapes := d2key.Shapes(n.MapKey)
+		if len(shapes) == 0 { // an array still being written
+			continue
+		}
+		n.MapKey = shapes[0] // Its fields are those of the others.
 
 		var firstPart, lastPart, lastKeyword string
 		edgeField := s.edgeField

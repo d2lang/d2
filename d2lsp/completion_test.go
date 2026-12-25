@@ -818,9 +818,14 @@ func TestShapeArrayCompletions(t *testing.T) {
 		"[a; b].shape: |":    "circle",
 		"[a; b]: {shape: |}": "circle",
 		"[a; b]: {style.|}":  "fill",
+		// An array that is still empty does not disturb the rest of the file.
+		"[\n]\nx.shape: |":       "circle",
+		"[ # core\n]\nx.style.|": "fill",
+		"[;]; x.shape: |":        "circle",
 	} {
-		at := strings.IndexByte(source, '|')
-		items, err := GetCompletionItems(strings.Replace(source, "|", "", 1), 0, at)
+		before, after, _ := strings.Cut(source, "|")
+		line := strings.Count(before, "\n")
+		items, err := GetCompletionItems(before+after, line, len(before)-strings.LastIndexByte(before, '\n')-1)
 		if err != nil {
 			t.Fatal(err)
 		}

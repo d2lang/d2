@@ -75,6 +75,9 @@ func mapSymbols(nodes []d2ast.MapNodeBox, defaultKind int, boardRoot bool) []doc
 			kind, childrenKind = operatorSymbol, 0
 		case key.HasKeyArray():
 			shapes := arrayShapes(key)
+			if shapes == nil {
+				continue
+			}
 			name, selection = d2format.Format(shapes), shapes.Range
 			implicit = shapes.EdgeKey != key.EdgeKey
 			if implicit {
@@ -225,12 +228,17 @@ func foldName(name string) string {
 	}, name)
 }
 
-// arrayShapes returns an array's selector without any attributes it assigns.
+// arrayShapes returns an array's selector without any attributes it assigns,
+// or nil if the array has no items yet.
 func arrayShapes(key *d2ast.Key) *d2ast.Key {
+	items := d2key.Shapes(key)
+	if len(items) == 0 {
+		return nil
+	}
 	shapes := &d2ast.Key{Range: key.Range, Key: key.Key, EdgeKey: key.EdgeKey}
 	shapes.Range.End = key.Key.Range.End
 	if fields := key.EdgeKey; fields != nil {
-		first := d2key.Shapes(key)[0].Key
+		first := items[0].Key
 		extra := len(first.Path) - len(shapePrefix(first).Path)
 		switch n := len(fields.Path) - extra; {
 		case n <= 0:
