@@ -14,7 +14,7 @@ func textBox(id string, x, y, width, height int) d2target.Shape {
 	s := *d2target.BaseShape()
 	s.ID, s.Type, s.Label = id, d2target.ShapeRectangle, id
 	s.LabelPosition = label.InsideMiddleCenter.String()
-	s.Pos, s.Width, s.Height = d2target.NewPoint(x, y), width, height
+	s.Pos, s.Width, s.Height, s.Level = d2target.NewPoint(x, y), width, height, 1
 	return s
 }
 
@@ -22,6 +22,14 @@ func textWire(src, dst string, route ...*geo.Point) d2target.Connection {
 	c := *d2target.BaseConnection()
 	c.Src, c.Dst, c.DstArrow, c.Route = src, dst, d2target.TriangleArrowhead, route
 	return c
+}
+
+// textPort is a port of 10 px with its caption inside the owner.
+func textPort(owner, name string, x, y int, position label.Position) d2target.Shape {
+	s := textBox(owner+"."+name, x-5, y-5, 10, 10)
+	s.Label, s.LabelPosition, s.LabelWidth = name, position.String(), 8*len(name)
+	s.PortMarker, s.Level, s.Color = "square", 2, "N1"
+	return s
 }
 
 // renderText returns the drawing without the spaces that end its rows.
@@ -259,11 +267,27 @@ func TestLabelsInsideOutlines(t *testing.T) {
 		one.Type, two.Type = shape, shape
 		d.Shapes = append(d.Shapes, one, two)
 	}
-	var got strings.Builder
-	for line := range strings.Lines(strings.ReplaceAll(renderText(t, d), "`", "'")) {
-		got.WriteString(strings.TrimRight(line, " \n") + "\n")
+	if got := strings.ReplaceAll(renderText(t, d), "`", "'"); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
-	if got.String() != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got.String(), want)
+}
+
+// The borders of a box with ports stay on the ports, so its title has to fit.
+func TestPortOwnerTitle(t *testing.T) {
+	want := `
+┌──────────────────┐
+│Utility bill list │
+│                  │            ┌──────┐
+│            v1.ok □───────────▶│ Pay  │
+│                  │            └──────┘
+└──────────────────┘
+`[1:]
+	d := d2target.NewDiagram()
+	owner := textBox("Utility bill list", 0, 0, 144, 80)
+	owner.LabelPosition = label.InsideTopCenter.String()
+	d.Shapes = []d2target.Shape{owner, textPort(owner.ID, "v1.ok", 144, 58, label.OutsideLeftMiddle), textBox("Pay", 240, 36, 58, 44)}
+	d.Connections = []d2target.Connection{textWire(owner.ID+".v1.ok", "Pay", geo.NewPoint(149, 58), geo.NewPoint(240, 58))}
+	if got := renderText(t, d); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

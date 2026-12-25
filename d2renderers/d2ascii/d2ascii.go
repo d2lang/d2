@@ -29,7 +29,7 @@ const (
 	defaultFontHeight = 18.0
 	defaultScale      = 1.0
 
-	// fitLabels goes no further, or one tiny box would stretch the drawing.
+	// Fitting a box goes no further, or a tiny one would stretch the drawing.
 	minFittedFontWidth = 6
 )
 
@@ -212,11 +212,26 @@ func (a *ASCIIartist) labelGridSize(text string) (width, height float64) {
 
 // Port captions share their owner's fixed grid with routes. A narrow
 // proportional label can occupy more terminal columns than its box. Fit
-// these columns before rounding any of the endpoints or borders.
+// these columns before rounding any of the endpoints or borders. The owner
+// has to hold its own label as well, since it cannot move a border off its
+// ports to make room.
 func (a *ASCIIartist) fitPortCaptions(diagram *d2target.Diagram) {
+	var ports []*d2target.Shape
+	for i := range diagram.Shapes {
+		if diagram.Shapes[i].PortMarker != "" {
+			ports = append(ports, &diagram.Shapes[i])
+		}
+	}
 	for i := range diagram.Shapes {
 		s := &diagram.Shapes[i]
-		if s.PortMarker == "" || s.Label == "" || s.Opacity == 0 {
+		if s.Label == "" || s.Opacity == 0 {
+			continue
+		}
+		if s.PortMarker == "" {
+			if ownsPort(s, ports) && !strings.Contains(s.LabelPosition, "OUTSIDE") {
+				cols, _ := labelCells(s.Label)
+				a.fw = min(a.fw, max(minFittedFontWidth, float64(s.Width)/float64(cols+asciishapes.MinLabelPadding)))
+			}
 			continue
 		}
 		cols, _ := labelCells(s.Label)
@@ -576,9 +591,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 		// Round each side independently. The usual rectangle adjustments for
 		// centering a label can shift the border a cell away from its ports.
-		if shape.Type == d2target.ShapeRectangle && slices.ContainsFunc(ports, func(p *d2target.Shape) bool {
-			return p.Level == shape.Level+1 && strings.HasPrefix(p.ID, shape.ID+".")
-		}) {
+		if ownsPort(&shape, ports) {
 			left, top := a.calibrateXY(float64(adjustedX), float64(adjustedY))
 			right, bottom := a.calibrateXY(float64(adjustedX+shape.Width), float64(adjustedY+shape.Height))
 			x, y, r, b := int(left), int(top), int(right), int(bottom)
@@ -952,6 +965,13 @@ func sequenceOutsideLabel(s *d2target.Shape) bool {
 
 func portCenter(s *d2target.Shape, xOffset, yOffset int) *geo.Point {
 	return geo.NewPoint(float64(s.Pos.X+xOffset)+float64(s.Width)/2, float64(s.Pos.Y+yOffset)+float64(s.Height)/2)
+}
+
+// ownsPort reports whether a rectangle has ports on its border.
+func ownsPort(s *d2target.Shape, ports []*d2target.Shape) bool {
+	return s.Type == d2target.ShapeRectangle && slices.ContainsFunc(ports, func(p *d2target.Shape) bool {
+		return p.Level == s.Level+1 && strings.HasPrefix(p.ID, s.ID+".")
+	})
 }
 
 // Only a tab grows to contain its caption. Otherwise the endpoint is one
