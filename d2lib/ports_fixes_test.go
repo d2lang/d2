@@ -1,6 +1,7 @@
 package d2lib
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -226,6 +227,28 @@ leaf.out -> b
 	minNeeded := in.LabelWidth + out.LabelWidth + d2target.MAX_ICON_SIZE
 	if leaf.Width < minNeeded {
 		t.Errorf("leaf width %d too narrow for left/right captions + icon (need >= %d)", leaf.Width, minNeeded)
+	}
+}
+
+func TestPortTitleClearsIcon(t *testing.T) {
+	for _, shape := range []string{"rectangle", "square", "hierarchy"} {
+		for _, side := range []string{"top", "bottom", "left"} {
+			t.Run(shape+"/"+side, func(t *testing.T) {
+				testPortLayouts(t, fmt.Sprintf(`api: Orders {
+  shape: %s
+  icon: https://icons.terrastruct.com/essentials%%2F005-programmer.svg
+  in: requests {shape: port {side: %s}}
+}
+web -> api.in
+`, shape, side), func(t *testing.T, d *d2target.Diagram) {
+					api := shapeByID(t, d, "api")
+					if captionBox(api).Overlaps(*api.IconBounds(api.Geometry())) {
+						t.Error("the title covers the icon")
+					}
+					checkPortCaptions(t, d)
+				})
+			})
+		}
 	}
 }
 

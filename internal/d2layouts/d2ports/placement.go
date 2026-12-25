@@ -328,7 +328,9 @@ func (h *host) measure(o *d2graph.Object) {
 	if h.body != nil {
 		innerW, innerH = h.body.bounds.Width, h.body.bounds.Height
 	}
-	if o.HasLabel() && ((l+r > 0 && t == 0 && !diamond) || h.body != nil) {
+	// An icon takes the middle of a shape, so the title moves to the top.
+	titled := o.HasIcon() && o.Attributes.IconPosition == nil && o.Attributes.LabelPosition == nil
+	if o.HasLabel() && ((l+r > 0 && t == 0 || titled) && !diamond || h.body != nil) {
 		h.header = float64(o.LabelDimensions.Height) + 16
 	}
 	if h.isCycleBody() {
