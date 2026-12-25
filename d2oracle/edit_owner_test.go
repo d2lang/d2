@@ -357,6 +357,18 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "moveall app zone.app",
 			want:   "zone: {\n  app: {\n    api -> _._.\"db.v2\"\n  }\n}\n",
 		},
+		{
+			name:   "move_keeps_label_of_second_key",
+			source: "api\nzone\napi: Gateway {}\n",
+			edit:   "move api zone.api",
+			want:   "zone: {\n  api\n  api: Gateway\n}\n",
+		},
+		{
+			name:   "move_keeps_contents_of_second_block",
+			source: "zone: {}\nzone: {db -> cache; api: {}}\nzone: {db -> cache; api: {log}}\nhall\n",
+			edit:   "moveall zone hall.zone",
+			want:   "hall: {\n  zone: {}\n  zone: {db -> cache; api: {}}\n  zone: {db -> cache; api: {log}}\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

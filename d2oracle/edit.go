@@ -1395,7 +1395,7 @@ func discardUnusedEditMap(key *d2ast.Key, m *d2ast.Map) {
 
 func appendUniqueMapKey(m *d2ast.Map, mk *d2ast.Key) {
 	for _, n := range m.Nodes {
-		if n.MapKey != nil && n.MapKey.D2OracleEquals(mk) {
+		if n.MapKey != nil && n.MapKey.D2OracleEquals(mk) && mk.Primary.Unbox() == nil {
 			return
 		}
 	}
