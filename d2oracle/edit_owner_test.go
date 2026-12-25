@@ -369,6 +369,18 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "moveall zone hall.zone",
 			want:   "hall: {\n  zone: {}\n  zone: {db -> cache; api: {}}\n  zone: {db -> cache; api: {log}}\n}\n",
 		},
+		{
+			name:   "delete_renames_child_named_by_outer_path",
+			source: "lb: {_.app.api -> in}\napi\n",
+			edit:   "delete app",
+			want:   "lb: {_.api 2 -> in}\napi\n",
+		},
+		{
+			name:   "delete_container_spelled_in_two_ways",
+			source: "Rack: {api}\nrack.api.style.fill: red\n",
+			edit:   "delete rack",
+			want:   "api\napi.style.fill: red\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

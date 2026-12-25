@@ -1895,11 +1895,19 @@ func renameConflictsToParent(g *d2graph.Graph, boardPath []string, key *d2ast.Ke
 	// Usually ignore the object when generating, but if a sibling has the same ID, can't ignore
 	ignored := obj
 	for _, ch := range obj.ChildrenArray {
-		if ch.ID == obj.ID {
+		if strings.EqualFold(ch.ID, obj.ID) {
 			ignored = nil
 			break
 		}
 	}
+
+	// The keys of obj can spell its path in different ways, such as _.App and app.
+	objKey, err := d2parser.ParseKey(obj.AbsID())
+	if err != nil {
+		return nil, err
+	}
+	parentKey := cloneKey(objKey)
+	parentKey.Path = parentKey.Path[:len(parentKey.Path)-1]
 
 	// Keep a list of newly generated IDs, so that generateUniqueKey considers them for conflict
 	var newIDs []string
@@ -1933,20 +1941,13 @@ func renameConflictsToParent(g *d2graph.Graph, boardPath []string, key *d2ast.Ke
 					// Only shape paths introduce child names that can collide.
 					continue
 				}
-				absKey, err := d2parser.ParseKey(ref.ScopeObj.AbsID())
-				if err != nil {
-					absKey = &d2ast.KeyPath{}
-				}
-				absKey.Path = append(absKey.Path, ref.Key.Path...)
+				absKey := cloneKey(objKey)
 				absKey.Path = append(absKey.Path, k.Path[0])
 				absKeys = append(absKeys, absKey)
 			}
 		} else if !setsOwnProperty(ref) {
-			absKey, err := d2parser.ParseKey(ref.ScopeObj.AbsID())
-			if err != nil {
-				absKey = &d2ast.KeyPath{}
-			}
-			absKey.Path = append(absKey.Path, ref.Key.Path[:ref.KeyPathIndex+2]...)
+			absKey := cloneKey(objKey)
+			absKey.Path = append(absKey.Path, ref.Key.Path[ref.KeyPathIndex+1])
 			absKeys = append(absKeys, absKey)
 		}
 
@@ -1967,15 +1968,11 @@ func renameConflictsToParent(g *d2graph.Graph, boardPath []string, key *d2ast.Ke
 			// Stale reference
 			dedupedRenames[absKeyStr] = struct{}{}
 			// Do not consider the parent for conflicts, assume the parent will be deleted
-			if ida[len(ida)-1] == ida[len(ida)-2] {
+			if strings.EqualFold(ida[len(ida)-1], ida[len(ida)-2]) {
 				continue
 			}
 
-			hoistedAbsKey, err := d2parser.ParseKey(ref.ScopeObj.AbsID())
-			if err != nil {
-				hoistedAbsKey = &d2ast.KeyPath{}
-			}
-			hoistedAbsKey.Path = append(hoistedAbsKey.Path, ref.Key.Path[:ref.KeyPathIndex]...)
+			hoistedAbsKey := cloneKey(parentKey)
 			hoistedAbsKey.Path = append(hoistedAbsKey.Path, absKey.Path[len(absKey.Path)-1])
 
 			// Can't generate a key that'd conflict with sibling
@@ -1989,11 +1986,7 @@ func renameConflictsToParent(g *d2graph.Graph, boardPath []string, key *d2ast.Ke
 				if _, ok := dedupedRenames[absKeyStr]; ok {
 					continue
 				}
-				hoistedAbsKey, err := d2parser.ParseKey(ref.ScopeObj.AbsID())
-				if err != nil {
-					hoistedAbsKey = &d2ast.KeyPath{}
-				}
-				hoistedAbsKey.Path = append(hoistedAbsKey.Path, ref.Key.Path[:ref.KeyPathIndex]...)
+				hoistedAbsKey := cloneKey(parentKey)
 				hoistedAbsKey.Path = append(hoistedAbsKey.Path, otherAbsKey.Path[len(otherAbsKey.Path)-1])
 				siblingHoistedIDs = append(siblingHoistedIDs, strings.Join(d2graph.Key(hoistedAbsKey), "."))
 			}
