@@ -487,7 +487,7 @@ func (e *Edge) ArrowheadLabelTopLeft(route geo.Route, isTarget bool) *geo.Point 
 	g := labelgeom.RouteLabels{
 		Source:  endpoint(e.SourceArrowhead, e.SourceArrowheadLabel),
 		Target:  endpoint(e.TargetArrowhead, e.TargetArrowheadLabel),
-		IsCurve: e.IsCurve, MovingIcon: e.MovingIcon,
+		IsCurve: e.IsCurve, Loop: e.From == e.To, MovingIcon: e.MovingIcon,
 	}
 	if e.Label != nil {
 		g.Caption = e.Label.Text

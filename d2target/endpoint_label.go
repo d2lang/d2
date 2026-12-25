@@ -36,6 +36,16 @@ func (icon MovingIconFootprint) EndpointLabelLane(c *Connection) (bottom, offset
 		right := c.Route[1].X > src.X
 		return (src.Y < dst.Y) == right, c.HasLabel() && (pos == label.UnlockedTop || pos == label.UnlockedBottom)
 	}
+	// The other connections that return to their own shape need the inner
+	// side for the loop itself. The turning direction gives the outer side.
+	if c.Src != "" && c.Src == c.Dst && c.SequenceRole == "" && len(c.Route) > 3 {
+		area, p := 0., dst
+		for _, q := range c.Route {
+			area += p.X*q.Y - q.X*p.Y
+			p = q
+		}
+		return area < 0, false
+	}
 	bottom = dst.X > src.X && !slices.ContainsFunc(c.Route[1:], func(p *geo.Point) bool {
 		return p.Y != src.Y
 	})
