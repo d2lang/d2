@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -615,5 +616,31 @@ func runa(t *testing.T, tca []testCase) {
 			err = diff.TestdataJSON(filepath.Join("..", "testdata", "d2parser", t.Name()), got)
 			assert.Success(t, err)
 		})
+	}
+}
+
+func TestLineEndings(t *testing.T) {
+	t.Parallel()
+	const source = "a: |go\n  x := 1\n\n  y := 2\n|\nb: |md one\n  two |\n\"\"\"\n  a note\n  on two lines\n\"\"\"\n# a comment\n# on two lines\n"
+	values := func(source string) (out []string) {
+		ast, err := d2parser.Parse("", strings.NewReader(source), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range ast.Nodes {
+			switch {
+			case n.Comment != nil:
+				out = append(out, n.Comment.Value)
+			case n.BlockComment != nil:
+				out = append(out, n.BlockComment.Value)
+			default:
+				out = append(out, n.MapKey.Value.BlockString.Value)
+			}
+		}
+		return out
+	}
+	want := values(source)
+	if got := values(strings.ReplaceAll(source, "\n", "\r\n")); !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
