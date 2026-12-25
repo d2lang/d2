@@ -765,6 +765,19 @@ func classifyServeRenderError(err error) int {
 		"text canvas exceeds limit",
 		"produces invalid SVG dimensions",
 		"outside the supported range",
+		`, but layout engine "`,
+		"requires TALA",
+		"exceeds safe limit of",
+		"d2raster: frame ",
+		"d2raster: scanline work ",
+		"-pixel dimension limit",
+		"frame pixels exceed",
+		"exceeds the video export limit",
+		"-frame limit",
+		"cumulative-pixel limit",
+		"duration limit",
+		"grid exceeds ",
+		"actors in sequence diagrams",
 	} {
 		if strings.Contains(msg, clientHint) {
 			return http.StatusBadRequest
