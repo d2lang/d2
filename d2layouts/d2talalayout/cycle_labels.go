@@ -3,6 +3,7 @@ package d2talalayout
 import (
 	"context"
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
@@ -76,22 +77,7 @@ func (r *cycleRing) labels(ctx context.Context, move bool, protect func(*d2graph
 		s.boxes = append(s.boxes, m.node.Box)
 	}
 	for _, e := range r.links {
-		if len(e.Route) < 2 {
-			continue
-		}
-		var c d2target.Connection
-		d2exporter.ExportConnectionForLayout(&c, e, e.Src.Graph.Theme)
-		points := c.EndpointMotionPath(e.EndpointStrokeWidths()).Points
-		s.paths = append(s.paths, cycleInk{e, c.StrokeWidth, points})
-		for i, arrow := range [2]d2target.Arrowhead{c.SrcArrow, c.DstArrow} {
-			a, b := 1, 0
-			if i == 1 {
-				a, b = len(c.Route)-2, len(c.Route)-1
-			}
-			if lo, hi, ok := arrow.ProjectedBounds(c.Route[a], c.Route[b], c.StrokeWidth); ok {
-				s.boxes = append(s.boxes, geo.NewBox(&lo, hi.X-lo.X, hi.Y-lo.Y))
-			}
-		}
+		s.reserveWire(e)
 	}
 	// An outside caller approaches its member from beyond the rim.
 	// Keep the approach clear when choosing the side of an image caption.
@@ -123,6 +109,64 @@ func (r *cycleRing) labels(ctx context.Context, move bool, protect func(*d2graph
 	return ctx.Err()
 }
 
+// reserveWire adds the painted line and the arrowheads of a connection. The
+// result still lacks the labels.
+func (s *cycleClearance) reserveWire(e *d2graph.Edge) *d2target.Connection {
+	c := new(d2target.Connection)
+	if len(e.Route) < 2 {
+		return c
+	}
+	d2exporter.ExportConnectionForLayout(c, e, e.Src.Graph.Theme)
+	points := c.EndpointMotionPath(e.EndpointStrokeWidths()).Points
+	s.paths = append(s.paths, cycleInk{e, c.StrokeWidth, points})
+	for i, arrow := range [2]d2target.Arrowhead{c.SrcArrow, c.DstArrow} {
+		a, b := 1, 0
+		if i == 1 {
+			a, b = len(c.Route)-2, len(c.Route)-1
+		}
+		if lo, hi, ok := arrow.ProjectedBounds(c.Route[a], c.Route[b], c.StrokeWidth); ok {
+			s.boxes = append(s.boxes, geo.NewBox(&lo, hi.X-lo.X, hi.Y-lo.Y))
+		}
+	}
+	return c
+}
+
+// placeEndLabels moves the labels at the ends of a connection to the other side
+// of its line where only that side is free. The rest stay where they are, also
+// when the work budget runs out. Boards with junctions, ports or cycles lay out
+// copies of their connections, so this never reaches their real ones.
+func placeEndLabels(ctx context.Context, g *d2graph.Graph) {
+	if !slices.ContainsFunc(g.Edges, hasCycleEndpointLabel) {
+		return
+	}
+	guard, err := limits.NewWorkGuard(ctx, "end labels", limits.MaxLabelPlacementWorkUnits)
+	if err != nil {
+		return
+	}
+	s := cycleClearance{guard: guard}
+	for _, o := range g.Objects {
+		if o.Box == nil || o.TopLeft == nil {
+			continue
+		}
+		if o.IsContainer() {
+			a, b := *o.TopLeft, geo.Point{X: o.TopLeft.X + o.Width, Y: o.TopLeft.Y + o.Height}
+			s.paths = append(s.paths, cycleInk{points: []geo.Point{a, {X: b.X, Y: a.Y}, b, {X: a.X, Y: b.Y}, a}})
+		} else {
+			s.boxes = append(s.boxes, o.Box)
+		}
+		s.reserveLabel(o)
+	}
+	for _, e := range g.Edges {
+		c := s.reserveWire(e)
+		if c.Label != "" {
+			if tl := c.GetLabelTopLeft(); tl != nil {
+				s.boxes = append(s.boxes, geo.NewBox(tl, float64(c.LabelWidth), float64(c.LabelHeight)))
+			}
+		}
+	}
+	_ = s.placeEndpoints(g.Edges)
+}
+
 func hasCycleEndpointLabel(e *d2graph.Edge) bool {
 	return e.SrcArrowhead != nil && e.SrcArrowhead.Label.Value != "" ||
 		e.DstArrowhead != nil && e.DstArrowhead.Label.Value != ""
@@ -144,6 +188,8 @@ func (s *cycleClearance) placeEndpoints(edges []*d2graph.Edge) error {
 		e.FlipEndpointLabels = false
 		var c d2target.Connection
 		d2exporter.ExportConnectionForLayout(&c, e, e.Src.Graph.Theme)
+		// The default side of a loop follows from its two ends being the same.
+		c.Src, c.Dst = e.Src.AbsID(), e.Dst.AbsID()
 		bottom, _ := c.EndpointLabelLane()
 		l := lane{edge: e}
 		for i, text := range [2]*d2target.Text{c.SrcLabel, c.DstLabel} {

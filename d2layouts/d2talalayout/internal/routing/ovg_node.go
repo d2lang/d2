@@ -280,6 +280,14 @@ func (n *OVGNode) forEachPortOwner(fn func(owner *layoutgraph.Node, metadata ovg
 	}
 }
 
+func (n *OVGNode) isTablePort() (table bool) {
+	n.forEachPortOwner(func(owner *layoutgraph.Node, _ ovgPortMetadata) bool {
+		table = owner.IsTable()
+		return !table
+	})
+	return table
+}
+
 func (n *OVGNode) portOwners() map[*layoutgraph.Node]ovgPortMetadata {
 	if n.portOwnersByNode != nil {
 		return n.portOwnersByNode

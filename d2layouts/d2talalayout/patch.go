@@ -94,7 +94,11 @@ func applySeedResult(ctx context.Context, graph *d2graph.Graph, result seedResul
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("TALA layout canceled before apply: %w", err)
 	}
-	return commitLayoutPatch(ctx, patch)
+	if err := commitLayoutPatch(ctx, patch); err != nil {
+		return err
+	}
+	placeEndLabels(ctx, graph)
+	return nil
 }
 
 // commitLayoutPatch is the layout commit point. A caller that deliberately

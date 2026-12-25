@@ -2,6 +2,7 @@ package routing
 
 import (
 	"context"
+	"math"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/lib/geo"
@@ -152,6 +153,9 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 				if collapsedToP5 {
 					lastPrev = p1
 				}
+				if edge.HasTableColumn() && (i == 0 && crampsRowEnd(p1, p2, firstNext) || i+4 == len(points)-1 && crampsRowEnd(p5, p4, lastPrev)) {
+					hasObstruction = true
+				}
 				if i > 0 && oppositeRouteDirection(result[len(result)-2], p1, p1, firstNext) {
 					hasObstruction = true
 				}
@@ -258,6 +262,13 @@ func simplifyPoints(g *layoutgraph.Graph, edge *layoutgraph.Edge, guard *routeWo
 	}
 
 	return result, nil
+}
+
+// crampsRowEnd reports whether moving the first turn of a connection to a table
+// row brings it too close to the table.
+func crampsRowEnd(end, turn, moved *geo.Point) bool {
+	room := math.Abs(moved.X-end.X) + math.Abs(moved.Y-end.Y)
+	return room < tableLaneRoom && room < math.Abs(turn.X-end.X)+math.Abs(turn.Y-end.Y)
 }
 
 // unloopSelfCrossingOrthogonal removes self-crossing orthogonal loops by

@@ -440,25 +440,6 @@ func binPackSyncSequences(graph *layoutgraph.Graph, guard *limits.WorkGuard) err
 	return guard.Finish()
 }
 
-func binPackSmallestDeltas(subgraphs []layoutgraph.Nodes, guard *limits.WorkGuard) (float64, float64, error) {
-	x, y := math.Inf(1), math.Inf(1)
-	for _, subgraph := range subgraphs {
-		if err := guard.Step(); err != nil {
-			return 0, 0, err
-		}
-		topLeft, bottomRight, err := packBoundingBox(subgraph, guard)
-		if err != nil {
-			return 0, 0, err
-		}
-		x = math.Min(x, bottomRight.X-topLeft.X)
-		y = math.Min(y, bottomRight.Y-topLeft.Y)
-	}
-	if err := guard.Finish(); err != nil {
-		return 0, 0, err
-	}
-	return x, y, nil
-}
-
 // allEdgesHaveCompleteRoutesGuarded enforces the all-or-none route state that
 // BinPack relies on. Once routes exist, connected components move as rigid
 // bodies and routed container geometry becomes a packing constraint. Treating a

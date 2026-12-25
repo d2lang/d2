@@ -547,6 +547,10 @@ func (ovg *OVG) addPortAlignedNodes(nodesAbove, nodesBelow []*layoutgraph.Node, 
 	return guard.check()
 }
 
+// tableLaneRoom is the least distance from the side of a table to a lane that
+// turns into one of its rows. Closer than that, an arrowhead covers the turn.
+const tableLaneRoom = 16.
+
 // addLevelNodes creates port aligned nodes between ordered siblings.
 // Returns the X coordinate of added nodes.
 // .    ┌──*───────*───┐         ┌──*───────*───┐
@@ -578,6 +582,9 @@ func (ovg *OVG) addLevelNodes(levelToNodes [][]*layoutgraph.Node, minXBound, max
 			}
 			xs[x] = struct{}{}
 			for _, port := range ports {
+				if math.Abs(x-port.X) < tableLaneRoom && port.isTablePort() {
+					continue
+				}
 				if _, err := guard.addPoint(ovg, geo.NewPoint(x, port.Y)); err != nil {
 					return nil, err
 				}
