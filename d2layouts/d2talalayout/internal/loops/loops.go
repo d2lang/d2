@@ -304,7 +304,7 @@ func scoreLoopPlacement(host *layoutgraph.Node, routed []*layoutgraph.Edge, node
 				lblBox.TopLeft.X+lblBox.Width > ob.TopLeft.X &&
 				lblBox.TopLeft.Y < ob.TopLeft.Y+ob.Height &&
 				lblBox.TopLeft.Y+lblBox.Height > ob.TopLeft.Y {
-				score.labelOverlaps++
+				score.labelOverlaps += 2 // as bad as an arrow in touched
 			}
 		}
 	}

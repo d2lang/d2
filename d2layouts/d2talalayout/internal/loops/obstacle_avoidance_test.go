@@ -58,6 +58,29 @@ func TestRouteAvoidingObstaclesKeepsDefaultWhenClear(t *testing.T) {
 	}
 }
 
+func TestRouteAvoidingObstaclesKeepsLabelOffShape(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	host := g.AddNode(layoutgraph.NewNode(1, 80, 80))
+	host.TopLeft = geo.NewPoint(100, 200)
+	other := g.AddNode(layoutgraph.NewNode(2, 80, 80))
+	other.TopLeft = geo.NewPoint(230, 260)
+	loop := g.Connect(host, host)
+	loop.TargetArrowhead = layoutgraph.TriangleArrowhead
+	loop.Label = &layoutgraph.Label{Text: "retry", Width: 60, Height: 17}
+
+	// An arrow passes at every corner but the one where the label has no room.
+	RouteAvoidingObstacles(host, g.Nodes, func(loop *layoutgraph.Edge) int {
+		if tl := loop.RenderedLabelTopLeft(); tl.X > 200 && tl.Y > 200 {
+			return 0
+		}
+		return 2
+	})
+	label := geo.NewBox(loop.RenderedLabelTopLeft(), loop.Label.Width, loop.Label.Height)
+	if label.Overlaps(geo.Box{TopLeft: other.TopLeft, Width: other.Width, Height: other.Height}) {
+		t.Fatalf("the label at %s covers another shape", label.ToString())
+	}
+}
+
 func TestRouteAvoidingObstaclesStaysInsideContainer(t *testing.T) {
 	g := layoutgraph.NewGraph()
 	container := g.AddNode(layoutgraph.NewNode(1, 260, 260))

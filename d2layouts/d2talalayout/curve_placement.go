@@ -129,9 +129,12 @@ func makeWayForCurves(g *layoutgraph.Graph) {
 		return
 	}
 	touched := func(loop *layoutgraph.Edge) int { return hierarchy.TouchedConnections(g, loop) }
-	for _, e := range g.Edges {
-		if e.IsLoop() && !e.IsInvisible && !loops.IsTableRowLoop(e) && touched(e) > 0 {
-			loops.RouteAvoidingObstacles(e.From, g.Nodes, touched)
+	// Twice, as a loop can move onto one that had no reason to move before.
+	for range 2 {
+		for _, e := range g.Edges {
+			if e.IsLoop() && !e.IsInvisible && !loops.IsTableRowLoop(e) && touched(e) > 0 {
+				loops.RouteAvoidingObstacles(e.From, g.Nodes, touched)
+			}
 		}
 	}
 	// The icon and the name of each shape in turn, without a corner if absent.
