@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -117,14 +118,21 @@ func curvePlacementTrial(ctx context.Context, source *d2graph.Graph, input seedI
 	return check(nested)
 }
 
-// makeWayForCurves moves the names and icons that a connection or another shape
-// covers, that lie on each other, or that cross the border of their container.
-// The layout places them before it draws the curves, and the dense one keeps no
-// room for what lies outside a shape. A name or icon with a written position
-// stays. So does one that has no better place.
+// makeWayForCurves moves the loops that meet another connection to a freer
+// corner of their shape, then the names and icons that a connection or another
+// shape covers, that lie on each other, or that cross the border of their
+// container. The layout places them before it draws the curves, and the dense
+// one keeps no room for what lies outside a shape. A name or icon with a written
+// position stays. So does one that has no better place.
 func makeWayForCurves(g *layoutgraph.Graph) {
 	if !slices.ContainsFunc(g.Edges, func(e *layoutgraph.Edge) bool { return e.IsCurve }) {
 		return
+	}
+	touched := func(loop *layoutgraph.Edge) int { return hierarchy.TouchedConnections(g, loop) }
+	for _, e := range g.Edges {
+		if e.IsLoop() && !e.IsInvisible && !loops.IsTableRowLoop(e) && touched(e) > 0 {
+			loops.RouteAvoidingObstacles(e.From, g.Nodes, touched)
+		}
 	}
 	// The icon and the name of each shape in turn, without a corner if absent.
 	boxes := make([]geo.Box, 2*len(g.Nodes))

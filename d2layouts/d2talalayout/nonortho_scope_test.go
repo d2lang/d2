@@ -975,3 +975,43 @@ App -> Queue
 		}
 	}
 }
+
+// Curves are drawn after the layout has placed a loop, or before the dense
+// layout places one: either way it takes a corner that they leave free.
+func TestNonOrthogonalLoopsTakeFreeCorner(t *testing.T) {
+	const body = `
+  App -> Worker
+  App -> Cron: starts
+  Worker -> Worker: retry
+  Cron -> Worker: wakes
+`
+	const opt = "layout: hierarchical {orthogonal: false}\n"
+	for _, src := range []string{opt + body, "Shop: {" + opt + body + "}\nWeb -> Shop"} {
+		_, conns := scopeDrawing(t, src)
+		var loop d2target.Connection
+		for _, c := range conns {
+			if c.Src == c.Dst {
+				loop = c
+			}
+		}
+		box := geo.NewBox(loop.GetLabelTopLeft(), float64(loop.LabelWidth), float64(loop.LabelHeight))
+		for _, c := range conns {
+			if c.Src == c.Dst {
+				continue
+			}
+			if c.Label != "" && box.Overlaps(*geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))) {
+				t.Errorf("the labels of %s and the loop overlap", c.ID)
+			}
+			for _, p := range lineOf(c) {
+				if box.Contains(&p) {
+					t.Fatalf("%s passes through the label of the loop", c.ID)
+				}
+				for i, q := range loop.Route[1:] {
+					if cycleDistance2(*loop.Route[i], p, *q) < 25 {
+						t.Fatalf("%s meets the loop at (%.0f, %.0f)", c.ID, p.X, p.Y)
+					}
+				}
+			}
+		}
+	}
+}

@@ -315,8 +315,9 @@ func runDenseDirectedWithStyle(
 		return seedResult{}, stats, false, err
 	}
 	// Route any self-loops cleanly at final placed coordinates.
+	touched := func(loop *layoutgraph.Edge) int { return hierarchy.TouchedConnections(g, loop) }
 	for _, n := range g.Nodes {
-		for _, loopEdge := range loops.RouteAvoidingObstacles(n, g.Nodes) {
+		for _, loopEdge := range loops.RouteAvoidingObstacles(n, g.Nodes, touched) {
 			if loopEdge.Label != nil {
 				loopEdge.Label.Position = label.InsideMiddleCenter
 				loopEdge.LabelPercentage = 0.5

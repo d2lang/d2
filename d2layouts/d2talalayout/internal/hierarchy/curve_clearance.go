@@ -99,6 +99,36 @@ func nearBox(e *layoutgraph.Edge, box geo.Box) bool {
 	return left && right && above && below
 }
 
+// TouchedConnections counts the connections that a routed self-loop or its
+// label meets, or that pass within 10 px of the loop, the width of an arrowhead.
+func TouchedConnections(g *layoutgraph.Graph, loop *layoutgraph.Edge) int {
+	n, pad := 0, 10.
+	if loop.Label != nil {
+		pad += loop.Label.Width + loop.Label.Height
+	}
+	tl, br := geo.Route(loop.Points).GetBoundingBox()
+	around := geo.Box{TopLeft: geo.NewPoint(tl.X-pad, tl.Y-pad), Width: br.X - tl.X + 2*pad, Height: br.Y - tl.Y + 2*pad}
+	for _, e := range g.Edges {
+		if e.IsLoop() || e.IsInvisible || !nearBox(e, around) {
+			continue
+		}
+		pts, path := sampleRoute(e.Points, e.IsCurve), sampleRoute(loop.Points, false)
+		if loop.Label != nil && curveHitsBox(pts, loop.RenderedLabelTopLeft(), loop.Label.Width, loop.Label.Height) ||
+			e.Label != nil && curveHitsBox(path, e.RenderedLabelTopLeft(), e.Label.Width, e.Label.Height) {
+			n++
+			continue
+		}
+		for i := 1; i < len(path); i++ {
+			a, b := path[i-1], path[i]
+			if curveHitsBox(pts, geo.NewPoint(min(a.X, b.X)-10, min(a.Y, b.Y)-10), math.Abs(a.X-b.X)+20, math.Abs(a.Y-b.Y)+20) {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
 // Count each pair once, including a contact on a sampled vertex. A strict
 // segment intersection there would discard both halves of a real crossing.
 // Two connections meeting at their common port do not cross.

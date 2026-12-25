@@ -17,7 +17,7 @@ func TestRouteAvoidingObstaclesRotatesAroundBlocker(t *testing.T) {
 	loop.TargetArrowhead = layoutgraph.TriangleArrowhead
 	loop.Label = &layoutgraph.Label{Text: "c", Width: 12, Height: 17}
 
-	routed := RouteAvoidingObstacles(host, g.Nodes)
+	routed := RouteAvoidingObstacles(host, g.Nodes, nil)
 	if len(routed) != 1 || len(routed[0].Points) < 2 {
 		t.Fatalf("expected 1 routed loop, got %d", len(routed))
 	}
@@ -41,7 +41,7 @@ func TestRouteAvoidingObstaclesKeepsDefaultWhenClear(t *testing.T) {
 	loop := g.Connect(host, host)
 	loop.TargetArrowhead = layoutgraph.TriangleArrowhead
 
-	routed := RouteAvoidingObstacles(host, g.Nodes)
+	routed := RouteAvoidingObstacles(host, g.Nodes, nil)
 	if len(routed) != 1 || len(routed[0].Points) < 3 {
 		t.Fatalf("expected routed loop, got %d", len(routed))
 	}
@@ -68,7 +68,7 @@ func TestRouteAvoidingObstaclesStaysInsideContainer(t *testing.T) {
 	loop := g.Connect(host, host)
 	loop.TargetArrowhead = layoutgraph.TriangleArrowhead
 
-	routed := RouteAvoidingObstacles(host, g.Nodes)
+	routed := RouteAvoidingObstacles(host, g.Nodes, nil)
 	if len(routed) != 1 || len(routed[0].Points) < 2 {
 		t.Fatalf("expected 1 routed loop, got %d", len(routed))
 	}
