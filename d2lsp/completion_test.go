@@ -661,9 +661,10 @@ func TestGetArrowheadShapeCompletions(t *testing.T) {
 	got := getArrowheadShapeCompletions()
 
 	expectedLabels := []string{
-		"triangle", "arrow", "diamond", "circle",
+		"triangle", "arrow", "diamond", "circle", "box",
 		"cf-one", "cf-one-required",
 		"cf-many", "cf-many-required",
+		"cross",
 	}
 
 	if len(got) != len(expectedLabels) {

@@ -1206,8 +1206,10 @@ func getArrowheadShapeCompletions() []CompletionItem {
 		"arrow",
 		"diamond",
 		"circle",
+		"box",
 		"cf-one", "cf-one-required",
 		"cf-many", "cf-many-required",
+		"cross",
 	}
 
 	items := make([]CompletionItem, len(arrowheads))
@@ -1218,6 +1220,7 @@ func getArrowheadShapeCompletions() []CompletionItem {
 		"cf-one-required":  "crows foot one (required)",
 		"cf-many":          "crows foot many",
 		"cf-many-required": "crows foot many (required)",
+		"cross":            "e.g. a lost message",
 	}
 
 	for i, shape := range arrowheads {
