@@ -246,6 +246,27 @@ steps.move.vars.x: 831
 	}
 }
 
+// The route smoother must not move a wire away from the wires that join it.
+func TestResizedBranch(t *testing.T) {
+	for _, link := range []string{"b -> (a -> c)[0]", "(a -> c)[0] -> b; direction: left"} {
+		t.Run(link, func(t *testing.T) {
+			src := "vars.d2-config: {animate-interval: 1s; animate-duration: 600ms}\na.height: 60\na -> b\na -> c\n" + link + "\nsteps.shrink.a.height: 40"
+			board, _ := compileContinuityTween(t, src, d2talalayout.ContinueBoard, d2talalayout.TweenResize)
+			if len(board.Steps[0].TweenFrames) == 0 {
+				t.Fatal("missing tween frames")
+			}
+			for _, d := range board.Steps[0].TweenFrames {
+				branch := &d.Connections[2]
+				if branch.DstIsConnection {
+					verifyBranchContact(t, d, branch.Dst, branch.Route[len(branch.Route)-1], 1, 10)
+				} else {
+					verifyBranchContact(t, d, branch.Src, branch.Route[0], 0, .6)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkConnectionEndpoints(b *testing.B) {
 	for _, n := range []int{8, 32, 128} {
 		b.Run(fmt.Sprintf("%d", n), func(b *testing.B) {

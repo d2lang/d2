@@ -286,10 +286,10 @@ func travelingEndpointLabel(edge d2target.Connection, path d2target.IconMotionPa
 		wire.X -= nx * builtIn
 		wire.Y -= ny * builtIn
 	}
-	offset := endpointLabelClearance(&edge, wire, nx, ny, w, h)
+	offset := endpointLabelClearance(&edge, wire, nx, ny, w, h, travelBottom)
 	if inner != nil {
 		iw, ih := float64(inner.LabelWidth)/2, float64(inner.LabelHeight)/2
-		innerOffset := endpointLabelClearance(&edge, wire, nx, ny, iw, ih)
+		innerOffset := endpointLabelClearance(&edge, wire, nx, ny, iw, ih, travelBottom)
 		separation := (iw+w)*math.Abs(nx) + (ih+h)*math.Abs(ny) + label.PADDING
 		offset = max(offset, innerOffset+separation)
 	}
@@ -367,7 +367,7 @@ func orthogonalLabelTrack(edge *d2target.Connection, src, dst geo.Point, w, h fl
 
 // As the message approaches the stationary caption, widen its lane far enough
 // for the two upright text boxes to pass, including on diagonal segments.
-func endpointLabelClearance(edge *d2target.Connection, center geo.Point, nx, ny, w, h float64) float64 {
+func endpointLabelClearance(edge *d2target.Connection, center geo.Point, nx, ny, w, h float64, bottom bool) float64 {
 	gap := edge.ArrowheadLabelGap()
 	halfNormal := w*math.Abs(nx) + h*math.Abs(ny)
 	offset := gap + halfNormal
@@ -388,6 +388,15 @@ func endpointLabelClearance(edge *d2target.Connection, center geo.Point, nx, ny,
 	// captions on a different leg of a winding connection.
 	ramp := max(12., h*2)
 	near := gridPhase((tangentRadius+ramp-along)/ramp, 0, 1) * gridPhase((offset+normalRadius+ramp-across)/ramp, 0, 1)
+	// At a bend the turning normal can point through the wire at a caption
+	// on its other side. Text in the ordinary lane passes that one closely,
+	// so detour only as the two are about to touch.
+	if len(edge.Route) > 2 && !edge.IsCurve {
+		if lane, beside := edge.EndpointLabelLane(); beside && (lane != edge.FlipEndpointLabels) == bottom {
+			apart := max(math.Abs(dx-nx*offset)-w-cw, math.Abs(dy-ny*offset)-h-ch)
+			near *= gridPhase((6-apart)/6, 0, 1)
+		}
+	}
 	offset += max(0, across+normalRadius-offset) * animation.EaseInOut(near)
 	return offset
 }
