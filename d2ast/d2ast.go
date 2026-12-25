@@ -865,7 +865,7 @@ func (mk1 *Key) D2OracleEquals(mk2 *Key) bool {
 		return false
 	}
 
-	if mk1.Value.Map != nil && len(mk1.Value.Map.Nodes) > 0 {
+	if mk1.Value.Map != nil && mk2.Value.Map != nil {
 		if len(mk1.Value.Map.Nodes) != len(mk2.Value.Map.Nodes) {
 			return false
 		}
@@ -943,7 +943,7 @@ func (mk1 *Key) Equals(mk2 *Key) bool {
 		return false
 	}
 
-	if mk1.Value.Map != nil && len(mk1.Value.Map.Nodes) > 0 {
+	if mk1.Value.Map != nil && mk2.Value.Map != nil {
 		if len(mk1.Value.Map.Nodes) != len(mk2.Value.Map.Nodes) {
 			return false
 		}
@@ -965,10 +965,10 @@ func (mk1 *Key) Equals(mk2 *Key) bool {
 		}
 	}
 
+	if (mk1.Primary.Unbox() == nil) != (mk2.Primary.Unbox() == nil) {
+		return false
+	}
 	if mk1.Primary.Unbox() != nil {
-		if (mk1.Primary.Unbox() == nil) != (mk2.Primary.Unbox() == nil) {
-			return false
-		}
 		if mk1.Primary.ScalarString() != mk2.Primary.ScalarString() {
 			return false
 		}

@@ -2,6 +2,7 @@ package d2oracle
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -95,6 +96,17 @@ func editGridCell(baseAST *d2ast.Map, obj *d2graph.Object, replacement d2ast.Str
 	return nil
 }
 
+// writeableReferences drops references that have no key in the source, such as
+// those that a grid map makes to its cells. It keeps connections.
+func writeableReferences(obj *d2graph.Object, baseAST *d2ast.Map) (refs []d2graph.Reference) {
+	for _, ref := range obj.References {
+		if isWriteableASTKey(baseAST, ref.MapKey) {
+			refs = append(refs, ref)
+		}
+	}
+	return refs
+}
+
 // GetWriteableRefs only returns declarations. A local map also declares
 // each endpoint, so its local connections are safe to edit alongside it.
 func canEditReferences(obj *d2graph.Object, baseAST *d2ast.Map) bool {
@@ -107,4 +119,37 @@ func canEditReferences(obj *d2graph.Object, baseAST *d2ast.Map) bool {
 		}
 	}
 	return true
+}
+
+// freeGridCells writes a key for each cell that only the map of the grid names,
+// so that it can leave the grid like the others, and clears the map. It returns
+// g if the grid has no map of its own.
+func freeGridCells(g *d2graph.Graph, boardPath []string, baseAST *d2ast.Map, grid *d2graph.Object) (*d2graph.Graph, error) {
+	if grid.GridMap == nil || !isWriteableASTKey(baseAST, grid.GridRows.MapKey) || len(boardPath) > 0 && !canEditReferences(grid, baseAST) {
+		return g, nil
+	}
+	i := slices.IndexFunc(grid.References, func(ref d2graph.Reference) bool {
+		return len(ref.MapKey.Edges) == 0 && isWriteableASTKey(baseAST, ref.MapKey)
+	})
+	if i < 0 {
+		return g, nil
+	}
+	ref := grid.References[i]
+	scope, path, cursor := ref.Scope, ref.Key.Path[:ref.KeyPathIndex+1], d2ast.MapNode(ref.MapKey)
+	if len(path) == len(ref.Key.Path) && ref.MapKey.Value.Map != nil {
+		scope, path, cursor = ref.MapKey.Value.Map, nil, nil
+	}
+	for _, cell := range grid.ChildrenArray {
+		if mappedGridCell(cell) && len(writeableReferences(cell, baseAST)) == 0 {
+			key := &d2ast.Key{Key: cloneKey(&d2ast.KeyPath{Path: path}), Range: d2ast.MakeRange(",1:0:0-1:0:0")}
+			key.Key.Path = append(key.Key.Path, d2ast.MakeValueBox(d2ast.RawString(cell.IDVal, true)).StringBox())
+			scope.InsertAfter(cursor, key)
+			cursor = key
+		}
+	}
+	grid.GridRows.MapKey.Value = d2ast.MakeValueBox(&d2ast.Null{})
+	if len(boardPath) > 0 && !ReplaceBoardNode(g.AST, baseAST, boardPath) {
+		return nil, fmt.Errorf("board %v AST not found", boardPath)
+	}
+	return recompile(g)
 }
