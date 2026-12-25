@@ -3792,7 +3792,7 @@ func filterReserved(value d2ast.ValueBox) (with, without d2ast.ValueBox) {
 				}
 				continue
 			}
-			if n.MapKey.Key == nil || (len(n.MapKey.Key.Path) > 1) {
+			if n.MapKey.Key == nil {
 				flushComments(&forWithout)
 				forWithout = append(forWithout, n)
 				continue

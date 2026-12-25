@@ -236,6 +236,12 @@ func TestEditKeepsOwners(t *testing.T) {
 			want:   "app.(api -> db)\napp.db: {\n  note\n}\n",
 		},
 		{
+			name:   "move_dotted_shape_with_dotted_option_in_block",
+			source: "app.db: {\n  style.opacity: 0.5\n  tables\n}\n",
+			edit:   "move app.db db",
+			want:   "app: {\n  tables\n}\ndb: {\n  style.opacity: 0.5\n}\n",
+		},
+		{
 			name:   "move_into_shape_named_inside_it",
 			source: "app: {api -> _.zone.lb}\n",
 			edit:   "moveall app zone.app",
