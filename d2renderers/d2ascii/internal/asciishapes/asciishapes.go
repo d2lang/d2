@@ -20,6 +20,7 @@ type Context struct {
 	Scale         float64
 	Ctx           context.Context
 	SequenceLabel bool
+	WireOffset    float64 // from the middle of the shape to the connection at its side
 }
 
 const (
@@ -41,6 +42,23 @@ func (ctx *Context) Calibrate(x, y, w, h float64) (int, int, int, int) {
 	log.Debug(ctx.Ctx, "calibrate", slog.Float64("origX", x), slog.Float64("origY", y), slog.Float64("origW", w), slog.Float64("origH", h), slog.Int("x", xC), slog.Int("y", yC), slog.Int("w", wC), slog.Int("h", hC), slog.Float64("FW", ctx.FW), slog.Float64("FH", ctx.FH), slog.Float64("Scale", ctx.Scale))
 
 	return xC, yC, wC, hC
+}
+
+// FitRows adjusts the top row and the height of a shape to its label. A label
+// in the middle is centered in an odd height. A rectangle less than three rows
+// high gets one row between its borders, which is all that a single line needs.
+// Place it by its middle, the row where connections meet its sides.
+func (ctx *Context) FitRows(y, h float64, y1, hC int, label, labelPosition string, rect bool) (int, int) {
+	switch {
+	case rect && hC > 1 && h/ctx.FH*ctx.Scale < 3 && !strings.Contains(label, "\n"):
+		return int(math.Round((y+h/2+ctx.WireOffset)/ctx.FH*ctx.Scale)) - 1, 2
+	case label == "" || hC%2 != 0 || !strings.Contains(labelPosition, "INSIDE_MIDDLE"):
+	case hC > 2:
+		return y1 + 1, hC - 1
+	default:
+		hC++
+	}
+	return y1, hC
 }
 
 func LabelY(ctx context.Context, y1, y2, h int, label, labelPosition string) int {

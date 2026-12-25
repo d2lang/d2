@@ -1,6 +1,7 @@
 package d2ascii_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2renderers/d2ascii"
@@ -23,13 +24,18 @@ func textWire(src, dst string, route ...*geo.Point) d2target.Connection {
 	return c
 }
 
+// renderText returns the drawing without the spaces that end its rows.
 func renderText(t *testing.T, d *d2target.Diagram) string {
 	t.Helper()
 	out, err := d2ascii.Render(t.Context(), d, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(out)
+	var rows strings.Builder
+	for row := range strings.Lines(string(out)) {
+		rows.WriteString(strings.TrimRight(row, " \n") + "\n")
+	}
+	return rows.String()
 }
 
 // A layout with ports or fixed positions can start away from the origin.
@@ -46,6 +52,99 @@ func TestDrawingAwayFromOrigin(t *testing.T) {
 	for _, at := range [][2]int{{390, 0}, {0, 360}} {
 		if got := render(at[0], at[1]); got != want {
 			t.Errorf("at %v:\n%s\nwant:\n%s", at, got, want)
+		}
+	}
+}
+
+// Rounding must not change the height of a box, cover the second line of its
+// label, or move a connection at its side off the row of the label.
+func TestBoxRows(t *testing.T) {
+	want := `
+┌────┐    ┌─────┐
+│Hub │───▶│Bill │
+└────┘    └─────┘
+┌────┐
+│ a  │
+│ b  │
+└────┘
+`[1:]
+	// The default height, and that of a label with a larger font.
+	for _, height := range []int{44, 48} {
+		for y := range 36 {
+			d := d2target.NewDiagram()
+			d.Shapes = []d2target.Shape{textBox("Hub", 0, y, 49, height), textBox("Bill", 98, y, 59, height), textBox("a\nb", 0, y+height+20, 49, 40)}
+			wireY := float64(y + height/2)
+			d.Connections = []d2target.Connection{textWire("Hub", "Bill", geo.NewPoint(49, wireY), geo.NewPoint(98, wireY))}
+			var got strings.Builder
+			for line := range strings.Lines(renderText(t, d)) {
+				if line = strings.TrimSpace(line); line != "" {
+					got.WriteString(line + "\n")
+				}
+			}
+			if got.String() != want {
+				t.Errorf("height %d at y=%d:\n%s\nwant:\n%s", height, y, got.String(), want)
+			}
+		}
+	}
+}
+
+// A layout in whole pixels can put a connection up to one pixel off the middle
+// of a box. The box still has to meet it on the row of its label.
+func TestBoxRowsOfUnevenHeights(t *testing.T) {
+	want := `
+┌────┐    ┌─────┐
+│Hub │───▶│Bill │
+└────┘    └─────┘
+`[1:]
+	for y := range 36 {
+		for _, billY := range []int{y - 4, y - 3} {
+			for _, wireY := range []float64{float64(y + 22), float64(billY) + 25.5} {
+				d := d2target.NewDiagram()
+				// The second box has the height of a Markdown title.
+				d.Shapes = []d2target.Shape{textBox("Hub", 0, y, 49, 44), textBox("Bill", 98, billY, 59, 51)}
+				d.Shapes[1].Type = d2target.ShapeText
+				d.Connections = []d2target.Connection{textWire("Hub", "Bill", geo.NewPoint(49, wireY), geo.NewPoint(98, wireY))}
+				got := strings.TrimLeft(renderText(t, d), "\n")
+				if got = strings.TrimRight(got, "\n") + "\n"; got != want {
+					t.Errorf("boxes at %d and %d, wire at %v:\n%s\nwant:\n%s", y, billY, wireY, got, want)
+				}
+			}
+		}
+	}
+}
+
+// An arrow has to reach the box below it, whatever its kind.
+func TestArrowReachesBox(t *testing.T) {
+	for _, shape := range []string{d2target.ShapeRectangle, d2target.ShapeText, d2target.ShapeCode} {
+		for y := range 18 {
+			d := d2target.NewDiagram()
+			d.Shapes = []d2target.Shape{textBox("Hub", 0, y, 59, 44), textBox("Bill", 0, y+104, 59, 51)}
+			d.Shapes[1].Type = shape
+			d.Connections = []d2target.Connection{textWire("Hub", "Bill", geo.NewPoint(29, float64(y+44)), geo.NewPoint(29, float64(y+104)))}
+			got := renderText(t, d)
+			_, below, _ := strings.Cut(got, "▼\n")
+			if !strings.HasPrefix(below, "┌─────┐\n") {
+				t.Errorf("%s at y=%d:\n%s", shape, y, got)
+			}
+		}
+	}
+}
+
+// The title of a container has a row of its own above the shapes inside.
+func TestContainerTitleRow(t *testing.T) {
+	for _, shape := range []string{d2target.ShapeRectangle, d2target.ShapePage} {
+		for height := 90; height < 126; height++ {
+			frame := textBox("Checkout", 0, 0, 160, height)
+			frame.Type, frame.LabelPosition = shape, label.InsideTopCenter.String()
+			child := textBox("App", 40, 36, 78, 44)
+			child.ID = "Checkout.App"
+			d := d2target.NewDiagram()
+			d.Shapes = []d2target.Shape{frame, child}
+			got := renderText(t, d)
+			rows := strings.Split(strings.TrimSpace(got), "\n")
+			if !strings.Contains(rows[1], "Checkout") || strings.Contains(rows[1], "┌") || strings.Contains(rows[len(rows)-1], "┘ ") {
+				t.Errorf("%s %d:\n%s", shape, height, got)
+			}
 		}
 	}
 }

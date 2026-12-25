@@ -103,14 +103,10 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 		}
 	}
 
-	// Apply the same height adjustments as DrawRect for labels
-	if s.Label != "" && hC%2 == 0 && !preserveHeight {
-		if hC > 2 {
-			hC--
-			y1++
-		} else {
-			hC++
-		}
+	// Apply the same height adjustments as the drawing code
+	if !preserveHeight {
+		shapeCtx.WireOffset = a.wireOffset(&s)
+		y1, hC = shapeCtx.FitRows(posY, height, y1, hC, s.Label, s.LabelPosition, drawnAsRect(s.Type))
 	}
 
 	// Apply the same width adjustments as DrawRect for labels
@@ -119,6 +115,35 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 	x2, y2 := x1+wC, y1+hC
 
 	return asciiroute.Point{X: x1, Y: y1}, asciiroute.Point{X: x2, Y: y2}
+}
+
+// wireOffset returns how far from the middle of a shape a connection meets its
+// side. Layouts place boxes at whole pixels, so there can be up to one between
+// them, which is enough to round them to different rows.
+func (a *ASCIIartist) wireOffset(s *d2target.Shape) float64 {
+	middle := float64(s.Pos.Y) + float64(s.Height)/2
+	for i := range a.diagram.Connections {
+		c := &a.diagram.Connections[i]
+		if len(c.Route) == 0 {
+			continue
+		}
+		if offset := c.Route[0].Y - middle; c.Src == s.ID && math.Abs(offset) <= 1 {
+			return offset
+		}
+		if offset := c.Route[len(c.Route)-1].Y - middle; c.Dst == s.ID && math.Abs(offset) <= 1 {
+			return offset
+		}
+	}
+	return 0
+}
+
+// drawnAsRect reports whether a shape has no outline of its own in text.
+func drawnAsRect(shapeType string) bool {
+	switch shapeType {
+	case d2target.ShapeRectangle, d2target.ShapeSquare, d2target.ShapeCloud, d2target.ShapeCircle, d2target.ShapeOval, d2target.ShapeC4Person, d2target.ShapeImage, d2target.ShapeText, d2target.ShapeCode:
+		return true
+	}
+	return false
 }
 
 type routeDrawer struct {
@@ -491,6 +516,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 			FH:            a.fh,
 			Scale:         a.scale,
 			Ctx:           ctx,
+			WireOffset:    a.wireOffset(&shape),
 		}
 
 		if shape.SequenceRole == "span" {

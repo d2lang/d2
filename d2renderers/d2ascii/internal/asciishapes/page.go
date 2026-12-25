@@ -7,13 +7,8 @@ import (
 func DrawPage(ctx *Context, x, y, w, h float64, label, labelPosition string, sequenceNote bool) {
 
 	x1, y1, wC, hC := ctx.Calibrate(x, y, w, h)
-	if !sequenceNote && label != "" && hC%2 == 0 {
-		if hC > 2 {
-			hC--
-			y1++
-		} else {
-			hC++
-		}
+	if !sequenceNote {
+		y1, hC = ctx.FitRows(y, h, y1, hC, label, labelPosition, false)
 	}
 	adjusted := AdjustWidthForLabel(ctx, x, y, w, h, wC, label)
 	if sequenceNote {
