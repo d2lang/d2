@@ -138,7 +138,9 @@ func editHostShape(g *d2graph.Graph, base *d2ast.Map, obj *d2graph.Object, renam
 			return fmt.Errorf("cannot remove or reparent %s while %s references its connection", obj.AbsID(), branch.AbsID())
 		}
 		for _, r := range branch.References {
-			parts := branchShapeParts(r.ScopeObj, r.MapKey, obj)
+			// ScopeObj includes the prefix written in the key, such as net in
+			// net.((a -> b)[0] -> c). The prefix is an ordinary reference.
+			parts := branchShapeParts(r.ScopeObj, &d2ast.Key{Edges: r.MapKey.Edges}, obj)
 			if len(parts) == 0 {
 				continue
 			}
@@ -158,6 +160,8 @@ func renamedBranchDeltas(g *d2graph.Graph, obj *d2graph.Object, rename *d2ast.St
 	if !g.HasEdgeEndpoints() {
 		return
 	}
+	// Spell the name as in the IDs of the graph.
+	rename = d2ast.MakeValueBox(d2ast.RawString(rename.Unbox().ScalarString(), true)).StringBox()
 	for _, branch := range g.Edges {
 		if !referencesHostShape(branch, obj) {
 			continue

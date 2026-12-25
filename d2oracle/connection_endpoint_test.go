@@ -64,18 +64,26 @@ func TestRenameConnectionHostShape(t *testing.T) {
 		{"rack.a -> rack.b; x -> (rack.a -> rack.b)[0]", "rack.a", "x -> (rack.new -> rack.b)[0]"},
 		{"a -> b; x -> y; (a -> b)[0] -> (x -> y)[0]", "y", "(a -> b)[0] -> (x -> new)[0]"},
 		{"a -> b; (a -> b)[0] -> x; ((a -> b)[0] -> x)[0].style.stroke: red", "b", "((a -> new)[0] -> x)[0].style.stroke: red"},
+		{"net: {a -> b}; net.((a -> b)[0] -> x)", "net.a", "net.((new -> b)[0] -> x)"},
+		{"net: {a -> b; (a -> b)[0] -> x}; net.((a -> b)[0] -> x)[0].style.stroke: red", "net.b", "net.((a -> new)[0] -> x)[0].style.stroke: red"},
+		{"net.net: {a -> b}; net: {net.((a -> b)[0] -> x)}", "net.net", "new.((a -> b)[0] -> x)"},
+		{"net.net: {a -> b}; net: {x -> _.net.net.(a -> b)[0]}", "net.net.a", "x -> _.net.net.(new -> b)[0]"},
 	} {
-		t.Run(tc.src, func(t *testing.T) {
-			g, _, err := d2compiler.Compile("test.d2", strings.NewReader(tc.src), nil)
-			require.NoError(t, err)
-			id := g.Edges[len(g.Edges)-1].AbsID()
-			deltas, err := d2oracle.RenameIDDeltas(g, nil, tc.from, "new")
-			require.NoError(t, err)
-			g, _, err = d2oracle.Rename(g, nil, tc.from, "new")
-			require.NoError(t, err)
-			require.Contains(t, d2format.Format(g.AST), tc.want)
-			require.Equal(t, g.Edges[len(g.Edges)-1].AbsID(), deltas[id])
-		})
+		for _, name := range []string{"new", "api.v2"} {
+			t.Run(tc.src+" "+name, func(t *testing.T) {
+				g, _, err := d2compiler.Compile("test.d2", strings.NewReader(tc.src), nil)
+				require.NoError(t, err)
+				id := g.Edges[len(g.Edges)-1].SourceID()
+				deltas, err := d2oracle.RenameIDDeltas(g, nil, tc.from, name)
+				require.NoError(t, err)
+				g, _, err = d2oracle.Rename(g, nil, tc.from, name)
+				require.NoError(t, err)
+				if name == "new" {
+					require.Contains(t, d2format.Format(g.AST), tc.want)
+				}
+				require.Equal(t, g.Edges[len(g.Edges)-1].SourceID(), deltas[id])
+			})
+		}
 	}
 }
 
