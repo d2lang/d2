@@ -1,8 +1,10 @@
 package d2lib
 
 import (
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
@@ -227,6 +229,86 @@ leaf.out -> b
 	if leaf.Width < minNeeded {
 		t.Errorf("leaf width %d too narrow for left/right captions + icon (need >= %d)", leaf.Width, minNeeded)
 	}
+}
+
+func TestPortTitleClearsIcon(t *testing.T) {
+	for _, shape := range []string{"rectangle", "square", "hierarchy"} {
+		for _, side := range []string{"top", "bottom", "left"} {
+			t.Run(shape+"/"+side, func(t *testing.T) {
+				testPortLayouts(t, fmt.Sprintf(`api: Orders {
+  shape: %s
+  icon: https://icons.terrastruct.com/essentials%%2F005-programmer.svg
+  in: requests {shape: port {side: %s}}
+}
+web -> api.in
+`, shape, side), func(t *testing.T, d *d2target.Diagram) {
+					api := shapeByID(t, d, "api")
+					if captionBox(api).Overlaps(*api.IconBounds(api.Geometry())) {
+						t.Error("the title covers the icon")
+					}
+					checkPortCaptions(t, d)
+				})
+			})
+		}
+	}
+}
+
+// A title moved with label.near has its own room, clear of the content and
+// the ports of its box.
+func TestPortMovedTitle(t *testing.T) {
+	for _, tc := range []struct{ near, side string }{
+		{"top-left", "top"},
+		{"bottom-left", "left"},
+		{"bottom-center", "left"},
+		{"bottom-right", "top"},
+		{"center-left", "right"},
+		{"center-right", "left"},
+	} {
+		t.Run(tc.near, func(t *testing.T) {
+			testPortLayouts(t, fmt.Sprintf(`direction: right
+shop: Order service {
+  label.near: %s
+  a: place order {shape: port {side: %[2]s}}
+  b: cancel order {shape: port {side: %[2]s}}
+  c: list orders {shape: port {side: %[2]s}}
+  cart -> stock
+  a -> cart
+}
+web -> shop.a
+web -> shop.b
+web -> shop.c
+`, tc.near, tc.side), checkMovedTitle)
+		})
+	}
+	// The content of a box that is a cycle, or on one, stays in the middle.
+	for _, near := range []string{"center-left", "center-right"} {
+		for name, src := range map[string]string{
+			"cycle":    "shop: Order service {\n label.near: %s\n layout: cycle\n cart -> stock -> bill -> cart\n}\nshop -> web",
+			"on cycle": "layout: cycle\nshop: Order service {\n label.near: %s\n cart -> stock\n}\nshop -> web -> mail -> shop",
+		} {
+			t.Run(near+"/"+name, func(t *testing.T) {
+				checkMovedTitle(t, compileTALAPorts(t, fmt.Sprintf(src, near)))
+			})
+		}
+	}
+}
+
+func checkMovedTitle(t *testing.T, d *d2target.Diagram) {
+	t.Helper()
+	title := captionBox(shapeByID(t, d, "shop"))
+	for _, s := range d.Shapes {
+		if strings.HasPrefix(s.ID, "shop.") && title.Overlaps(*geo.NewBox(geo.NewPoint(float64(s.Pos.X), float64(s.Pos.Y)), float64(s.Width), float64(s.Height))) {
+			t.Errorf("the title covers %s", s.ID)
+		}
+	}
+	for _, c := range d.Connections {
+		for i, end := range c.Route[1:] {
+			if title.Intersects(geo.Segment{Start: c.Route[i], End: end}, 0) {
+				t.Errorf("%s runs through the title", c.ID)
+			}
+		}
+	}
+	checkPortCaptions(t, d)
 }
 
 // Grid cells with protruding tabs must stay column-aligned (no asymmetric

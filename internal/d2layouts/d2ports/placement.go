@@ -15,6 +15,7 @@ type host struct {
 	body        *scope
 	sides       map[string][]*pin
 	header      float64
+	footer      float64 // Like header, for a title at the bottom.
 	titleWidth  float64
 	reserve     geo.Spacing
 	crossedBank bool               // Facing banks are permuted or point away from each other.
@@ -30,7 +31,7 @@ type pin struct {
 	lane            float64 // normal coordinate of a proposed turn
 	hasLane         bool
 	labelW, labelH  float64
-	innerW, innerH  float64 // Captions on the side facing the grid body.
+	innerW, innerH  float64 // Captions on the side facing the body.
 }
 
 var sides = [...]string{"left", "right", "top", "bottom"}
@@ -93,8 +94,7 @@ func (p *plan) collect(g *d2graph.Graph) {
 			if b.IsDescendantOf(a.Parent) {
 				incoming = !incoming
 				pin.inside = append(pin.inside, b)
-				if e.Label.Value != "" && a.Parent.Layout != nil && a.Parent.Layout.Value == d2target.LayoutGrid &&
-					(b.Port == nil || b.Parent != a.Parent) {
+				if e.Label.Value != "" && (b.Port == nil || b.Parent != a.Parent) {
 					pin.innerW = max(pin.innerW, float64(e.LabelDimensions.Width))
 					pin.innerH = max(pin.innerH, float64(e.LabelDimensions.Height))
 				}
@@ -190,7 +190,7 @@ func (h *host) measureSide(side string) (span, inset float64) {
 		pitch = max(pitch, ht+20)
 		if pin.innerW > 0 {
 			// Leave enough straight wire between the port and the first
-			// cell for the caption, even if the host also has outer links.
+			// child for the caption, even if the host also has outer links.
 			if lateral(side) {
 				channel = max(channel, depth+pin.innerW+2*shapeGap)
 				pitch = max(pitch, pin.innerH+20)
@@ -329,14 +329,39 @@ func (h *host) measure(o *d2graph.Object) {
 	if h.body != nil {
 		innerW, innerH = h.body.bounds.Width, h.body.bounds.Height
 	}
-	if o.HasLabel() && ((l+r > 0 && t == 0 && !diamond) || h.body != nil) {
+	// An icon takes the middle of a shape, so the title moves to the top.
+	titled := o.HasIcon() && o.Attributes.IconPosition == nil && o.Attributes.LabelPosition == nil
+	if o.HasLabel() && ((l+r > 0 && t == 0 || titled) && !diamond || h.body != nil) {
 		h.header = float64(o.LabelDimensions.Height) + 16
+	}
+	if h.body != nil && h.header > 0 && o.Attributes.LabelPosition != nil {
+		// Reserve the room for a title with a position of its own on
+		// that side. Ports on the same side keep it at the top.
+		switch pos := label.FromString(*o.LabelPosition); pos {
+		case label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight:
+			if b == 0 {
+				h.header, h.footer = 0, h.header
+				bottom += h.footer
+			}
+		case label.InsideMiddleLeft:
+			if l == 0 {
+				h.header = 0
+				left += float64(o.LabelDimensions.Width) + 16
+			}
+		case label.InsideMiddleRight:
+			if r == 0 {
+				h.header = 0
+				right += float64(o.LabelDimensions.Width) + 16
+			}
+		}
 	}
 	if h.isCycleBody() {
 		// Keep the axis of the ring on the centerline used by outer
-		// placement. A title at the top should not skew every spoke.
+		// placement. A title on one side should not skew every spoke.
 		bottom = max(bottom, h.header+8)
 		top = bottom - h.header
+		left = max(left, right)
+		right = left
 	}
 	if t > 0 && h.header > 0 {
 		h.titleWidth = float64(o.LabelDimensions.Width) + 24
@@ -344,7 +369,7 @@ func (h *host) measure(o *d2graph.Object) {
 		t += h.titleWidth
 	}
 	w := max(o.Width, float64(o.LabelDimensions.Width)+48, t, b, left+innerW+right+40, 144)
-	ht := max(o.Height, max(l, r)+h.header+12, innerH+top+bottom+h.header)
+	ht := max(o.Height, max(l, r)+h.header+h.footer+12, innerH+top+bottom+h.header)
 	if h.body == nil && o.HasIcon() {
 		iconSz := float64(d2target.MAX_ICON_SIZE)
 		w = max(w, left+right+iconSz+24)
@@ -498,7 +523,7 @@ func (h *host) place() {
 			desired[i] = v - float64(i)*gap
 		}
 		// One side port needs to clear the header, but needs no
-		// inter-port spacing. Let the wire line up with its grid cell.
+		// inter-port spacing. Let the wire line up with its child.
 		if n == 1 && lateral(side) && len(pins[0].inside) == 1 && pins[0].innerW > 0 {
 			_, onFace := pins[0].footprint()
 			gap = min(gap, onFace+2)
@@ -541,23 +566,41 @@ func (pin *pin) caption() label.Position {
 	if pin.node.Port.Marker == "tab" {
 		return label.InsideMiddleCenter
 	}
+	// The slope of a diamond runs through one of the two corners that are
+	// clear of the wire. Which one depends on the half that the port is on.
+	diamond := pin.node.Parent != nil && pin.node.Parent.Shape.Value == d2target.ShapeDiamond
+	var dx, dy float64
+	if diamond {
+		c, middle := pin.node.Center(), pin.node.Parent.Center()
+		dx, dy = c.X-middle.X, c.Y-middle.Y
+	}
 	if len(pin.inside) > 0 {
-		switch pin.side {
-		case "left":
+		switch {
+		case pin.side == "left" && dy < -1:
+			return label.OutsideCornerSE
+		case pin.side == "left":
 			return label.OutsideCornerNE
-		case "right":
+		case pin.side == "right" && dy < -1, pin.side == "top" && dx > 1:
+			return label.OutsideCornerSW
+		case pin.side == "right", pin.side == "bottom" && dx > 1:
 			return label.OutsideCornerNW
-		case "top":
+		case pin.side == "top":
 			return label.OutsideCornerSE
 		default:
 			return label.OutsideCornerNE
 		}
 	}
-	if pin.node.Parent != nil && pin.node.Parent.Shape.Value == d2target.ShapeDiamond && !lateral(pin.side) {
-		if pin.side == "top" {
+	if diamond && !lateral(pin.side) {
+		switch {
+		case pin.side == "top" && dx < -1:
+			return label.OutsideCornerNW
+		case pin.side == "top":
 			return label.OutsideCornerNE
+		case dx < -1:
+			return label.OutsideCornerSW
+		default:
+			return label.OutsideCornerSE
 		}
-		return label.OutsideCornerSE
 	}
 	switch pin.side {
 	case "left":
@@ -590,7 +633,7 @@ func (h *host) slotRange(side string) (base, length float64) {
 		length -= h.titleWidth
 	}
 	if lateral(side) {
-		base, length = o.TopLeft.Y+h.header, o.Height-h.header
+		base, length = o.TopLeft.Y+h.header, o.Height-h.header-h.footer
 		if h.gridFrame() {
 			if width, _, _ := gridTitle(o, "bottom"); width > 0 {
 				base = o.TopLeft.Y

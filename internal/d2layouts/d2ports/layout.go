@@ -509,12 +509,19 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	}
 }
 
+// bounds covers the whole drawing of a scope, including the names and icons
+// outside its shapes and the labels of its connections and arrowheads.
 func bounds(g *d2graph.Graph) *geo.Box {
 	x, y := math.Inf(1), math.Inf(1)
 	right, bottom := math.Inf(-1), math.Inf(-1)
 	for _, o := range g.Objects {
-		x, y = min(x, o.TopLeft.X), min(y, o.TopLeft.Y)
-		right, bottom = max(right, o.TopLeft.X+o.Width), max(bottom, o.TopLeft.Y+o.Height)
+		m := o.GetMargin()
+		x, y = min(x, o.TopLeft.X-m.Left), min(y, o.TopLeft.Y-m.Top)
+		right, bottom = max(right, o.TopLeft.X+o.Width+m.Right), max(bottom, o.TopLeft.Y+o.Height+m.Bottom)
+	}
+	for _, b := range routedLabels(g.Edges, true) {
+		x, y = min(x, b.TopLeft.X), min(y, b.TopLeft.Y)
+		right, bottom = max(right, b.TopLeft.X+b.Width), max(bottom, b.TopLeft.Y+b.Height)
 	}
 	for _, e := range g.Edges {
 		for _, pt := range e.Route {

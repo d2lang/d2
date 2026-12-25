@@ -161,14 +161,18 @@ Service: Payment processor {
 func TestGridInternalPortCaptions(t *testing.T) {
 	for _, side := range []string{"left", "right", "top", "bottom"} {
 		for _, marker := range []string{"tab", "square", "none"} {
-			for _, count := range []int{1, 3} {
-				t.Run(fmt.Sprintf("%s/%s/%d", side, marker, count), func(t *testing.T) {
+			for _, variant := range []string{"1", "3", "1/plain", "3/plain"} {
+				t.Run(fmt.Sprintf("%s/%s/%s", side, marker, variant), func(t *testing.T) {
 					axis := "rows"
 					if side == "left" || side == "right" {
 						axis = "columns"
 					}
 					var src strings.Builder
-					fmt.Fprintf(&src, "Service: {\n layout: grid {%s: 1; gap: 8; padding: 18}\n", axis)
+					src.WriteString("Service: {\n")
+					count := int(variant[0] - '0')
+					if len(variant) == 1 {
+						fmt.Fprintf(&src, " layout: grid {%s: 1; gap: 8; padding: 18}\n", axis)
+					}
 					for i := range count {
 						fmt.Fprintf(&src, " In%d.shape: port {side: %s; icon: %s}\n Job%d\n", i, side, marker, i)
 						if i%2 == 0 {
