@@ -242,13 +242,15 @@ func isArrow(rd RouteDrawer, ch string) bool {
 
 func drawArrowhead(rd RouteDrawer, x, y int, sx, sy float64, mark string) Point {
 	canvas := rd.GetCanvas()
+	dx, dy := int(math.Round(sx)), int(math.Round(sy))
 
-	// Check if we're about to place arrow on a shape boundary character
+	// Check if we're about to place arrow on a shape boundary character.
+	// In front of a title it is the border of a container that the wire enters.
 	if canvas.IsInBounds(x, y) &&
-		isShapeBoundaryChar(rd, canvas.Get(x, y)) {
+		isShapeBoundaryChar(rd, canvas.Get(x, y)) && !canvas.InText(x+dx, y+dy, 1) {
 		// Place arrow one step back to avoid touching boundary
-		arrowX := x - int(math.Round(sx))
-		arrowY := y - int(math.Round(sy))
+		arrowX := x - dx
+		arrowY := y - dy
 		if canvas.IsInBounds(arrowX, arrowY) {
 			x, y = arrowX, arrowY
 		}

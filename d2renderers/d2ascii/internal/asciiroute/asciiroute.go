@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/d2lang/d2/d2renderers/d2ascii/internal/asciicanvas"
@@ -74,12 +75,16 @@ func (g *Grid) DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 	grid := g.gridRoute(rd, &conn, frmShapeBoundary, toShapeBoundary)
 	if grid != nil {
 		// Inserting an elbow changes both the last segment and label indices.
-		routes, conn.Route = grid, grid
+		routes, conn.Route = slices.Clone(grid), grid
 		if _, ok := g.hosts[conn.ID]; ok {
 			g.hosts[conn.ID] = grid
 		}
 	} else {
 		routes = processRoute(ctx, rd, routes, frmShapeBoundary, toShapeBoundary)
+	}
+	if n := len(routes); n > 1 {
+		routes[0] = leaveText(rd, routes[0], routes[1])
+		routes[n-1] = leaveText(rd, routes[n-1], routes[n-2])
 	}
 
 	turnDir := calculateTurnDirections(routes)
@@ -120,10 +125,23 @@ func (g *Grid) DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 		log.Debug(ctx, "drawing segment", slog.Int("index", i-1), slog.Float64("x1", routes[i-1].X), slog.Float64("y1", routes[i-1].Y), slog.Float64("x2", routes[i].X), slog.Float64("y2", routes[i].Y))
 		drawSegmentBetweenPoints(ctx, rd, routes[i-1], routes[i], i, conn, corners, arrows, turnDir, frmShapeBoundary, toShapeBoundary, labelPos, label)
 	}
-	if grid == nil {
-		drawShortLegs(rd, &conn, routes, corners, arrows, frmShapeBoundary, toShapeBoundary)
-	}
+	drawShortLegs(rd, &conn, routes, corners, arrows, frmShapeBoundary, toShapeBoundary)
 	log.Debug(ctx, "edge route completed", slog.String("src", conn.Src), slog.String("dst", conn.Dst))
+}
+
+// leaveText returns the first cell on the leg from an end of a wire to the next
+// point that no title covers, or the end if there is none. An arrowhead under
+// the title of its box or of a container would be missing.
+func leaveText(rd RouteDrawer, end, next *geo.Point) *geo.Point {
+	dx, dy := float64(geo.Sign(next.X-end.X)), float64(geo.Sign(next.Y-end.Y))
+	for p := *end; ; p.X, p.Y = p.X+dx, p.Y+dy {
+		if !rd.GetCanvas().InText(int(math.Round(p.X)), int(math.Round(p.Y)), 1) {
+			return &p
+		}
+		if p == *next {
+			return end
+		}
+	}
 }
 
 // drawShortLegs completes a wire whose first or last leg has no length: its

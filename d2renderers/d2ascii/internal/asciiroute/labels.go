@@ -193,6 +193,7 @@ func drawEndpointLabel(rd RouteDrawer, conn *d2target.Connection, text string, d
 		rd.GetCanvas().DrawCaptionAbove(max(x, 0), y, caption)
 		return
 	}
+	left := x
 	if sx != 0 {
 		// Horizontal endpoint labels use the lower row unless the grid
 		// actually draws the connection caption there.
@@ -208,10 +209,14 @@ func drawEndpointLabel(rd RouteDrawer, conn *d2target.Connection, text string, d
 		}
 	} else {
 		x++
-		y--
 	}
 	if dst {
 		x += LabelOffsetX
+	}
+	// Beside a vertical leg the label goes one row up, unless it would touch a
+	// title there, such as the one below the box.
+	if sx == 0 && !rd.GetCanvas().InText(left, y-1, x+width+1-left) {
+		y--
 	}
 	if caption.DisplayWidth {
 		// After rounding to cells, two endpoint labels can touch even
