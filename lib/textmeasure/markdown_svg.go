@@ -111,6 +111,8 @@ type MarkdownPrimitive struct {
 // positioned primitives used to paint those dimensions. MeasureMarkdown calls
 // LayoutMarkdown, ensuring measurement and rendering share one code path.
 type MarkdownLayout struct {
+	// Wrapped reports whether a width limit caused the label to reflow.
+	Wrapped       bool
 	Width, Height int
 	Primitives    []MarkdownPrimitive
 	// Corpus contains the visible source text used by the primitives. Renderers
@@ -207,17 +209,23 @@ func markdownBody(mdText string) (*html.Node, error) {
 // LayoutMarkdown parses Markdown once, measures it with D2's existing box
 // model, and paints that same box model into native SVG primitives.
 func LayoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int) (*MarkdownLayout, error) {
-	return layoutMarkdown(mdText, ruler, fontFamily, monoFontFamily, fontSize, false)
+	return LayoutMarkdownWithWidth(mdText, ruler, fontFamily, monoFontFamily, fontSize, 0)
+}
+
+// LayoutMarkdownWithWidth wraps a shape label at maxWidth pixels, growing
+// its height to hold the painted lines. Zero keeps the natural dimensions.
+func LayoutMarkdownWithWidth(mdText string, ruler *Ruler, fontFamily, monoFontFamily *d2fonts.FontFamily, fontSize, maxWidth int) (*MarkdownLayout, error) {
+	return layoutMarkdown(mdText, ruler, fontFamily, monoFontFamily, fontSize, maxWidth, false)
 }
 
 // LayoutMarkdownCallout measures annotations and positioned tooltips. A
 // Markdown hard break and an inline <br/> start the same line at the margin.
 // Ordinary labels keep their historical dimensions for graph placement.
 func LayoutMarkdownCallout(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int) (*MarkdownLayout, error) {
-	return layoutMarkdown(mdText, ruler, fontFamily, monoFontFamily, fontSize, true)
+	return layoutMarkdown(mdText, ruler, fontFamily, monoFontFamily, fontSize, 0, true)
 }
 
-func layoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fontSize int, callout bool) (*MarkdownLayout, error) {
+func layoutMarkdown(mdText string, ruler *Ruler, fontFamily, monoFontFamily *d2fonts.FontFamily, fontSize, maxWidth int, callout bool) (*MarkdownLayout, error) {
 	body, err := markdownBody(mdText)
 	if err != nil {
 		return nil, err
@@ -284,9 +292,16 @@ func layoutMarkdown(mdText string, ruler *Ruler, fontFamily *d2fonts.FontFamily,
 		painted := ruler.measureCSSNode(0, body, fontFamily, monoFontFamily, fontSize, 1, d2fonts.FONT_STYLE_REGULAR, false, false)
 		contentWidth = max(contentWidth, int(math.Ceil(painted.width)))
 	}
+	if maxWidth > 0 && maxWidth < contentWidth {
+		p.constrained = true
+		contentWidth = maxWidth
+	}
 	p.layout.Width = contentWidth
 	p.layout.paintedHeight = int(math.Ceil(p.paintBlock(body, 0, 0, ctx, float64(contentWidth))))
-	if callout {
+	// A fallback glyph can need an extra line even when the historical
+	// width estimate was below the limit. Keep every painted line visible.
+	if callout || maxWidth > 0 {
+		p.layout.Wrapped = maxWidth > 0 && (p.constrained || p.layout.paintedHeight > contentHeight)
 		contentHeight = max(contentHeight, p.layout.paintedHeight)
 	}
 	p.layout.Height = contentHeight
@@ -783,9 +798,10 @@ func (ctx markdownPaintContext) fontRole() MarkdownFontRole {
 }
 
 type markdownPainter struct {
-	ruler     *Ruler
-	layout    *MarkdownLayout
-	probeOnly bool
+	ruler       *Ruler
+	layout      *MarkdownLayout
+	probeOnly   bool
+	constrained bool
 }
 
 func (p *markdownPainter) measure(n *html.Node, ctx markdownPaintContext) blockAttrs {
@@ -866,24 +882,53 @@ func (p *markdownPainter) paintBlock(n *html.Node, x, y float64, parentCtx markd
 	switch n.Data {
 	case "blockquote":
 		blockquoteBorderWidth = goMax(1, math.Floor(BorderLeft_blockquote_em*ctx.cssFontSize()))
-		inset := blockquoteBorderWidth + PaddingLR_blockquote_em*ctx.cssFontSize()
-		contentX += inset
-		availableWidth = goMax(0, availableWidth-inset-PaddingLR_blockquote_em*ctx.cssFontSize())
+		padding := PaddingLR_blockquote_em * ctx.cssFontSize()
+		if p.constrained {
+			// A zero content width would disable wrapping. Reduce the
+			// indentation before giving up the last em of text.
+			room := max(0, availableWidth-ctx.cssFontSize())
+			blockquoteBorderWidth = min(blockquoteBorderWidth, room)
+			padding = min(padding, (room-blockquoteBorderWidth)/2)
+		}
+		contentX += blockquoteBorderWidth + padding
+		availableWidth = goMax(0, availableWidth-blockquoteBorderWidth-2*padding)
 	case "li":
-		inset := p.listIndent(n, ctx)
+		inset := PaddingLeft_ul_ol_em * ctx.cssFontSize()
+		if p.constrained {
+			inset = min(inset, max(0, availableWidth-ctx.cssFontSize()))
+		}
+		marker := p.listMarker(n, x, y, ctx, inset)
+		if p.constrained && marker.Kind != "" {
+			// Widen the indent for long numbers. If the marker and one
+			// em of text cannot fit side by side, stack them instead.
+			inset += max(0, x-marker.X)
+			marker.X = max(x, marker.X)
+			if inset+ctx.cssFontSize() > availableWidth || marker.X+marker.Width >= x+inset {
+				inset = 0
+				lineHeight := ctx.cssFontSize() * ctx.lineHeightFactor
+				marker.Y += p.textBaseline(ctx, y, lineHeight, ctx.fontScale) - p.listMarkerBaseline(n, y, ctx)
+				contentY += lineHeight
+				if marker.Width > availableWidth {
+					marker.Width = availableWidth
+					marker.TextLength = marker.Kind == MarkdownTextPrimitive
+				}
+			}
+		}
+		if marker.Kind != "" {
+			p.layout.Primitives = append(p.layout.Primitives, marker)
+		}
 		contentX += inset
 		availableWidth = goMax(0, availableWidth-inset)
-		p.paintListMarker(n, x, y, ctx, inset)
 	}
 
 	contentHeight := p.paintFlow(n, contentX, contentY, ctx, availableWidth)
-	paintedHeight := goMax(attrs.height, contentHeight)
+	paintedHeight := goMax(attrs.height, contentHeight+(contentY-y))
 	if n.Data == "h1" || n.Data == "h2" {
 		extra := PaddingBottom_h1_h2_em*ctx.cssFontSize() + BorderBottom_h1_h2
 		paintedHeight = goMax(attrs.height, contentHeight+extra)
 	}
 
-	if n.Data == "blockquote" {
+	if blockquoteBorderWidth > 0 {
 		barY1, barY2 := markdownSnap(y), markdownSnap(y+paintedHeight)
 		p.layout.Primitives = append(p.layout.Primitives, MarkdownPrimitive{
 			Kind: MarkdownRectPrimitive, X: markdownSnap(x), Y: barY1, Width: blockquoteBorderWidth, Height: barY2 - barY1,
@@ -1025,6 +1070,9 @@ func (p *markdownPainter) paintInlineNodes(nodes []*html.Node, x, y float64, ctx
 	lines := p.wrapInlineTokens(tokens, availableWidth)
 	paintedHeight := 0.0
 	for _, line := range lines {
+		if p.constrained {
+			line = joinInlineRuns(line)
+		}
 		lineHeight := p.markdownInlineLineHeight(line, ctx)
 		lineY := y + paintedHeight
 		lineX := x
@@ -1137,6 +1185,33 @@ func (p *markdownPainter) paintInlineNodes(nodes []*html.Node, x, y float64, ctx
 	return paintedHeight
 }
 
+// Words and spaces are separate while choosing breaks. Rejoin each
+// styled run on its final line so renderers don't emit a node per word.
+func joinInlineRuns(line []markdownInlineToken) []markdownInlineToken {
+	out := line[:0]
+	for len(line) > 0 {
+		run := line[0]
+		line = line[1:]
+		if !run.padding && !run.discretionaryHyphen {
+			var joined strings.Builder
+			for len(line) > 0 && !line[0].padding && !line[0].discretionaryHyphen &&
+				line[0].codeGroup == run.codeGroup && line[0].ctx == run.ctx {
+				if joined.Len() == 0 {
+					joined.WriteString(run.text)
+				}
+				joined.WriteString(line[0].text)
+				run.width += line[0].width
+				line = line[1:]
+			}
+			if joined.Len() > 0 {
+				run.text = joined.String()
+			}
+		}
+		out = append(out, run)
+	}
+	return out
+}
+
 func (p *markdownPainter) markdownInlineLineHeight(line []markdownInlineToken, ctx markdownPaintContext) float64 {
 	lineHeight := ctx.cssFontSize() * ctx.lineHeightFactor
 	if !ctx.tableCell {
@@ -1242,9 +1317,7 @@ func markdownHeadingInkCorrection(ctx markdownPaintContext) float64 {
 
 // wrapInlineTokens implements CSS white-space wrapping at Unicode line-break
 // opportunities, with overflow-wrap fallbacks at inline element boundaries.
-// The outer viewport remains D2's legacy measured box: extra lines are painted
-// at the browser line height and intentionally clip when historical measurement
-// underestimated styled content.
+// Explicitly constrained labels reserve the height of every resulting line.
 func (p *markdownPainter) wrapInlineTokens(tokens []markdownInlineToken, availableWidth float64) [][]markdownInlineToken {
 	lines := [][]markdownInlineToken{{}}
 	lineWidth := 0.0
@@ -1271,6 +1344,7 @@ func (p *markdownPainter) wrapInlineTokens(tokens []markdownInlineToken, availab
 	var pendingPadding []markdownInlineToken
 	pendingPaddingWidth := 0.0
 	lineHasContent := false
+	continuation := false
 	for atomIndex := 0; atomIndex < len(atoms); atomIndex++ {
 		atom := atoms[atomIndex]
 		if atom.breakLine {
@@ -1295,12 +1369,12 @@ func (p *markdownPainter) wrapInlineTokens(tokens []markdownInlineToken, availab
 
 	retryAtom:
 		trailingPaddingWidth := inlineTrailingPaddingWidth(atoms, atomIndex)
-		needed := inlineUnbrokenWidth(atoms, atomIndex) + pendingPaddingWidth
+		needed := pendingPaddingWidth
 		if pendingSpace != nil {
 			needed += pendingSpace.width
 		}
 		canWrap := atom.breakBefore || pendingSpace != nil
-		if availableWidth > 0 && lineHasContent && !atom.padding && canWrap && lineWidth+needed > availableWidth+0.001 {
+		if availableWidth > 0 && lineHasContent && !atom.padding && canWrap && lineWidth+needed+inlineUnbrokenWidth(atoms, atomIndex) > availableWidth+0.001 {
 			if atom.breakAfterSoftHyphen {
 				line := lines[len(lines)-1]
 				for i := len(line) - 1; i >= 0; i-- {
@@ -1311,6 +1385,9 @@ func (p *markdownPainter) wrapInlineTokens(tokens []markdownInlineToken, availab
 					hyphen := line[i]
 					hyphen.text = "-"
 					hyphen.width = hyphen.ctx.cssFontSize() / 3
+					if p.constrained && lineWidth+hyphen.width > availableWidth {
+						break
+					}
 					hyphen.softHyphenEnd = false
 					hyphen.discretionaryHyphen = true
 					hyphen.breakBefore = false
@@ -1333,24 +1410,26 @@ func (p *markdownPainter) wrapInlineTokens(tokens []markdownInlineToken, availab
 		if pendingSpace != nil && lineHasContent {
 			occupiedWidth += pendingSpace.width
 		}
-		if availableWidth > 0 && !atom.padding && occupiedWidth+atom.width+trailingPaddingWidth > availableWidth+0.001 {
-			maxTextWidth := goMax(0, availableWidth-occupiedWidth)
-			head, tail, ok := p.splitInlineTokenAtWidth(atom, maxTextWidth, trailingPaddingWidth > 0)
-			if !ok && lineHasContent {
-				// overflow-wrap: break-word falls back to the preceding grapheme
-				// boundary when no normal Unicode opportunity is available.
+		if continuation || !atom.padding && occupiedWidth+atom.width+trailingPaddingWidth > availableWidth+0.001 {
+			head, ok := p.fitInlineToken(atom, availableWidth-occupiedWidth, trailingPaddingWidth, !lineHasContent)
+			if !ok {
+				// No grapheme fits the remaining space. Retry on a fresh line.
 				lines = append(lines, nil)
 				lineWidth = 0
 				lineHasContent = false
 				pendingSpace = nil
 				goto retryAtom
 			}
-			if ok {
-				atom = head
-				atoms = append(atoms, markdownInlineToken{})
-				copy(atoms[atomIndex+2:], atoms[atomIndex+1:])
-				atoms[atomIndex+1] = tail
+			continuation = len(head.text) < len(atom.text)
+			if continuation {
+				// Consume the remainder in place. Measuring or copying the
+				// entire suffix for each line is quadratic on long identifiers.
+				rest := &atoms[atomIndex]
+				rest.text = atom.text[len(head.text):]
+				rest.breakBefore, rest.breakAfterSoftHyphen = false, false
+				atomIndex--
 			}
+			atom = head
 		}
 
 		if pendingSpace != nil && lineHasContent {
@@ -1403,50 +1482,41 @@ func inlineUnbrokenWidth(atoms []markdownInlineToken, atomIndex int) float64 {
 	return width
 }
 
-func (p *markdownPainter) splitInlineTokenAtWidth(token markdownInlineToken, maxWidth float64, forceSplit bool) (head, tail markdownInlineToken, ok bool) {
-	graphemes := newGraphemes(token.text)
-	var boundaries []int
-	for graphemes.Next() {
-		_, end := graphemes.Positions()
-		boundaries = append(boundaries, end)
+// fitInlineToken finds the longest prefix that fits without dividing a
+// grapheme. Probe exponentially so the search only looks about a line ahead.
+func (p *markdownPainter) fitInlineToken(token markdownInlineToken, limit, trailing float64, emptyLine bool) (markdownInlineToken, bool) {
+	var ends []int
+	tooWide := func(i int) bool {
+		w := p.inlineTextAdvance(token.text[:ends[i]], token.ctx, token.width)
+		if ends[i] == len(token.text) {
+			w += trailing
+		}
+		return w > limit+0.001
 	}
-	if len(boundaries) < 2 {
-		return markdownInlineToken{}, markdownInlineToken{}, false
-	}
-
-	best := -1
-	for i, boundary := range boundaries {
-		width := p.inlineTextAdvance(token.text[:boundary], token.ctx, token.width)
-		if width > maxWidth+0.001 {
+	g := newGraphemes(token.text)
+	for g.Next() {
+		_, end := g.Positions()
+		ends = append(ends, end)
+		if n := len(ends); n&(n-1) == 0 && tooWide(n-1) {
 			break
 		}
-		best = i
 	}
-	if best < 0 {
-		return markdownInlineToken{}, markdownInlineToken{}, false
-	}
-	if best == len(boundaries)-1 {
-		if !forceSplit {
-			return markdownInlineToken{}, markdownInlineToken{}, false
+	n := sort.Search(len(ends), tooWide)
+	if n == 0 {
+		if !emptyLine {
+			return markdownInlineToken{}, false
 		}
-		best--
-		if best < 0 {
-			return markdownInlineToken{}, markdownInlineToken{}, false
+		if len(ends) == 0 || !p.constrained {
+			return token, true
 		}
+		// A single glyph can be wider than the requested width.
+		n = 1
 	}
-
-	boundary := boundaries[best]
-	head = token
-	head.text = token.text[:boundary]
-	head.width = p.inlineTextAdvance(head.text, head.ctx, token.width)
-	head.softHyphenEnd = false
-
-	tail = token
-	tail.text = token.text[boundary:]
-	tail.width = p.inlineTextAdvance(tail.text, tail.ctx, token.width)
-	tail.breakBefore = false
-	tail.breakAfterSoftHyphen = false
-	return head, tail, true
+	end := ends[n-1]
+	token.softHyphenEnd = token.softHyphenEnd && end == len(token.text)
+	token.text = token.text[:end]
+	token.width = p.inlineTextAdvance(token.text, token.ctx, token.width)
+	return token, true
 }
 
 // atomizeInlineTokens splits text only at Unicode line-break opportunities.
@@ -1471,13 +1541,14 @@ func (p *markdownPainter) atomizeInlineTokens(tokens []markdownInlineToken) []ma
 			end++
 		}
 
-		breakOffsets := make(map[int]bool)
 		combinedText := combined.String()
+		breakOffsets := make([]bool, len(combinedText)+1)
 		// Unicode line-breaking and grapheme segmentation are related but
 		// distinct algorithms. Never accept a line-break offset that falls
 		// inside an extended grapheme cluster (notably emoji ZWJ sequences),
 		// because SVG text would otherwise paint the pieces as separate glyphs.
-		graphemeBoundaries := map[int]bool{0: true}
+		graphemeBoundaries := make([]bool, len(combinedText)+1)
+		graphemeBoundaries[0] = true
 		graphemes := newGraphemes(combinedText)
 		graphemeOffset := 0
 		for graphemes.Next() {
@@ -1682,7 +1753,10 @@ func (p *markdownPainter) paintPre(n *html.Node, x, y float64, attrs blockAttrs,
 			}
 		}
 	}
-	return p.paintCodeBlock(normalizeCarriageReturns(markdownNodeText(n)), language, x, y, goMax(attrs.width, availableWidth), ctx)
+	if !p.constrained {
+		availableWidth = goMax(attrs.width, availableWidth)
+	}
+	return p.paintCodeBlock(normalizeCarriageReturns(markdownNodeText(n)), language, x, y, availableWidth, ctx)
 }
 
 // CodeBlockSize includes the same inset and line boxes as fenced Markdown.
@@ -1720,7 +1794,16 @@ func (p *markdownPainter) paintCodeBlock(text, language string, x, y, width floa
 	if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(text, "\n") {
 		lines = lines[:len(lines)-1]
 	}
+	for i, line := range lines {
+		lines[i] = expandMarkdownTabs(line)
+	}
 	fontSize := FontSize_pre_code_em * ctx.cssFontSize()
+	inset := float64(Padding_pre)
+	if p.constrained {
+		// Leave room for a glyph even in panels narrower than the usual padding.
+		inset = min(inset, max(0, (width-fontSize)/2))
+		lines = p.wrapCodeLines(lines, width-2*inset, ctx)
+	}
 	lineHeight := LineHeight_pre * fontSize
 	backgroundHeight := float64(len(lines))*lineHeight + 2*Padding_pre
 	if len(lines) == 0 {
@@ -1731,15 +1814,36 @@ func (p *markdownPainter) paintCodeBlock(text, language string, x, y, width floa
 		if line == "" {
 			continue
 		}
-		line = expandMarkdownTabs(line)
 		p.layout.Primitives = append(p.layout.Primitives, MarkdownPrimitive{
-			Kind: MarkdownTextPrimitive, X: x + Padding_pre, CodeLanguage: language,
+			Kind: MarkdownTextPrimitive, X: x + inset, CodeLanguage: language,
 			Y:    p.textBaseline(ctx, y+Padding_pre+float64(i)*lineHeight, lineHeight, FontSize_pre_code_em*ctx.fontScale),
 			Text: line, Font: ctx.fontRole(), FontSize: fontSize, FillRole: ctx.role,
 			SyntheticBold: ctx.syntheticBold(), SyntheticItalic: ctx.syntheticItalic(),
 		})
 	}
 	return backgroundHeight
+}
+
+// Code preserves every space and empty line. Expand tabs at their original
+// column before splitting into visual lines at grapheme boundaries.
+func (p *markdownPainter) wrapCodeLines(lines []string, width float64, ctx markdownPaintContext) []string {
+	ctx.fontScale *= FontSize_pre_code_em
+	var wrapped []string
+	for _, line := range lines {
+		start, used := 0, 0.0
+		g := newGraphemes(line)
+		for g.Next() {
+			pos, _ := g.Positions()
+			advance := p.inlineTextAdvance(g.Str(), ctx, ctx.cssFontSize())
+			if pos > start && used+advance > width {
+				wrapped = append(wrapped, line[start:pos])
+				start, used = pos, 0
+			}
+			used += advance
+		}
+		wrapped = append(wrapped, line[start:])
+	}
+	return wrapped
 }
 
 func expandMarkdownTabs(line string) string {
@@ -1796,6 +1900,22 @@ func (p *markdownPainter) paintTable(n *html.Node, x, y float64, attrs blockAttr
 		tableWidth = math.Min(tableWidth, availableWidth)
 	}
 	tableWidth = goMax(1, tableWidth)
+	cellPadding := 26.
+	if p.constrained && len(columnWidths) > 0 {
+		// A long identifier can make even the minimum table wider than
+		// the label. Let cells break words before clipping whole columns.
+		minWidth := float64(len(columnWidths) + 1)
+		for _, w := range columnMinWidths {
+			minWidth += w
+		}
+		if minWidth > tableWidth {
+			share := (tableWidth-1)/float64(len(columnWidths)) - 1
+			cellPadding = min(cellPadding, max(0, share-ctx.cssFontSize()))
+			for i, w := range columnMinWidths {
+				columnMinWidths[i] = min(w, cellPadding+ctx.cssFontSize(), max(1, share))
+			}
+		}
+	}
 	columnWidths = fitMarkdownTableColumns(columnWidths, columnMinWidths, tableWidth)
 	paintedTableWidth := float64(len(columnWidths) + 1)
 	for _, width := range columnWidths {
@@ -1807,8 +1927,8 @@ func (p *markdownPainter) paintTable(n *html.Node, x, y float64, attrs blockAttr
 		maxCellHeight := 0.0
 		for cellIndex, cell := range rows[i].cells {
 			cellCtx := markdownTableCellContext(ctx, rows[i], cell)
-			contentWidth := goMax(0, columnWidths[cellIndex]-26)
-			probe := markdownPainter{ruler: p.ruler, layout: &MarkdownLayout{}, probeOnly: true}
+			contentWidth := goMax(0, columnWidths[cellIndex]-cellPadding)
+			probe := markdownPainter{ruler: p.ruler, layout: &MarkdownLayout{}, probeOnly: true, constrained: p.constrained}
 			contentHeight := probe.paintFlow(cell, 0, 0, cellCtx, contentWidth)
 			rows[i].heights = append(rows[i].heights, contentHeight)
 			maxCellHeight = goMax(maxCellHeight, contentHeight+12)
@@ -1866,8 +1986,8 @@ func (p *markdownPainter) paintTable(n *html.Node, x, y float64, attrs blockAttr
 		cursorX := x + 1
 		for cellIndex, cell := range row.cells {
 			cellCtx := markdownTableCellContext(ctx, row, cell)
-			contentX := cursorX + 13
-			available := columnWidths[cellIndex] - 26
+			contentX := cursorX + cellPadding/2
+			available := columnWidths[cellIndex] - cellPadding
 			contentHeight := 0.0
 			if cellIndex < len(row.heights) {
 				contentHeight = row.heights[cellIndex]
@@ -2096,7 +2216,7 @@ func markdownListMarker(n *html.Node) string {
 	}
 	if n.Parent.Data == "ul" {
 		// Browser list markers are geometric shapes, not font glyphs. They are
-		// painted by paintListMarker and deliberately excluded from font corpus.
+		// painted by listMarker and deliberately excluded from font corpus.
 		return ""
 	}
 	marker := ""
@@ -2132,11 +2252,7 @@ func markdownListMarker(n *html.Node) string {
 	return marker
 }
 
-func (p *markdownPainter) listIndent(n *html.Node, ctx markdownPaintContext) float64 {
-	return PaddingLeft_ul_ol_em * ctx.cssFontSize()
-}
-
-func (p *markdownPainter) paintListMarker(n *html.Node, x, y float64, ctx markdownPaintContext, inset float64) {
+func (p *markdownPainter) listMarker(n *html.Node, x, y float64, ctx markdownPaintContext, inset float64) MarkdownPrimitive {
 	baselineY := p.listMarkerBaseline(n, y, ctx)
 	if n.Parent != nil && n.Parent.Type == html.ElementNode && n.Parent.Data == "ul" {
 		fontSize := ctx.cssFontSize()
@@ -2148,6 +2264,9 @@ func (p *markdownPainter) paintListMarker(n *html.Node, x, y float64, ctx markdo
 		// browser marker box; another 5px aligns the geometric marker with that
 		// box instead of the text-glyph origin used by the first native version.
 		centerX := x + inset - fontSize/2 - 6.5
+		if p.constrained {
+			centerX = max(centerX, x+side/2)
+		}
 		primitive := MarkdownPrimitive{
 			Kind: MarkdownRectPrimitive,
 			X:    markdownSnap(centerX - side/2), Y: baselineY - math.Floor(1.5*side),
@@ -2169,12 +2288,11 @@ func (p *markdownPainter) paintListMarker(n *html.Node, x, y float64, ctx markdo
 		default:
 			primitive.FillRole = ctx.role
 		}
-		p.layout.Primitives = append(p.layout.Primitives, primitive)
-		return
+		return primitive
 	}
 	marker := markdownListMarker(n)
 	if marker == "" {
-		return
+		return MarkdownPrimitive{}
 	}
 	fontFamily := ctx.fontFamily
 	if ctx.mono {
@@ -2184,13 +2302,13 @@ func (p *markdownPainter) paintListMarker(n *html.Node, x, y float64, ctx markdo
 	markerWidth, markerHeight := p.ruler.MeasurePrecise(font, marker)
 	markerWidth *= ctx.fontScale
 	markerHeight *= ctx.fontScale
-	p.layout.Primitives = append(p.layout.Primitives, MarkdownPrimitive{
+	return MarkdownPrimitive{
 		Kind: MarkdownTextPrimitive,
 		X:    x + inset - markerWidth - p.ruler.spaceWidth(font)*ctx.fontScale,
 		Y:    baselineY, Width: markerWidth, Height: markerHeight,
 		Text: marker, Font: ctx.fontRole(), FontSize: ctx.cssFontSize(),
 		FillRole: ctx.role, SyntheticBold: ctx.syntheticBold(), SyntheticItalic: ctx.syntheticItalic(),
-	})
+	}
 }
 
 // A list marker participates in the list item's first line box. When that line

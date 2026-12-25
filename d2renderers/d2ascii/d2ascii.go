@@ -67,6 +67,10 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) ([
 }
 
 func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (asciiroute.Point, asciiroute.Point) {
+	// Outside captions are drawn separately and never widen the outline.
+	if outsideCaption(&s) {
+		s.Label = ""
+	}
 	// For multiple shapes, expand boundary to match the expanded rendering
 	posX := float64(s.Pos.X + xOffset)
 	posY := float64(s.Pos.Y + yOffset)
@@ -83,6 +87,7 @@ func (a *ASCIIartist) getBoundary(s d2target.Shape, xOffset, yOffset int) (ascii
 	shapeCtx := &asciishapes.Context{
 		Canvas:        a.canvas,
 		SequenceLabel: s.IsSequenceHeader(),
+		MarkdownLabel: s.MarkdownWrapped,
 		Chars:         a.chars,
 		FW:            a.fw,
 		FH:            a.fh,
@@ -294,6 +299,11 @@ func (a *ASCIIartist) calculateExtendedBounds(diagram *d2target.Diagram) (tl, br
 	tl, br = diagram.NestedBoundingBox()
 	for i := range diagram.Shapes {
 		s := &diagram.Shapes[i]
+		if s.MarkdownWrapped && strings.HasPrefix(s.LabelPosition, "OUTSIDE_LEFT_") {
+			// A double-width glyph can be wider than the whole label box.
+			cells, _ := (asciicanvas.Caption{Text: s.Label, DisplayWidth: true}).Size()
+			tl.X = min(tl.X, s.Pos.X-int(math.Ceil(float64(cells+1)*a.fw/a.scale)))
+		}
 		if s.PortMarker == "tab" && s.Opacity > 0 {
 			start, _ := a.portBounds(*s, 0, 0)
 			tl.X = min(tl.X, int(math.Floor(float64(start.X)*a.fw/a.scale)))
@@ -408,14 +418,17 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	}
 	originalChars := a.chars
 	a.chars = chars
-	originalFW := a.fw
+	originalFW, originalFH := a.fw, a.fh
 	diagram = expandTabs(diagram)
-	a.fitPortCaptions(diagram)
-	a.fitLabels(diagram)
 	defer func() {
 		a.chars = originalChars
-		a.fw = originalFW
+		a.fw, a.fh = originalFW, originalFH
 	}()
+	if err := a.wrapMarkdownShapes(diagram); err != nil {
+		return nil, err
+	}
+	a.fitPortCaptions(diagram)
+	a.fitLabels(diagram)
 	xOffset := 0
 	yOffset := 0
 	a.diagram = *diagram
@@ -543,7 +556,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		}
 		// The text grid anchors frame titles and outside captions after
 		// routing. A generic rectangle would center them inside the body.
-		if shape.SequenceRole == "group" || sequenceOutsideLabel(&shape) {
+		if shape.SequenceRole == "group" || outsideCaption(&shape) {
 			shape.Label = ""
 		}
 		if shape.Blend {
@@ -588,6 +601,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		shapeCtx := &asciishapes.Context{
 			Canvas:        a.canvas,
 			SequenceLabel: shape.IsSequenceHeader() || shape.SequenceRole == "note" || shape.SequenceRole == "event",
+			MarkdownLabel: shape.MarkdownWrapped,
 			Chars:         a.chars,
 			FW:            a.fw,
 			FH:            a.fh,
@@ -790,7 +804,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		a.drawPort(*port, xOffset, yOffset, opts.Charset)
 	}
 	for _, s := range diagram.Shapes {
-		outside := sequenceOutsideLabel(&s)
+		outside := outsideCaption(&s)
 		if (outside || s.SequenceRole == "branch" || s.SequenceRole == "group" || s.SequenceRole == "span") && s.Opacity > 0 && s.Label != "" && color.PaintVisibleThroughout(s.GetFontColor()) {
 			pos := label.FromString(s.LabelPosition)
 			at := s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry()))
@@ -1001,8 +1015,8 @@ func (a *ASCIIartist) prepareSequenceText(tl, br *d2target.Point) error {
 	return nil
 }
 
-func sequenceOutsideLabel(s *d2target.Shape) bool {
-	return (s.IsSequenceHeader() || s.SequenceRole == "note" || s.SequenceRole == "event" || s.SequenceRole == "span") && label.FromString(s.LabelPosition).IsOutside()
+func outsideCaption(s *d2target.Shape) bool {
+	return (s.MarkdownWrapped || s.IsSequenceHeader() || s.SequenceRole == "note" || s.SequenceRole == "event" || s.SequenceRole == "span") && label.FromString(s.LabelPosition).IsOutside()
 }
 
 func portCenter(s *d2target.Shape, xOffset, yOffset int) *geo.Point {

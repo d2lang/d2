@@ -253,6 +253,8 @@ type Object struct {
 	SequenceBoundary bool `json:"sequenceBoundary,omitempty"`
 	// Sequence badges can dock on the left to clear a label or the first message.
 	SequenceAppendixLeft bool `json:"sequenceAppendixLeft,omitempty"`
+	// MarkdownWrapped signals that text exports must reflow the visible label.
+	MarkdownWrapped bool `json:"markdownWrapped,omitempty"`
 	// WrappedLabel preserves display-only breaks without changing the note's source text.
 	WrappedLabel string `json:"wrappedLabel,omitempty"`
 	// An unlabeled page extending the previous note is still addressable by ID.
@@ -1546,7 +1548,8 @@ func (obj *Object) GetLabelSize(mtexts []*d2target.MText, ruler *textmeasure.Rul
 			}
 		} else if obj.Language == "markdown" && shapeType != d2target.ShapeCode {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily, false)
+			var md markdownSizer
+			dims, _, err = md.measure(mtexts, ruler, obj.Text(), fontFamily, monoFontFamily, obj.markdownLabelWidth(md.boxWidth(obj)), false)
 			if err != nil {
 				return nil, err
 			}
@@ -1740,6 +1743,14 @@ func (obj *Object) LabelDecorationPadding(shapeType string) (x, y float64) {
 // resizes the object to fit content of the given width and height in its inner box with the given padding.
 // this accounts for the shape of the object, and if there is a desired width or height set for the object
 func (obj *Object) SizeToContent(contentWidth, contentHeight, paddingX, paddingY float64) {
+	var desiredWidth int
+	if obj.WidthAttr != nil {
+		desiredWidth, _ = strconv.Atoi(obj.WidthAttr.Value)
+	}
+	obj.sizeToContent(contentWidth, contentHeight, paddingX, paddingY, desiredWidth)
+}
+
+func (obj *Object) sizeToContent(contentWidth, contentHeight, paddingX, paddingY float64, desiredWidth int) {
 	dslShape := strings.ToLower(obj.Shape.Value)
 	shapeType := d2target.DSL_SHAPE_TO_SHAPE_TYPE[dslShape]
 	s := shape.NewShape(shapeType, geo.NewBox(geo.NewPoint(0, 0), contentWidth, contentHeight))
@@ -1755,9 +1766,7 @@ func (obj *Object) SizeToContent(contentWidth, contentHeight, paddingX, paddingY
 		fitWidth, fitHeight = s.GetDimensionsToFit(contentWidth, contentHeight, paddingX, paddingY)
 	}
 
-	var desiredWidth int
 	if obj.WidthAttr != nil {
-		desiredWidth, _ = strconv.Atoi(obj.WidthAttr.Value)
 		obj.Width = float64(desiredWidth)
 	} else {
 		obj.Width = fitWidth
@@ -2480,29 +2489,6 @@ func findMeasured(mtexts []*d2target.MText, t1 *d2target.MText) *d2target.TextDi
 	return nil
 }
 
-func getMarkdownDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, fitCodeBlocks bool) (*d2target.TextDimensions, error) {
-	if dims := findMeasured(mtexts, t); dims != nil {
-		return dims, nil
-	}
-
-	if ruler != nil {
-		layout, err := textmeasure.LayoutMarkdown(t.Text, ruler, fontFamily, monoFontFamily, t.FontSize)
-		if err != nil {
-			return nil, err
-		}
-		if fitCodeBlocks {
-			layout.FitCodeBlocks()
-		}
-		return d2target.NewTextDimensions(layout.Width, layout.Height), nil
-	}
-
-	if strings.TrimSpace(t.Text) == "" {
-		return d2target.NewTextDimensions(1, 1), nil
-	}
-
-	return nil, fmt.Errorf("text not pre-measured and no ruler provided")
-}
-
 func GetTextDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler, t *d2target.MText, fontFamily *d2fonts.FontFamily) *d2target.TextDimensions {
 	return GetTextDimensionsWithMono(mtexts, ruler, t, fontFamily, nil)
 }
@@ -2612,8 +2598,10 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		return err
 	}
 
+	var md markdownSizer
 	for _, obj := range g.Objects {
 		obj.Box = &geo.Box{}
+		obj.MarkdownWrapped = false
 
 		obj.SequenceCallout = nil
 		if obj.Tooltip != nil && obj.Tooltip.Value != "" && obj.TooltipPosition != nil && obj.TooltipPosition.Value != "" &&
@@ -2684,7 +2672,17 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		obj.ApplyTextTransform()
 
 		objFontFamily := resolveStyleFont(obj.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
-		labelDims, err := obj.GetLabelSize(mtexts, ruler, objFontFamily, monoFontFamily)
+		var labelDims *d2target.TextDimensions
+		var err error
+		if obj.Language == "markdown" && dslShape != d2target.ShapeCode && dslShape != d2target.ShapeClass {
+			width := md.boxWidth(obj)
+			if desiredWidth > 0 && !obj.IsContainer() {
+				desiredWidth = width
+			}
+			labelDims, obj.MarkdownWrapped, err = md.measure(mtexts, ruler, obj.Text(), objFontFamily, monoFontFamily, obj.markdownLabelWidth(width), false)
+		} else {
+			labelDims, err = obj.GetLabelSize(mtexts, ruler, objFontFamily, monoFontFamily)
+		}
 		if err != nil {
 			return err
 		}
@@ -2740,8 +2738,13 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 		}
 		if desiredHeight != 0 {
 			paddingY = 0
+			if obj.MarkdownWrapped && shapeType != shape.TEXT_TYPE {
+				// Even a short explicit height must fit the wrapped label
+				// with the clearance required for an inside placement.
+				paddingY = 2 * label.PADDING
+			}
 		}
-		obj.SizeToContent(contentBox.Width, contentBox.Height, paddingX, paddingY)
+		obj.sizeToContent(contentBox.Width, contentBox.Height, paddingX, paddingY, desiredWidth)
 	}
 	for _, edge := range g.Edges {
 		usedFont := resolveStyleFont(edge.Style.Font, fontFamily, baseFontFamily, monoFontFamily)
@@ -2812,7 +2815,7 @@ func (g *Graph) SetDimensions(mtexts []*d2target.MText, ruler *textmeasure.Ruler
 			dims = d2target.NewTextDimensions(width, height)
 		} else if edge.Language == "markdown" {
 			var err error
-			dims, err = getMarkdownDimensions(mtexts, ruler, edge.Text(), usedFont, monoFontFamily, edge.isRichMessage())
+			dims, _, err = md.measure(mtexts, ruler, edge.Text(), usedFont, monoFontFamily, 0, edge.isRichMessage())
 			if err != nil {
 				return err
 			}
