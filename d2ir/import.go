@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2parser"
 )
 
@@ -176,7 +177,7 @@ func (c *compiler) selectImport(ir *Map, imp *d2ast.Import) (Node, bool) {
 	if ida := imp.IDA(); len(ida) > 0 {
 		f := ir.getFieldIndexedMode(ida, true)
 		if f == nil {
-			c.errorf(imp, "import key %q doesn't exist inside import", ida)
+			c.errorf(imp, "import key %q doesn't exist inside import", d2format.Format(d2ast.MakeKeyPathString(ida)))
 			return nil, false
 		}
 		return f, true
@@ -208,7 +209,7 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 			if ida := imp.IDA(); fieldImport && !imp.Spread && len(ida) > 0 && template.canSelect() {
 				selected := template.ir.getFieldIndexedMode(ida, true)
 				if selected == nil {
-					c.errorf(imp, "import key %q doesn't exist inside import", ida)
+					c.errorf(imp, "import key %q doesn't exist inside import", d2format.Format(d2ast.MakeKeyPathString(ida)))
 					return nil, false
 				}
 				if !c.reserveImportCopy(imp, selected) {

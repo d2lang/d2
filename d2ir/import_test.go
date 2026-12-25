@@ -320,6 +320,17 @@ label: meow`,
 				},
 			},
 			{
+				name: "missing_key",
+				run: func(t testing.TB) {
+					_, err := compileFS(t, "index.d2", map[string]string{
+						"index.d2": "a: @x.b\nc: @x.gone.c\n...@x.'b.c'",
+						"x.d2":     "b",
+					})
+					assert.ErrorString(t, err, `index.d2:2:4: import key "gone.c" doesn't exist inside import
+index.d2:3:1: import key "\"b.c\"" doesn't exist inside import`)
+				},
+			},
+			{
 				name: "parse",
 				run: func(t testing.TB) {
 					_, err := compileFS(t, "index.d2", map[string]string{
