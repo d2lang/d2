@@ -73,8 +73,9 @@ func finishObstacles(g *layoutgraph.Graph) []finishRect {
 	return rects
 }
 
-// Board transitions reuse earlier positions. Annotations and edge icons
-// have no corresponding obstacles in the internal layout graph.
+// Board transitions reuse earlier positions. Edge icons have no
+// corresponding obstacles in the internal layout graph. Annotations do not
+// matter here: they are placed on the finished drawing.
 func canFinishSpacing(g *d2graph.Graph) bool {
 	return g.IsWholeLayout() && hasFinishGeometry(g)
 }
@@ -86,13 +87,8 @@ func hasFinishGeometry(g *d2graph.Graph) bool {
 	// A scope with shape: hierarchy {orthogonal: false} only redraws its own
 	// connections after these passes, so it does not stop them for the
 	// rest of the drawing.
-	for _, n := range g.Objects {
-		if n.Annotation != nil {
-			return false
-		}
-	}
 	for _, e := range g.Edges {
-		if e.Annotation != nil || e.HasIcon() {
+		if e.HasIcon() {
 			return false
 		}
 	}

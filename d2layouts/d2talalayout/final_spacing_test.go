@@ -60,11 +60,12 @@ func TestFinishSpacingRequiresCompleteStaticLayout(t *testing.T) {
 	}
 }
 
-func TestFinishSpacingSkipsAnnotations(t *testing.T) {
+// Marks and notes are placed on the finished drawing.
+func TestFinishSpacingIgnoresAnnotations(t *testing.T) {
 	for _, source := range []string{"a -> b\na.annotation: note", "a -> b\n(a -> b)[0].annotation: note"} {
 		g, _ := directionTestInput(t, source)
-		if canFinishSpacing(g) {
-			t.Fatal("moving annotated geometry can cover the annotation")
+		if !canFinishSpacing(g) {
+			t.Fatalf("%q: an annotation stops the finishing passes", source)
 		}
 	}
 }
