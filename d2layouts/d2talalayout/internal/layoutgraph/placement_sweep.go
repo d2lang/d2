@@ -35,9 +35,10 @@ func (t *Transaction) PrepareLeafSweep(n *Node) (LeafSweep, bool) {
 		return empty, false
 	}
 	g, state := t.Graph, t.PriorGraphState
-	// Bound both retained scratch and the one-time point ownership checks.
+	// Bound the retained scratch and the one-time point ownership checks, which
+	// grow with the square of the nodes.
 	if state == nil || state.captureTopology || state.existingOverlaps == nil ||
-		t.options.AffectContainers || len(g.Sequences) != 0 || len(g.Nodes) > 256 ||
+		t.options.AffectContainers || len(g.Sequences) != 0 || len(g.Nodes) > 4096 ||
 		n.Cluster != nil || n.Sequence != nil || n.isContainer || n.isClusterVessel || len(g.Containers[n]) != 0 {
 		return empty, false
 	}

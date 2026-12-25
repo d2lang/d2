@@ -73,7 +73,8 @@ func (o *candidateOrdering) prepare(
 	// point are translated once each, as the commit's operation does.
 	var sweep layoutgraph.LeafSweep
 	var batched bool
-	if len(currPacking) == 1 && len(candidates) >= 12 && len(g.Nodes) >= 8 {
+	// Preparing a sweep compares every two nodes. Few positions don't pay for it.
+	if len(currPacking) == 1 && len(candidates) >= max(12, len(g.Nodes)/8) && len(g.Nodes) >= 8 {
 		if len(g.Clusters) > 0 {
 			defer txn.Rollback()
 		}
