@@ -48,3 +48,11 @@ func sketchLineDeviation(length float64, animated bool) float64 {
 	}
 	return bound
 }
+
+// sketchSideDeviation is the counterpart for one side of a rectangle, animated
+// or not. Shapes use roughness 1 and bowing 2, so a side strays by up to two
+// units of jitter plus .75 * .02 * length. Rough-go scales both by 1 below 200
+// units, falling to .4 at 500, which keeps the sum under 5 until 700.
+func sketchSideDeviation(length int) float64 {
+	return max(5, .8+.006*float64(length))
+}
