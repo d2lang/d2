@@ -13,9 +13,6 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/text/cases"
-	"golang.org/x/text/language"
-
 	"github.com/d2lang/util-go/go2"
 
 	"github.com/d2lang/d2/d2ast"
@@ -510,7 +507,7 @@ func (a *Attributes) ApplyTextTransform() {
 		a.Label.Value = strings.ToLower(a.Label.Value)
 	}
 	if a.Style.TextTransform != nil && a.Style.TextTransform.Value == "capitalize" {
-		a.Label.Value = cases.Title(language.Und).String(a.Label.Value)
+		a.Label.Value = titleCase(a.Label.Value)
 	}
 }
 
@@ -2917,7 +2914,7 @@ func (g *Graph) Texts() []*d2target.MText {
 					case "lowercase":
 						t.Text = strings.ToLower(t.Text)
 					case "capitalize":
-						t.Text = cases.Title(language.Und).String(t.Text)
+						t.Text = titleCase(t.Text)
 					}
 				}
 				texts = appendTextDedup(texts, t)
