@@ -48,6 +48,22 @@ API.s -> App: Done`)
 	checkCaptionClearance(t, g, "API.s")
 }
 
+func TestPinnedMiddleCaptionClearsEndpointLabel(t *testing.T) {
+	for _, pin := range []string{"center-left", "center-center"} {
+		g := compile(t, `App; Bank
+App.job: Write order {label.near: `+pin+`}
+Bank -> App.job.write: Pay {target-arrowhead: 1}
+App.job.write -> Bank: Done {source-arrowhead: 2}
+Bank -> App: Next`)
+		box := checkActivationCaption(t, g, "App.job", label.FromString(*obj(t, g, "App.job").LabelPosition))
+		c := d2exporter.ToConnection(messages(g)[1], nil)
+		tag := geo.NewBox(c.GetArrowheadLabelPosition(false), float64(c.SrcLabel.LabelWidth), float64(c.SrcLabel.LabelHeight))
+		if box.Overlaps(*tag) || box.Overlaps(*obj(t, g, "App.job.write").Box) {
+			t.Errorf("%s: caption %v is covered by the endpoint label %v or the nested bar", pin, box, tag)
+		}
+	}
+}
+
 func TestPinnedEndCaptionClearsSelfMessage(t *testing.T) {
 	for _, tc := range []struct{ pin, rows string }{
 		{"top-left", "App -> App.job: Start\nApp.job -> Bank: Pay"},

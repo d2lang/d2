@@ -601,7 +601,12 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 	// A single-row activation has no internal gap. Grow the bar
 	// below the wire, including a self-call's return or a nested
 	// activation's only message. Its midpoint moves half as far.
-	if end, ok := d.spanEnd[s]; ok && d.spanStart[s] == end && s.HeightAttr == nil {
+	// A bar already grown past its nested activations can likewise
+	// have its midpoint below its last row, beside that row's labels.
+	end, ok := d.spanEnd[s]
+	single := ok && d.spanStart[s] == end
+	i := d.middleGap(s)
+	if s.HeightAttr == nil && (single || ok && i == 0 && s.Center().Y > d.timeline[end].y) {
 		// Several messages may share this instant. An adjacent diagonal
 		// can pass through the label even though it uses a different bar.
 		first, last := end, end
@@ -616,7 +621,7 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 			if clip := o.at(box); box.overlaps(clip) {
 				if first <= o.row && o.row <= last {
 					extra = max(extra, clip.maxY+label.PADDING-box.minY)
-				} else if o.row == last+1 && o.row < len(d.timeline) && d.timeline[o.row].fixedGap && !d.timeline[first].fixedGap {
+				} else if single && o.row == last+1 && o.row < len(d.timeline) && d.timeline[o.row].fixedGap && !d.timeline[first].fixedGap {
 					above = max(above, box.maxY-clip.minY+label.PADDING)
 				}
 			}
@@ -631,7 +636,6 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 		}
 		return false
 	}
-	i := d.middleGap(s)
 	if i == 0 || s.HeightAttr != nil {
 		return false
 	}
