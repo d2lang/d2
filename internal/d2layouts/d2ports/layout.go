@@ -660,7 +660,8 @@ func (s *scope) restore(p *plan) {
 			delete(s.edges, id)
 			// The layout engine attached the route to the outer box.
 			// Reconnect it to the visible face, clear of protruding tabs.
-			if s.owner.IsCycle() || p.padded(e.Src) || p.padded(e.Dst) {
+			loop := e.Src == e.Dst && len(edge.Route) > 2
+			if s.owner.IsCycle() || !loop && (p.padded(e.Src) || p.padded(e.Dst)) {
 				e.Route = nil
 				p.wires = append(p.wires, e)
 				continue
@@ -670,6 +671,24 @@ func (s *scope) restore(p *plan) {
 			e.LabelDimensions, e.WrappedLabel = edge.LabelDimensions, edge.WrappedLabel
 			e.SequenceEndpointSide, e.SequenceReplyInset, e.SequenceLabelOffsetY = edge.SequenceEndpointSide, edge.SequenceReplyInset, edge.SequenceLabelOffsetY
 			e.Move(dx, dy)
+			if loop && p.padded(e.Src) {
+				// Only a loop knows its corner of the outer box. Move it to
+				// the same corner of the visible face.
+				o, r := e.Src, p.owners[e.Src].reserve
+				tl, br := geo.Route(e.Route).GetBoundingBox()
+				var by geo.Point
+				if tl.X < o.TopLeft.X-r.Left {
+					by.X = r.Left
+				} else if br.X > o.TopLeft.X+o.Width+r.Right {
+					by.X = -r.Right
+				}
+				if tl.Y < o.TopLeft.Y-r.Top {
+					by.Y = r.Top
+				} else if br.Y > o.TopLeft.Y+o.Height+r.Bottom {
+					by.Y = -r.Bottom
+				}
+				e.Move(by.X, by.Y)
+			}
 		} else if d2sequence.IsLifelineEnd(edge.Dst) || edge.Dst.IsSequenceDiagramBranch() {
 			// Lifelines and the lines between branches are generated during
 			// layout. The synthetic end of a lifeline has no parent, but

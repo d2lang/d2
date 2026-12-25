@@ -471,6 +471,13 @@ func TestPortToOwnShape(t *testing.T) {
 // The loop of a shape should look like it does without ports, clear of them.
 func TestPortSelfLoop(t *testing.T) {
 	for name, src := range map[string]string{
+		"port": `Worker.out.shape: port
+Queue.in.shape: port
+Queue.dead.shape: port
+Worker.out -> Queue.in
+Worker.out -> Queue.dead
+Worker -> Worker
+`,
 		"port under the loop": `Worker: {
   jobs: "" {shape: port {side: top}}
   retries: "" {shape: port {side: top}}
@@ -482,6 +489,12 @@ Worker -> Worker
 		"port at an end": `Worker: {
   jobs: {shape: port {side: left}}
 }
+Worker -> Worker: retry
+`,
+		"tab": `Worker.out: {
+  shape: port {icon: tab}
+}
+Worker.out -> Queue
 Worker -> Worker: retry
 `,
 	} {
