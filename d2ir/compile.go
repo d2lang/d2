@@ -401,10 +401,18 @@ func (c *compiler) compileSubstitutions(m *Map, varsStack []*Map) {
 	c.spreadNulls, c.arrayAccess, c.fieldArrayAccess = nil, nil, nil
 	outerResolutions, outerVisits := c.scalarResolutions, c.substitutionVisits
 	c.scalarResolutions = make(map[*Scalar]scalarResolution)
-	c.substitutionVisits = make(map[Node]struct{})
 	outerScopes := c.sequenceGlobScopes
-	c.sequenceGlobScopes = nil
-	c.compileSubstitutionsWalk(m, varsStack, nil)
+	for {
+		before := len(c.scalarResolutions)
+		c.substitutionVisits = make(map[Node]struct{})
+		c.sequenceGlobScopes = nil
+		c.compileSubstitutionsWalk(m, varsStack, nil)
+		// A spread or a grid map applies globs again, which can write a
+		// variable where the walk has already been.
+		if len(c.scalarResolutions) == before || len(c.err.Errors) != 0 || c.stopped() || !c.missedSubstitution(m) {
+			break
+		}
+	}
 	// A class that selects a sequence or a frame can refer to variables
 	// and be declared after its users. Read it only once substitutions finish.
 	c.sequenceShapeCache = nil
@@ -425,6 +433,13 @@ func (c *compiler) compileSubstitutions(m *Map, varsStack []*Map) {
 		}
 	}
 	c.spreadNulls, c.arrayAccess, c.fieldArrayAccess = outerNulls, outerChecks, outerFields
+}
+
+func (c *compiler) missedSubstitution(m *Map) bool {
+	return walkComposite(m, func(n Node) bool {
+		primary := n.Primary()
+		return primary != nil && c.scalarResolutions[primary] == 0 && hasSubstitution(primary.Value)
+	})
 }
 
 // removeFieldsWithoutReferences removes, from m and the maps in it, every field
