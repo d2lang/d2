@@ -153,9 +153,40 @@ func (c *compiler) resolveGridAreas(f *Field, scope *Map, value *Scalar, missing
 		}
 	}
 
-	globs := scope.globs
-	if origin := ref.Context().ScopeMap; origin != nil && !isTypedOptionMap(origin) && enclosingBoardMap(origin) == enclosingBoardMap(scope) {
-		globs = origin.globs
+	globs, written := scope.globs, f.primary.order
+	origin, key := ref.Context().ScopeMap, ref.Context().Key
+	if isTypedOptionMap(origin) {
+		// Globs see the scope where the layout is written, not its options.
+		// The container's own globs apply even if they precede it.
+		written = fieldOrder{}
+		for _, r := range ParentField(origin).References {
+			if k := r.context.Key; k != nil && k.Value.Map == ref.Context().Scope {
+				key, origin = k, r.context.ScopeMap
+				break
+			}
+		}
+	}
+	if origin != nil && !isTypedOptionMap(origin) {
+		board := enclosingBoardMap(scope)
+		if NodeBoardKind(origin) != "" {
+			// A scenario or step inherits the layout, but has its own globs.
+			origin = board
+		}
+		if origin != scope && enclosingBoardMap(origin) == board {
+			globs = slices.Clip(origin.globs)
+			for _, g := range scope.globs {
+				// Globs written later in the container apply to its cells too.
+				if g.refctx.ScopeMap == scope && written.before(g.refctx.order) {
+					globs = append(globs, g)
+				}
+			}
+		}
+	}
+	for i := len(globs) - 1; i >= 0; i-- {
+		if key == globs[i].refctx.Key && key.HasMultiGlob() {
+			// A recursive glob that writes this layout skips its own cells.
+			globs = append(globs[:i:i], globs[i+1:]...)
+		}
 	}
 	c.globContextStack = append(c.globContextStack, globs)
 	c.declareGridAreas(scope, value, ref.Context(), deleted, missingOnly)

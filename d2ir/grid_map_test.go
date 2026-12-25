@@ -192,6 +192,15 @@ func TestLayoutGridMapScopes(t *testing.T) {
 		"glob variable":           "vars.setting: grid {map: | a b |}; *.layout: ${setting}; g; *.*.style.fill: red",
 		"variable options spread": "vars.setting: {map: | a b |}; g: {layout: grid {...${setting}}; *.style.fill: red}",
 		"full layout variable":    "vars.setting: grid {map: | a b |}; g: {layout: ${setting}; *.style.fill: red}",
+		"dotted variable":         "vars.cells: | a b |; g.*.style.fill: red; g.layout: grid {map: ${cells}}",
+		"dotted interpolation":    "vars.cell: b; g.layout: grid {map: | a ${cell} |}; g.*.style.fill: red",
+		"dotted options":          "vars.cells: | a b |; g: {layout: grid}; **.style.fill: red; g.layout: {map: ${cells}}",
+		"wildcard variable":       "vars.cells: | a b |; g; h; *.*.style.fill: red; *.layout: grid {map: ${cells}}",
+		"recursive wildcard":      "vars.cells: | a b |; g; **.style.fill: red; **.layout: grid {map: ${cells}}",
+		"recursive flat key":      "vars.cells: | a b |; g; **.style.fill: red; **.grid-map: ${cells}",
+		"later container glob":    "vars.cells: | a b |; g.layout: grid {map: ${cells}}; g: {*.style.fill: red}",
+		"glob after flat key":     "vars.cells: | a b |; g.grid-map: ${cells}; g: {*.style.fill: red}",
+		"repeated layout":         "vars.cells: | a b |; g: {layout: grid {map: ${cells}}; *.style.fill: red}; g.layout: grid {map: ${cells}}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := compileIRTest(t, src, nil)
@@ -199,7 +208,7 @@ func TestLayoutGridMapScopes(t *testing.T) {
 			if names := gridAreaNames(g); !slices.Equal(names, []string{"a", "b"}) {
 				t.Fatalf("unexpected children %v", names)
 			}
-			if fieldAt(m, "a") != nil || fieldAt(g, "layout", "a") != nil {
+			if fieldAt(m, "a") != nil || fieldAt(g, "layout", "a") != nil || fieldAt(g, "a", "layout") != nil {
 				t.Fatal("grid-map children escaped their container")
 			}
 			assertLazyGlobScalar(t, g, "red", "b", "style", "fill")
@@ -213,6 +222,22 @@ func TestLayoutGridMapScopes(t *testing.T) {
 				t.Fatalf("b has %d declarations, want one", n)
 			}
 		})
+	}
+}
+
+func TestLayoutGridMapBoards(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		"g.layout: grid {map: ${cells}}; g.*.style.fill: red; scenarios: {s: {z}}",
+		"g.layout: grid {map: ${cells}}; g.*.style.fill: red; scenarios: {r: {z}; s: {vars.cells: | b |}}",
+		"g.layout: grid {map: ${cells}}; *.*.style.fill: blue; scenarios: {s: {g.*.style.fill: red}}",
+		"g.layout: grid {map: ${cells}}; *.*.style.fill: blue; scenarios: {s: {g: {*.style.fill: red}}}",
+		"g; **.layout: grid {map: ${cells}}; g.*.style.fill: red; scenarios: {s: {z}}",
+	} {
+		for _, kind := range []string{"scenarios", "steps"} {
+			m := compileIRTest(t, "vars.cells: | a b |; "+strings.Replace(src, "scenarios", kind, 1), nil)
+			assertLazyGlobScalar(t, fieldAt(m, kind, "s").Map(), "red", "g", "b", "style", "fill")
+		}
 	}
 }
 
