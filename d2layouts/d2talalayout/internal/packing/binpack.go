@@ -1204,7 +1204,21 @@ func binPackWrapAndValidateContainer(
 	originalRoute map[*layoutgraph.Edge][]*geo.Point,
 	guard *limits.WorkGuard,
 ) error {
-	if root == nil || root.Cluster != nil {
+	if root == nil {
+		return nil
+	}
+	if root.Cluster != nil {
+		// The cluster sets this container's size, so the packed children have
+		// to fit the box as it is.
+		innerBox := root.InnerBox()
+		for _, child := range g.Containers[root] {
+			if err := guard.Step(); err != nil {
+				return err
+			}
+			if !layoutgraph.Covers(innerBox, &child.Box) {
+				return restoreOriginalPackState(g, originalPosOrder, originalPos, originalRouteOrder, originalRoute, guard)
+			}
+		}
 		return nil
 	}
 	// record state to revert to if fitting to the children's packed position causes a bad state
