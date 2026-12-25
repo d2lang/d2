@@ -555,6 +555,8 @@ func (gd *gridDiagram) reserveExit(x, y *axisTracks, cell, peer, n *d2graph.Obje
 	f := child.gd.frame
 	l, t := n.TopLeft.X-f.extraWidth/2, n.TopLeft.Y-f.extraHeight/2
 	r, b := n.Parent.Width-n.TopLeft.X-n.Width-f.extraWidth/2, n.Parent.Height-n.TopLeft.Y-n.Height-f.extraHeight/2
+	right, top := n.GetModifierElementAdjustments()
+	r, t = r-right, t-top
 	c, q := x.pair(cell, peer)
 	row, z := y.pair(cell, peer)
 	type exit struct {

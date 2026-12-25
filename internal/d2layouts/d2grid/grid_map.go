@@ -30,11 +30,18 @@ type spanGap struct {
 	minimum       float64
 }
 
+// The depth of a 3D cell and the copies behind a stacked one extend past its
+// right and top sides, into the gap.
 func faceDistance(a, b *d2graph.Object, horizontal bool) float64 {
+	deep := b
 	if horizontal {
-		return b.TopLeft.X - a.TopLeft.X - a.Width
+		deep = a
 	}
-	return b.TopLeft.Y - a.TopLeft.Y - a.Height
+	right, top := deep.GetModifierElementAdjustments()
+	if horizontal {
+		return b.TopLeft.X - a.TopLeft.X - a.Width - right
+	}
+	return b.TopLeft.Y - a.TopLeft.Y - a.Height - top
 }
 
 // Serialized graphs can bypass source validation. Check bounds before adding
