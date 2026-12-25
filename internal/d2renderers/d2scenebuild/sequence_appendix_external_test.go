@@ -118,7 +118,7 @@ s: {
   A -> B: Pay {tooltip: Sent}
 }
 c -> d: record {tooltip: Nightly}
-d -> e: export {tooltip: Weekly}`, &d2lib.CompileOptions{LayoutFunc: d2dagrelayout.DefaultLayout})
+d -> e: export {tooltip: Weekly}`, &d2lib.CompileOptions{LayoutFunc: d2talalayout.DefaultLayout})
 	if err != nil {
 		t.Fatal(err)
 	}

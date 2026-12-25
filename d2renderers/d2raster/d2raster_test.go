@@ -54,7 +54,7 @@ func TestRenderEmbeddedContent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
-			diagram, _, err := d2lib.Compile(ctx, tc.src, &d2lib.CompileOptions{LayoutFunc: d2dagrelayout.DefaultLayout})
+			diagram, _, err := d2lib.Compile(ctx, tc.src, &d2lib.CompileOptions{LayoutFunc: d2talalayout.DefaultLayout})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +81,7 @@ func TestRenderScale(t *testing.T) {
 
 	ctx := context.Background()
 	diagram, _, err := d2lib.Compile(ctx, `a: "" {width: 100; height: 100; style.stroke-width: 0}
-vars.d2-config.scale: .5`, &d2lib.CompileOptions{LayoutFunc: d2dagrelayout.DefaultLayout})
+vars.d2-config.scale: .5`, &d2lib.CompileOptions{LayoutFunc: d2talalayout.DefaultLayout})
 	if err != nil {
 		t.Fatal(err)
 	}
