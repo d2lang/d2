@@ -37,6 +37,18 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "delete zone.x",
 			want:   "zone.p.shape: circle\nzone.y\n",
 		},
+		{
+			name:   "delete_shape_with_several_layout_options",
+			source: "rack.layout: grid\nrack.layout.gap: 5\nrack.api -> rack.db\ntitle.near: top-center\n",
+			edit:   "delete rack",
+			want:   "api -> db\ntitle.near: top-center\n",
+		},
+		{
+			name:   "delete_renames_child_known_by_its_options",
+			source: "rack.api.style.fill: red\napi\n",
+			edit:   "delete rack",
+			want:   "api 2.style.fill: red\napi\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -1888,7 +1888,7 @@ func renameConflictsToParent(g *d2graph.Graph, key *d2ast.KeyPath) (*d2graph.Gra
 				absKey.Path = append(absKey.Path, k.Path[0])
 				absKeys = append(absKeys, absKey)
 			}
-		} else if !reservedField(d2ast.Keyword(ref.Key.Path[len(ref.Key.Path)-1].Unbox()), false) {
+		} else if !setsOwnProperty(ref) {
 			absKey, err := d2parser.ParseKey(ref.ScopeObj.AbsID())
 			if err != nil {
 				absKey = &d2ast.KeyPath{}
