@@ -198,7 +198,7 @@ func (p *plan) fitCycleContact(o, peer *d2graph.Object, pt *geo.Point, side stri
 	if len(slots) == 0 {
 		return true
 	}
-	xsort.StableFunc(slots, func(a, b [2]float64) int { return cmp.Compare(a[0], b[0]) })
+	xsort.SharedStableFunc(slots, func(a, b [2]float64) int { return cmp.Compare(a[0], b[0]) })
 	inset := min(6., size/4)
 	hi := lo + size - inset
 	lo += inset

@@ -11,8 +11,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/gif"
-	"io"
 	"math"
 	"math/bits"
 	"reflect"
@@ -81,7 +79,9 @@ func QuantizeImage(ctx context.Context, img image.Image) (*image.Paletted, error
 	case *image.NRGBA, *image.RGBA:
 		return quantizeRasterImage(ctx, img)
 	default:
-		return quantizeImageThroughGIF(ctx, img)
+		raster := image.NewNRGBA(img.Bounds())
+		draw.Draw(raster, raster.Rect, img, raster.Rect.Min, draw.Src)
+		return quantizeRasterImage(ctx, raster)
 	}
 }
 
@@ -1032,34 +1032,6 @@ func ditherTranslucentRaster(destination *image.Paletted, source image.Image) {
 	}
 }
 
-func quantizeImageThroughGIF(ctx context.Context, img image.Image) (*image.Paletted, error) {
-	var buf bytes.Buffer
-	if err := gif.Encode(contextWriter{ctx: ctx, output: &buf}, img, &gif.Options{
-		NumColors: 256,
-		Quantizer: quantize.MedianCutQuantizer{},
-	}); err != nil {
-		if contextErr := ctx.Err(); contextErr != nil {
-			return nil, contextErr
-		}
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	gifImage, err := gif.Decode(&buf)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	paletted, ok := gifImage.(*image.Paletted)
-	if !ok {
-		return nil, fmt.Errorf("decoded GIF image could not be cast as *image.Paletted")
-	}
-	return paletted, nil
-}
-
 // NormalizePalettedImage centers img on a width-by-height white canvas while
 // preserving its indexed pixels. No color quantization is performed. When img
 // already has zero-based width-by-height bounds, its palette is updated and img
@@ -1527,25 +1499,6 @@ func (w *limitedBuffer) Flush() error {
 		return w.ctx.Err()
 	}
 	return nil
-}
-
-type contextWriter struct {
-	ctx    context.Context
-	output io.Writer
-}
-
-func (w contextWriter) Write(data []byte) (int, error) {
-	if err := w.ctx.Err(); err != nil {
-		return 0, err
-	}
-	written, err := w.output.Write(data)
-	if err != nil {
-		return written, err
-	}
-	if contextErr := w.ctx.Err(); contextErr != nil {
-		return written, contextErr
-	}
-	return written, nil
 }
 
 func isNilImage(img image.Image) bool {

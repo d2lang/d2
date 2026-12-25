@@ -65,7 +65,7 @@ func getRanks(g *d2graph.Graph, ix *objectIndex, isHorizontal bool, orders mapOr
 	if orders != nil {
 		orders.levels(nil)
 	}
-	xsort.StableFunc(items, func(a, b aligned) int {
+	xsort.SharedStableFunc(items, func(a, b aligned) int {
 		return cmp.Compare(a.level, b.level)
 	})
 

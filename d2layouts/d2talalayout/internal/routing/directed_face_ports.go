@@ -429,7 +429,7 @@ func (router *ovgEdgeRouter) directedHubPeersAndPorts(
 		return nil, nil, -1, false, nil
 	}
 
-	xsort.Func(pts, func(a, b geo.Point) int {
+	xsort.SharedFunc(pts, func(a, b geo.Point) int {
 		if horizontal {
 			return cmp.Compare(a.Y, b.Y)
 		}

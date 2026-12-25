@@ -325,7 +325,7 @@ func AddSequences(ctx context.Context, graph *layoutgraph.Graph, random *rand.Ra
 		if err != nil {
 			return err
 		}
-		xsort.StableFunc(groups, func(a, b []*layoutgraph.Node) int {
+		xsort.SharedStableFunc(groups, func(a, b []*layoutgraph.Node) int {
 			return cmp.Compare(containerIndex[a[0]], containerIndex[b[0]])
 		})
 

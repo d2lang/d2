@@ -7,12 +7,28 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/gif"
 	"math"
 	"reflect"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/ericpauley/go-quantize/quantize"
 )
+
+// quantizeImageThroughGIF has image/gif quantize the image.
+func quantizeImageThroughGIF(img image.Image) (*image.Paletted, error) {
+	var buf bytes.Buffer
+	if err := gif.Encode(&buf, img, &gif.Options{NumColors: 256, Quantizer: quantize.MedianCutQuantizer{}}); err != nil {
+		return nil, err
+	}
+	decoded, err := gif.Decode(&buf)
+	if err != nil {
+		return nil, err
+	}
+	return decoded.(*image.Paletted), nil
+}
 
 func TestQuantizeImageMatchesGIFConversion(t *testing.T) {
 	tests := []struct {
@@ -29,6 +45,8 @@ func TestQuantizeImageMatchesGIFConversion(t *testing.T) {
 		{image: image.NewRGBA(image.Rect(-5, -7, 123, 89)), opaque: true},
 		{image: image.NewNRGBA(image.Rect(0, 0, 140, 110)).SubImage(image.Rect(5, 7, 133, 103)), opaque: true},
 		{image: image.NewRGBA(image.Rect(0, 0, 140, 110)).SubImage(image.Rect(5, 7, 133, 103)), opaque: true},
+		{image: image.NewNRGBA64(image.Rect(5, 7, 133, 103)), opaque: true},
+		{image: image.NewGray(image.Rect(5, 7, 133, 103))},
 	}
 	state := uint32(42)
 	for _, test := range tests {
@@ -46,19 +64,14 @@ func TestQuantizeImageMatchesGIFConversion(t *testing.T) {
 				if test.opaque {
 					value.A = 255
 				}
-				switch target := img.(type) {
-				case *image.NRGBA:
-					target.SetNRGBA(x, y, value)
-				case *image.RGBA:
-					target.Set(x, y, value)
-				}
+				img.(draw.Image).Set(x, y, value)
 			}
 		}
 	}
 
 	for index, test := range tests {
 		img := test.image
-		want, err := quantizeImageThroughGIF(context.Background(), img)
+		want, err := quantizeImageThroughGIF(img)
 		if err != nil {
 			t.Fatalf("case %d GIF conversion: %v", index, err)
 		}
@@ -130,7 +143,7 @@ func TestFewOpaqueColorFastPathMatchesGIFConversion(t *testing.T) {
 				sourcePixels = source.Pix
 			}
 			before := bytes.Clone(sourcePixels)
-			want, err := quantizeImageThroughGIF(context.Background(), img)
+			want, err := quantizeImageThroughGIF(img)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -191,7 +204,7 @@ func TestFewOpaqueColorFastPathMatchesSmallCollisionCases(t *testing.T) {
 				}
 			}
 		}
-		want, err := quantizeImageThroughGIF(context.Background(), img)
+		want, err := quantizeImageThroughGIF(img)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -229,7 +242,7 @@ func TestFewOpaqueColorCensusDetectsLateTransparency(t *testing.T) {
 	if paletted, opaque := quantizeFewOpaqueColorsWithWorkspace(img, nil); paletted != nil || opaque {
 		t.Fatalf("late-transparency census = (paletted=%v, opaque=%v), want (false, false)", paletted != nil, opaque)
 	}
-	want, err := quantizeImageThroughGIF(context.Background(), img)
+	want, err := quantizeImageThroughGIF(img)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -718,12 +731,12 @@ func BenchmarkQuantizeImage(b *testing.B) {
 	})
 	b.Run("GIFConversion", func(b *testing.B) {
 		b.ReportAllocs()
-		if _, err := quantizeImageThroughGIF(context.Background(), img); err != nil {
+		if _, err := quantizeImageThroughGIF(img); err != nil {
 			b.Fatal(err)
 		}
 		b.ResetTimer()
 		for range b.N {
-			if _, err := quantizeImageThroughGIF(context.Background(), img); err != nil {
+			if _, err := quantizeImageThroughGIF(img); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -742,12 +755,12 @@ func BenchmarkQuantizeImage(b *testing.B) {
 	})
 	b.Run("TranslucentGIFConversion", func(b *testing.B) {
 		b.ReportAllocs()
-		if _, err := quantizeImageThroughGIF(context.Background(), translucent); err != nil {
+		if _, err := quantizeImageThroughGIF(translucent); err != nil {
 			b.Fatal(err)
 		}
 		b.ResetTimer()
 		for range b.N {
-			if _, err := quantizeImageThroughGIF(context.Background(), translucent); err != nil {
+			if _, err := quantizeImageThroughGIF(translucent); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -766,12 +779,12 @@ func BenchmarkQuantizeImage(b *testing.B) {
 	})
 	b.Run("FewColorsGIFConversion", func(b *testing.B) {
 		b.ReportAllocs()
-		if _, err := quantizeImageThroughGIF(context.Background(), fewColors); err != nil {
+		if _, err := quantizeImageThroughGIF(fewColors); err != nil {
 			b.Fatal(err)
 		}
 		b.ResetTimer()
 		for range b.N {
-			if _, err := quantizeImageThroughGIF(context.Background(), fewColors); err != nil {
+			if _, err := quantizeImageThroughGIF(fewColors); err != nil {
 				b.Fatal(err)
 			}
 		}
