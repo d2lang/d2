@@ -4354,7 +4354,7 @@ func DeleteIDDeltas(g *d2graph.Graph, boardPath []string, key string) (deltas ma
 			if cascadeSequenceDelete(obj) {
 				return cascadeSequenceDeltas(boardG, obj), nil
 			}
-			if ownsOnlyPorts(obj) {
+			if ownsOnlyPorts(obj) || mappedGridCell(obj) {
 				return deltas, nil
 			}
 			if stripped, err := withoutAttachedPorts(g, boardPath, obj); err != nil {

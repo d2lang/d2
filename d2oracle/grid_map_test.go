@@ -36,6 +36,20 @@ func TestEditGridMap(t *testing.T) {
 	}
 }
 
+func TestDeleteGridCellIDDeltas(t *testing.T) {
+	t.Parallel()
+	const src = "layout: grid {map: | api db |}\napi: {x; y; x -> y}\ndb -> api.x"
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
+	require.NoError(t, err)
+	deltas, err := d2oracle.DeleteIDDeltas(g, nil, "api")
+	require.NoError(t, err)
+	require.Empty(t, deltas)
+	g, err = d2oracle.Delete(g, nil, "api")
+	require.NoError(t, err)
+	require.Nil(t, d2oracle.GetObj(g, nil, "x"))
+	require.Empty(t, g.Edges)
+}
+
 func TestEditLayoutGridMap(t *testing.T) {
 	t.Parallel()
 	for _, src := range []string{
