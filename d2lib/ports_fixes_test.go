@@ -382,6 +382,55 @@ note: "About n3" {shape: text; near: n3}
 	}
 }
 
+// A shape that lines up with a port must not end up on the line of another
+// connection.
+func TestPortAlignAvoidsRoutedLines(t *testing.T) {
+	d := compileTALAPorts(t, `layout: hierarchical
+Shop: {
+  api: {
+    shape: port {side: left}
+  }
+}
+Shop.api -> Stock
+Shop -> Payment service provider
+Payment service provider -> Ledger
+Shop -> Mail
+`)
+	box := continuityRect(t, d, "Stock").Inset(-8)
+	c := continuityWire(t, d, "Shop", "Payment service provider")
+	for i := 1; i < len(c.Route); i++ {
+		a, b := c.Route[i-1], c.Route[i]
+		if min(a.X, b.X) < float64(box.Max.X) && max(a.X, b.X) > float64(box.Min.X) && min(a.Y, b.Y) < float64(box.Max.Y) && max(a.Y, b.Y) > float64(box.Min.Y) {
+			t.Errorf("%s runs into Stock at %v: %s", c.ID, box, geo.Points(c.Route).ToString())
+		}
+	}
+}
+
+// A line that merely passes by is no reason to leave the shapes of a port where
+// the engine put them.
+func TestPortAlignBesideRoutedLine(t *testing.T) {
+	d := compileTALAPorts(t, `direction: down
+Valid?: {
+  shape: diamond
+  yes: {shape: port {side: right}}
+  no: {shape: port {side: left}}
+  in: {shape: port {side: bottom}}
+}
+Valid? -> Delivery
+Valid?.yes -> Orders
+DB -> Valid?.yes
+Valid? -> Reports
+Support -> Valid?.yes
+Valid? -> Search
+`)
+	pin := continuityRect(t, d, "Valid?.yes")
+	for _, id := range []string{"Orders", "DB", "Support"} {
+		if box := continuityRect(t, d, id); box.Min.X < pin.Max.X {
+			t.Errorf("%s at %v is not beside the port at %v", id, box, pin)
+		}
+	}
+}
+
 // Single-port diamonds must account for top/bottom port label & tab widths and
 // place non-tab diamond tip captions clear of slanted walls.
 func TestPortDiamondSingleTopBottomWidthAndCaption(t *testing.T) {
@@ -479,6 +528,66 @@ client -> svc.in
 	for _, pt := range c.Route {
 		if pt.X < float64(svc.Min.X)-eps || pt.X > float64(svc.Max.X)+eps || pt.Y < float64(svc.Min.Y)-eps || pt.Y > float64(svc.Max.Y)+eps {
 			t.Errorf("container-to-child route escaped container %v at point %v (full route: %s)", svc, pt, geo.Points(c.Route).ToString())
+		}
+	}
+}
+
+// The port on the far wall is no reason to move a straight line off the middle
+// of the inner shape.
+func TestPortContainerToChildStraight(t *testing.T) {
+	d := compileTALAPorts(t, `A: {
+  in: {shape: port {side: top}}
+  out: {shape: port {side: bottom}}
+  Validate orders
+}
+A -> A.Validate orders
+Web -> A.in
+A.out -> Bank
+`)
+	inner := continuityRect(t, d, "A.Validate orders")
+	route := portWire(t, d, "A", "A.Validate orders")
+	if len(route) != 2 || math.Abs(route[0].X-float64(inner.Min.X+inner.Max.X)/2) > 1 {
+		t.Errorf("not straight to the middle of %v: %s", inner, geo.Points(route).ToString())
+	}
+}
+
+// A cycle elsewhere on the board is no reason to give a line that makes way for
+// a port a kink.
+func TestPortBesideCycleStraight(t *testing.T) {
+	d := compileTALAPorts(t, `Loop: {layout: cycle; A -> B -> C -> A}
+Stock: {
+  api: {shape: port}
+  web: {shape: port {side: top}}
+}
+Queue -> Reports
+Stock -> Reports
+`)
+	if route := portWire(t, d, "Stock", "Reports"); len(route) != 2 {
+		t.Errorf("not straight: %s", geo.Points(route).ToString())
+	}
+}
+
+// The first run of a route moves along with an end that makes way for a port.
+// It must not go through a shape then.
+func TestPortBesideRunClearOfShapes(t *testing.T) {
+	d := compileTALAPorts(t, `direction: down
+Valid?: {
+  shape: diamond
+  yes: {shape: port {side: right}}
+  no: {shape: port {side: top}}
+}
+Stock -> Fraud check
+DB -> Valid?.yes
+Fraud check -> Valid?
+Stock -> Valid?
+Valid? -> Mail
+`)
+	box := continuityRect(t, d, "Stock").Inset(3)
+	route := continuityWire(t, d, "Stock", "Valid?").Route
+	for i := 2; i < len(route); i++ {
+		a, b := route[i-1], route[i]
+		if min(a.X, b.X) < float64(box.Max.X) && max(a.X, b.X) > float64(box.Min.X) && min(a.Y, b.Y) < float64(box.Max.Y) && max(a.Y, b.Y) > float64(box.Min.Y) {
+			t.Errorf("the connection runs through Stock at %v: %s", box, geo.Points(route).ToString())
 		}
 	}
 }

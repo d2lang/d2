@@ -682,20 +682,24 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 
 	objects := make([]diagramObject, 0, len(b.diagram.Shapes)+len(b.diagram.Connections))
 	for i, targetShape := range b.diagram.Shapes {
-		objects = append(objects, diagramObject{shape: &b.diagram.Shapes[i], z: targetShape.ZIndex, level: targetShape.Level, shapeObject: true, order: i})
+		rank := 0
+		if targetShape.PortMarker != "" && targetShape.PortMarker != "none" {
+			rank = 2
+		}
+		objects = append(objects, diagramObject{shape: &b.diagram.Shapes[i], z: targetShape.ZIndex, rank: rank, level: targetShape.Level, order: i})
 	}
 	for i, connection := range b.diagram.Connections {
-		objects = append(objects, diagramObject{connection: &b.diagram.Connections[i], z: connection.ZIndex, order: len(b.diagram.Shapes) + i})
+		objects = append(objects, diagramObject{connection: &b.diagram.Connections[i], z: connection.ZIndex, rank: 1, order: len(b.diagram.Shapes) + i})
 	}
 	sort.SliceStable(objects, func(i, j int) bool {
 		if objects[i].z != objects[j].z {
 			return objects[i].z < objects[j].z
 		}
-		if objects[i].shapeObject && objects[j].shapeObject && objects[i].level != objects[j].level {
-			return objects[i].level < objects[j].level
+		if objects[i].rank != objects[j].rank {
+			return objects[i].rank < objects[j].rank
 		}
-		if objects[i].shapeObject != objects[j].shapeObject {
-			return objects[i].shapeObject
+		if objects[i].level != objects[j].level {
+			return objects[i].level < objects[j].level
 		}
 		return objects[i].order < objects[j].order
 	})
@@ -933,12 +937,12 @@ func (b *builder) placeMotionNode(node *d2scene.Node, clip *d2target.MotionClip,
 }
 
 type diagramObject struct {
-	shape       *d2target.Shape
-	connection  *d2target.Connection
-	z           int
-	level       int
-	shapeObject bool
-	order       int
+	shape      *d2target.Shape
+	connection *d2target.Connection
+	z          int
+	rank       int // like in SVG: shapes, connections, visible markers of ports
+	level      int
+	order      int
 }
 
 func (b *builder) buildShape(targetShape d2target.Shape, borders borderplan.ShapeBorderPlan) (*d2scene.Node, error) {

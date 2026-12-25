@@ -2,6 +2,7 @@ package d2talalayout
 
 import (
 	"context"
+	"slices"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
@@ -463,13 +464,15 @@ func branchDetour(edges []*d2graph.Edge) bool {
 // Port projection replaces boxes, routes, label positions and measured
 // attributes. Retain the corresponding original records by value. Swapping
 // them never changes the identity of an object, a host or a reference.
+// A row of steps absorbs its connections, so also keep the list of edges.
 type junctionBoard struct {
-	nodes []d2graph.Object
-	edges []d2graph.Edge
+	nodes      []d2graph.Object
+	edges      []d2graph.Edge
+	refs, list []*d2graph.Edge
 }
 
 func saveJunctionBoard(g *d2graph.Graph) junctionBoard {
-	s := junctionBoard{nodes: make([]d2graph.Object, len(g.Objects)), edges: make([]d2graph.Edge, len(g.Edges))}
+	s := junctionBoard{nodes: make([]d2graph.Object, len(g.Objects)), edges: make([]d2graph.Edge, len(g.Edges)), refs: slices.Clone(g.Edges), list: slices.Clone(g.Edges)}
 	for i, o := range g.Objects {
 		s.nodes[i] = *o
 	}
@@ -479,11 +482,12 @@ func saveJunctionBoard(g *d2graph.Graph) junctionBoard {
 	return s
 }
 
-func (s junctionBoard) swap(g *d2graph.Graph) {
+func (s *junctionBoard) swap(g *d2graph.Graph) {
 	for i, o := range g.Objects {
 		*o, s.nodes[i] = s.nodes[i], *o
 	}
-	for i, e := range g.Edges {
+	for i, e := range s.refs {
 		*e, s.edges[i] = s.edges[i], *e
 	}
+	g.Edges, s.list = s.list, g.Edges
 }
