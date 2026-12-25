@@ -141,6 +141,16 @@ func (b *builder) shapeLinkRegion(object string, targetShape d2target.Shape) (d2
 		},
 		URL: urlValue, Tooltip: targetShape.Tooltip, Target: target,
 	}
+	if targetShape.PortMarker == "none" {
+		// A bare port has no box of its own. Its caption is the target, or
+		// the area of a square marker when there is no caption.
+		region.Box = d2scene.Box{X: pos.X - 5, Y: pos.Y - 5, Width: 10, Height: 10}
+		if targetShape.LabelWidth > 0 && targetShape.LabelHeight > 0 {
+			if tl := markdownShapeLabelTopLeft(targetShape); tl != nil {
+				region.Box = d2scene.Box{X: tl.X, Y: tl.Y, Width: float64(targetShape.LabelWidth), Height: float64(targetShape.LabelHeight)}
+			}
+		}
+	}
 	return region, nil
 }
 

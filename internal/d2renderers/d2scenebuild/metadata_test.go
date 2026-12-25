@@ -124,6 +124,26 @@ func TestBuildTooltipOnlyConnectionRegion(t *testing.T) {
 	}
 }
 
+func TestBarePortLinkRegions(t *testing.T) {
+	named := metadataShape("named", 0, "", "Goes to checkout")
+	named.PortMarker, named.Width, named.Height, named.StrokeWidth = "none", 0, 0, 0
+	unnamed := named
+	unnamed.ID = "unnamed"
+	named.Label, named.LabelPosition, named.FontSize = "Yes", "OUTSIDE_RIGHT_MIDDLE", 16
+	named.LabelWidth, named.LabelHeight = 24, 20
+	d := d2target.NewDiagram()
+	d.Shapes = []d2target.Shape{named, unnamed}
+	doc, err := Build(t.Context(), d, Options{LinkBudget: LinkBudget{MaxRegions: 2, MaxStringBytes: 100}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []d2scene.Box{{X: 5, Y: 10, Width: 24, Height: 20}, {X: -5, Y: 15, Width: 10, Height: 10}} {
+		if got := doc.Links[i].Box; got != want {
+			t.Errorf("region %d = %+v, want %+v", i, got, want)
+		}
+	}
+}
+
 func TestBuildRejectsMalformedOrUnrepresentableLinkMetadata(t *testing.T) {
 	tests := []struct {
 		name   string
