@@ -301,6 +301,24 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 	}
 }
 
+// FitIconLabel grows an auto-sized shape with its label above or below an icon
+// in the middle, unless the height left by the icon has room. The icon takes
+// half of the height, up to its largest size.
+func FitIconLabel(o *d2graph.Object) {
+	space, s := float64(o.LabelDimensions.Height+label.PADDING), o.ToShape()
+	height := s.GetInnerBox().Height
+	if o.HeightAttr != nil || label.FromString(*o.IconPosition) != label.InsideMiddleCenter || height-min(height/2, d2target.MAX_ICON_SIZE) >= 2*space {
+		return
+	}
+	if s.AspectRatio1() {
+		if o.WidthAttr != nil {
+			return
+		}
+		o.Width += space
+	}
+	o.Height += space
+}
+
 func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*gridDiagram, error) {
 	obj := g.Root
 	gd, err := newGridDiagram(obj)
@@ -348,6 +366,7 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 				}
 			} else if o.Icon != nil {
 				o.LabelPosition = go2.Pointer(label.InsideTopCenter.String())
+				FitIconLabel(o)
 			} else {
 				o.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
 			}

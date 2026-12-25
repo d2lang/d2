@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 	"github.com/d2lang/d2/lib/shape"
@@ -224,6 +225,50 @@ b: "" {width: %[4]d; height: %[4]d; icon: https://example.com/icon.svg; icon.nea
 				}
 			})
 		}
+	}
+}
+
+func TestCenteredIconClearsLabel(t *testing.T) {
+	const icon = "icon: https://example.com/icon.svg"
+	var calls int
+	for _, tc := range []struct {
+		name, layout string
+		opts         *CompileOptions
+	}{
+		{"grid", "layout: grid {columns: 3}", gridCompileOptions()},
+		{"cycle", "layout: cycle", gridCompileOptions()},
+		{"dagre", "", dagreCompileOptions(&calls)},
+		{"dagre right", "direction: right", dagreCompileOptions(&calls)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _, err := Compile(log.WithDefault(t.Context()), tc.layout+`
+a: Cache {`+icon+`}
+b: "Customer\ndatabase" {`+icon+`}
+c: Queue {shape: circle; `+icon+`}
+d: Logs {shape: square; `+icon+`}
+e: Disk {shape: cylinder; `+icon+`}
+f: Workers {style.font-size: 32; `+icon+`}
+a -> b -> c -> d -> e -> f -> a`, tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range d.Shapes {
+				outline, pos := s.Geometry(), label.FromString(s.LabelPosition)
+				// The label has a few empty pixels above and below its letters.
+				text := geo.NewBox(s.LabelTopLeft(pos, s.LabelBox(pos, outline)), float64(s.LabelWidth), float64(s.LabelHeight-6))
+				text.TopLeft.Y += 3
+				if icon := s.IconBounds(outline); text.Overlaps(*icon) {
+					t.Errorf("icon of %s at %v covers its label at %v", s.ID, *icon.TopLeft, *text.TopLeft)
+				}
+				// The room for the label is added once.
+				if most := s.LabelHeight*3 + d2target.MAX_ICON_SIZE; s.ID == "f" && s.Height > most {
+					t.Errorf("%s is %d high, want at most %d", s.ID, s.Height, most)
+				}
+				if outline.AspectRatio1() && s.Width != s.Height {
+					t.Errorf("%s is %d by %d", s.ID, s.Width, s.Height)
+				}
+			}
+		})
 	}
 }
 
