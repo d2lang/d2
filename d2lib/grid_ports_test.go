@@ -2,9 +2,12 @@ package d2lib
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -132,6 +135,64 @@ Queue: {width: 720}`)
 		t.Fatalf("frame %+v %d, API %+v %d, DB %+v %d", p.Pos, p.Width, a.Pos, a.Width, b.Pos, b.Width)
 	}
 	checkGridRoutes(t, g)
+}
+
+func TestGridPortStaysOnMovingBorder(t *testing.T) {
+	for _, tc := range []struct{ name, side, size, port, prefix string }{
+		{"bottom", "bottom", "height: 300", "a.p", ""},
+		{"right", "right", "width: 400", "a.p", ""},
+		{"nested", "bottom", "height: 300", "g.a.p", "g."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			owner := tc.prefix + "a"
+			board, graph := compileGridMotionTest(t, fmt.Sprintf(`layout: grid {columns: 2}
+%[1]s; b; c; d
+steps: {
+  enter: {
+    %[1]s.%[2]s
+    %[1]s.p: {shape: port; shape.side: %[3]s}
+    %[1]s.p -> d
+  }
+  leave: {
+    %[1]s.p: null
+    %[1]s: {width: 60; height: 60}
+  }
+}`, owner, tc.size, tc.side))
+			enter, leave := board.Steps[0], board.Steps[1]
+			seen, resized := 0, 0
+			for i, motion := range []*gridMotion{
+				newGridMotion(board, enter, graph, graph.Steps[0]),
+				newGridMotion(enter, leave, graph.Steps[0], graph.Steps[1]),
+			} {
+				if motion == nil {
+					t.Fatal("missing grid motion")
+				}
+				for ms := 5; ms < 600; ms += 5 {
+					frame := motion.sample(board.Steps[i], float64(ms), 600)
+					j := slices.IndexFunc(frame.Shapes, func(s d2target.Shape) bool { return s.ID == tc.port })
+					if j < 0 {
+						continue
+					}
+					seen++
+					port, a := frame.Shapes[j], shapeByID(t, frame, owner)
+					if a.Width != shapeByID(t, enter, owner).Width || a.Height != shapeByID(t, enter, owner).Height {
+						resized++
+					}
+					at, corner := port.RenderedPosition(), a.RenderedPosition()
+					gap := at.Y + float64(port.Height)/2 - corner.Y - float64(a.Height)
+					if tc.side == "right" {
+						gap = at.X + float64(port.Width)/2 - corner.X - float64(a.Width)
+					}
+					if math.Abs(gap) > 1.5 {
+						t.Fatalf("%s at %dms: port is %.1fpx off the border", board.Steps[i].Name, ms, gap)
+					}
+				}
+			}
+			if seen < 60 || resized < 20 {
+				t.Fatalf("saw the port in %d frames, %d of them while its shape changed size", seen, resized)
+			}
+		})
+	}
 }
 
 func TestGridPortsKeepTitleClear(t *testing.T) {
