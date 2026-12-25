@@ -46,6 +46,19 @@ API.s -> App: Done`)
 	checkCaptionClearance(t, g, "API.s")
 }
 
+func TestPinnedEndCaptionClearsSelfMessage(t *testing.T) {
+	for _, tc := range []struct{ pin, rows string }{
+		{"top-left", "App -> App.job: Start\nApp.job -> Bank: Pay"},
+		{"top-center", "App -> App.job: Start"},
+		{"bottom-right", "Bank -> App.job: Start\nApp.job -> App: Done"},
+	} {
+		t.Run(tc.pin, func(t *testing.T) {
+			g := compile(t, "App; Bank\n"+tc.rows+"\nApp.job: Write order {label.near: "+tc.pin+"}")
+			checkCaptionClearance(t, g, "App.job")
+		})
+	}
+}
+
 func TestPinnedCaptionRespectsSharedRow(t *testing.T) {
 	g := compile(t, `App; API; Cache; Log; Metrics
 App -> API.job: Begin {vertical-gap: 60}

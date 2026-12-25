@@ -479,10 +479,12 @@ func (d *diagram) clearEndCaption(s *d2graph.Object, obstacles []captionObstacle
 	var top bool
 	switch pos {
 	case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight,
+		label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight,
 		label.OutsideLeftTop, label.OutsideRightTop, label.BorderTopLeft, label.BorderTopCenter, label.BorderTopRight,
 		label.BorderLeftTop, label.BorderRightTop:
 		top = true
 	case label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight,
+		label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight,
 		label.OutsideLeftBottom, label.OutsideRightBottom, label.BorderBottomLeft, label.BorderBottomCenter, label.BorderBottomRight,
 		label.BorderLeftBottom, label.BorderRightBottom:
 	default:
