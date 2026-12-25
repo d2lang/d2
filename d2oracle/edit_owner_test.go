@@ -140,6 +140,20 @@ func TestEditKeepsOwners(t *testing.T) {
 			edit:   "delete app.svc",
 			want:   "app: {\n  api -> _.queue -> db\n}\n",
 		},
+		{
+			name:   "delete_on_board_with_new_shape_type",
+			board:  "rush",
+			source: "box: {width: 200; height: 100}\nold\nscenarios: {\n  rush: {box.shape: circle}\n}\n",
+			edit:   "delete old",
+			want:   "box: {width: 200; height: 100}\nold\n\nscenarios: {\n  rush: {\n    box.shape: circle\n    old: null\n  }\n}\n",
+		},
+		{
+			name:   "move_near_shape_on_board_with_styled_connection",
+			board:  "rush",
+			source: "a -> b: {style.stroke: red}\nscenarios.rush: {\n  zone\n  api\n  tip.near: api\n  note: {near: api}\n}\n",
+			edit:   "moveall api zone.api",
+			want:   "a -> b: {style.stroke: red}\nscenarios.rush: {\n  zone: {\n    api\n  }\n\n  tip.near: zone.api\n  note: {near: zone.api}\n}\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

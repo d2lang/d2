@@ -1592,10 +1592,12 @@ func Delete(g *d2graph.Graph, boardPath []string, key string) (_ *d2graph.Graph,
 		return recompile(boardG)
 	}
 
-	prevG, err := recompile(boardG)
+	// A board alone may not compile: it flattens what it inherits.
+	prevG, err := recompile(g)
 	if err != nil {
 		return nil, err
 	}
+	prevG = GetBoardGraph(prevG, boardPath)
 
 	obj, ok := boardG.Root.HasChild(d2graph.Key(mk.Key))
 	if !ok {
@@ -3172,10 +3174,12 @@ func move(g *d2graph.Graph, boardPath []string, key, newKey string, includeDesce
 		return editConnection(g, boardPath, key, connectionChange{arrows: mk2.Edges[0]}, nil)
 	}
 
-	prevG, err := recompile(boardG)
+	// A board alone may not compile: it flattens what it inherits.
+	prevG, err := recompile(g)
 	if err != nil {
 		return nil, err
 	}
+	prevG = GetBoardGraph(prevG, boardPath)
 
 	source, found := boardG.Root.HasChild(ak)
 	if found && sharedPort(source) {
@@ -3804,7 +3808,18 @@ func updateNear(prevG, g *d2graph.Graph, from, to *string, includeDescendants bo
 		return nil
 	}
 
-	// TODO get rid of repetition
+	var deltas map[string]string
+	update := func(near *d2ast.Key, id string) (err error) {
+		if deltas == nil && to == nil {
+			deltas, err = DeleteIDDeltas(prevG, nil, *from)
+		} else if deltas == nil {
+			deltas, err = MoveIDDeltas(prevG, *from, *to, includeDescendants)
+		}
+		if v, ok := deltas[id]; ok {
+			near.Value = d2ast.MakeValueBox(d2ast.RawString(v, false))
+		}
+		return err
+	}
 
 	// Update all the `near` keys that are one level nested
 	// x: {
@@ -3838,28 +3853,8 @@ func updateNear(prevG, g *d2graph.Graph, from, to *string, includeDescendants bo
 				if strings.EqualFold(k, *from) && to == nil {
 					deleteFromMap(obj.Map, n.MapKey)
 				} else {
-					valueMK, err := d2parser.ParseMapKey(k)
-					if err != nil {
+					if err := update(n.MapKey, k); err != nil {
 						return err
-					}
-					tmpG, _ := recompile(prevG)
-					appendMapKey(tmpG.AST, valueMK)
-					if to == nil {
-						deltas, err := DeleteIDDeltas(tmpG, nil, *from)
-						if err != nil {
-							return err
-						}
-						if v, ok := deltas[k]; ok {
-							n.MapKey.Value = d2ast.MakeValueBox(d2ast.RawString(v, false))
-						}
-					} else {
-						deltas, err := MoveIDDeltas(tmpG, *from, *to, includeDescendants)
-						if err != nil {
-							return err
-						}
-						if v, ok := deltas[k]; ok {
-							n.MapKey.Value = d2ast.MakeValueBox(d2ast.RawString(v, false))
-						}
 					}
 				}
 			}
@@ -3893,28 +3888,8 @@ func updateNear(prevG, g *d2graph.Graph, from, to *string, includeDescendants bo
 						*field = nil
 					}
 				} else {
-					valueMK, err := d2parser.ParseMapKey(k)
-					if err != nil {
+					if err := update(ref.MapKey, k); err != nil {
 						return err
-					}
-					tmpG, _ := recompile(prevG)
-					appendMapKey(tmpG.AST, valueMK)
-					if to == nil {
-						deltas, err := DeleteIDDeltas(tmpG, nil, *from)
-						if err != nil {
-							return err
-						}
-						if v, ok := deltas[k]; ok {
-							ref.MapKey.Value = d2ast.MakeValueBox(d2ast.RawString(v, false))
-						}
-					} else {
-						deltas, err := MoveIDDeltas(tmpG, *from, *to, includeDescendants)
-						if err != nil {
-							return err
-						}
-						if v, ok := deltas[k]; ok {
-							ref.MapKey.Value = d2ast.MakeValueBox(d2ast.RawString(v, false))
-						}
 					}
 				}
 			}
