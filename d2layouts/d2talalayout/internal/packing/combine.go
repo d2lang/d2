@@ -150,7 +150,7 @@ func CombineSubgraphsInContainer(ctx context.Context, masterGraph *layoutgraph.G
 		return nil, err
 	}
 
-	guard, err := limits.NewWorkGuard(ctx, "CombineSubgraphs", limits.MaxEngineWorkUnits)
+	guard, err := limits.NewWorkGuard(ctx, "CombineSubgraphs", limits.MaxBinPackWorkUnits)
 	if err != nil {
 		return nil, err
 	}

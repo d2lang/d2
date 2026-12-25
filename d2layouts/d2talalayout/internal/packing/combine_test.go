@@ -58,6 +58,24 @@ func TestCombineSubgraphsMidLoopCancellationRestoresExactGeometry(t *testing.T) 
 	}
 }
 
+// The work of fitting parts into each other's gaps grows much faster than their
+// number, and running out of budget fails the whole layout.
+func TestCombineManySubgraphs(t *testing.T) {
+	var graphs []*layoutgraph.Graph
+	for i := range 225 {
+		g := layoutgraph.NewGraph()
+		for j := range 2 {
+			n := g.AddNode(layoutgraph.NewNode(layoutgraph.EntityID(2*i+j+1), 44, 44))
+			n.TopLeft = geo.NewPoint(0, float64(j*(100+i%9)))
+		}
+		g.Connect(g.Nodes[0], g.Nodes[1])
+		graphs = append(graphs, g)
+	}
+	if _, err := CombineSubgraphs(t.Context(), layoutgraph.NewGraph(), graphs, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCombineNearRespectsFixedAndAncestorObstacles(t *testing.T) {
 	fixed, moving := layoutgraph.NewGraph(), layoutgraph.NewGraph()
 	addFixed := func(id int64, x, y float64) *layoutgraph.Node {
