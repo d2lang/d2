@@ -97,20 +97,7 @@ func writePNGWithStatus(ctx context.Context, ms *xmain.State, path string, rende
 		}
 		return output.written, runFinalizer(ctx, ms.Stdout.Close)
 	}
-	staged, err := stageOutputFile(path, "d2-png-*")
-	if err != nil {
-		return false, err
-	}
-	defer staged.cleanup()
-	if err := render(staged.file); err != nil {
-		return false, err
-	}
-	if err := staged.close(); err != nil {
-		return false, err
-	}
-	return runStatusFinalizer(ctx, func() (bool, error) {
-		return staged.publish(ctx, path)
-	})
+	return writeStagedOutput(ctx, path, "d2-png-*", render)
 }
 
 type pngStatusWriter struct {

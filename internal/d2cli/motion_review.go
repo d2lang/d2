@@ -119,6 +119,7 @@ func runMotionReview(ctx context.Context, ms *xmain.State, command, inputPath, o
 				return err
 			}
 		}
-		return Write(ms, outputPath, data)
+		_, err := writeWithStatus(ctx, ms, outputPath, data)
+		return err
 	})
 }

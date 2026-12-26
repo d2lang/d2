@@ -605,7 +605,7 @@ func (t *boardOutputTransaction) applyChange(change *boardOutputFileChange) erro
 		return nil
 	}
 
-	applied, installedInfo, err := installBoardOutputFile(t.root, change.source, change.rel, change.existed)
+	applied, installedInfo, err := installBoardOutputFile(t.root, change.source, change.rel, change.originalInfo)
 	change.applied = applied
 	change.installedInfo = installedInfo
 	if applied {
@@ -639,9 +639,9 @@ func (t *boardOutputTransaction) verifyBoardOutputFileState(change *boardOutputF
 	return nil
 }
 
-func installBoardOutputFile(root *boardOutputRoot, source, destinationRel string, replacing bool) (applied bool, installedInfo fs.FileInfo, err error) {
+func installBoardOutputFile(root *boardOutputRoot, source, destinationRel string, replacing fs.FileInfo) (applied bool, installedInfo fs.FileInfo, err error) {
 	destination := root.display(destinationRel)
-	temporaryRel, temporaryInfo, err := prepareBoardOutputFile(root, source, filepath.Dir(destinationRel))
+	temporaryRel, temporaryInfo, err := prepareBoardOutputFile(root, source, filepath.Dir(destinationRel), replacing)
 	if err != nil {
 		return false, nil, fmt.Errorf("prepare board output %q: %w", destination, err)
 	}
@@ -651,7 +651,7 @@ func installBoardOutputFile(root *boardOutputRoot, source, destinationRel string
 		}
 	}()
 
-	if !replacing {
+	if replacing == nil {
 		if linkErr := root.handle.Link(temporaryRel, destinationRel); linkErr == nil {
 			installedInfo, err := root.handle.Lstat(destinationRel)
 			if err != nil {
@@ -720,7 +720,7 @@ func copyBoardOutputFileExclusive(root *boardOutputRoot, sourceRel string, sourc
 	return true, installedInfo, nil
 }
 
-func prepareBoardOutputFile(root *boardOutputRoot, source, destinationDirRel string) (temporaryRel string, temporaryInfo fs.FileInfo, err error) {
+func prepareBoardOutputFile(root *boardOutputRoot, source, destinationDirRel string, replacing fs.FileInfo) (temporaryRel string, temporaryInfo fs.FileInfo, err error) {
 	input, err := os.Open(source)
 	if err != nil {
 		return "", nil, err
@@ -761,7 +761,11 @@ func prepareBoardOutputFile(root *boardOutputRoot, source, destinationDirRel str
 	if _, err := io.Copy(temporary, input); err != nil {
 		return "", nil, err
 	}
-	if err := temporary.Chmod(info.Mode().Perm()); err != nil {
+	mode := info.Mode().Perm()
+	if replacing != nil {
+		mode = replacing.Mode().Perm()
+	}
+	if err := temporary.Chmod(mode); err != nil {
 		return "", nil, err
 	}
 	temporaryInfo, err = temporary.Stat()
@@ -964,7 +968,7 @@ func (t *boardOutputTransaction) rollbackBoardOutputFile(change *boardOutputFile
 		return err
 	}
 	if change.existed {
-		_, _, err := installBoardOutputFile(t.root, change.backup, change.rel, change.installedInfo != nil)
+		_, _, err := installBoardOutputFile(t.root, change.backup, change.rel, change.installedInfo)
 		if err != nil {
 			return fmt.Errorf("restore board output %q: %w", path, err)
 		}
