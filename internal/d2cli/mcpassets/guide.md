@@ -284,10 +284,10 @@ for space inside the frame and `gap` for space between cells.
 
 ## Sequence diagrams
 
-Use `layout: sequence` for new diagrams. The deprecated
-`shape: sequence_diagram` still uses the original sequence rules until the
-planned D2 1.0 cutover. When migrating an implicit message group to v2, give
-it `shape: edge-group`.
+Use `layout: sequence`. D2 1.0 removes `shape: sequence-diagram` and
+`shape: sequence_diagram`. For the underscore spelling, mark implicit message
+groups with `shape: edge-group` and notes with `shape: page`. Check actor
+order and activations. Use `layout.numbered: false` to hide message numbers.
 
 The order of the lines is the order of the messages. Declare the actors first to fix their order from left to right.
 

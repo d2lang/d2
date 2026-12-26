@@ -1,9 +1,7 @@
-# Sequence diagrams v2
+# Sequence diagrams
 
-Use `layout: sequence` for new sequence diagrams. The old
-`shape: sequence_diagram` still compiles and renders with the original
-sequence rules. It emits a deprecation warning ahead of the planned cutover
-in D2 1.0. See [Migrating an existing diagram](#migrating-an-existing-diagram).
+Use `layout: sequence`. If your diagram uses either of the old sequence
+shapes, see [Migrating an existing diagram](#migrating-an-existing-diagram).
 
 Actors normally appear across the top. Messages and actor events follow their
 source order down the diagram. Actors do not need to be declared before messages refer
@@ -1014,15 +1012,13 @@ members of that class even when they override the layout.
 For an existing v2 diagram, replace `shape: sequence-diagram` with
 `layout: sequence`. Move `shape.numbered` and `shape.mirrored` on the
 diagram to `layout.numbered` and `layout.mirrored`. Options on
-`shape: edge-group` still belong to that frame. The old diagram shape
-is deprecated ahead of D2 1.0.
+`shape: edge-group` still belong to that frame.
 
-Through D2 0.x, `shape: sequence_diagram` selects the original sequence
-compiler and layout. Existing files keep their implicit message groups,
-participant ordering, and note and activation behavior. A deprecation
-warning points to the old spelling. The following diagram still works:
+D2 1.0 also removes `shape: sequence_diagram`. The underscore spelling
+inferred message groups, notes and activations. For example, D2 0.x
+treated `conversation` as a group in this diagram.
 
-```d2
+```text
 shape: sequence_diagram
 alice
 bob
@@ -1032,11 +1028,13 @@ conversation: {
 }
 ```
 
-To opt into v2 ahead of D2 1.0, set `layout: sequence` and
-mark the message group with `shape: edge-group`:
+Mark the group with `shape: edge-group` and keep the actors in their original
+order. Set `numbered: false` to leave the messages unnumbered.
 
 ```d2
-layout: sequence
+layout: sequence {numbered: false}
+alice
+bob
 conversation: {
   shape: edge-group
   alice -> bob: Hello
@@ -1045,7 +1043,7 @@ conversation: {
 ```
 
 Actor declarations remain useful for ordering and styling, but message groups
-no longer require them. Mark notes with `shape: page`; an actor child without a
+no longer require them. Mark notes with `shape: page`. An actor child without a
 shape is a span. Explicit span labels now appear, so remove a span's label if it
 should remain hidden. Use `shape: actor-group` when a container represents a
 group of participants rather than an activation span.

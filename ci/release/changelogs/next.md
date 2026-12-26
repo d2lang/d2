@@ -2,11 +2,13 @@
 
 - **TALA only.** TALA is now the only built-in layout engine across the CLI, Go and D2.js. Dagre and ELK have been removed, along with Dagre's spacing controls, the `--elk-*` flags and the deprecated `getELKGraph` D2.js export. Diagrams using the old default may change shape. `d2 fmt` rewrites `vars.d2-config.layout-engine: dagre` or `elk` to `tala`. D2 warns about retired ELK options in `vars.d2-config.data`. Remove those options after migrating.
 
+- **Sequence diagrams and hierarchies.** Replace `shape: sequence-diagram` with `layout: sequence` and `shape: hierarchy` with `layout: hierarchical`. Move diagram options and exact filters to `layout` too. For the older `shape: sequence_diagram`, [review the timeline](https://github.com/d2lang/d2/blob/master/docs/sequence-diagrams.md#migrating-an-existing-diagram). Mark message groups with `shape: edge-group` and notes with `shape: page`. Use `layout.numbered: false` to hide message numbers.
+- **Grids.** Move `grid-rows`, `grid-columns`, `grid-map` and `grid-gap` to `rows`, `columns`, `map` and `gap` inside `layout: grid`. Move grid `horizontal-gap` and `vertical-gap` there too. Sequence spacing still works. If columns came first, start with `flow: column`. Check [single-axis grids](https://github.com/d2lang/d2/blob/master/docs/layout.md#compatibility) for changes in cell placement.
+- **Shapes, SQL and themes.** Use `sql-table`, `stored-data`, `primary-key` and `foreign-key` in declarations and exact filters. Replace `theme-id` and `dark-theme-id` in `vars.d2-config` with `theme` and `dark-theme`. Numeric theme IDs still work.
+
 #### Features 🚀
 
 #### Improvements 🧹
-
-- **Grid syntax.** Flat grid keys are deprecated and will be removed in D2 1.0. Existing diagrams keep their layout and now show a warning.
 
 - **Large diagrams.** More layers and scenarios can share a stylesheet, inherit shapes and apply wildcard styles before hitting the compiler’s expansion limits. [#3198](https://github.com/d2lang/d2/issues/3198)
 
