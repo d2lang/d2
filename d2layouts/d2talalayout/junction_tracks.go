@@ -150,7 +150,7 @@ func (p *junctionTracks) collect(g *d2graph.Graph, single bool) bool {
 	owner := make(map[*d2graph.Edge]*junctionTrack, len(next))
 	for _, o := range g.Objects {
 		if o.Port != nil || o.Shape.Value != "" && o.Shape.Value != d2target.ShapeRectangle ||
-			o.HasIcon() || o.Is3D() || o.IsMultiple() || o.ELKLayerConstraint != "" || o.Attributes.LabelPosition != nil ||
+			o.HasIcon() || o.Is3D() || o.IsMultiple() || o.Attributes.LabelPosition != nil ||
 			o.Direction.Value != "" || o.Language != "" || continuityHidden(o.Style) ||
 			o.Box == nil || o.Width < 1 || o.Height < 1 || o.StrokeWidth() > 5 ||
 			float64(o.LabelDimensions.Width) > o.Width || float64(o.LabelDimensions.Height) > o.Height {

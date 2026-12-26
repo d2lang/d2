@@ -52,7 +52,7 @@ func freeJunctionLeaves(g *d2graph.Graph) []junctionLeaf {
 		}
 		// A leaf or host with its own interface still needs port routing.
 		// Unrelated interfaces elsewhere on the board are harmless.
-		if o.Port != nil || len(o.ChildrenArray) > 0 || degree[o] != 1 || o.ELKLayerConstraint != "" || o.HasIcon() || o.HasOutsideBottomLabel() ||
+		if o.Port != nil || len(o.ChildrenArray) > 0 || degree[o] != 1 || o.HasIcon() || o.HasOutsideBottomLabel() ||
 			o.Attributes.LabelPosition != nil || e.SrcTableColumnIndex != nil || e.DstTableColumnIndex != nil {
 			continue
 		}
