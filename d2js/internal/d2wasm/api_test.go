@@ -14,29 +14,53 @@ import (
 	"syscall/js"
 	"testing"
 
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/util-go/go2"
 )
 
-func TestLegacySequenceCompileWarns(t *testing.T) {
+func TestRemovedSyntaxCompileErrors(t *testing.T) {
 	warnings := captureWASMWarnings(t)
 	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
-	input := `{"fs":{"main.d2":"shape: sequence_diagram\na -> b"},"inputPath":"main.d2"}`
-	var response WASMResponse
-	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil || response.Error != nil {
-		t.Fatalf("compile: %v, %v", err, response.Error)
+	for _, tc := range []struct {
+		source, code, location, hint string
+	}{
+		{"shape: sequence_diagram\na -> b", "removed-sequence-diagram", "main.d2:1:8", "layout: sequence"},
+		{"shape: hierarchy", "removed-layout-shape", "main.d2:1:8", "layout: hierarchical"},
+		{"grid-columns: 2\na; b", "removed-grid-key", "main.d2:1:1", "layout: grid"},
+		{"shape: sql_table", "removed-shape-name", "main.d2:1:8", "sql-table"},
+		{"t: {shape: sql-table; id: int {constraint: primary_key}}", "removed-constraint-name", "main.d2:1:44", "primary-key"},
+		{"vars.d2-config.theme-id: 4", "removed-config-key", "main.d2:1:16", "theme"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			input := fmt.Sprintf(`{"fs":{"main.d2":%q},"inputPath":"main.d2"}`, tc.source)
+			var response WASMResponse
+			if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil {
+				t.Fatal(err)
+			}
+			if response.Error == nil || response.Error.Code != 400 {
+				t.Fatalf("expected compile error, got %+v", response)
+			}
+			var errors []d2ast.Error
+			if err := json.Unmarshal([]byte(response.Error.Message), &errors); err != nil {
+				t.Fatal(err)
+			}
+			if len(errors) != 1 || errors[0].Code != tc.code || errors[0].Range.String() != tc.location || !strings.Contains(errors[0].Message, tc.hint) {
+				t.Fatalf("unexpected diagnostic: %s", response.Error.Message)
+			}
+		})
 	}
-	if len(*warnings) != 1 || !strings.Contains((*warnings)[0], "main.d2:1:8") || !strings.Contains((*warnings)[0], "D2 1.0") {
-		t.Fatalf("unexpected legacy compilation warnings: %v", *warnings)
+	if len(*warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", *warnings)
 	}
 }
 
-func TestDeprecatedShapeAndConstraintCompileWarns(t *testing.T) {
+func TestCanonicalShapeAndConstraintCompileWithoutWarnings(t *testing.T) {
 	warnings := captureWASMWarnings(t)
 	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
-	input := `{"fs":{"main.d2":"t: {shape: sql_table; id: int {constraint: primary_key}}\nb.shape: stored_data"},"inputPath":"main.d2"}`
+	input := `{"fs":{"main.d2":"t: {shape: sql-table; id: int {constraint: primary-key}}\nb.shape: stored-data"},"inputPath":"main.d2"}`
 	var response struct {
 		Error *WASMError
 		Data  struct {
@@ -46,8 +70,8 @@ func TestDeprecatedShapeAndConstraintCompileWarns(t *testing.T) {
 	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil || response.Error != nil {
 		t.Fatalf("compile: %v, %v", err, response.Error)
 	}
-	if len(*warnings) != 3 {
-		t.Fatalf("expected 3 deprecation warnings, got %v", *warnings)
+	if len(*warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", *warnings)
 	}
 	byID := make(map[string]d2target.Shape)
 	for _, s := range response.Data.Diagram.Shapes {
@@ -61,11 +85,11 @@ func TestDeprecatedShapeAndConstraintCompileWarns(t *testing.T) {
 	}
 }
 
-func TestDeprecatedThemeConfigKeyCompileWarns(t *testing.T) {
+func TestCanonicalThemeConfigKeysCompileWithoutWarnings(t *testing.T) {
 	warnings := captureWASMWarnings(t)
 	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
-	input := `{"fs":{"main.d2":"vars: {d2-config: {theme-id: Terminal; dark-theme-id: 200}}\na -> b"},"inputPath":"main.d2"}`
+	input := `{"fs":{"main.d2":"vars: {d2-config: {theme: Terminal; dark-theme: 200}}\na -> b"},"inputPath":"main.d2"}`
 	var response struct {
 		Error *WASMError
 		Data  struct {
@@ -75,8 +99,8 @@ func TestDeprecatedThemeConfigKeyCompileWarns(t *testing.T) {
 	if err := json.Unmarshal([]byte(call.Invoke(input).String()), &response); err != nil || response.Error != nil {
 		t.Fatalf("compile: %v, %v", err, response.Error)
 	}
-	if len(*warnings) != 2 {
-		t.Fatalf("expected 2 deprecation warnings, got %v", *warnings)
+	if len(*warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", *warnings)
 	}
 	if response.Data.RenderOptions.ThemeID == nil || *response.Data.RenderOptions.ThemeID != 300 ||
 		response.Data.RenderOptions.DarkThemeID == nil || *response.Data.RenderOptions.DarkThemeID != 200 {
