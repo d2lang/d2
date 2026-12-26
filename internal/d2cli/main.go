@@ -919,7 +919,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 			return nil, false, err
 		}
 		outputWritten, err := runStatusFinalizer(ctx, func() (bool, error) {
-			return writeWithStatus(ms, outputPath, out)
+			return writeWithStatus(ctx, ms, outputPath, out)
 		})
 		if err != nil {
 			return nil, outputWritten, err
@@ -1041,7 +1041,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 				return nil, false, err
 			}
 			written, err := runStatusFinalizer(ctx, func() (bool, error) {
-				return writeWithStatus(ms, outputPath, out)
+				return writeWithStatus(ctx, ms, outputPath, out)
 			})
 			if err != nil {
 				return nil, written, err
@@ -1335,7 +1335,7 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 		if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
 			return ascii, false, err
 		}
-		written, err := writeWithStatus(ms, outputPath, ascii)
+		written, err := writeWithStatus(ctx, ms, outputPath, ascii)
 		if err != nil {
 			return ascii, written, err
 		}
@@ -1425,7 +1425,7 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 		if err != nil {
 			return svg, false, err
 		}
-		written, err = writeWithStatus(ms, outputPath, out)
+		written, err = writeWithStatus(ctx, ms, outputPath, out)
 		if err != nil {
 			return svg, written, err
 		}
@@ -1569,32 +1569,18 @@ func appendRasterPreview(diagram *d2target.Diagram, opts d2svg.RenderOpts, ruler
 }
 
 func Write(ms *xmain.State, path string, out []byte) error {
-	_, err := writeWithStatus(ms, path, out)
+	_, err := writeWithStatus(context.Background(), ms, path, out)
 	return err
 }
 
-func writeWithStatus(ms *xmain.State, path string, out []byte) (touched bool, err error) {
+func writeWithStatus(ctx context.Context, ms *xmain.State, path string, out []byte) (bool, error) {
 	if path == "-" {
 		return writeStdout(ms.Stdout, out)
 	}
-	err = ms.AtomicWritePath(path, out)
-	if err == nil {
-		return true, nil
-	}
-	ms.Log.Debug.Printf("atomic write failed: %s, trying non-atomic write", err.Error())
-	return writeFileWithStatus(path, out)
-}
-
-func writeFileWithStatus(path string, out []byte) (touched bool, err error) {
-	output, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
-		return false, err
-	}
-	n, writeErr := output.Write(out)
-	if writeErr == nil && n != len(out) {
-		writeErr = io.ErrShortWrite
-	}
-	return true, errors.Join(writeErr, output.Close())
+	return writeStagedOutput(ctx, path, ".d2-output-*", func(w io.Writer) error {
+		_, err := w.Write(out)
+		return err
+	})
 }
 
 // runFinalizer makes context-unaware encoding and output operations honor the

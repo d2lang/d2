@@ -18,7 +18,7 @@ func openStagedDestination(ctx context.Context, path string) (*os.File, error) {
 	if info, err := os.Stat(path); err == nil && info.Mode()&os.ModeNamedPipe != 0 {
 		return openNamedPipeWriter(ctx, path)
 	}
-	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 }
 
 // openNamedPipeWriter opens a FIFO for writing without blocking indefinitely in
@@ -58,7 +58,7 @@ func openNamedPipeWriter(ctx context.Context, path string) (*os.File, error) {
 				// Destination changed from a FIFO between Stat and Open; reopen
 				// through the regular path so truncation and blocking flags apply.
 				_ = unix.Close(fd)
-				return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+				return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 			}
 			return os.NewFile(uintptr(fd), path), nil
 		}
@@ -66,7 +66,7 @@ func openNamedPipeWriter(ctx context.Context, path string) (*os.File, error) {
 			continue
 		}
 		if errors.Is(err, unix.ENOENT) {
-			return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+			return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
 		}
 		if !errors.Is(err, unix.ENXIO) {
 			return nil, &os.PathError{Op: "open", Path: path, Err: err}
