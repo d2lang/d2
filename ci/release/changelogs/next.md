@@ -4,6 +4,8 @@
 
 #### Features 🚀
 
+- **Batch export.** `--out-dir` compiles one or more input files into a directory, naming each output after its input (`d2 --out-dir=out ./diagrams/*.d2`). `--out-format` picks the format of every output (default `svg`). [#13](https://github.com/d2lang/d2/issues/13)
+
 #### Improvements 🧹
 
 - **Grid syntax.** Flat grid keys are deprecated and will be removed in D2 1.0. Existing diagrams keep their layout and now show a warning.
