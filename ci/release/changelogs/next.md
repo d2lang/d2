@@ -11,6 +11,7 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 - **Inline SVGs.** Use a different `--salt` for each placement to keep IDs, styles, fonts and animations separate. Built-in styles no longer change unrelated page elements. D2 also shortens gradient IDs and reuses identical definitions across animation frames.
 
 - **SVG version marker.** Animated boards now use `data-d2-version` on the outer SVG, just like single boards. When reading older animations, also check `d2Version` in XML and `d2version` in HTML. Use `--omit-version` to omit it.
+- **PDF metadata.** PDFs now name D2 and its version as their creator and producer instead of the PDF library. [#1022](https://github.com/d2lang/d2/issues/1022)
 
 - **Tooltips on touch screens and keyboards.** A shape's tooltip icon can now be tapped or reached with Tab to show the tooltip, and it closes when you tap elsewhere or move focus away. Hovering still shows it as before. The box stays inside the diagram, and long lines wrap to fit. [#897](https://github.com/d2lang/d2/issues/897)
 - **Hollow arrowheads.** `circle`, `diamond`, `box`, unfilled `triangle`, `cf-one` and `cf-many` arrowheads are now see-through instead of painted with the diagram background, so they no longer leave a patch on a filled container or shape. [#635](https://github.com/d2lang/d2/issues/635)
