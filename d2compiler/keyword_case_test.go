@@ -5,6 +5,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2parser"
@@ -121,4 +123,60 @@ func TestQuotedReservedObjectID(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, 1, len(edges))
 	assert.True(t, edges[0] == edge)
+}
+
+func TestBuiltinValueCasing(t *testing.T) {
+	t.Parallel()
+	g := compileImplicit(t, `
+API: Mixed Label {
+  LABEL.NEAR: TOP-CENTER
+  tooltip: Help
+  tooltip.near: BOTTOM-RIGHT
+  icon: https://example.org/Case.svg
+  icon.near: TOP-LEFT
+  style: {TEXT-TRANSFORM: UPPERCASE; FILL-PATTERN: NONE; font: MONO; italic: TRUE; multiple: True}
+}
+*: {&label.near: top-center; &style.text-transform: uppercase; &style.fill-pattern: none; style.fill: gold}
+*: {&style.italic: true; &style.font: mono; style.bold: true}
+`, nil)
+	o := findObject(t, g, "API")
+	require.Equal(t, "top-center", o.Attributes.LabelPosition.Value)
+	require.Equal(t, "bottom-right", o.Attributes.TooltipPosition.Value)
+	require.Equal(t, "top-left", o.Attributes.IconPosition.Value)
+	require.Equal(t, "uppercase", o.Style.TextTransform.Value)
+	require.Equal(t, "none", o.Style.FillPattern.Value)
+	require.Equal(t, "true", o.Style.Italic.Value)
+	require.True(t, o.IsMultiple())
+	require.NotNil(t, o.Style.Bold)
+	require.Equal(t, "true", o.Style.Bold.Value)
+	require.Equal(t, "Mixed Label", o.Label.Value)
+	o.ApplyTextTransform()
+	require.Equal(t, "MIXED LABEL", o.Label.Value)
+	require.NotNil(t, o.Style.Fill)
+	require.Equal(t, "gold", o.Style.Fill.Value)
+	require.Equal(t, "https://example.org/Case.svg", o.Icon.String())
+}
+
+func TestFilterKeywordCasing(t *testing.T) {
+	t.Parallel()
+	g := compileImplicit(t, `
+API: Payment
+DB
+unused.child
+API -> DB
+*: {&LEAF: true; &Connected: true; &LEVEL: 0; style.fill: green}
+*: {&label: payment; style.stroke: red}
+(* -> *)[*]: {&SRC: API; &Dst.LeAf: true; style.stroke: blue}
+(* -> *)[*]: {&SRC: api; style.fill: red}
+`, nil)
+	for _, id := range []string{"API", "DB"} {
+		o := findObject(t, g, id)
+		require.NotNil(t, o.Style.Fill)
+		require.Equal(t, "green", o.Style.Fill.Value)
+		require.Nil(t, o.Style.Stroke)
+	}
+	require.Nil(t, findObject(t, g, "unused").Style.Fill)
+	require.NotNil(t, g.Edges[0].Style.Stroke)
+	require.Equal(t, "blue", g.Edges[0].Style.Stroke.Value)
+	require.Nil(t, g.Edges[0].Style.Fill)
 }
