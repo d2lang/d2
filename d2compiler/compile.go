@@ -1045,6 +1045,44 @@ func foldClassName(s string) string {
 	return b.String()
 }
 
+// Validate declarations even in classes that no object uses yet. Spacing
+// keys are shared by sequences and grids, so check them after application.
+func (c *compiler) checkClassFields(m *d2ir.Map) {
+	sawRows := false
+	for _, f := range m.Fields {
+		if c.stopped() {
+			return
+		}
+		switch d2ast.Keyword(f.Name) {
+		case "":
+			c.errorf(f.LastRef().AST(), "%s is an invalid class field, must be reserved keyword", f.Name.ScalarString())
+		case "class":
+			c.errorf(f.LastRef().AST(), `"class" cannot appear within "classes"`)
+		case "shape":
+			if f.Primary() != nil {
+				c.warnDeprecatedShape(f.Primary().Value)
+			}
+		case "constraint":
+			if f.Primary() != nil {
+				c.compileConstraint(f.Primary().Value)
+			} else if a, ok := f.Composite.(*d2ir.Array); ok {
+				for _, value := range a.Values {
+					if s, ok := value.(*d2ir.Scalar); ok {
+						c.compileConstraint(s.Value)
+					}
+				}
+			}
+		case "grid-rows", "grid-columns":
+			c.warnGridKey(f.Name, !sawRows)
+			sawRows = sawRows || d2ast.Keyword(f.Name) == "grid-rows"
+		case "layout", "grid-map":
+			if d2ast.Keyword(f.Name) == "grid-map" || f.Map() != nil && f.Map().GetField(d2ast.FlatUnquotedString("map")) != nil {
+				c.errorf(f.LastRef().AST(), "grid-map declares children and cannot appear in a class. Set it on the container instead.")
+			}
+		}
+	}
+}
+
 func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconStyle *d2graph.Style) {
 	if c.stopped() {
 		return
@@ -1068,21 +1106,7 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 				if classesField.Map() == nil {
 					continue
 				}
-				for _, cf := range classesField.Map().Fields {
-					if c.stopped() {
-						return
-					}
-					if d2ast.Keyword(cf.Name) == "" {
-						c.errorf(cf.LastRef().AST(), "%s is an invalid class field, must be reserved keyword", cf.Name.ScalarString())
-					}
-					if d2ast.Keyword(cf.Name) == "grid-map" || d2ast.Keyword(cf.Name) == "layout" &&
-						cf.Map() != nil && cf.Map().GetField(d2ast.FlatUnquotedString("map")) != nil {
-						c.errorf(cf.LastRef().AST(), "grid-map declares children and cannot appear in a class. Set it on the container instead.")
-					}
-					if d2ast.Keyword(cf.Name) == "class" {
-						c.errorf(cf.LastRef().AST(), `"class" cannot appear within "classes"`)
-					}
-				}
+				c.checkClassFields(classesField.Map())
 			}
 		}
 		return
@@ -1372,18 +1396,26 @@ func (c *compiler) compileFrameLabelStyle(obj *d2graph.Object, style *d2ir.Field
 	obj.LabelFill = labelStyle.Fill
 }
 
-func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) bool {
-	scalar := f.Primary().Value
-	shapeVal := d2target.CanonicalShape(scalar.ScalarString())
-	if shapeVal == d2target.ShapeSequenceDiagram {
+func (c *compiler) warnDeprecatedShape(scalar d2ast.Scalar) {
+	if c.warn == nil {
+		return
+	}
+	shapeVal := scalar.ScalarString()
+	if strings.EqualFold(shapeVal, d2target.ShapeSequenceDiagram) {
 		c.warnAt("deprecated-sequence-diagram", scalar.GetRange(), `shape "sequence_diagram" uses the legacy sequence rules and will be removed in D2 1.0. To migrate, use "layout: sequence" and mark message groups with "shape: edge-group".`)
 	}
 	if mode, deprecated := d2target.DeprecatedLayoutShape(shapeVal); deprecated {
-		c.warnAt("deprecated-layout-shape", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, scalar.ScalarString(), mode))
+		c.warnAt("deprecated-layout-shape", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, shapeVal, mode))
 	}
-	if canonical, deprecated := d2target.DeprecatedShapeName(scalar.ScalarString()); deprecated {
-		c.warnAt("deprecated-shape-name", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, scalar.ScalarString(), canonical))
+	if canonical, deprecated := d2target.DeprecatedShapeName(shapeVal); deprecated {
+		c.warnAt("deprecated-shape-name", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, shapeVal, canonical))
 	}
+}
+
+func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) bool {
+	scalar := f.Primary().Value
+	shapeVal := d2target.CanonicalShape(scalar.ScalarString())
+	c.warnDeprecatedShape(scalar)
 	_, isArrowhead := d2target.Arrowheads[shapeVal]
 	if !d2target.IsShape(shapeVal) && !isArrowhead {
 		c.errorf(scalar, "unknown shape %q", scalar.ScalarString())

@@ -6,6 +6,8 @@
 
 #### Improvements 🧹
 
+- **Migration warnings.** Validation now flags deprecated spellings in unused classes and exact filters even when a selector has no matches. Layout filters suggest `&layout`.
+
 - **Grid syntax.** Flat grid keys are deprecated and will be removed in D2 1.0. Existing diagrams keep their layout and now show a warning.
 
 - **Large diagrams.** More layers and scenarios can share a stylesheet, inherit shapes and apply wildcard styles before hitting the compiler’s expansion limits. [#3198](https://github.com/d2lang/d2/issues/3198)

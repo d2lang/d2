@@ -2028,6 +2028,20 @@ func (c *compiler) ensureGlobContext(refctx *RefContext) *globContext {
 // independently, as if it had been declared on its own.
 // A wildcard in one item must not replay its literal siblings.
 func (c *compiler) compileMapKey(refctx *RefContext) {
+	// Literal filters belong to the selector, even when the selector has
+	// no matches. Variable operands need their scope during evaluation.
+	if k := refctx.Key; c.reportDeprecation != nil && k.Value.Map != nil && k.SupportsGlobFilters() {
+		for _, n := range k.Value.Map.Nodes {
+			filter := n.MapKey
+			if filter == nil || (!filter.Ampersand && !filter.NotAmpersand) || len(filter.Edges) != 0 ||
+				filter.Key == nil || len(filter.Key.Path) == 0 {
+				continue
+			}
+			if value := filter.Value.ScalarBox().Unbox(); value != nil && !hasSubstitution(value) {
+				c.warnDeprecatedFilter(filter.Key, value)
+			}
+		}
+	}
 	if c.globWarnings != nil && refctx.Key.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && refctx.Key.HasGlob() {
 		c.globWarnings.register(refctx.Key, refctx.ScopeMap)
 	}
@@ -2500,8 +2514,8 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		if filter == nil {
 			return false
 		}
+		c.warnDeprecatedFilter(keyPath, filter)
 	}
-	c.warnDeprecatedFilter(keyPath, filter)
 
 	owner := refctx.ScopeMap.Parent()
 	scope := refctx.ScopeMap
@@ -2665,8 +2679,10 @@ func (c *compiler) warnDeprecatedFilter(keyPath *d2ast.KeyPath, filter d2ast.Sca
 	val := filter.ScalarString()
 	switch globFilterKey(keyPath.Last().Unbox()) {
 	case "shape":
-		if mode, ok := d2target.DeprecatedLayoutShape(val); ok {
-			c.reportDeprecation("deprecated-layout-shape", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, val, mode))
+		if strings.EqualFold(val, d2target.ShapeSequenceDiagram) {
+			c.reportDeprecation("deprecated-sequence-diagram", filter.GetRange(), `The sequence_diagram shape will be removed in D2 1.0. Review the filter and use "&layout: sequence" to match sequence layouts.`)
+		} else if mode, ok := d2target.DeprecatedLayoutShape(val); ok {
+			c.reportDeprecation("deprecated-layout-shape", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "&layout: %s" instead.`, val, mode))
 		} else if canonical, ok := d2target.DeprecatedShapeName(val); ok {
 			c.reportDeprecation("deprecated-shape-name", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
 		}
