@@ -1,7 +1,7 @@
 {
   "name": "@d2lang/d2",
   "description": "D2.js is a wrapper around the WASM build of D2, the modern text-to-diagram language.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/d2lang/d2.git",
@@ -63,11 +63,11 @@
   ],
   "license": "MPL-2.0",
   "devDependencies": {
-    "bun": "1.4.5",
-    "typescript": "7.0.2"
+    "bun": "1.5.0",
+    "typescript": "7.1.2"
   },
   "dependencies": {},
   "allowScripts": {
-    "bun@1.4.5": true
+    "bun@1.5.0": true
   }
 }

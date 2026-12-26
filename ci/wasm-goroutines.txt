@@ -14,4 +14,4 @@ context/context.go:523:2
 
 # The clock behind regexp2's match timeouts, which Chroma's lexers set. It
 # could not tick during a call either.
-github.com/dlclark/regexp2/v2@v2.13.2/fastclock.go:90:3
+github.com/dlclark/regexp2/v2@v2.16.2/fastclock.go:90:3
