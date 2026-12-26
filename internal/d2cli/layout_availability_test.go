@@ -9,18 +9,7 @@ import (
 )
 
 func TestEmptyDiagramRejectsUnavailableLayouts(t *testing.T) {
-	for _, tc := range []struct {
-		engine  string
-		enabled bool
-	}{
-		{engine: "external"},
-		{engine: "dagre"},
-		{engine: "elk", enabled: elkEnabled},
-	} {
-		if tc.enabled {
-			continue
-		}
-		engine := tc.engine
+	for _, engine := range []string{"external", "dagre", "elk"} {
 		t.Run(engine, func(t *testing.T) {
 			for _, sourceSelection := range []bool{false, true} {
 				name := "flag"
@@ -40,8 +29,8 @@ func TestEmptyDiagramRejectsUnavailableLayouts(t *testing.T) {
 					}
 					_, err := runLayoutCLI(t, directory, nil, args...)
 					want := fmt.Sprintf("D2_LAYOUT %q is not a supported built-in layout engine", engine)
-					if engine == "dagre" {
-						want = "dagre is deprecated, use tala instead"
+					if engine != "external" {
+						want = engine + " is deprecated, use tala instead"
 					}
 					if err == nil || !strings.Contains(err.Error(), want) {
 						t.Fatalf("empty diagram error = %v, want %q", err, want)

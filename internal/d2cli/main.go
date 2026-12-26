@@ -244,6 +244,9 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		if strings.HasPrefix(err.Error(), "unknown flag: --dagre-") {
 			return xmain.UsageErrorf("failed to parse flags: %v; %s", err, d2layoutfeatures.RemovedDagreMessage)
 		}
+		if strings.HasPrefix(err.Error(), "unknown flag: --elk-") {
+			return xmain.UsageErrorf("failed to parse flags: %v; %s", err, d2layoutfeatures.RemovedELKMessage)
+		}
 		return xmain.UsageErrorf("failed to parse flags: %v", err)
 	}
 
@@ -866,9 +869,6 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		return nil, false, layoutNotFound(engine)
 	}
 	ms.Log.Debug.Printf("using layout engine %s (built-in)", strings.ToLower(engine))
-	if err := d2layoutfeatures.CheckTarget(engine, g, resolvedPath, noChildren); err != nil {
-		return nil, false, err
-	}
 
 	switch ext {
 	case JSON:

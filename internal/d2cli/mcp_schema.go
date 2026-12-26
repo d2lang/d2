@@ -73,7 +73,7 @@ const mcpSourceProperties = `    "source": {
 
 const mcpDrawingProperties = `    "layout": {
       "type": "string",
-      "enum": ["tala", "elk"],
+      "enum": ["tala"],
       "description": "Layout engine. Omit to use the diagram's own setting, which defaults to tala."
     },
     "theme": {
@@ -97,7 +97,7 @@ const checkInputSchema = `{
     },
     "layout": {
       "type": "string",
-      "enum": ["tala", "elk"],
+      "enum": ["tala"],
       "description": "Override the diagram's layout engine for layout-dependent warnings. No layout is run."
     },
     "fmt": {

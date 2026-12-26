@@ -89,7 +89,7 @@ Usage:
   To use a particular layout engine, set the environment variable D2_LAYOUT=[name] or flag --layout=[name].
 
 Example:
-  D2_LAYOUT=elk d2 in.d2 out.svg
+  D2_LAYOUT=tala d2 in.d2 out.svg
 
 Subcommands:
   %s layout [layout name] - Display long help for a particular layout engine, including its configuration options
@@ -112,9 +112,6 @@ func longLayoutHelp(ctx context.Context, ms *xmain.State) error {
 func builtinLayoutHelp(name string) (shortHelp, longHelp string) {
 	opts := xmain.NewOpts(nil, nil)
 	switch name {
-	case "elk":
-		shortHelp, longHelp = elkShortHelp, elkLongHelp
-		registerELKFlags(opts)
 	case "tala":
 		shortHelp, longHelp = talaShortHelp, talaLongHelp
 		registerTALAFlags(opts)
@@ -123,8 +120,8 @@ func builtinLayoutHelp(name string) (shortHelp, longHelp string) {
 }
 
 func layoutNotFound(name string) error {
-	if strings.EqualFold(name, "dagre") {
-		return xmain.UsageErrorf("%s", d2layoutfeatures.RemovedDagreMessage)
+	if msg := d2layoutfeatures.RemovedMessage(name); msg != "" {
+		return xmain.UsageErrorf("%s", msg)
 	}
 	return xmain.UsageErrorf(`D2_LAYOUT "%s" is not a supported built-in layout engine.
 The available options are: %s. For details on each option, run "d2 layout".

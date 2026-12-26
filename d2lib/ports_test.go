@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
@@ -19,7 +18,6 @@ func testPortLayouts(t *testing.T, source string, check func(*testing.T, *d2targ
 		layout d2graph.LayoutGraph
 	}{
 		{"tala", d2talalayout.DefaultLayout},
-		{"elk", d2elklayout.DefaultLayout},
 	} {
 		t.Run(engine.name, func(t *testing.T) {
 			d, _, err := Compile(t.Context(), source, &CompileOptions{Layout: &engine.name, LayoutFunc: engine.layout, LayoutReuse: true})

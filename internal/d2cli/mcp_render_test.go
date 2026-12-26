@@ -90,8 +90,14 @@ func TestMCPRenderFormatsAndLayouts(t *testing.T) {
 				args["layout"] = tc.layout
 			}
 			r := callMCP(t, s, "render", args)
-			if tc.want == "elk" && !elkEnabled {
-				require.True(t, r.IsError, "disabled ELK unexpectedly rendered")
+			if tc.layout == "elk" || tc.sourceLayout == "elk" {
+				require.True(t, r.IsError, "removed ELK layout unexpectedly rendered")
+				// The tool schema rejects the argument before the source is read.
+				want := "elk is deprecated, use tala instead"
+				if tc.layout == "elk" {
+					want = "enum: elk does not equal any of: [tala]"
+				}
+				require.Contains(t, r.Content[0].(*mcp.TextContent).Text, want)
 				return
 			}
 			require.False(t, r.IsError, "%v", r.Content)
@@ -255,25 +261,6 @@ func TestMCPRenderTextCanvasLimit(t *testing.T) {
 	})
 	require.True(t, r.IsError)
 	require.Contains(t, r.Content[0].(*mcp.TextContent).Text, "text canvas exceeds limit")
-}
-
-func TestMCPRenderSelectedBoardLayoutFeatures(t *testing.T) {
-	if !elkEnabled {
-		t.Skip("ELK is not built in")
-	}
-	s := newTestMCP(t, mcpConfig{})
-	for _, target := range []string{"layers.detail", "detail"} {
-		r := callMCP(t, s, "render", map[string]any{
-			"source": "root_shape\nlayers: {detail: {box: {left: 20; top: 40}}}", "target": target, "format": "svg", "layout": "elk",
-		})
-		require.True(t, r.IsError)
-		require.Contains(t, r.Content[0].(*mcp.TextContent).Text, "does not support locked positions")
-	}
-	// An unrelated board's unsupported geometry should not prevent selecting the layer.
-	r := callMCP(t, s, "render", map[string]any{
-		"source": "box: {left: 20; top: 40}\nlayers: {detail: {root_shape}}", "target": "layers.detail", "format": "svg", "layout": "elk",
-	})
-	require.False(t, r.IsError, "%v", r.Content)
 }
 
 func TestMCPRenderPrimarySurvivesPreviewFailure(t *testing.T) {

@@ -805,7 +805,7 @@ func TestCycleExamples(t *testing.T) {
 func TestCycleOtherEngines(t *testing.T) {
 	for engine, want := range map[string]string{
 		"DaGrE": "dagre is deprecated, use tala instead",
-		"elk":   "requires TALA",
+		"elk":   "elk is deprecated, use tala instead",
 	} {
 		_, _, err := Compile(t.Context(), "layout: cycle\nA -> B", &CompileOptions{
 			Ruler: layoutReuseTestRuler, Layout: &engine,

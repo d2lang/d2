@@ -18,7 +18,6 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
-	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
@@ -46,11 +45,8 @@ func (s *mcpServer) compileMotion(ctx context.Context, in *motionInput) (*mcpMot
 		return nil, err
 	}
 	opts := d2svg.RenderOpts{ThemeID: in.Theme, Sketch: in.Sketch}
-	diagram, graph, layout, err := s.compileForRender(ctx, path, source, in.Layout, &opts, ruler, in)
+	diagram, graph, _, err := s.compileForRender(ctx, path, source, in.Layout, &opts, ruler, in)
 	if err != nil {
-		return nil, err
-	}
-	if err := d2layoutfeatures.CheckAll(layout, graph); err != nil {
 		return nil, err
 	}
 	interval, err := motionReviewInterval(diagram.Config, in.AnimateInterval)

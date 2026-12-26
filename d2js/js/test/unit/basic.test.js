@@ -29,11 +29,23 @@ describe("D2 Unit Tests", () => {
     await d2.dispose();
   }, 20000);
 
-  test("elk layout works", async () => {
+  test("retired elk layout is rejected", async () => {
     const d2 = new D2();
-    const result = await d2.compile("x -> y", { layout: "elk" });
-    expect(result.diagram).toBeDefined();
-    await d2.dispose();
+    try {
+      await rejects(
+        d2.compile("x -> y", { layout: "elk" }),
+        /elk is deprecated, use tala instead/
+      );
+      await rejects(
+        d2.compile("vars.d2-config.layout-engine: ELK\nx -> y"),
+        /elk is deprecated, use tala instead/
+      );
+      expect(await d2.format("vars.d2-config.layout-engine: elk\na -> b")).toBe(
+        "vars.d2-config.layout-engine: tala\na -> b\n"
+      );
+    } finally {
+      await d2.dispose();
+    }
   }, 20000);
 
   test("tala layout works from options and source configuration", async () => {
@@ -106,7 +118,7 @@ container.child -> outside
       pad: 10
       center: true
       sketch: true
-      layout-engine: elk
+      layout-engine: tala
     }
   }
   x -> y
@@ -131,7 +143,7 @@ container.child -> outside
       pad: 10
       center: true
       sketch: true
-      layout-engine: elk
+      layout-engine: tala
     }
   }
   x -> y
@@ -420,67 +432,6 @@ container.child -> outside
     await d2.dispose();
   }, 20000);
 
-  test("grid layout with elk engine matches go rendering", async () => {
-    const d2 = new D2();
-    const source = `vars: {
-    d2-config: {
-      layout-engine: elk
-    }
-  }
-
-  group: "" {
-    grid-rows: 1
-    grid-gap: 0
-    1
-    2
-    3
-  }`;
-    const result = await d2.compile(source);
-    expect(result.diagram).toBeDefined();
-
-    const svg = await d2.render(result.diagram);
-    expect(svg).toContain("<svg");
-    expect(svg).toContain("</svg>");
-
-    const groupMatch = svg.match(
-      /<g class="Z3JvdXA="[^>]*>[\s\S]*?<rect[^>]*width="([^"]*)"[^>]*height="([^"]*)"[^>]*>/
-    );
-    expect(groupMatch).not.toBeNull();
-    const groupWidth = parseFloat(groupMatch[1]);
-    const groupHeight = parseFloat(groupMatch[2]);
-
-    const element1Match = svg.match(
-      /<g class="Z3JvdXAuMQ=="[^>]*>[\s\S]*?<rect[^>]*width="([^"]*)"[^>]*height="([^"]*)"[^>]*>/
-    );
-    expect(element1Match).not.toBeNull();
-    const element1Width = parseFloat(element1Match[1]);
-    const element1Height = parseFloat(element1Match[2]);
-
-    expect(groupHeight).toBe(element1Height);
-
-    // Verify the grid elements are rendered correctly with elk layout
-    expect(svg).toContain("Z3JvdXA="); // "group" base64 encoded
-    expect(svg).toContain(">1</text>"); // Should contain the "1" element
-    expect(svg).toContain(">2</text>"); // Should contain the "2" element
-    expect(svg).toContain(">3</text>"); // Should contain the "3" element
-    await d2.dispose();
-  }, 20000);
-
-  test("ELK checks the selected board, including when the root uses pins", async () => {
-    const d2 = new D2();
-    try {
-      const source = "pin.top: 40\nlayers: {ok: {x -> y}; bad: {a.left: 20}}";
-      const svg = await d2.renderSVG(source, { layout: "elk", target: "layers.ok" });
-      expect(svg).toContain(">x</text>");
-      await rejects(
-        d2.renderSVG(source, { layout: "elk", target: "layers.bad" }),
-        /does not support locked positions/
-      );
-    } finally {
-      await d2.dispose();
-    }
-  });
-
   test("default layout matches explicit TALA and rejects retired Dagre for SVG and text", async () => {
     const d2 = new D2();
     try {
@@ -538,43 +489,10 @@ vars: {
   }
 }`;
 
-    for (const layout of ["tala", "elk"]) {
+    for (const layout of ["tala"]) {
       const result = await d2.compile(sourceForLayout(layout));
       expect(result.diagram).toBeDefined();
 
-      const svg = await d2.render(result.diagram);
-      expect(svg).toContain("<svg");
-      expect(svg).toContain("</svg>");
-    }
-
-    await d2.dispose();
-  }, 30000);
-
-  test("layout engine switching works (elk -> tala -> elk)", async () => {
-    const d2 = new D2();
-
-    const testDiagram = `a -> b
-  a -> c
-  b -> d
-  c -> d`;
-    const sourceForLayout = (layout) => `${testDiagram}
-
-vars: {
-  d2-config: {
-    layout-engine: ${layout}
-    ${layout === "tala" ? "data: { tala-seeds: [1] }" : ""}
-  }
-}`;
-
-    const results = [];
-    // Returning to ELK after switching engines triggered a panic in the past.
-    for (const layout of ["elk", "tala", "elk"]) {
-      const result = await d2.compile(sourceForLayout(layout));
-      expect(result.diagram).toBeDefined();
-      results.push(result);
-    }
-
-    for (const result of results) {
       const svg = await d2.render(result.diagram);
       expect(svg).toContain("<svg");
       expect(svg).toContain("</svg>");

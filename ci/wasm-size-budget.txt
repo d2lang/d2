@@ -283,5 +283,8 @@
 # Parse, compile and edit arrays of shape keys. Paired TinyGo d2.3 /
 # Binaryen 133 builds with the same linked versions measure
 # 14,077,955 / 4,772,665 on 14c73e93c and 14,083,698 / 4,775,313 here.
-raw 14086500
-brotli 4778500
+# Removing Dagre and then ELK brings TinyGo d2.3 / Binaryen 133 builds
+# to 13,817,799 / 4,677,010 and 12,713,925 / 4,310,995, respectively.
+# Allow for migration diagnostics and variation in version metadata.
+raw 12730000
+brotli 4320000

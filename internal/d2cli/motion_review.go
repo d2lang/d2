@@ -14,7 +14,6 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
-	"github.com/d2lang/d2/internal/d2layoutfeatures"
 )
 
 // Both commands consume an ordinary CLI input. Only storyboard writes a file.
@@ -70,9 +69,6 @@ func runMotionReview(ctx context.Context, ms *xmain.State, command, inputPath, o
 	syncRenderOptsFromConfig(&renderOpts, diagram.Config)
 	if !isBuiltinLayout(*diagram.Config.LayoutEngine) {
 		return layoutNotFound(*diagram.Config.LayoutEngine)
-	}
-	if err := d2layoutfeatures.CheckAll(*diagram.Config.LayoutEngine, graph); err != nil {
-		return err
 	}
 	interval, err := motionReviewInterval(diagram.Config, intervalFlag)
 	if err != nil {

@@ -21,7 +21,6 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
-	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
 	"github.com/d2lang/d2/internal/d2renderers/d2raster"
 	"github.com/d2lang/d2/internal/d2renderers/d2scenebuild"
@@ -76,12 +75,12 @@ func (s *mcpServer) render(ctx context.Context, _ *mcp.CallToolRequest, in *rend
 		return mcpFailure(err.Error())
 	}
 	opts := d2svg.RenderOpts{ThemeID: in.Theme, Sketch: in.Sketch}
-	root, graph, layout, err := s.compileForRender(ctx, path, source, in.Layout, &opts, ruler, nil)
+	root, _, layout, err := s.compileForRender(ctx, path, source, in.Layout, &opts, ruler, nil)
 	if err != nil {
 		return mcpCompileFailure(err, "render")
 	}
 	selected := root.GetBoard(target)
-	boards, selectedGraph := mcpBoardDetails(root, graph, selected)
+	boards := mcpBoardNames(root, selected)
 	boardName := in.Target
 	if len(target) == 0 {
 		boardName = "root"
@@ -95,9 +94,6 @@ func (s *mcpServer) render(ctx context.Context, _ *mcp.CallToolRequest, in *rend
 			return mcpFailure(fmt.Sprintf("board %q not found. Boards: %s", boardName, names))
 		}
 		return mcpFailure(fmt.Sprintf("board %q has no shapes of its own. Boards: %s", boardName, names))
-	}
-	if err := d2layoutfeatures.Check(layout, selectedGraph); err != nil {
-		return mcpFailure(err.Error())
 	}
 	board := *selected
 	board.Layers, board.Scenarios, board.Steps, board.TweenFrames = nil, nil, nil, nil
@@ -352,33 +348,27 @@ func (info renderInfo) summary() string {
 	return b.String()
 }
 
-// D2 compiles the exported diagrams and their source graphs in the same
-// navigation order. Match by diagram identity to honor every GetBoard spelling.
-func mcpBoardDetails(root *d2target.Diagram, graph *d2graph.Graph, selected *d2target.Diagram) ([]string, *d2graph.Graph) {
+// List at most 50 other boards in navigation order.
+func mcpBoardNames(root, selected *d2target.Diagram) []string {
 	boards := []string{}
-	var selectedGraph *d2graph.Graph
-	var walk func(*d2target.Diagram, *d2graph.Graph, []string)
-	walk = func(board *d2target.Diagram, g *d2graph.Graph, path []string) {
-		if board == selected {
-			selectedGraph = g
-		}
+	var walk func(*d2target.Diagram, []string)
+	walk = func(board *d2target.Diagram, path []string) {
 		for _, group := range []struct {
 			kind     string
 			children []*d2target.Diagram
-			graphs   []*d2graph.Graph
-		}{{"layers", board.Layers, g.Layers}, {"scenarios", board.Scenarios, g.Scenarios}, {"steps", board.Steps, g.Steps}} {
-			for i, child := range group.children {
-				if len(boards) == 50 && (selectedGraph != nil || selected == nil) {
+		}{{"layers", board.Layers}, {"scenarios", board.Scenarios}, {"steps", board.Steps}} {
+			for _, child := range group.children {
+				if len(boards) == 50 {
 					return
 				}
 				childPath := append(path, group.kind, child.Name)
-				if len(boards) < 50 && (child != selected || child.IsFolderOnly) {
+				if child != selected || child.IsFolderOnly {
 					boards = append(boards, d2format.Format(d2ast.MakeKeyPath(childPath)))
 				}
-				walk(child, group.graphs[i], childPath)
+				walk(child, childPath)
 			}
 		}
 	}
-	walk(root, graph, nil)
-	return boards, selectedGraph
+	walk(root, nil)
+	return boards
 }

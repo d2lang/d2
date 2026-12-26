@@ -62,14 +62,13 @@ func TestLegacyLayoutExecutablesAreIgnored(t *testing.T) {
 		{name: "removed layout", args: []string{"-lDAGRE", "input.d2", "output.svg"}, wantError: "dagre is deprecated, use tala instead"},
 		{name: "removed layout help", args: []string{"layout", "dagre"}, wantError: "dagre is deprecated, use tala instead"},
 		{name: "removed spacing", args: []string{"--dagre-nodesep=23", "input.d2", "output.svg"}, wantError: "dagre is deprecated, use tala instead"},
-		{name: "elk", args: []string{"--layout=ELK", "input.d2", "output.svg"}},
+		{name: "removed elk", args: []string{"--layout=ELK", "input.d2", "output.svg"}, wantError: "elk is deprecated, use tala instead"},
+		{name: "removed elk help", args: []string{"layout", "elk"}, wantError: "elk is deprecated, use tala instead"},
+		{name: "removed elk option", args: []string{"--elk-nodeNodeBetweenLayers=100", "input.d2", "output.svg"}, wantError: "elk is deprecated, use tala instead"},
 		{name: "tala", args: []string{"--layout=TaLa", "input.d2", "output.svg"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			output, err := runLayoutCLI(t, directory, tc.env, tc.args...)
-			if tc.name == "elk" && !elkEnabled {
-				tc.wantError = "not a supported built-in layout engine"
-			}
 			if tc.wantError == "" {
 				if err != nil {
 					t.Fatal(err)
@@ -83,7 +82,7 @@ func TestLegacyLayoutExecutablesAreIgnored(t *testing.T) {
 						t.Fatalf("missing %s in layout help: %s", name, output)
 					}
 				}
-				if strings.Contains(output, "external") || strings.Contains(output, "dagre (built-in)") {
+				if strings.Contains(output, "external") || strings.Contains(output, "dagre (built-in)") || strings.Contains(output, "elk (built-in)") {
 					t.Fatalf("legacy executable listed: %s", output)
 				}
 			}
@@ -100,20 +99,11 @@ func TestBuiltinLayoutFlagOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, flag, value string }{
-		{"elk", "--elk-nodeNodeBetweenLayers", "100"},
 		{"tala", "--tala-seeds", "7,11"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := []string{tc.flag, tc.value, "--layout", tc.name, "input.d2", "before.svg"}
 			after := []string{"--layout", tc.name, tc.flag, tc.value, "input.d2", "after.svg"}
-			if tc.name == "elk" && !elkEnabled {
-				for _, args := range [][]string{before, after} {
-					if _, err := runLayoutCLI(t, directory, nil, args...); err == nil || !strings.Contains(err.Error(), "unknown flag: "+tc.flag) {
-						t.Fatalf("disabled engine option: %v", err)
-					}
-				}
-				return
-			}
 			for _, args := range [][]string{before, after} {
 				if _, err := runLayoutCLI(t, directory, nil, args...); err != nil {
 					t.Fatal(err)
