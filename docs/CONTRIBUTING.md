@@ -1,39 +1,14 @@
-# Contributing
+# Contributing to D2
 
-<!-- toc -->
-- [Welcome](#welcome)
-- [CI](#ci)
-- [Logistics](#logistics)
-- [Dev](#dev)
-  - [Content](#content)
-  - [Tests](#tests)
-  - [Documentation](#documentation)
-  - [Questions](#questions)
+D2 no longer accepts external contributions. Please don't open pull requests.
 
-## Welcome
+Bug reports and feature requests are still welcome in [GitHub Issues](https://github.com/d2lang/d2/issues).
+For help using D2, join the [D2 Discord](https://discord.gg/NF6X8K4eDq).
 
-D2's [long-term mission](https://d2lang.com/tour/future/) is to significantly reduce the
-amount of time and effort it takes to create and maintain high-quality diagrams for every
-software team. We started this because we love the idea of creating diagrams with text --
-but it was clear the existing solutions were inadequate in their state and speed of
-execution for this idea to be widely usable.
+Thank you to everyone who has contributed to D2.
 
-We've tried our best to avoid the mistakes of the past and take inspiration from the most
-successful modern programming and configuration languages. D2 has built up each step of
-the text-to-diagram pipeline from scratch, rethinking each one from first principles, from
-the dead simple syntax, to the readable compiler, our own SVG renderer, etc.
-
-D2 is committed to making something people want to use. That means contributions don't
-only have to be in the form of pull requests. Your bug reports, plugins, examples,
-discussions of new ideas, help a great deal.
-
-If you'd like to get involved, we're also committed to helping you merge that first pull
-request. You should be able to freely pick up Issues tagged as "good first issue". Those
-will usually include notes on getting started, but if they're missing or insufficient,
-just leave a comment and we'll add more detail. If you need help getting started, please
-don't hesitate to pop into Discord -- as long as you want to help, we'll find the perfect
-task (complexity matches your appetite and programming experience, in an area you're
-interested in, etc).
+<details>
+<summary>Maintainer reference</summary>
 
 ## CI
 
@@ -77,9 +52,6 @@ Here's what a successful run should look like:
 
 <img width="1582" alt="Screen Shot 2023-02-19 at 7 46 34 PM" src="https://user-images.githubusercontent.com/3120367/220004975-7a218b82-c5c1-4a71-b2bb-8695bbfd600c.png">
 
-
-Please make sure CI is passing for any PRs submitted for review.
-
 Be sure to update the submodule whenever there are changes:
 
 ```sh
@@ -97,16 +69,7 @@ git submodule update --recursive
   #123" somewhere in the description.
 - Whenever possible and relevant, include a screenshot or screen-recording.
 
-## Dev
-
-### Content
-
-Unless you've contributed before, it's safest to choose an Issue with a "good first issue"
-label. If you'd like to propose new functionality or change to current functionality,
-please create an Issue first with a proposal. When you start work on an Issue, please
-leave a comment so others know that it's being worked on.
-
-### Tests
+## Tests
 
 D2 has extensive tests, and all code changes must include tests.
 
@@ -127,7 +90,7 @@ ipsum1() {
 }
 ```
 
-#### Running tests
+### Running tests
 
 Run: `./ci/test.sh`
 
@@ -141,7 +104,7 @@ testing library generates it and it's checked into version control if it looks r
 for the first run of a new test, it has no expected output, and will fail. To accept the
   result as the expected, run the test with environment variable `TESTDATA_ACCEPT=1`.
 
-#### Chaos tests
+### Chaos tests
 
 D2 has [chaos tests](https://en.wikipedia.org/wiki/Chaos_engineering) which produce random
 configurations of diagrams. It can be helpful to run a few iterations (N~=100) to spot
@@ -149,19 +112,13 @@ cover your manual tests.
 
 `D2_CHAOS_MAXI=100 D2_CHAOS_N=100 ./ci/test.sh ./internal/d2chaos`
 
-### Documentation
+## Documentation
 
 Record user-facing D2 and D2.js changes in the [upcoming D2 release notes](../ci/release/changelogs/next.md). Include the npm package version for D2.js changes.
 
 The code itself should be documented as appropriate with Go-style comments. No rules here,
 `GetX()` doesn't need a `// GetX gets X`.
 
-If it's some new functionality, please submit a pull request to document it in the
-language docs:
-[https://github.com/d2lang/d2-docs](https://github.com/d2lang/d2-docs).
+Document new features in the [D2 language docs](https://github.com/d2lang/d2-docs).
 
-### Questions
-
-If you have any questions or would like to get more involved, feel free to open an issue
-to discuss publicly, or chat in [Discord](https://discord.gg/NF6X8K4eDq)! If you have a
-private inquiry, feel free to email us at hi@d2lang.com.
+</details>

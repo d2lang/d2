@@ -378,7 +378,8 @@ releases and nightly publisher setup.
 
 ## Contributing
 
-Contributions are welcome!
+D2 no longer accepts [external contributions](https://github.com/d2lang/d2/blob/master/docs/CONTRIBUTING.md).
+[Bug reports and feature requests](https://github.com/d2lang/d2/issues) are still welcome.
 
 ## License
 
