@@ -6,4 +6,6 @@
 
 #### Bugfixes ⛑️
 
+- **Grid labels.** A shape with an icon outside it now centers its label by default. [#1495](https://github.com/d2lang/d2/issues/1495)
+
 <!-- When this release changes D2.js, add a “#### D2.js <npm version>” section here. -->

@@ -228,6 +228,33 @@ Jobs -> Store`
 	}
 }
 
+func TestGridIconLabelPosition(t *testing.T) {
+	const cell = "\nprogram.icon: https://example.com/alarm.svg\n"
+	for _, grid := range []struct{ name, source string }{
+		{"columns", "layout: grid {columns: 1}"},
+		{"map", "layout: grid {map: |\n  program\n|}"},
+	} {
+		for _, tc := range []struct {
+			name, source string
+			want         label.Position
+		}{
+			{"above", "program.icon.near: outside-top-center", label.InsideMiddleCenter},
+			{"left", "program.icon.near: outside-left-center", label.InsideMiddleCenter},
+			{"inside", "", label.InsideTopCenter},
+			{"border", "program.icon.near: border-top-center", label.InsideTopCenter},
+			{"explicit", "program.icon.near: outside-top-center\nprogram.label.near: bottom-left", label.InsideBottomLeft},
+			{"image", "program.shape: image", label.OutsideBottomCenter},
+		} {
+			t.Run(grid.name+"/"+tc.name, func(t *testing.T) {
+				d, _ := compileSizedGrid(t, grid.source+cell+tc.source)
+				if got := d.Shapes[0].LabelPosition; got != tc.want.String() {
+					t.Errorf("label position = %s, want %s", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
 func TestGridNamePlacementOverrides(t *testing.T) {
 	_, g := compileSizedGrid(t, `layout: grid {columns: 1}
 a: Developer {shape: person; label.near: outside-bottom-center}
