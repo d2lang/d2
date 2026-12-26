@@ -14,13 +14,14 @@ import (
 	"github.com/d2lang/util-go/xmain"
 )
 
-func TestRunReportsPartialRasterStdout(t *testing.T) {
+func TestRunReportsPartialStdout(t *testing.T) {
 	for _, test := range []struct {
 		format string
 		prefix string
 	}{
 		{format: "png", prefix: "\x89PNG\r\n\x1a\n"},
 		{format: "gif", prefix: "GIF89a"},
+		{format: "json", prefix: "{"},
 	} {
 		t.Run(test.format, func(t *testing.T) {
 			directory := t.TempDir()
@@ -28,7 +29,7 @@ func TestRunReportsPartialRasterStdout(t *testing.T) {
 			if err := os.WriteFile(inputPath, []byte("a\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			wantErr := errors.New("raster stdout failed")
+			wantErr := errors.New("stdout failed")
 			stdout := &controlledWriteCloser{limit: 8, writeErr: wantErr}
 			args := []string{"d2", inputPath, "--stdout-format", test.format, "-"}
 			state := &xmain.TestState{

@@ -177,7 +177,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	if err != nil {
 		return err
 	}
-	stdoutFormatFlag := ms.Opts.String("D2_STDOUT_FORMAT", "stdout-format", "", "", "output format when writing to stdout (svg, png, ascii, txt, pdf, pptx, gif, apng, mp4, webm). Usage: d2 input.d2 --stdout-format svg - > output.svg")
+	stdoutFormatFlag := ms.Opts.String("D2_STDOUT_FORMAT", "stdout-format", "", "", "output format when writing to stdout (svg, png, ascii, txt, pdf, pptx, gif, apng, mp4, webm, json). Usage: d2 input.d2 --stdout-format svg - > output.svg")
 	if err != nil {
 		return err
 	}
@@ -809,7 +809,8 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	}
 	syncRenderOptsFromConfig(renderOptions, rootDiagram.Config)
 	var animateInterval int64
-	if interval := rootDiagram.Config.ResolveAnimateInterval(animateIntervalFlag); interval != nil {
+	// JSON preserves source timing as metadata and exports only authored boards.
+	if interval := rootDiagram.Config.ResolveAnimateInterval(animateIntervalFlag); interval != nil && ext != JSON {
 		animateInterval = *interval
 		if err := validateAnimateInterval(animateInterval, ext); err != nil {
 			return nil, false, err
@@ -871,6 +872,26 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	}
 
 	switch ext {
+	case JSON:
+		// Keep the selected board tree in one document, before image exports
+		// rewrite links to board-specific filenames.
+		diagram.Config = rootDiagram.Config
+		out, err := json.MarshalIndent(diagram, "", "  ")
+		if err != nil {
+			return nil, false, err
+		}
+		written, err := runStatusFinalizer(ctx, func() (bool, error) {
+			return writeWithStatus(ctx, ms, outputPath, append(out, '\n'))
+		})
+		if err != nil {
+			return nil, written, err
+		}
+		ms.Log.Success.Printf("successfully compiled %s to %s in %s", ms.HumanPath(inputPath), ms.HumanPath(outputPath), time.Since(start))
+		if wantPreview {
+			preview, err := d2svg.RenderContext(ctx, diagram, &renderOpts)
+			return preview, written, err
+		}
+		return nil, written, nil
 	case GIF, APNG, MP4, WEBM:
 		layerDuration, err := d2animate.LayerDuration(rootDiagram)
 		if err != nil {
