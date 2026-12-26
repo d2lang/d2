@@ -44,6 +44,23 @@ orders -> shipping: OrderPlaced
 	}
 }
 
+func TestSequenceGridLegend(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `layout: sequence
+a -> b
+key: {layout: grid {columns: 2}; near: bottom-center; Request; Reply}
+`)
+	key := sequenceObject(t, g, "key")
+	require.True(t, key.IsGridDiagram())
+	require.Nil(t, key.SequenceTimelineOwner())
+	require.Nil(t, sequenceObject(t, g, "key.Request").SequenceTimelineOwner())
+
+	_, _, err := d2compiler.Compile("test.d2", strings.NewReader(`layout: sequence
+a: {layout: grid; Request; Reply}
+a -> b`), nil)
+	require.ErrorContains(t, err, "inside a sequence diagram")
+}
+
 func TestSequenceLayoutInheritance(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `

@@ -915,12 +915,24 @@ func (c *compiler) compileMapFields(obj *d2graph.Object, m *d2ir.Map, shapeOptio
 	if layout := m.GetField(d2ast.FlatUnquotedString("layout")); layout != nil {
 		*layoutOptions = append(*layoutOptions, shapeOptionEntry{field: layout, fromClass: c.inClass()})
 	}
+	var near *d2ir.Field
 	if !c.inClass() && len(*layoutOptions) != 0 {
+		// A fixed-position legend sits outside a sequence timeline. Resolve
+		// its near before deciding which layouts the timeline can place.
+		if obj.Parent.IsSequenceDiagramV2() {
+			near = m.GetField(d2ast.FlatUnquotedString("near"))
+			if near != nil {
+				c.compileField(obj, near, imageIconStyle)
+			}
+		}
 		*layoutOptions = c.resolveLayout(obj, *layoutOptions)
 	}
 	for _, f := range m.Fields {
 		if c.stopped() {
 			return
+		}
+		if f == near {
+			continue
 		}
 		switch d2ast.Keyword(f.Name) {
 		case "shape", "layout":
@@ -2552,7 +2564,7 @@ func (c *compiler) validatePositionsCompatibility(g *d2graph.Graph) {
 				}
 			}
 			if seqDiagram != nil {
-				c.errorf(pos.MapKey, "position keywords cannot be used inside shape %q", seqDiagram.Shape.Value)
+				c.errorf(pos.MapKey, "position keywords cannot be used inside a sequence diagram")
 			}
 			if inGrid {
 				c.errorf(pos.MapKey, `position keywords cannot be used with grids`)

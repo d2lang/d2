@@ -57,10 +57,15 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		// Keys such as grid-rows, compiled later, tell whether these matter.
 		return entries
 	}
-	if obj.OuterSequenceDiagram() != nil || cannotHaveChildren(obj) ||
+	sequence := obj.OuterSequenceDiagram()
+	inSequence := sequence != nil
+	if mode == d2target.LayoutGrid && sequence.IsSequenceDiagramV2() && obj.SequenceTimelineOwner() == nil {
+		inSequence = false
+	}
+	if inSequence || cannotHaveChildren(obj) ||
 		obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass {
 		if !implicit && mode != d2target.LayoutAuto {
-			if obj.OuterSequenceDiagram() != nil {
+			if inSequence {
 				c.errorf(layout.MapKey, "layout cannot be set inside a sequence diagram")
 			} else {
 				c.errorf(layout.MapKey, "layout cannot be set on shape %q", obj.Shape.Value)

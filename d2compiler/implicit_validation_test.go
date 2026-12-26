@@ -46,7 +46,7 @@ func TestIssue3189DoubleGlobShapeOptions(t *testing.T) {
 		t.Parallel()
 		g := compileImplicit(t, `
 **.style.border-radius: 8
-shape: sequence-diagram {
+layout: sequence {
   mirrored: true
 }
 alice -> bob: hi
@@ -97,7 +97,7 @@ pic: {
 ***.style.border-radius: 8
 layers: {
   l1: {
-    shape: sequence-diagram {
+    layout: sequence {
       mirrored: true
     }
     alice -> bob: hi
@@ -116,11 +116,11 @@ func TestImplicitShapeOptionsIgnoredWhenInapplicable(t *testing.T) {
 		t.Parallel()
 		g := compileImplicit(t, `
 *.shape.fit: cover
-*.shape.mirrored: true
+*.layout.mirrored: true
 rect: { shape: rectangle }
 pic: { shape: image { src: https://example.com/a.png } }
-tbl: { shape: sql_table; id: int }
-seq: { shape: sequence-diagram; a -> b }
+tbl: { shape: sql-table; id: int }
+seq: { layout: sequence; a -> b }
 `, nil)
 		require.Equal(t, d2target.ImageCover, findObject(t, g, "pic").ImageFit)
 		require.True(t, findObject(t, g, "seq").Sequence.Mirrored)
@@ -137,7 +137,7 @@ vars: {
   img_opts: { shape.fit: cover }
 }
 r1: { class: img_opts; shape: rectangle }
-t1: { class: img_opts; shape: sql_table; id: int }
+t1: { class: img_opts; shape: sql-table; id: int }
 i1: { class: img_opts; shape: image { src: https://example.com/b.png } }
 r2: { ...${img_opts}; shape: rectangle }
 r3: { ...@opts; shape: rectangle }
@@ -149,17 +149,17 @@ r1 -> r2: { class: poster }
 		require.Equal(t, d2target.ImageCover, findObject(t, g, "i1").ImageFit)
 	})
 
-	t.Run("implicit sql primary-key ignored when column already has primary_key", func(t *testing.T) {
+	t.Run("implicit sql primary-key ignored when column already has primary-key", func(t *testing.T) {
 		t.Parallel()
 		g := compileImplicit(t, `
 *.shape.primary-key: [a; b]
 t1: {
-  shape: sql_table
+  shape: sql-table
   a: int { constraint: primary-key }
   b: int
 }
 t2: {
-  shape: sql_table
+  shape: sql-table
   a: int
   b: int
 }
@@ -174,8 +174,8 @@ t2: {
 		compileImplicitErr(t, "classes.bad: { shape: rectangle { fit: cover } }\na.class: bad", "reserved field shape does not accept composite")
 		compileImplicitErr(t, "classes.bad: { shape: rectangle; shape.fit: cover }\na.class: bad", `"shape" must be the last part of the key`)
 		compileImplicitErr(t, "*.shape.bogus: 1\na: { shape: rectangle }", `"shape" must be the last part of the key`)
-		compileImplicitErr(t, `a: { shape: sql_table; shape.fit: cover; id: int }`, `unknown sql-table shape option "fit"`)
-		compileImplicitErr(t, `a -> b: { shape: sequence-diagram { mirrored: true } }`, "connections and arrowheads cannot declare object shape options")
+		compileImplicitErr(t, `a: { shape: sql-table; shape.fit: cover; id: int }`, `unknown sql-table shape option "fit"`)
+		compileImplicitErr(t, `a -> b: { layout: sequence { mirrored: true } }`, "connections and arrowheads cannot declare a layout")
 	})
 }
 
@@ -297,7 +297,7 @@ classes: {
 *.constraint: primary-key
 a: { shape: rectangle }
 b: { shape: rectangle; class: pk }
-t: { shape: sql_table; id: int }
+t: { shape: sql-table; id: int }
 `, nil)
 		require.Empty(t, findObject(t, g, "a").Constraint)
 		require.Empty(t, findObject(t, g, "b").Constraint)
@@ -343,12 +343,12 @@ scenarios: {
 		t.Parallel()
 		g := compileImplicit(t, `
 grid: {
-  grid-columns: 2
+  layout: grid {columns: 2; flow: column}
   c1
   c2
 }
 seq: {
-  shape: sequence-diagram
+  layout: sequence
   a -> b
 }
 **.near: grid.c1
@@ -366,12 +366,12 @@ other: {
 classes.pinned.near: top-center
 title.class: pinned
 regions: {
-  grid-map: | east west |
+  layout: grid; layout.map: | east west |
   east.class: pinned
 }
 hosts: {
   *.near: top-center
-  grid-rows: 1
+  layout: grid {rows: 1}
   small.width: fit
   large
 }
@@ -388,15 +388,15 @@ hosts: {
 **.left: 20
 free
 g: {
-  grid-columns: 2
+  layout: grid {columns: 2; flow: column}
   cell
 }
 h: {
-  shape: hierarchy
+  layout: hierarchical
   node
 }
 seq: {
-  shape: sequence-diagram
+  layout: sequence
   a -> b
 }
 `, nil)
@@ -411,8 +411,8 @@ seq: {
 		t.Parallel()
 		compileImplicitErr(t, `a: { b: { near: top-center } }`, "constant near keys can only be set on root level shapes")
 		compileImplicitErr(t, `a: { near: missing }`, `near key "missing" must be the absolute path`)
-		compileImplicitErr(t, `g: { grid-columns: 2; a: { top: 10 } }`, `position keywords cannot be used with grids`)
-		compileImplicitErr(t, `seq: { shape: sequence-diagram; a: { top: 10 }; a -> b }`, `position keywords cannot be used inside shape "sequence-diagram"`)
+		compileImplicitErr(t, `g: { layout: grid {columns: 2; flow: column}; a: { top: 10 } }`, `position keywords cannot be used with grids`)
+		compileImplicitErr(t, `seq: { layout: sequence; a: { top: 10 }; a -> b }`, `position keywords cannot be used inside a sequence diagram`)
 		compileImplicitErr(t, "*.top: -5\na", "top must be a non-negative integer")
 	})
 
@@ -425,8 +425,8 @@ classes: {
 }
 t1: "Hello" { shape: text; class: blank }
 t2: { shape: text; class: blank }
-sql1: "Users" { shape: sql_table; class: multi; id: int }
-sql2: { shape: sql_table; class: multi; id: int }
+sql1: "Users" { shape: sql-table; class: multi; id: int }
+sql2: { shape: sql-table; class: multi; id: int }
 `, nil)
 		require.Equal(t, "Hello", findObject(t, g, "t1").Label.Value)
 		require.Equal(t, "t2", findObject(t, g, "t2").Label.Value)
@@ -437,7 +437,7 @@ sql2: { shape: sql_table; class: multi; id: int }
 	t.Run("explicit invalid text and sql-table labels still error", func(t *testing.T) {
 		t.Parallel()
 		compileImplicitErr(t, `t: "" { shape: text }`, "shape text must have a non-empty label")
-		compileImplicitErr(t, "t: \"a\\nb\" { shape: sql_table; id: int }", "shape sql-table cannot have newlines in label")
+		compileImplicitErr(t, "t: \"a\\nb\" { shape: sql-table; id: int }", "shape sql-table cannot have newlines in label")
 	})
 }
 
@@ -585,7 +585,7 @@ vars: {
 }
 img1: { shape: image; icon: https://example.com/a.png; ...${with_child} }
 img2: { class: pic }
-tbl: { shape: sql_table; id: int }
+tbl: { shape: sql-table; id: int }
 cls: { shape: class; field: string }
 **: { extra }
 `, nil)
@@ -599,7 +599,7 @@ cls: { shape: class; field: string }
 		t.Parallel()
 		compileImplicitErr(t, `img: { shape: image; icon: https://example.com/a.png; child }`, "image shapes cannot have children")
 		compileImplicitErr(t, "a: { child }\nscenarios.s1: { a.shape: image; a.icon: https://example.com/a.png }", "image shapes cannot have children")
-		compileImplicitErr(t, `t: { shape: sql_table; col: { sub } }`, "sql-table columns cannot have children")
+		compileImplicitErr(t, `t: { shape: sql-table; col: { sub } }`, "sql-table columns cannot have children")
 		compileImplicitErr(t, `c: { shape: class; f: { sub } }`, "class fields cannot have children")
 	})
 
@@ -610,7 +610,7 @@ Backend: { API: { auth -> billing } }
 Web -> Backend
 scenarios: {
   class: { Backend.shape: class }
-  table: { Backend.shape: sql_table }
+  table: { Backend.shape: sql-table }
 }
 `, nil)
 		for _, board := range g.Scenarios {
@@ -632,7 +632,7 @@ scenarios: {
 seq.**.shape: rectangle
 outer_box
 seq: {
-  shape: sequence-diagram
+  layout: sequence
   alt: {
     shape: edge-group { branched: true }
     ok: {
@@ -662,12 +662,12 @@ seq: {
 
 	t.Run("explicit sequence diagram v2 errors still fire", func(t *testing.T) {
 		t.Parallel()
-		compileImplicitErr(t, `shape: sequence-diagram; direction: right; a -> b`, "direction must be down")
-		compileImplicitErr(t, `shape: sequence-diagram; grp: { shape: edge-group; width: 200; a -> b }`, "edge-group width is determined by its participants")
-		compileImplicitErr(t, `shape: sequence-diagram; cp: { shape: sequence-diagram-checkpoint; near: top-center }; a -> b`, "sequence-diagram-checkpoint is positioned by its declaration on the timeline")
-		compileImplicitErr(t, `shape: sequence-diagram; alt: { shape: edge-group { branched: true }; ok: { shape: rectangle; a -> b } }`, "a branch cannot have a shape")
-		compileImplicitErr(t, `shape: sequence-diagram; a -> b: hi { label.near: top-left }`, "sequence message label.near must use")
-		compileImplicitErr(t, `shape: sequence-diagram; a: { label.style.fill: red }; a -> b`, "label.style.fill is only supported on sequence diagram edge-groups")
+		compileImplicitErr(t, `layout: sequence; direction: right; a -> b`, "direction must be down")
+		compileImplicitErr(t, `layout: sequence; grp: { shape: edge-group; width: 200; a -> b }`, "edge-group width is determined by its participants")
+		compileImplicitErr(t, `layout: sequence; cp: { shape: sequence-diagram-checkpoint; near: top-center }; a -> b`, "sequence-diagram-checkpoint is positioned by its declaration on the timeline")
+		compileImplicitErr(t, `layout: sequence; alt: { shape: edge-group { branched: true }; ok: { shape: rectangle; a -> b } }`, "a branch cannot have a shape")
+		compileImplicitErr(t, `layout: sequence; a -> b: hi { label.near: top-left }`, "sequence message label.near must use")
+		compileImplicitErr(t, `layout: sequence; a: { label.style.fill: red }; a -> b`, "label.style.fill is only supported on sequence diagram edge-groups")
 	})
 }
 
