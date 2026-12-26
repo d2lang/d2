@@ -259,7 +259,7 @@ scenarios: {
 	}
 }
 
-func TestScenarioDagreStableLeafAndVisibilityEasing(t *testing.T) {
+func TestScenarioELKStableLeafAndVisibilityEasing(t *testing.T) {
 	root, _ := compileGridMotionTest(t, scenarioTiming+`build: Build {width: 160; height: 80}
 scenarios: {
   audit: {review: Review {width: 160; height: 80}}
@@ -270,7 +270,7 @@ scenarios: {
 	prev := root
 	for _, scenario := range root.Scenarios[:2] {
 		if len(scenario.TweenFrames) < 2 || !reflect.DeepEqual(scenario.TweenFrames[0].Shapes, prev.Shapes) {
-			t.Fatalf("Dagre scenario %s did not animate from the preceding board", scenario.Name)
+			t.Fatalf("ELK scenario %s did not animate from the preceding board", scenario.Name)
 		}
 		prev = scenario
 	}

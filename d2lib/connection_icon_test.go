@@ -18,7 +18,7 @@ steps: {
   }
 }`
 	calls := 0
-	board, graph, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	board, graph, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}

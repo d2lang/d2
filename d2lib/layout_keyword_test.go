@@ -17,23 +17,28 @@ func TestLayoutKeywordEngine(t *testing.T) {
 		"layout: grid; a: {layout: hierarchical; b -> c}; d",
 	} {
 		t.Run(source, func(t *testing.T) {
+			requested := false
 			opts := &CompileOptions{LayoutResolver: func(engine string) (d2graph.LayoutGraph, error) {
 				if engine != "tala" {
 					t.Fatalf("requested engine %q", engine)
 				}
+				requested = true
 				return d2talalayout.DefaultLayout, nil
 			}}
 			if _, _, err := Compile(t.Context(), source, opts); err != nil {
 				t.Fatal(err)
 			}
-			if opts.Layout == nil || *opts.Layout != "tala" {
+			if !requested {
 				t.Fatal("forced placement should select TALA")
 			}
 		})
 	}
-	for _, engine := range []string{"dagre", "elk"} {
+	for engine, want := range map[string]string{
+		"DaGrE": "dagre is deprecated, use tala instead",
+		"elk":   "requires TALA",
+	} {
 		_, _, err := Compile(t.Context(), "layout: orthogonal; a -> b", &CompileOptions{Layout: &engine})
-		if err == nil || !strings.Contains(err.Error(), "requires TALA") {
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("expected engine conflict for %s, got %v", engine, err)
 		}
 	}

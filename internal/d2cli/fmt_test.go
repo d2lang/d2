@@ -20,6 +20,8 @@ func TestFmtStdin(t *testing.T) {
 	}{
 		{name: "unchanged", input: "client -> api\n", output: "client -> api\n"},
 		{name: "changed", input: "client->api\n", output: "client -> api\n"},
+		{name: "replaces dagre layout", input: "vars.d2-config.layout-engine: dagre\nclient -> api\n", output: "vars.d2-config.layout-engine: tala\nclient -> api\n"},
+		{name: "check dagre layout", input: "vars.d2-config.layout-engine: dagre\n", flags: []string{"--check"}, diagnostic: "found 1 unformatted file"},
 		{name: "empty"},
 		{name: "invalid", input: "client ->\n", diagnostic: "connection missing destination"},
 		{name: "check unchanged", input: "client -> api\n", flags: []string{"--check"}},

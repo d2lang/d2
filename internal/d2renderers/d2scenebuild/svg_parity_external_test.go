@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -199,7 +199,7 @@ Shop -> Bank: Charge`,
 			}
 			renderOptions := &d2svg.RenderOpts{ThemeID: &test.themeID, Pad: test.pad}
 			layoutResolver := func(string) (d2graph.LayoutGraph, error) {
-				return d2dagrelayout.DefaultLayout, nil
+				return d2talalayout.DefaultLayout, nil
 			}
 			diagram, _, err := d2lib.Compile(ctx, test.script, &d2lib.CompileOptions{
 				Ruler: ruler, LayoutResolver: layoutResolver, ThemeID: renderOptions.ThemeID,
@@ -463,7 +463,7 @@ func TestSequenceMarkdownAppendix(t *testing.T) {
 		for _, opacity := range []int{0, 1} {
 			script := "shape: sequence-diagram\n" + fmt.Sprintf(message, opacity)
 			diagram, _, err := d2lib.Compile(t.Context(), script, &d2lib.CompileOptions{
-				SequenceWidth: &width, LayoutFunc: d2dagrelayout.DefaultLayout,
+				SequenceWidth: &width, LayoutFunc: d2talalayout.DefaultLayout,
 			})
 			if err != nil {
 				t.Fatal(err)

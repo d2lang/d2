@@ -99,14 +99,14 @@ b: {x; y; z}
 		"internal route":    matching + "a.y -> a.y",
 	} {
 		t.Run(name, func(t *testing.T) {
-			g := compileGridRoutes(t, "dagre", grid+extra)
+			g := compileGridRoutes(t, "tala", grid+extra)
 			if g.Root.Children["b"].Children["x"].Height >= 160 {
 				t.Error("unrelated or incompatible grids shared row heights")
 			}
 		})
 	}
 	t.Run("overhanging title", func(t *testing.T) {
-		g := compileGridRoutes(t, "dagre", `grid-columns: 1
+		g := compileGridRoutes(t, "tala", `grid-columns: 1
 *.grid-rows: 1
 a: Extremely long title that exceeds the width of this panel {x.width: 160; y; z}
 b: {x; y; z}
@@ -116,7 +116,7 @@ b: {x; y; z}
 		}
 	})
 	t.Run("unrelated sibling", func(t *testing.T) {
-		g := compileGridRoutes(t, "dagre", grid+"c: {x.height: 240; y; z}\n"+matching)
+		g := compileGridRoutes(t, "tala", grid+"c: {x.height: 240; y; z}\n"+matching)
 		if got := g.Root.Children["b"].Children["x"].Height; got != 160 {
 			t.Errorf("got %g, want 160 from the connected sibling only", got)
 		}

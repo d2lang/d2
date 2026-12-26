@@ -11,7 +11,7 @@ import (
 	"github.com/d2lang/util-go/assert"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/internal/log"
@@ -121,7 +121,7 @@ func TestPackageTopLabelUsesTabWhenItFits(t *testing.T) {
 			diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), tc.script, &d2lib.CompileOptions{
 				Ruler: ruler,
 				LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-					return d2dagrelayout.DefaultLayout, nil
+					return d2talalayout.DefaultLayout, nil
 				},
 			})
 			assert.Success(t, err)
@@ -252,7 +252,7 @@ func TestPackageCodeLabelDoesNotCoverTabNotch(t *testing.T) {
 			diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), tc.script, &d2lib.CompileOptions{
 				Ruler: ruler,
 				LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-					return d2dagrelayout.DefaultLayout, nil
+					return d2talalayout.DefaultLayout, nil
 				},
 			})
 			assert.Success(t, err)
@@ -336,7 +336,7 @@ func TestPackageMarkdownLabelFitsInTabWithoutCoveringNotch(t *testing.T) {
 	diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 		Ruler: ruler,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-			return d2dagrelayout.DefaultLayout, nil
+			return d2talalayout.DefaultLayout, nil
 		},
 	})
 	assert.Success(t, err)

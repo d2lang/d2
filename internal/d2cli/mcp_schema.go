@@ -73,8 +73,8 @@ const mcpSourceProperties = `    "source": {
 
 const mcpDrawingProperties = `    "layout": {
       "type": "string",
-      "enum": ["dagre", "elk", "tala"],
-      "description": "Layout engine. Omit to use the diagram's own setting, which defaults to dagre. Use tala for software architecture diagrams with containers."
+      "enum": ["tala", "elk"],
+      "description": "Layout engine. Omit to use the diagram's own setting, which defaults to tala."
     },
     "theme": {
       "type": "integer",
@@ -97,7 +97,7 @@ const checkInputSchema = `{
     },
     "layout": {
       "type": "string",
-      "enum": ["dagre", "elk", "tala"],
+      "enum": ["tala", "elk"],
       "description": "Override the diagram's layout engine for layout-dependent warnings. No layout is run."
     },
     "fmt": {

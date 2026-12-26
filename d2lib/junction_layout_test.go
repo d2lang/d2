@@ -616,3 +616,29 @@ func BenchmarkTALAParallelJunctions(b *testing.B) {
 		}
 	}
 }
+
+// ELK-only hints must not disqualify a TALA branch, host or track from
+// its normal placement, even when the hint explicitly says "none".
+func TestTALAJunctionIgnoresELKConstraints(t *testing.T) {
+	for _, tc := range []struct{ source, node string }{
+		{"a -> b\n(a -> b)[0] -> c", "c"},
+		{"a -> b\n(a -> b)[0] -> c", "a"},
+		{"a -> b\nx -> y\n(a -> b)[0] -> (x -> y)[0]", "a"},
+		{"checkout: {A -> B: Pay}\ncheckout.(A -> B)[0] -> Audit", "Audit"},
+	} {
+		base, _, err := Compile(t.Context(), tc.source, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, value := range []string{"first", "last", "none"} {
+			source := tc.source + "\n" + tc.node + ".elk-layer-constraint: " + value
+			got, _, err := Compile(t.Context(), source, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Shapes, base.Shapes) || !reflect.DeepEqual(got.Connections, base.Connections) {
+				t.Errorf("ELK hint changed TALA layout:\n%s", source)
+			}
+		}
+	}
+}

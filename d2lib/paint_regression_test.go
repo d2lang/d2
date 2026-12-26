@@ -26,7 +26,7 @@ b.style.opacity: ${phase}
 a -> b: {style.opacity: ${alpha}}
 steps: {on: {vars: {phase: %s}}; off: {vars: {phase: %s}}}`, tc.start, tc.end, tc.start)
 			calls := 0
-			d, _, err := Compile(log.WithDefault(context.Background()), input, dagreCompileOptions(&calls))
+			d, _, err := Compile(log.WithDefault(context.Background()), input, elkCompileOptions(&calls))
 			if err != nil {
 				t.Fatal(err)
 			}

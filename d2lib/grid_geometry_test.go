@@ -237,8 +237,8 @@ func TestCenteredIconClearsLabel(t *testing.T) {
 	}{
 		{"grid", "layout: grid {columns: 3}", gridCompileOptions()},
 		{"cycle", "layout: cycle", gridCompileOptions()},
-		{"dagre", "", dagreCompileOptions(&calls)},
-		{"dagre right", "direction: right", dagreCompileOptions(&calls)},
+		{"elk", "", elkCompileOptions(&calls)},
+		{"elk right", "direction: right", elkCompileOptions(&calls)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, _, err := Compile(log.WithDefault(t.Context()), tc.layout+`

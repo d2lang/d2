@@ -62,7 +62,7 @@ func TestCompileFractionalPins(t *testing.T) {
 		t.Fatal("static compilation changed the authored end shapes")
 	}
 	// A layout that ignored the pin must not move the shape by its remainder.
-	ignored, _, err := Compile(d2log.WithDefault(t.Context()), source, dagreCompileOptions(new(int)))
+	ignored, _, err := Compile(d2log.WithDefault(t.Context()), source, elkCompileOptions(new(int)))
 	if err != nil {
 		t.Fatal(err)
 	}

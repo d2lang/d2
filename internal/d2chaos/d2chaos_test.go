@@ -14,7 +14,7 @@ import (
 
 	"github.com/d2lang/d2/d2compiler"
 	"github.com/d2lang/d2/d2exporter"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/internal/d2chaos"
 	sequencediagram "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/log"
@@ -127,7 +127,7 @@ func test(t *testing.T, textPath, text string) {
 		if g.Root.IsSequenceDiagramV2() {
 			err = sequencediagram.Layout(ctx, g)
 		} else {
-			err = d2dagrelayout.DefaultLayout(ctx, g)
+			err = d2talalayout.DefaultLayout(ctx, g)
 		}
 		if err != nil {
 			t.Fatal(err)

@@ -1,7 +1,6 @@
 package d2talalayout
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"strings"
@@ -19,7 +18,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/placementcost"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
-	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
@@ -31,16 +29,9 @@ import (
 func compileAuditDiagram(t *testing.T, src string) (*d2target.Diagram, string) {
 	t.Helper()
 	ctx := t.Context()
-	layout := func(ctx context.Context, g *d2graph.Graph) error {
-		return Layout(ctx, g, nil)
-	}
-	diagram, _, err := d2lib.Compile(ctx, src, &d2lib.CompileOptions{
-		Layout:         new("tala"),
-		LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return layout, nil },
-		RouterResolver: func(string) (d2graph.RouteEdges, error) { return RouteEdges, nil },
-	})
+	diagram, _, err := layoutFixture(ctx, src, DefaultLayout)
 	if err != nil {
-		t.Fatalf("d2lib.Compile failed: %v", err)
+		t.Fatalf("layout failed: %v", err)
 	}
 	pad := int64(24)
 	svgBytes, err := d2svg.Render(diagram, &d2svg.RenderOpts{Pad: &pad})

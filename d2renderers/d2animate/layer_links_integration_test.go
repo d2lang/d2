@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -25,13 +25,13 @@ func compileAndAnimateSVG(t *testing.T, source string) ([]byte, *d2target.Diagra
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine := "dagre"
+	engine := "tala"
 	compileOpts := &d2lib.CompileOptions{
 		Layout: &engine,
 		Ruler:  ruler,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
 			return func(ctx context.Context, g *d2graph.Graph) error {
-				return d2dagrelayout.Layout(ctx, g, nil)
+				return d2talalayout.Layout(ctx, g, nil)
 			}, nil
 		},
 	}

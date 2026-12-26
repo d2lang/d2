@@ -100,7 +100,7 @@ a -> b`)
 
 func TestGridMotionSQLRowSwitchesFaces(t *testing.T) {
 	for _, tc := range []struct{ engine, link string }{
-		{"dagre", "a.id -> b"}, {"dagre", "b -> a.id"}, {"dagre", "a.id -> b.id"},
+		{"elk", "a.id -> b"}, {"elk", "b -> a.id"}, {"elk", "a.id -> b.id"},
 		{"tala", "a.id -> b"}, {"tala", "b -> a.id"},
 	} {
 		t.Run(tc.engine+"/"+tc.link, func(t *testing.T) {
@@ -119,7 +119,7 @@ steps: {swap: {
  a: {shape: sql-table; id: int; name: string; value: text}
  ` + link + `
 }}`
-			opts := dagreCompileOptions(new(int))
+			opts := elkCompileOptions(new(int))
 			if tc.engine == "tala" {
 				opts.Layout = &tc.engine
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }
@@ -187,7 +187,7 @@ steps: {swap: {
 }
 
 func TestGridMotionSQLAcrossSeparatedRows(t *testing.T) {
-	for _, engine := range []string{"dagre", "tala"} {
+	for _, engine := range []string{"elk", "tala"} {
 		t.Run(engine, func(t *testing.T) {
 			const source = `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
 grid-rows: 2
@@ -205,7 +205,7 @@ steps: {swap: {
   y
   b.key -> a.name
 }}`
-			opts := dagreCompileOptions(new(int))
+			opts := elkCompileOptions(new(int))
 			if engine == "tala" {
 				opts.Layout = &engine
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }

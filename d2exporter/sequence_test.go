@@ -12,7 +12,7 @@ import (
 
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
@@ -188,7 +188,7 @@ a -> group.b
 a.again: {shape: actor}
 group.b -> a
 `
-		opts := &d2lib.CompileOptions{Ruler: ruler, ThemeID: &theme, LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return d2dagrelayout.DefaultLayout, nil }}
+		opts := &d2lib.CompileOptions{Ruler: ruler, ThemeID: &theme, LayoutResolver: func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }}
 		d, g, err := d2lib.Compile(context.Background(), source, opts)
 		require.NoError(t, err)
 		byID := make(map[string]d2target.Shape)
@@ -610,7 +610,7 @@ func TestExportIntoReusesOnlyOutputStorage(t *testing.T) {
 		"shape: sequence-diagram\nA",
 		"shape: sequence-diagram {numbered: inline}\nA -> B: 1\nB -> A: 2",
 	} {
-		_, g, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{Ruler: r, LayoutFunc: d2dagrelayout.DefaultLayout})
+		_, g, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{Ruler: r, LayoutFunc: d2talalayout.DefaultLayout})
 		require.NoError(t, err)
 		want, err := d2exporter.Export(t.Context(), g, nil, nil)
 		require.NoError(t, err)
@@ -635,7 +635,7 @@ func TestSequenceLayoutConnectionMatchesExport(t *testing.T) {
 	const source = `shape: sequence-diagram {numbered: paired}
 A -> B.job: Start {height: 24; target-arrowhead: id}
 B.job -> A: Done`
-	_, g, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{Ruler: r, LayoutFunc: d2dagrelayout.DefaultLayout})
+	_, g, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{Ruler: r, LayoutFunc: d2talalayout.DefaultLayout})
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, len(g.Edges), 2)
 	var trial d2target.Connection

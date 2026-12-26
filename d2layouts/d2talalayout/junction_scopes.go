@@ -28,7 +28,7 @@ func horizontalJunctions(scope *d2graph.Object) bool {
 // Keep authored positioning, special layouts and sized containers in
 // the general solver. An ordinary frame must wrap the whole host scope.
 func plainJunctionObject(o, scope *d2graph.Object) bool {
-	if o.Port != nil || o.Layout != nil || o.Top != nil || o.Left != nil || o.NearKey != nil || o.ELKLayerConstraint != "" ||
+	if o.Port != nil || o.Layout != nil || o.Top != nil || o.Left != nil || o.NearKey != nil ||
 		o.HasIcon() || o.Is3D() || o.IsMultiple() || o.Attributes.LabelPosition != nil || o.HasOutsideBottomLabel() {
 		return false
 	}

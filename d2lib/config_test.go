@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
 )
@@ -59,7 +59,7 @@ func TestCompileMinimalDefaults(t *testing.T) {
 	t.Parallel()
 
 	diagram, graph, err := Compile(context.Background(), "a -> b", &CompileOptions{
-		LayoutFunc: d2dagrelayout.DefaultLayout,
+		LayoutFunc: d2elklayout.DefaultLayout,
 	})
 	if err != nil {
 		t.Fatalf("Compile() with minimal defaults failed: %v", err)
@@ -79,11 +79,11 @@ func TestReusedCompileOptions(t *testing.T) {
 		engine, font        string // "" wants an engine conflict.
 	}{
 		{name: "default engine", first: plain, second: ranked, engine: "tala", font: "SourceSansPro"},
-		{name: "forced engine", first: ranked, second: plain, engine: "dagre", font: "SourceSansPro"},
-		{name: "source engine", first: "vars.d2-config.layout-engine: tala\na -> b", second: plain, engine: "dagre", font: "SourceSansPro"},
-		{name: "sketch", first: "vars.d2-config.sketch: true\na -> b", second: plain, engine: "dagre", font: "SourceSansPro"},
-		{name: "caller's engine", first: plain, second: ranked, layout: "dagre"},
-		{name: "changed engine", first: plain, second: plain, change: "tala", engine: "tala", font: "SourceSansPro"},
+		{name: "forced engine", first: ranked, second: plain, engine: "tala", font: "SourceSansPro"},
+		{name: "source engine", first: "vars.d2-config.layout-engine: elk\na -> b", second: plain, engine: "tala", font: "SourceSansPro"},
+		{name: "sketch", first: "vars.d2-config.sketch: true\na -> b", second: plain, engine: "tala", font: "SourceSansPro"},
+		{name: "caller's engine", first: plain, second: ranked, layout: "elk"},
+		{name: "changed engine", first: plain, second: plain, change: "elk", engine: "elk", font: "SourceSansPro"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var engine string
@@ -92,7 +92,7 @@ func TestReusedCompileOptions(t *testing.T) {
 				if name == "tala" {
 					return d2talalayout.DefaultLayout, nil
 				}
-				return d2dagrelayout.DefaultLayout, nil
+				return d2elklayout.DefaultLayout, nil
 			}}
 			if tc.layout != "" {
 				opts.Layout = &tc.layout
@@ -126,7 +126,7 @@ func TestReusedCompileOptions(t *testing.T) {
 func TestSharedCompileOptions(t *testing.T) {
 	t.Parallel()
 
-	opts := &CompileOptions{LayoutFunc: d2dagrelayout.DefaultLayout}
+	opts := &CompileOptions{LayoutFunc: d2elklayout.DefaultLayout}
 	if _, _, err := Compile(t.Context(), "a -> b", opts); err != nil {
 		t.Fatal(err)
 	}

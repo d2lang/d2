@@ -46,11 +46,11 @@ func (s *mcpServer) compileMotion(ctx context.Context, in *motionInput) (*mcpMot
 		return nil, err
 	}
 	opts := d2svg.RenderOpts{ThemeID: in.Theme, Sketch: in.Sketch}
-	diagram, graph, layout, err := s.compileForRender(ctx, path, source, in.Layout, "png", &opts, ruler, in)
+	diagram, graph, layout, err := s.compileForRender(ctx, path, source, in.Layout, &opts, ruler, in)
 	if err != nil {
 		return nil, err
 	}
-	if err := d2layoutfeatures.Check(layout, graph); err != nil {
+	if err := d2layoutfeatures.CheckAll(layout, graph); err != nil {
 		return nil, err
 	}
 	interval, err := motionReviewInterval(diagram.Config, in.AnimateInterval)
