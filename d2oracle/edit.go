@@ -2970,25 +2970,31 @@ func findNearestParentScope(g *d2graph.Graph, k *d2ast.KeyPath) (prefix *d2ast.K
 }
 
 func deleteEdge(g *d2graph.Graph, scope *d2ast.Map, mk *d2ast.Key, i int) {
-	edgesAfter := mk.Edges[i+1:]
+	// Keep the removed edge available to hasOtherReference's exclusion
+	// check. References after it belong to the new tail, starting at zero.
+	removed, tail := *mk, *mk
+	removed.Edges = mk.Edges[i : i+1]
+	tail.Edges = mk.Edges[i+1:]
 	mk.Edges = mk.Edges[:i]
+	if len(tail.Edges) > 0 {
+		scope.InsertAfter(mk, &tail)
+	}
 
 	for _, obj := range g.Objects {
 		for j := range obj.References {
-			ref := obj.References[j]
-			if ref.InEdge() {
-				if ref.MapKey == mk && ref.MapKeyEdgeIndex >= i {
-					obj.References[j].MapKeyEdgeIndex -= i
-				}
+			ref := &obj.References[j]
+			if ref.MapKey != mk || !ref.InEdge() {
+				continue
+			}
+			switch {
+			case ref.MapKeyEdgeIndex == i:
+				ref.MapKey = &removed
+				ref.MapKeyEdgeIndex = 0
+			case ref.MapKeyEdgeIndex > i:
+				ref.MapKey = &tail
+				ref.MapKeyEdgeIndex -= i + 1
 			}
 		}
-	}
-
-	if len(edgesAfter) > 0 {
-		tmp := *mk
-		mk2 := &tmp
-		mk2.Edges = edgesAfter
-		scope.InsertAfter(mk, mk2)
 	}
 	if len(mk.Edges) == 0 {
 		deleteFromMap(scope, mk)

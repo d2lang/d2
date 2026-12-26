@@ -18,6 +18,7 @@ func TestConcurrentEdits(t *testing.T) {
 	const source = `x: 'hello'
 y -> z
 box: {a -> b}
+chain.b -> chain.c -> chain.d -> chain.b
 [p; q]: together
 layers: {detail: { ...@child }}
 `
@@ -58,6 +59,9 @@ layers: {detail: { ...@child }}
 			}},
 			{"delete", "\na -> b", func() (*d2graph.Graph, error) {
 				return d2oracle.Delete(g, nil, "box")
+			}},
+			{"delete in chain", "\nchain.d -> chain.b\n", func() (*d2graph.Graph, error) {
+				return d2oracle.Delete(g, nil, "chain.c")
 			}},
 			{"rename", "renamed: {a -> b}", func() (*d2graph.Graph, error) {
 				result, _, err := d2oracle.Rename(g, nil, "box", "renamed")
