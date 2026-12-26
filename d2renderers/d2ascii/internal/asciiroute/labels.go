@@ -89,10 +89,9 @@ func calculateBestLabelPosition(rd RouteDrawer, routes []*geo.Point, label strin
 	}
 }
 
-func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, labelPosition string, x, y int, sx, sy float64, start, end *geo.Point, arrowheads []Point) {
+func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, labelPosition string, x, y int, sx, sy float64, start, end *geo.Point, conn d2target.Connection, arrowheads []Point) {
 	canvas := rd.GetCanvas()
 	lines := strings.Split(label, "\n")
-	routes, labelPosition := conn.Route, conn.LabelPosition
 
 	if sy != 0 {
 		for _, arrow := range arrowheads {
@@ -110,10 +109,42 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 		if isInBounds(rd, x, y) {
 			canvas.Set(x, y, " ")
 		}
-		for row, line := range lines {
-			col := xPos
+		xPos := labelPos.X
+		if conn.SequenceRole == "" {
+			// Move the caption aside when the crossing column would put it
+			// inside a neighboring box, as with a long label on a vertical
+			// wire that runs beside another shape.
+			caption := asciicanvas.Caption{Text: label}
+			width, height := caption.Size()
+			boxes := captionObstacles(rd, conn)
+			if !captionFits(xPos, y, width, height, boxes) {
+				if placed, ok := nearestCaptionColumn(xPos, y, width, height, canvas.Width(), boxes); ok {
+					xPos = placed
+				} else {
+					// No slot at the crossing: insert a caption row by
+					// the nearest clear row, leaving the painted grid intact.
+					for delta := 1; delta < canvas.Height(); delta++ {
+						for _, row := range [...]int{y - delta, y + delta} {
+							if row < 0 || row >= canvas.Height() {
+								continue
+							}
+							if placed, ok := nearestCaptionColumn(xPos, row, width, height, canvas.Width(), boxes); ok {
+								canvas.DrawCaptionAbove(placed, row, caption)
+								return
+							}
+						}
+					}
+					canvas.DrawCaptionAbove(max(0, min(xPos, canvas.Width()-width)), 0, caption)
+					return
+				}
+			}
+		}
+		for lineIdx, line := range lines {
+			col := 0
 			for _, ch := range line {
-				canvas.Set(col, y+row, string(ch))
+				if isInBounds(rd, xPos+col, y+lineIdx) {
+					canvas.Set(xPos+col, y+lineIdx, string(ch))
+				}
 				col++
 			}
 		}
@@ -166,7 +197,7 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 }
 
 // Use the same terminal bounds as route drawing, rather than layout pixels.
-func captionObstacles(rd RouteDrawer, conn *d2target.Connection) []Boundary {
+func captionObstacles(rd RouteDrawer, conn d2target.Connection) []Boundary {
 	var boxes []Boundary
 	for _, shape := range rd.GetDiagram().Shapes {
 		if shape.SequenceRole == "branch" || shape.SequenceRole != "" && shape.Opacity == 0 {

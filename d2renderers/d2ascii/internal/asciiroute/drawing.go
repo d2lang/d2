@@ -95,7 +95,7 @@ func drawSegmentBetweenPoints(ctx context.Context, rd RouteDrawer, start, end *g
 	}
 
 	if drawLabel {
-		drawConnectionLabel(rd, labelPos, label, conn.LabelPosition, labelX, labelY, sx, sy, start, end, arrowheads)
+		drawConnectionLabel(rd, labelPos, label, conn.LabelPosition, labelX, labelY, sx, sy, start, end, conn, arrowheads)
 	}
 }
 
