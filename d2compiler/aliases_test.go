@@ -69,18 +69,20 @@ d: {
 
 func TestUnusedClassAndFilterSyntax(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ src, code string }{
-		{"classes.old.shape: sql_table", "removed-shape-name"},
-		{"classes.old.shape: sequence_diagram", "removed-sequence-diagram"},
-		{"classes.old.constraint: [primary_key; unique]", "removed-constraint-name"},
-		{"classes.old.grid-columns: 2", "removed-grid-key"},
-		{"*: {&shape: stored_data; style.fill: blue}", "removed-shape-name"},
-		{"noMatch*: {!&constraint: foreign_key; style.fill: blue}", "removed-constraint-name"},
-		{"vars.old: sql_table; a; *: {&shape: ${old}; style.fill: blue}", "removed-shape-name"},
+	for _, tc := range []struct{ src, code, hint string }{
+		{"classes.old.shape: sql_table", "removed-shape-name", "sql-table"},
+		{"classes.old.shape: sequence_diagram", "removed-sequence-diagram", "layout: sequence"},
+		{"classes.old.constraint: [primary_key; unique]", "removed-constraint-name", "primary-key"},
+		{"classes.old.grid-columns: 2", "removed-grid-key", "layout: grid"},
+		{"*: {&shape: stored_data; style.fill: blue}", "removed-shape-name", "stored-data"},
+		{"*: {&shape: sequence_diagram; style.fill: blue}", "removed-sequence-diagram", "&layout: sequence"},
+		{"noMatch*: {!&shape: hierarchy; style.fill: blue}", "removed-layout-shape", "&layout: hierarchical"},
+		{"noMatch*: {!&constraint: foreign_key; style.fill: blue}", "removed-constraint-name", "foreign-key"},
+		{"vars.old: sql_table; a; *: {&shape: ${old}; style.fill: blue}", "removed-shape-name", "sql-table"},
 	} {
 		got := sourceErrors(t, tc.src, nil)
-		if len(got) != 1 || got[0].Code != tc.code {
-			t.Errorf("got %v for %q, want one %s", got, tc.src, tc.code)
+		if len(got) != 1 || got[0].Code != tc.code || !strings.Contains(got[0].Message, tc.hint) {
+			t.Errorf("got %v for %q, want one %s with %q", got, tc.src, tc.code, tc.hint)
 		}
 	}
 }
