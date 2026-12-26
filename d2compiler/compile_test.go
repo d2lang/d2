@@ -27,12 +27,15 @@ func TestCompileAST(t *testing.T) {
 	_, _, err := d2compiler.CompileAST(nil, nil)
 	tassert.Error(t, err)
 
-	g, _, err := d2compiler.Compile("main.d2", strings.NewReader("x: 'hello'\nx -> y"), nil)
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader("x: 'hello'\nx -> y -> z"), nil)
 	assert.Success(t, err)
 	copy, _, err := d2compiler.CompileAST(g.AST, nil)
 	assert.Success(t, err)
 	tassert.Equal(t, g.AST.Range, copy.AST.Range)
 	tassert.NotSame(t, g.AST, copy.AST)
+	edges := copy.AST.Nodes[1].MapKey.Edges
+	tassert.NotSame(t, g.AST.Nodes[1].MapKey.Edges[0].Dst, edges[0].Dst)
+	tassert.Same(t, edges[0].Dst, edges[1].Src)
 	copy.AST.Nodes[0].MapKey.Value.SingleQuotedString.Value = "changed"
 	tassert.Equal(t, "hello", g.AST.Nodes[0].MapKey.Value.SingleQuotedString.Value)
 	tassert.Equal(t, "changed", copy.Objects[0].Label.MapKey.Value.SingleQuotedString.Value)

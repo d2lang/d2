@@ -178,9 +178,17 @@ func (c *astCloner) cloneKey(src *d2ast.Key) *d2ast.Key {
 		if !c.check() {
 			return nil
 		}
+		// In a -> b -> c the parser gives both edges the same path for b.
+		// An edit of either reference must update both ends of the chain.
+		var from *d2ast.KeyPath
+		if i > 0 && edge.Src == src.Edges[i-1].Dst {
+			from = dst.Edges[i-1].Dst
+		} else {
+			from = c.cloneKeyPath(edge.Src)
+		}
 		dst.Edges[i] = &d2ast.Edge{
 			Range:    edge.Range,
-			Src:      c.cloneKeyPath(edge.Src),
+			Src:      from,
 			SrcArrow: edge.SrcArrow,
 			Dst:      c.cloneKeyPath(edge.Dst),
 			DstArrow: edge.DstArrow,
