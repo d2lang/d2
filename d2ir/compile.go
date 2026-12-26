@@ -2455,7 +2455,7 @@ func (c *compiler) compileField(dst *Map, kp *d2ast.KeyPath, refctx *RefContext)
 	}
 }
 
-// Filter-only names such as src and leaf retain their own spelling rules.
+// Only fold names with a built-in meaning. Quoted names and ordinary IDs stay literal.
 func globFilterKey(s d2ast.String) string {
 	if !s.IsUnquoted() {
 		return ""
@@ -2463,7 +2463,12 @@ func globFilterKey(s d2ast.String) string {
 	if keyword := d2ast.Keyword(s); keyword != "" {
 		return keyword
 	}
-	return s.ScalarString()
+	name := s.ScalarString()
+	switch folded := strings.ToLower(name); folded {
+	case "level", "leaf", "connected", "src", "dst":
+		return folded
+	}
+	return name
 }
 
 func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
@@ -2616,10 +2621,12 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 	switch globFilterKey(keyPath.Last().Unbox()) {
 	case "shape":
 		match = matchesShapeFilterValue
-	case "layout":
-		match = matchesFoldedFilterValue
 	case "constraint":
 		match = matchesConstraintFilterValue
+	default:
+		if foldedFilterValue(keyPath) {
+			match = matchesFoldedFilterValue
+		}
 	}
 	if len(keyPath.Path) == 2 && d2ast.Keyword(keyPath.Path[0].Unbox()) == "layout" {
 		match = layoutOptionMatcher(keyPath.Path[1].ScalarString())
@@ -2705,6 +2712,24 @@ func layoutOptionMatcher(name string) func(d2ast.Scalar, d2ast.Scalar) bool {
 
 func canonicalLayoutNumbering(s string) string {
 	return d2target.CanonicalSequenceNumbering(strings.ToLower(s))
+}
+
+// Fold only built-in fields that the compiler stores in lowercase. A bare
+// near can point at an object, whereas label.near names a position.
+func foldedFilterValue(path *d2ast.KeyPath) bool {
+	switch d2ast.Keyword(path.Last().Unbox()) {
+	case "layout", "direction", "text-transform", "fill-pattern", "font",
+		"shadow", "3d", "multiple", "animated", "bold", "italic", "underline", "filled", "double-border":
+		return true
+	case "near":
+		if n := len(path.Path); n > 1 {
+			switch d2ast.Keyword(path.Path[n-2].Unbox()) {
+			case "label", "icon", "tooltip":
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func matchesFoldedFilterValue(value, filter d2ast.Scalar) bool {

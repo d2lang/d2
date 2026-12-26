@@ -602,6 +602,19 @@ func (s Style) NoneTextTransform() bool {
 	return s.TextTransform != nil && s.TextTransform.Value == "none"
 }
 
+// The renderers and text measurement read canonical boolean strings.
+func applyBoolStyle(field *Scalar, key, value string) error {
+	if field == nil {
+		return nil
+	}
+	b, err := strconv.ParseBool(strings.ToLower(value))
+	if err != nil {
+		return fmt.Errorf(`expected %q to be true or false`, key)
+	}
+	field.Value = strconv.FormatBool(b)
+	return nil
+}
+
 func (s *Style) Apply(key, value string) error {
 	switch key {
 	case "opacity":
@@ -633,7 +646,8 @@ func (s *Style) Apply(key, value string) error {
 		if s.FillPattern == nil {
 			break
 		}
-		if !go2.Contains(d2ast.FillPatterns, strings.ToLower(value)) {
+		value = strings.ToLower(value)
+		if !go2.Contains(d2ast.FillPatterns, value) {
 			return fmt.Errorf(`expected "fill-pattern" to be one of: %s`, strings.Join(d2ast.FillPatterns, ", "))
 		}
 		s.FillPattern.Value = value
@@ -673,32 +687,11 @@ func (s *Style) Apply(key, value string) error {
 		}
 		s.BorderRadius.Value = value
 	case "shadow":
-		if s.Shadow == nil {
-			break
-		}
-		_, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New(`expected "shadow" to be true or false`)
-		}
-		s.Shadow.Value = value
+		return applyBoolStyle(s.Shadow, key, value)
 	case "3d":
-		if s.ThreeDee == nil {
-			break
-		}
-		_, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New(`expected "3d" to be true or false`)
-		}
-		s.ThreeDee.Value = value
+		return applyBoolStyle(s.ThreeDee, key, value)
 	case "multiple":
-		if s.Multiple == nil {
-			break
-		}
-		_, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New(`expected "multiple" to be true or false`)
-		}
-		s.Multiple.Value = value
+		return applyBoolStyle(s.Multiple, key, value)
 	case "font":
 		if s.Font == nil {
 			break
@@ -725,64 +718,23 @@ func (s *Style) Apply(key, value string) error {
 		}
 		s.FontColor.Value = value
 	case "animated":
-		if s.Animated == nil {
-			break
-		}
-		_, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New(`expected "animated" to be true or false`)
-		}
-		s.Animated.Value = value
+		return applyBoolStyle(s.Animated, key, value)
 	case "bold":
-		if s.Bold == nil {
-			break
-		}
-		_, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New(`expected "bold" to be true or false`)
-		}
-		s.Bold.Value = value
+		return applyBoolStyle(s.Bold, key, value)
 	case "italic":
-		if s.Italic == nil {
-			break
-		}
-		_, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New(`expected "italic" to be true or false`)
-		}
-		s.Italic.Value = value
+		return applyBoolStyle(s.Italic, key, value)
 	case "underline":
-		if s.Underline == nil {
-			break
-		}
-		_, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New(`expected "underline" to be true or false`)
-		}
-		s.Underline.Value = value
+		return applyBoolStyle(s.Underline, key, value)
 	case "filled":
-		if s.Filled == nil {
-			break
-		}
-		_, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New(`expected "filled" to be true or false`)
-		}
-		s.Filled.Value = value
+		return applyBoolStyle(s.Filled, key, value)
 	case "double-border":
-		if s.DoubleBorder == nil {
-			break
-		}
-		_, err := strconv.ParseBool(value)
-		if err != nil {
-			return errors.New(`expected "double-border" to be true or false`)
-		}
-		s.DoubleBorder.Value = value
+		return applyBoolStyle(s.DoubleBorder, key, value)
 	case "text-transform":
 		if s.TextTransform == nil {
 			break
 		}
-		if !go2.Contains(d2ast.TextTransforms, strings.ToLower(value)) {
+		value = strings.ToLower(value)
+		if !go2.Contains(d2ast.TextTransforms, value) {
 			return fmt.Errorf(`expected "text-transform" to be one of (%s)`, strings.Join(d2ast.TextTransforms, ", "))
 		}
 		s.TextTransform.Value = value
