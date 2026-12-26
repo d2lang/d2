@@ -888,8 +888,10 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 		}
 		ms.Log.Success.Printf("successfully compiled %s to %s in %s", ms.HumanPath(inputPath), ms.HumanPath(outputPath), time.Since(start))
 		if wantPreview {
-			preview, err := d2svg.RenderContext(ctx, diagram, &renderOpts)
-			return preview, written, err
+			if board := firstPreviewBoard(diagram); board != nil {
+				preview, err := renderBundledSVG(ctx, ms, inputPath, board, &renderOpts, bundle)
+				return preview, written, err
+			}
 		}
 		return nil, written, nil
 	case GIF, APNG, MP4, WEBM:
@@ -1410,24 +1412,11 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 		return svg, false, err
 	}
 
-	cacheImages := ms.Env.Getenv("IMG_CACHE") == "1"
-	l := simplelog.FromCmdLog(ms.Log)
-	assetResolver, bundleErr := svgBundleResolver(ctx, inputPath, cacheImages)
-	if bundleErr == nil {
-		defer assetResolver.CloseIdleConnections()
-		renderOpts.ImageSize = svgBundleImageSize(assetResolver, bundle)
+	svg, bundleErr := renderBundledSVG(ctx, ms, inputPath, diagram, renderOpts, bundle)
+	if svg == nil && bundleErr != nil {
+		return nil, false, bundleErr
 	}
-	svg, err := d2svg.RenderContext(ctx, diagram, renderOpts)
-	if err != nil {
-		return nil, false, err
-	}
-	if bundleErr == nil {
-		svg, bundleErr = imgbundler.BundleWithResolver(ctx, l, svg, imgbundler.BundleOptions{
-			Resolver: assetResolver,
-			Local:    true,
-			Remote:   bundle,
-		})
-	}
+	var err error
 	if forceAppendix {
 		svg, err = appendix.AppendRendered(diagram, renderOpts, ruler, svg)
 		if err != nil {
@@ -1455,6 +1444,29 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 		return svg, written, bundleErr
 	}
 	return svg, written, nil
+}
+
+// A bundling failure still returns the rendered SVG for partial output.
+func renderBundledSVG(ctx context.Context, ms *xmain.State, inputPath string, diagram *d2target.Diagram, renderOpts *d2svg.RenderOpts, bundle bool) ([]byte, error) {
+	cacheImages := ms.Env.Getenv("IMG_CACHE") == "1"
+	l := simplelog.FromCmdLog(ms.Log)
+	assetResolver, bundleErr := svgBundleResolver(ctx, inputPath, cacheImages)
+	if bundleErr == nil {
+		defer assetResolver.CloseIdleConnections()
+		renderOpts.ImageSize = svgBundleImageSize(assetResolver, bundle)
+	}
+	svg, err := d2svg.RenderContext(ctx, diagram, renderOpts)
+	if err != nil {
+		return nil, err
+	}
+	if bundleErr == nil {
+		svg, bundleErr = imgbundler.BundleWithResolver(ctx, l, svg, imgbundler.BundleOptions{
+			Resolver: assetResolver,
+			Local:    true,
+			Remote:   bundle,
+		})
+	}
+	return svg, bundleErr
 }
 
 // newExt must include leading .

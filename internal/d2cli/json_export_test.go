@@ -71,3 +71,15 @@ layers.detail: {
 	require.Len(t, detail.Connections, 1)
 	require.NotEmpty(t, detail.Connections[0].Route)
 }
+
+func TestJSONWatchPreviewBoard(t *testing.T) {
+	first := &d2target.Diagram{Name: "first"}
+	root := &d2target.Diagram{
+		IsFolderOnly: true,
+		Layers:       []*d2target.Diagram{{IsFolderOnly: true, Steps: []*d2target.Diagram{first}}},
+		Scenarios:    []*d2target.Diagram{{Name: "later"}},
+	}
+	require.Same(t, first, firstPreviewBoard(root))
+	root.IsFolderOnly = false
+	require.Same(t, root, firstPreviewBoard(root))
+}
