@@ -87,8 +87,17 @@ func TestGlobExpansionBoardAllowanceIsBounded(t *testing.T) {
 	for range 100 {
 		c.allowBoardGlobWork()
 	}
-	if b.limit != maxMultiBoardGlobExpansion {
-		t.Fatalf("multi-board limit = %d, want %d", b.limit, maxMultiBoardGlobExpansion)
+	if b.limit != maxBoardGlobWork {
+		t.Fatalf("empty boards raised limit to %d, want %d", b.limit, maxBoardGlobWork)
+	}
+	for range maxMultiBoardGlobExpansion / maxBoardGlobWork {
+		if err := b.reserve(maxBoardGlobWork); err != nil {
+			t.Fatal(err)
+		}
+		c.allowBoardGlobWork()
+	}
+	if err := b.reserve(1); err == nil {
+		t.Fatal("a new board exceeded the compilation limit")
 	}
 }
 

@@ -7,12 +7,14 @@ import (
 	"github.com/d2lang/d2/d2ast"
 )
 
-// DefaultMaxGlobExpansion is the initial allowance for glob work. A rule
-// like ***.style.fill runs across boards, so each additional authored board
-// adds a quarter of the initial allowance, up to a fixed compilation limit.
+// DefaultMaxGlobExpansion is the initial allowance for glob work. Rules
+// like ***.style.fill also run across the boards of a multi-board diagram.
 const DefaultMaxGlobExpansion int64 = 65_536
 
-const maxMultiBoardGlobExpansion int64 = 1 << 20
+const (
+	maxBoardGlobWork           int64 = 1 << 18
+	maxMultiBoardGlobExpansion int64 = 1 << 23
+)
 
 // maxGlobCreatedFields independently caps retained materialization. Work is
 // normally the tighter bound for deep expansions, while this ceiling bounds
@@ -62,7 +64,9 @@ func (c *compiler) allowBoardGlobWork() {
 	if b == nil || !b.growWithBoards || c.collectFilterVars {
 		return
 	}
-	b.limit = min(b.limit+DefaultMaxGlobExpansion/4, maxMultiBoardGlobExpansion)
+	// Refill from work actually spent. Empty boards cannot accumulate
+	// unused allowances for a later recursive rule.
+	b.limit = min(b.used+maxBoardGlobWork, maxMultiBoardGlobExpansion)
 }
 
 func (b *globExpansionBudget) reserve(units int64) error {

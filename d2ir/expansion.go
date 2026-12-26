@@ -13,12 +13,12 @@ import (
 // work unit is one copied IR node or slice element, one forward dependency,
 // one inserted array member, one produced string byte, one Markdown match
 // candidate, or one byte prepared for a Markdown variable lookup pattern.
-const DefaultMaxVariableExpansion int64 = 262_144
+const DefaultMaxVariableExpansion int64 = 1 << 20
 
 // Imports copy parsed and compiled templates, and applying a class walks its
 // definition once for each use. Account for that work separately by default
 // so shared libraries do not consume the allowance for variable substitution.
-const defaultMaxImportAndClassWork int64 = 1 << 21
+const defaultMaxImportAndClassWork int64 = 1 << 22
 
 type variableExpansionBudget struct {
 	limit               int64

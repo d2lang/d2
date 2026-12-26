@@ -40,7 +40,7 @@ func TestOrdinaryImportAndClassWork(t *testing.T) {
 
 	// Each layer copies the classes of the board above it.
 	layers.WriteString("...@common\n")
-	for i := range 60 {
+	for i := range 120 {
 		fmt.Fprintf(&layers, "layers.page%d.card.class: card%d\n", i, i)
 	}
 
@@ -90,7 +90,7 @@ func TestOrdinaryImportAndClassWork(t *testing.T) {
 	}
 
 	// The separate allowance still bounds the copies.
-	for i := range 60 {
+	for i := range 120 {
 		fmt.Fprintf(&layers, "layers.more%d.card.class: card%d\n", i, i)
 	}
 	opts := &d2compiler.CompileOptions{FS: fstest.MapFS{"common.d2": {Data: []byte(library.String())}}}
