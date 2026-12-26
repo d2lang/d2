@@ -1,5 +1,21 @@
 Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/release-flowchart/), a [checkout sequence](https://d2lang.com/examples/checkout-sequence/) or a [database schema](https://d2lang.com/examples/orders-erd/).
 
+#### Arrays
+
+In `[Web; Mobile] -> API -> [Orders; Inventory]`, each client calls the API and the API calls both databases.
+
+[<img src="https://d2lang.com/img/releases/0.12.1/arrays.svg" width="442" alt="Web and Mobile connect to the API. The API connects to the Orders and Inventory databases." />](https://d2lang.com/img/releases/0.12.1/arrays.svg)
+
+[D2 source](https://d2lang.com/bespoke-d2/release-0.12.1-arrays.d2.txt) · [Open in Playground](https://play.d2lang.com/?script=bcgxCsJAEAXQfk7xL6AH2ICQMoVoZxFSmOzXHRh2ZbIoi3j3kN7qwYvqXKqWHOD6TFVkvHHucC6zGiccTuivw8548UhfOwz5zVyLt0n-XMBXgDXdXwxYmmmO9H1qMx4fahaQSmaL_MhPNg%3D%3D&layout=tala)
+
+#### Animated PNG
+
+Export a looping animation with `d2 -l tala --pad 20 --animate-interval=650 flow.d2 flow.apng`.
+
+[<img src="https://d2lang.com/img/releases/0.12.1/flow.apng" width="412" alt="Billing and Shipping turn green in sequence, followed by Receipt." />](https://d2lang.com/img/releases/0.12.1/flow.apng)
+
+[D2 source](https://d2lang.com/bespoke-d2/release-0.12.1-flow.d2.txt) · [Open in Playground](https://play.d2lang.com/?script=jY-xCsIwEIb3e4qjLjpYMmmpIKj0BexYOkh7pochCUkWkb67RFNdFDrez_fz_dezoy6w0SU6lkMAqINxhOs9NkdWirXcYT2wtaxlCz-yiJ6pI7YBwAeyvsQHIHbDxUnq3wdiKuY-3BXlV1aqxGxx2FbFqcpexPJjTuyqEW3ifXDmRrEhRFFtitgYAdHHFV_JNGqWZYJnaHqjaXKkX_8qRhjhCQ%3D%3D&layout=tala)
+
 #### Features 🚀
 
 - **JSON export.** Use `d2 input.d2 output.json` or `d2 input.d2 --stdout-format=json -` to read shape positions, styles and connection routes from another program. One document includes all boards unless you select a subset with `--target`.
