@@ -217,7 +217,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # brings the same v0.0.0-pr.3521 build to 50,530,912 bytes.
 # Arrays of shape keys take paired macOS/amd64 builds from 50,526,928
 # bytes on 14c73e93c to 50,547,712.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50551000}
+# After removing Dagre, then ELK, the largest of the six CI binaries
+# (macOS/amd64) measures 49,860,768 and 46,179,408 bytes respectively.
+# Leave room for migration diagnostics and variation in build metadata.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46200000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -346,7 +349,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-50551000}
 # 20,971,712 bytes on d6a927d34 and 20,980,985 with scoped SVG paint.
 # With arrays of shape keys the matching archives grow from 20,978,934
 # to 20,984,999 bytes. Keep room for variation between builds.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-20990000}
+# Corresponding CI archive maxima after removing Dagre and then ELK
+# are 20,699,874 and 19,197,736 bytes across all six targets.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19220000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
