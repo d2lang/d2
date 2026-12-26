@@ -78,6 +78,10 @@ test("validate respects explicit layout and request-level warning options", asyn
   const d2 = new D2();
   t.after(() => d2.dispose());
   const source = "a.elk-layer-constraint: FIRST\na.style.fill: red\na.style.fill: gold\nz*.style.stroke: blue";
+  const data = await d2.validate("vars.d2-config.data.elk-algorithm: radial\na -> b");
+  assert.equal(data.valid, true);
+  assert.deepEqual(data.diagnostics.map((d) => d.code), ["deprecated-config-key"]);
+  assert.match(data.diagnostics[0].message, /elk-algorithm/);
   const implicit = await d2.validate(source);
   assert.deepEqual(implicit.diagnostics.map((d) => d.code), ["elk-constraint-with-tala"]);
   await assert.rejects(d2.validate(source, { layout: "elk" }), /elk is deprecated, use tala instead/);

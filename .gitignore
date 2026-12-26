@@ -13,3 +13,4 @@ claude-*
 /e2etests/
 /e2etests-cli/
 e2etests.test
+__pycache__/

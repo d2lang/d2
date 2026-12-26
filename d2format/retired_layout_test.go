@@ -77,6 +77,13 @@ func TestFormatReplacesRetiredDagreLayout(t *testing.T) {
 			wantRootEngine: "tala",
 		},
 		{
+			name:           "ELK migration preserves labels, variables and data",
+			in:             "elk: ELK\nvars.engine: elk\nvars.d2-config.layout-engine: \"ElK\"\nvars.d2-config.data.elk-algorithm: radial\nlayers.stage.vars.d2-config.layout-engine: 'elk'\n",
+			want:           "elk: ELK\nvars.engine: elk\nvars.d2-config.layout-engine: \"tala\"\nvars.d2-config.data.elk-algorithm: radial\nlayers.stage.vars.d2-config.layout-engine: 'tala'\n",
+			compiles:       true,
+			wantRootEngine: "tala",
+		},
+		{
 			name:           "other layout engines unchanged",
 			in:             "vars.d2-config.layout-engine: custom\n",
 			want:           "vars.d2-config.layout-engine: custom\n",

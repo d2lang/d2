@@ -684,9 +684,14 @@ func (c *compiler) validateConfigs(configs *Field) {
 			}
 			if name == "data" {
 				for _, option := range f.Map().Fields {
-					switch strings.ToLower(option.Name.ScalarString()) {
+					key := option.Name.ScalarString()
+					switch strings.ToLower(key) {
 					case "dagre-nodesep", "dagre-edgesep":
-						c.errorf(option.LastRef().AST(), "remove the %q option: %s", option.Name.ScalarString(), d2layoutfeatures.RemovedDagreMessage)
+						c.errorf(option.LastRef().AST(), "remove the %q option: %s", key, d2layoutfeatures.RemovedDagreMessage)
+					default:
+						if c.reportDeprecation != nil && retiredELKOption(key) {
+							c.warnConfigKey(option, fmt.Sprintf("TALA ignores the retired ELK option %q. Remove it from vars.d2-config.data.", key))
+						}
 					}
 				}
 			}
@@ -726,11 +731,30 @@ func (c *compiler) validateConfigs(configs *Field) {
 	}
 }
 
+// The former ELK adapter read these exact keys. Other data, including
+// arbitrary elk-* metadata for custom resolvers, is application-defined.
+func retiredELKOption(key string) bool {
+	switch key {
+	case "elk-algorithm", "elk-forceModel", "elk-forceRepulsion", "elk-stressDesiredEdgeLength",
+		"elk-mrtreeSearchOrder", "elk-mrtreeWeighting", "elk-radialRadius", "elk-radialWedgeCriteria", "elk-radialCompactor",
+		"elk-nodeNode", "elk-edgeNode", "elk-edgeEdge", "elk-edgeRouting",
+		"elk-wrappingStrategy", "elk-forceNodeModelOrder", "elk-feedbackEdges", "elk-mergeEdges",
+		"elk-nodeNodeBetweenLayers", "elk-edgeNodeBetweenLayers", "elk-edgeEdgeBetweenLayers",
+		"elk-nodeSelfLoop", "elk-padding":
+		return true
+	}
+	return false
+}
+
 func (c *compiler) warnDeprecatedConfigKey(f *Field, replacement string) {
 	if c.reportDeprecation == nil {
 		return
 	}
 	msg := fmt.Sprintf(`config key %q is deprecated and will be removed in D2 1.0. Use %q instead.`, f.Name.ScalarString(), replacement)
+	c.warnConfigKey(f, msg)
+}
+
+func (c *compiler) warnConfigKey(f *Field, msg string) {
 	warned := false
 	for _, ref := range f.References {
 		if ref.String == nil || ref.DueToGlob() {
