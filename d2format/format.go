@@ -79,9 +79,6 @@ func (p *printer) nodeAt(n d2ast.Node, pos tokenPosition) {
 		p.sb.WriteByte('"')
 	case *d2ast.SingleQuotedString:
 		p.sb.WriteByte('\'')
-		if n.Raw == "" {
-			n.Raw = escapeSingleQuotedValue(n.Value)
-		}
 		p.sb.WriteString(escapeSingleQuotedValue(n.Value))
 		p.sb.WriteByte('\'')
 	case *d2ast.BlockString:
@@ -203,27 +200,26 @@ func (p *printer) blockString(bs *d2ast.BlockString) {
 		quote += string(extend)
 	}
 
+	value, oneLine := bs.Value, bs.Range.OneLine()
 	if bs.Range == (d2ast.Range{}) {
-		if strings.IndexByte(bs.Value, '\n') > -1 {
-			bs.Range = d2ast.MakeRange(",1:0:0-2:0:0")
-		}
-		bs.Value = strings.TrimSpace(bs.Value)
+		oneLine = !strings.Contains(value, "\n")
+		value = strings.TrimSpace(value)
 	}
 
 	p.sb.WriteString("|" + quote)
 	p.sb.WriteString(bs.Tag)
-	if !bs.Range.OneLine() {
+	if !oneLine {
 		p.indent()
 	} else {
 		p.sb.WriteByte(' ')
 	}
 
-	p.blockLines(bs.Value, bs.Range.OneLine())
+	p.blockLines(value, oneLine)
 
-	if !bs.Range.OneLine() {
+	if !oneLine {
 		p.deindent()
 		p.newline()
-	} else if bs.Value != "" {
+	} else if value != "" {
 		p.sb.WriteByte(' ')
 	}
 	p.sb.WriteString(quote + "|")

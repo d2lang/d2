@@ -38,6 +38,8 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 
 - **Animated sketches.** Reused shapes and arrows keep their colors and rounded strokes in browsers that isolate styles inside SVG `<use>` instances.
 
+- **Concurrent edits.** You can reuse the same compiled graph for independent `d2oracle` edits and ID previews. Each edit leaves the original graph unchanged, even if the edit fails. [#2517](https://github.com/d2lang/d2/issues/2517)
+
 - **Connection selectors.** Pass `edge.SourceID()` and `board.BoardPath()` to `d2oracle.GetEdge` and editing functions. A render ID from `AbsID()` can select a different connection after `null` or `suspend`, or omit a column or class member. `Create` and arrow changes through `Rename` now return the actual source selector. Reconnecting a wire keeps indexed styles with their original connections.
 
 - Imports: `near` keys of a shape imported into another shape (`a: @b`, `a: {...@b}`), or of a part of a file (`a: @b.c`), now keep pointing at the right shape. Fixes [#1744](https://github.com/d2lang/d2/issues/1744).

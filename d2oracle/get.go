@@ -11,37 +11,13 @@ import (
 )
 
 func GetBoardGraph(g *d2graph.Graph, boardPath []string) *d2graph.Graph {
-	if len(boardPath) == 0 {
-		return g
-	}
-	for i, b := range g.Layers {
-		if b.Name == boardPath[0] {
-			g2 := GetBoardGraph(g.Layers[i], boardPath[1:])
-			if g2 != nil {
-				g2.FS = g.FS
-			}
-			return g2
+	for _, name := range boardPath {
+		g = g.GetBoard(name)
+		if g == nil {
+			return nil
 		}
 	}
-	for i, b := range g.Scenarios {
-		if b.Name == boardPath[0] {
-			g2 := GetBoardGraph(g.Scenarios[i], boardPath[1:])
-			if g2 != nil {
-				g2.FS = g.FS
-			}
-			return g2
-		}
-	}
-	for i, b := range g.Steps {
-		if b.Name == boardPath[0] {
-			g2 := GetBoardGraph(g.Steps[i], boardPath[1:])
-			if g2 != nil {
-				g2.FS = g.FS
-			}
-			return g2
-		}
-	}
-	return nil
+	return g
 }
 
 func ReplaceBoardNode(ast, ast2 *d2ast.Map, boardPath []string) bool {
