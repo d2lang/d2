@@ -98,7 +98,9 @@ For a comparison against other popular text-to-diagram tools, see
 
 ## Contributing
 
-Contributions are welcome! See [./docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md).
+D2 no longer accepts [external contributions](./docs/CONTRIBUTING.md).
+[Bug reports and feature requests](https://github.com/d2lang/d2/issues) are still welcome.
+
 Parser and editor authors can use the [structural grammar](./docs/grammar/structure.ebnf),
 [lexical grammar](./docs/grammar/lexical.ebnf), and [conformance cases](./docs/grammar/testdata/).
 
@@ -111,11 +113,8 @@ Open sourced under the Mozilla Public License 2.0. See [./LICENSE.txt](./LICENSE
 
 ## Related
 
-We are constantly working on new plugins, integrations, extensions. Contributions are
-welcome in any official or community plugins. If you have somewhere in your workflow that
-you want to use D2, feel free to open a discussion. We have limited bandwidth and usually
-choose the most high-demand ones to work on. If you make something cool with D2 yourself,
-let us know and we'll be happy to include it here!
+If you'd like to use D2 in a new tool or share an integration you've built,
+[start a discussion](https://github.com/d2lang/d2/discussions).
 
 ### Official plugins
 
