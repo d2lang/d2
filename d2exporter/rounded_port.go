@@ -76,6 +76,10 @@ func roundPort(obj *d2graph.Object, theme *d2themes.Theme, point, outer *geo.Poi
 	if obj.Box == nil || obj.TopLeft == nil || obj.Is3D() || obj.IsMultiple() {
 		return
 	}
+	// Sequence diagrams and their parts export square corners.
+	if obj.IsSequenceDiagram() || obj.OuterSequenceDiagram() != nil {
+		return
+	}
 
 	// Only adjust actual box ports. A layout can attach to a label,
 	// an icon or a custom point away from the object's body.

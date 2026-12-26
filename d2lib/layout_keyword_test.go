@@ -17,16 +17,18 @@ func TestLayoutKeywordEngine(t *testing.T) {
 		"layout: grid; a: {layout: hierarchical; b -> c}; d",
 	} {
 		t.Run(source, func(t *testing.T) {
+			requested := false
 			opts := &CompileOptions{LayoutResolver: func(engine string) (d2graph.LayoutGraph, error) {
 				if engine != "tala" {
 					t.Fatalf("requested engine %q", engine)
 				}
+				requested = true
 				return d2talalayout.DefaultLayout, nil
 			}}
 			if _, _, err := Compile(t.Context(), source, opts); err != nil {
 				t.Fatal(err)
 			}
-			if opts.Layout == nil || *opts.Layout != "tala" {
+			if !requested {
 				t.Fatal("forced placement should select TALA")
 			}
 		})

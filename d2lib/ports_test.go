@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2layouts/d2elklayout"
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2target"
@@ -20,7 +19,6 @@ func testPortLayouts(t *testing.T, source string, check func(*testing.T, *d2targ
 		layout d2graph.LayoutGraph
 	}{
 		{"tala", d2talalayout.DefaultLayout},
-		{"dagre", d2dagrelayout.DefaultLayout},
 		{"elk", d2elklayout.DefaultLayout},
 	} {
 		t.Run(engine.name, func(t *testing.T) {

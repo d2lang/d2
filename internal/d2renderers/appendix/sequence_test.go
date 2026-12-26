@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
@@ -22,7 +22,7 @@ func compileSequence(t *testing.T, source string) (*d2target.Diagram, *textmeasu
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, _, err := d2lib.Compile(t.Context(), "shape: sequence-diagram\n"+source, &d2lib.CompileOptions{Ruler: ruler, LayoutFunc: d2dagrelayout.DefaultLayout})
+	d, _, err := d2lib.Compile(t.Context(), "shape: sequence-diagram\n"+source, &d2lib.CompileOptions{Ruler: ruler, LayoutFunc: d2talalayout.DefaultLayout})
 	if err != nil {
 		t.Fatal(err)
 	}

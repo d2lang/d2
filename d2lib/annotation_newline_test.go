@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 )
 
@@ -15,13 +15,11 @@ func TestAnnotationNewlineMatchesHTMLBreak(t *testing.T) {
 	const src = `a{annotation: "foo<br/>bar" { shape:circle; }}
 b{annotation: "foo\nbar" { shape:circle; }}
 `
-	engine := "dagre"
+	engine := "tala"
 	diagram, _, err := Compile(context.Background(), src, &CompileOptions{
 		Layout: &engine,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-			return func(ctx context.Context, g *d2graph.Graph) error {
-				return d2dagrelayout.Layout(ctx, g, nil)
-			}, nil
+			return d2talalayout.DefaultLayout, nil
 		},
 	})
 	if err != nil {
@@ -61,13 +59,11 @@ func TestAnnotationNewlineKeepsQuoteAndReferenceLink(t *testing.T) {
 a.annotation: "> foo\n> bar"
 b.annotation: "[load\nbalancer]\n\n[load balancer]: https://example.org"
 `
-	engine := "dagre"
+	engine := "tala"
 	diagram, _, err := Compile(context.Background(), src, &CompileOptions{
 		Layout: &engine,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-			return func(ctx context.Context, g *d2graph.Graph) error {
-				return d2dagrelayout.Layout(ctx, g, nil)
-			}, nil
+			return d2talalayout.DefaultLayout, nil
 		},
 	})
 	if err != nil {

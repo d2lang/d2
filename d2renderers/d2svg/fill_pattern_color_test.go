@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/internal/log"
@@ -169,7 +169,7 @@ a: {
 				renderOpts.Sketch = go2.Pointer(true)
 			}
 			layoutResolver := func(string) (d2graph.LayoutGraph, error) {
-				return d2dagrelayout.DefaultLayout, nil
+				return d2talalayout.DefaultLayout, nil
 			}
 			diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), tc.script, &d2lib.CompileOptions{
 				Ruler:          ruler,
@@ -239,7 +239,7 @@ Client -> Server
 			Salt:     go2.Pointer(salt),
 		}
 		layoutResolver := func(string) (d2graph.LayoutGraph, error) {
-			return d2dagrelayout.DefaultLayout, nil
+			return d2talalayout.DefaultLayout, nil
 		}
 		diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 			Ruler:          ruler,
@@ -324,7 +324,7 @@ a: {
 				renderOpts.DarkThemeID = go2.Pointer(int64(200))
 			}
 			layoutResolver := func(string) (d2graph.LayoutGraph, error) {
-				return d2dagrelayout.DefaultLayout, nil
+				return d2talalayout.DefaultLayout, nil
 			}
 			diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 				Ruler:          ruler,
@@ -378,7 +378,7 @@ a -> b
 	assert.Success(t, err)
 	renderOpts := &d2svg.RenderOpts{}
 	layoutResolver := func(string) (d2graph.LayoutGraph, error) {
-		return d2dagrelayout.DefaultLayout, nil
+		return d2talalayout.DefaultLayout, nil
 	}
 	diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 		Ruler:          ruler,
@@ -417,7 +417,7 @@ a: {
 	diagram, _, err := d2lib.Compile(log.WithTB(context.Background(), t), script, &d2lib.CompileOptions{
 		Ruler: ruler,
 		LayoutResolver: func(string) (d2graph.LayoutGraph, error) {
-			return d2dagrelayout.DefaultLayout, nil
+			return d2talalayout.DefaultLayout, nil
 		},
 	})
 	assert.Success(t, err)

@@ -44,7 +44,7 @@ steps: {
   }
 }`
 	calls := 0
-	board, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	board, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestOpacityMembershipDoesNotCreatePaint(t *testing.T) {
 a: {style.opacity: 0.2}
 steps: {swap: {a: null; b.style.opacity: 0.8}; same: {b.style.opacity: 0.80}}`
 	calls := 0
-	board, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	board, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ a
 layers: {alternate: {a.style.opacity: 0.15}}
 steps: {hide: {a.style.opacity: 0}}`
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ a -> b: reliable {style.opacity: 0.24}
 a -> b: debug {style.opacity: 0.65}
 steps: {remove: {(a -> b)[0]: null`
 		calls := 0
-		board, _, err := Compile(d2log.WithDefault(context.Background()), start+add+"}}", dagreCompileOptions(&calls))
+		board, _, err := Compile(d2log.WithDefault(context.Background()), start+add+"}}", elkCompileOptions(&calls))
 		if err != nil {
 			t.Fatal(err)
 		}

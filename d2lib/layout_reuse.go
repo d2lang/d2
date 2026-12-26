@@ -326,13 +326,13 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 // topology. Only editor revisions also record which step transitions were
 // fused and can replay those changes.
 func layoutReuseSupport(g *d2graph.Graph, engine string, revision bool) (reusable, projected bool) {
-	// The built-in Dagre, ELK, and TALA adapters consume the geometry inputs
+	// The built-in ELK and TALA adapters consume the geometry inputs
 	// encoded below. Custom layout functions receive the whole graph and may
 	// choose to make render-only styling affect geometry, so they remain
 	// opt-out by default until the layout API exposes an explicit capability.
 	var tala, hasSteps bool
-	switch engine {
-	case "dagre", "elk":
+	switch strings.ToLower(engine) {
+	case "elk":
 	case "tala":
 		tala = true
 	default:

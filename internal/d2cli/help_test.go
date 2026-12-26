@@ -51,7 +51,7 @@ func TestPrivateNetworkEnvDefaultRejectsInvalidValue(t *testing.T) {
 }
 
 func TestLayoutCmdRejectsExtraArguments(t *testing.T) {
-	opts := xmain.NewOpts(xos.NewEnv(nil), []string{"layout", "dagre", "info"})
+	opts := xmain.NewOpts(xos.NewEnv(nil), []string{"layout", "tala", "info"})
 	if err := opts.Flags.Parse(opts.Args); err != nil {
 		t.Fatal(err)
 	}

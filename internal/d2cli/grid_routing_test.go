@@ -115,19 +115,17 @@ func TestGridEdgeRouting(t *testing.T) {
 					t.Fatalf("reciprocal edges share attachments: %v and %v", forward, back)
 				}
 			})
-			if engine != "dagre" { // Dagre does not support loops on containers.
-				t.Run("container loops", func(t *testing.T) {
-					for _, source := range []string{
-						"worker: {grid-rows: 1; job}\nworker -> worker",
-						"grid-rows: 1\nworker: {job}\nworker -> worker",
-					} {
-						e := compileGridRoutes(t, engine, source).Edges[0]
-						if len(e.Route) < 3 || e.Route[0].Equals(e.Route[len(e.Route)-1]) {
-							t.Fatalf("invalid loop on %s: %v", e.Src.AbsID(), e.Route)
-						}
+			t.Run("container loops", func(t *testing.T) {
+				for _, source := range []string{
+					"worker: {grid-rows: 1; job}\nworker -> worker",
+					"grid-rows: 1\nworker: {job}\nworker -> worker",
+				} {
+					e := compileGridRoutes(t, engine, source).Edges[0]
+					if len(e.Route) < 3 || e.Route[0].Equals(e.Route[len(e.Route)-1]) {
+						t.Fatalf("invalid loop on %s: %v", e.Src.AbsID(), e.Route)
 					}
-				})
-			}
+				}
+			})
 			t.Run("loop", func(t *testing.T) {
 				g := compileGridRoutes(t, engine, "grid-rows: 1\na -> a: retry")
 				e := g.Edges[0]

@@ -34,7 +34,7 @@ func TestWildcardEdgePropertyAcrossSpread(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			d, _, err := Compile(d2log.WithDefault(context.Background()), vars+tc.source, dagreCompileOptions(&calls))
+			d, _, err := Compile(d2log.WithDefault(context.Background()), vars+tc.source, elkCompileOptions(&calls))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,7 +63,7 @@ steps: {
   hold: {}
 }`
 	calls := 0
-	opts := dagreCompileOptions(&calls)
+	opts := elkCompileOptions(&calls)
 	opts.FS = fstest.MapFS{"links.d2": {Data: []byte(`vars: {t: {
   a -> b: wire
   a -> c: spare {style.opacity: 0.3}
@@ -121,7 +121,7 @@ func TestInheritedWildcardSpreadProperties(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			d, _, err := Compile(d2log.WithDefault(context.Background()), tc.source, dagreCompileOptions(&calls))
+			d, _, err := Compile(d2log.WithDefault(context.Background()), tc.source, elkCompileOptions(&calls))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,7 +148,7 @@ first: @library
 second: @library
 second.box.(a -> *)[*].style.opacity: 0.9`
 	calls := 0
-	opts := dagreCompileOptions(&calls)
+	opts := elkCompileOptions(&calls)
 	opts.FS = fstest.MapFS{"library.d2": {Data: []byte(`box: {...${t}}; box.(a -> *)[*].style.opacity: 0.6`)}}
 	diagram, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 	if err != nil {

@@ -24,7 +24,7 @@ steps: {three: {a: Different {style.underline: true}}}
 `
 	for _, sketch := range []bool{false, true} {
 		calls := 0
-		opts := dagreCompileOptions(&calls)
+		opts := elkCompileOptions(&calls)
 		opts.Sketch = &sketch
 		d, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 		if err != nil {
@@ -89,7 +89,7 @@ steps: {
 }
 `
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ b: Retry queue {style.fill: white}
 steps: {cutover: {a: |md webhook ~~v1~~ |; b.style.fill: green; c: Dead letters}}
 `
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ steps: {cutover: {a: |md webhook ~~v1~~ |; b.style.fill: green; c: Dead letters}
 		last = strike.Progress
 	}
 	off := false
-	opts := dagreCompileOptions(&calls)
+	opts := elkCompileOptions(&calls)
 	opts.AnimateTweens = &off
 	static, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 	if err != nil || len(static.Steps[0].TweenFrames) != 0 {
@@ -206,7 +206,7 @@ b: Retry
 steps: {ready: {a.style.fill: green; b.style.underline: true; c: Other}}
 `
 	calls := 0
-	d, _, err := Compile(d2log.WithDefault(context.Background()), source, dagreCompileOptions(&calls))
+	d, _, err := Compile(d2log.WithDefault(context.Background()), source, elkCompileOptions(&calls))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ steps: {stay-blue: {a.style.fill: blue}}
 	for _, late := range []bool{false, true} {
 		sketch := !late
 		calls := 0
-		opts := dagreCompileOptions(&calls)
+		opts := elkCompileOptions(&calls)
 		opts.Sketch = &sketch
 		d, _, err := Compile(d2log.WithDefault(context.Background()), source, opts)
 		if err != nil {

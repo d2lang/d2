@@ -48,7 +48,9 @@ class SelectionTests(unittest.TestCase):
             (["install.sh"], {"archives": "full", "windows-installer": True}),
             (["lib/localfile/open_unix.go"], {"archives": "full"}),
             (["ci/release/docker/Dockerfile"], {"archives": "full", "docker": True}),
-            ([".github/workflows/windows-msi.yml", "d2layouts/d2dagrelayout/layout.go"], {"archives": "full"}),
+            ([".github/workflows/windows-msi.yml", "d2layouts/d2talalayout/layout.go"], {
+                "archives": "full", "fuzz": True, "go-build-variants": True, "tala-race": True,
+            }),
             (["ci/checks.py"], {"archives": "full", "wasm": True, "docker": True,
                                 "fuzz": True, "go-build-variants": True, "tala-race": True, "windows-installer": True}),
         ]

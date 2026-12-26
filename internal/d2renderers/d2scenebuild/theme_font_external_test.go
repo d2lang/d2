@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
@@ -36,7 +35,7 @@ ledger: {shape: sql_table; iiiiiiii: decimal}
 	require.NoError(t, err)
 	ctx := t.Context()
 	diagram, _, err := d2lib.Compile(ctx, script, &d2lib.CompileOptions{
-		Ruler: ruler, LayoutFunc: d2dagrelayout.DefaultLayout,
+		Ruler:      ruler,
 		FontFamily: &primary, MonoFontFamily: &mono,
 	})
 	require.NoError(t, err)

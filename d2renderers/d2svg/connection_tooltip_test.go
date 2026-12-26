@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
-	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
+	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/internal/log"
@@ -18,7 +18,7 @@ func TestConnectionTooltipRenderedAsTitle(t *testing.T) {
 	t.Parallel()
 
 	layoutResolver := func(string) (d2graph.LayoutGraph, error) {
-		return d2dagrelayout.DefaultLayout, nil
+		return d2talalayout.DefaultLayout, nil
 	}
 
 	t.Run("with_tooltip", func(t *testing.T) {

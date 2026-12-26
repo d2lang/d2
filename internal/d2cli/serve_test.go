@@ -143,7 +143,7 @@ func TestServeHandlerRenderFormatsAndOptions(t *testing.T) {
 	}
 
 	t.Run("GET svg with urlenc script", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/render/svg?script="+url.QueryEscape(encoded)+"&layout=elk&theme=200&sketch=1&no-xml-tag=1&salt=srv", nil)
+		req := httptest.NewRequest(http.MethodGet, "/render/svg?script="+url.QueryEscape(encoded)+"&layout=tala&theme=200&sketch=1&no-xml-tag=1&salt=srv", nil)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
@@ -167,7 +167,7 @@ func TestServeHandlerRenderFormatsAndOptions(t *testing.T) {
 		}
 
 		// Verify salt changes the scoped SVG hash class.
-		unsaltedReq := httptest.NewRequest(http.MethodGet, "/render/svg?script="+url.QueryEscape(encoded)+"&layout=elk&theme=200&sketch=1&no-xml-tag=1", nil)
+		unsaltedReq := httptest.NewRequest(http.MethodGet, "/render/svg?script="+url.QueryEscape(encoded)+"&layout=tala&theme=200&sketch=1&no-xml-tag=1", nil)
 		unsaltedRec := httptest.NewRecorder()
 		h.ServeHTTP(unsaltedRec, unsaltedReq)
 		if unsaltedRec.Code != http.StatusOK {
@@ -371,21 +371,19 @@ func TestServeHandlerErrorsAndSecurity(t *testing.T) {
 		{"invalid dark-theme name", http.MethodPost, "/render/svg?dark-theme=bogus", "a", http.StatusBadRequest, "invalid dark-theme parameter:"},
 		{"empty dark-theme", http.MethodPost, "/render/svg?dark-theme=", "a", http.StatusBadRequest, "invalid dark-theme parameter:"},
 		{"invalid sketch bool", http.MethodPost, "/render/svg?sketch=maybe", "a", http.StatusBadRequest, ""},
-		{"near an object", http.MethodPost, "/render/svg?layout=dagre", "a; b.near: a", http.StatusBadRequest, "only supports constant values"},
+		{"near an object", http.MethodPost, "/render/svg?layout=elk", "a; b.near: a", http.StatusBadRequest, "only supports constant values"},
 		{"locked position", http.MethodPost, "/render/svg?layout=elk", "a: {top: 5; left: 5}", http.StatusBadRequest, "does not support locked positions"},
-		{"container width", http.MethodPost, "/render/svg?layout=dagre", "a: {width: 500; b}", http.StatusBadRequest, "does not support dimensions"},
-		{"container loop", http.MethodPost, "/render/svg?layout=dagre", "a: {b}; a -> a", http.StatusBadRequest, "is a self loop on a container"},
-		{"edge into a container", http.MethodPost, "/render/svg?layout=dagre", "a: {b}; a -> a.b", http.StatusBadRequest, "from a container to a descendant"},
-		{"cycle without TALA", http.MethodPost, "/render/svg?layout=dagre", "layout: cycle; a; b; c", http.StatusBadRequest, "requires TALA"},
-		{"too many objects", http.MethodPost, "/render/svg?layout=dagre", "x: {" + strings.Repeat("a -> b;", 1025) + "}", http.StatusBadRequest, "edge count 1025 exceeds"},
-		{"PNG width", http.MethodPost, "/render/png", "a.width: 100000", http.StatusBadRequest, "frame width"},
+		{"removed dagre", http.MethodPost, "/render/svg?layout=dagre", "a", http.StatusBadRequest, "dagre is deprecated"},
+		{"cycle without TALA", http.MethodPost, "/render/svg?layout=elk", "layout: cycle; a; b; c", http.StatusBadRequest, "requires TALA"},
+		{"too many objects", http.MethodPost, "/render/svg?layout=elk", "x: {" + strings.Repeat("a -> b;", 1025) + "}", http.StatusBadRequest, "edge count 1025 exceeds"},
+		{"PNG width", http.MethodPost, "/render/png?layout=elk", "a.width: 100000", http.StatusBadRequest, "frame width"},
 		{"PNG scale", http.MethodPost, "/render/png?scale=1000", "a", http.StatusBadRequest, "frame width"},
 		{"PNG area", http.MethodPost, "/render/png", "a: {width: 16000; height: 16000}", http.StatusBadRequest, "scanline work"},
-		{"PDF height", http.MethodPost, "/render/pdf", "a.height: 100000", http.StatusBadRequest, "frame height"},
+		{"PDF height", http.MethodPost, "/render/pdf?layout=elk", "a.height: 100000", http.StatusBadRequest, "frame height"},
 		{"PPTX area", http.MethodPost, "/render/pptx", "a: {width: 16000; height: 16000}", http.StatusBadRequest, "frame pixels"},
-		{"GIF width", http.MethodPost, "/render/gif?animate-interval=500", "a.width: 100000; steps: {b: {c}}", http.StatusBadRequest, "scene dimensions"},
+		{"GIF width", http.MethodPost, "/render/gif?animate-interval=500&layout=elk", "a.width: 100000; steps: {b: {c}}", http.StatusBadRequest, "scene dimensions"},
 		{"GIF area", http.MethodPost, "/render/gif?animate-interval=500", "a: {width: 9000; height: 9000}; steps: {b: {c}}", http.StatusBadRequest, "GIF frame pixels"},
-		{"APNG width", http.MethodPost, "/render/apng?animate-interval=500", "a.width: 100000; steps: {b: {c}}", http.StatusBadRequest, "video canvas"},
+		{"APNG width", http.MethodPost, "/render/apng?animate-interval=500&layout=elk", "a.width: 100000; steps: {b: {c}}", http.StatusBadRequest, "video canvas"},
 		{"GIF frames", http.MethodPost, "/render/gif?target=*&animate-interval=600000", "a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "1800-frame limit"},
 		{"GIF total pixels", http.MethodPost, "/render/gif?target=*&animate-interval=20000", "a: {width: 1000; height: 1000}; a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "cumulative-pixel limit"},
 		{"APNG total pixels", http.MethodPost, "/render/apng?target=*&animate-interval=1500000", "a: {width: 1300; height: 700}; a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "cumulative-pixel limit"},
@@ -691,6 +689,12 @@ func TestServeHardeningAndParity(t *testing.T) {
 			t.Fatalf("malformed query status = %d, want 400", badQ.Code)
 		}
 
+		oversizeCanvas := httptest.NewRecorder()
+		h.ServeHTTP(oversizeCanvas, httptest.NewRequest(http.MethodPost, "/render/txt", strings.NewReader("a: {width: 20000; height: 20000}")))
+		if oversizeCanvas.Code != http.StatusBadRequest || !strings.Contains(oversizeCanvas.Body.String(), "text canvas exceeds limit") {
+			t.Fatalf("ASCII canvas limit: got %d: %s", oversizeCanvas.Code, oversizeCanvas.Body.String())
+		}
+
 		hugeASCII := httptest.NewRecorder()
 		h.ServeHTTP(hugeASCII, httptest.NewRequest(http.MethodPost, "/render/txt", strings.NewReader("a: {width: 50000; height: 50000}")))
 		if hugeASCII.Code != http.StatusBadRequest {
@@ -738,4 +742,22 @@ func TestServeHardeningAndParity(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestServeLayoutMigration(t *testing.T) {
+	h := newTestServerHandler(t, false)
+	render := func(query string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/render/svg?"+query, strings.NewReader("a: {top: 40; left: 50}\na -> b"))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	implicit, explicit := render(""), render("layout=tala")
+	if implicit.Code != http.StatusOK || explicit.Code != http.StatusOK || implicit.Body.String() != explicit.Body.String() {
+		t.Fatalf("implicit TALA response differs: implicit HTTP %d, explicit HTTP %d", implicit.Code, explicit.Code)
+	}
+	retired := render("layout=dagre")
+	if retired.Code != http.StatusBadRequest || !strings.Contains(retired.Body.String(), "dagre is deprecated, use tala instead") {
+		t.Fatalf("retired layout: HTTP %d %s", retired.Code, retired.Body)
+	}
 }

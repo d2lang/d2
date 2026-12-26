@@ -234,8 +234,6 @@ func (gs *dslGenState) randBool() bool {
 	return gs.rand.Intn(2) == 0
 }
 
-// TODO go back to using xrand.String, currently some incompatibility with
-// stuffing these strings into a script for dagre
 func randRune() rune {
 	if complexIDs {
 		if mathrand.Int31n(100) == 0 {

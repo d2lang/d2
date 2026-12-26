@@ -105,7 +105,7 @@ func TestLayoutCacheMiss(t *testing.T) {
 				opts.LayoutReuse = false
 			}
 			if tc.name == "other-engine" {
-				*opts.Layout = "dagre"
+				*opts.Layout = "elk"
 			}
 			if _, _, err := Compile(context.Background(), previewSource+tc.change, opts); err != nil {
 				t.Fatal(err)
