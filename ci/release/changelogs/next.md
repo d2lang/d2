@@ -80,6 +80,7 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 - **Connection IDs in `d2oracle`.** `Rename`, `Delete` and the ID delta functions report the right IDs for connections on other connections, grid cells, messages in frames and inherited containers.
 - **Go renderers.** `d2svg.RenderMultiboard` and `d2animate.Wrap` use the theme, padding and other `d2-config` settings of the diagram for every board. `d2raster.Render` follows `vars.d2-config.scale` and draws LaTeX and embedded icons. Options set by the caller still win.
 - **Go options.** The same `CompileOptions` can be used for several `d2lib.Compile` calls. `d2fonts` finds and registers a font whatever its size.
+- **Text output to new directories.** `d2 input.d2 out/diagram.txt` creates `out` when it does not exist, as other formats do. Diagrams with boards inside other boards no longer fail to export as text.
 - **Text output.** Labels near the end of a connection are no longer missing or far outside the diagram. Diagrams with ports are no longer cut off at the right or bottom. Boxes with one line of text are three rows high and level with their connections. Short connections, and those that end under a title, keep their arrowheads and labels. Titles of containers no longer cover arrows from above. Long labels get more columns instead of running over the next box. Labels stay inside pages, packages and documents, frames keep their bottom border, and tabs and wide characters no longer push borders out of line.
 
 <a name="d2js"></a>

@@ -1332,6 +1332,9 @@ func _renderWithPNGEncoder(ctx context.Context, ms *xmain.State, opts d2svg.Rend
 		if err != nil {
 			return ascii, false, err
 		}
+		if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
+			return ascii, false, err
+		}
 		written, err := writeWithStatus(ms, outputPath, ascii)
 		if err != nil {
 			return ascii, written, err

@@ -270,6 +270,31 @@ func TestMultiboardOutputWithoutExtensionUsesFinalNames(t *testing.T) {
 	}
 }
 
+func TestTextOutputCreatesDirectories(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, output string
+		want                []string
+	}{
+		{"nested boards", "x\nlayers.a: { y; layers.b: { z } }\n", "output.txt", []string{"output/index.txt", "output/a/index.txt", "output/a/b.txt"}},
+		{"new directory", "x\n", "new/dir/output.txt", []string{"new/dir/output.txt"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			directory := t.TempDir()
+			inputPath := filepath.Join(directory, "input.d2")
+			if err := os.WriteFile(inputPath, []byte(tc.input), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			runBoardOutputCLI(t, directory, inputPath, filepath.Join(directory, filepath.FromSlash(tc.output)))
+			for _, name := range tc.want {
+				data, err := os.ReadFile(filepath.Join(directory, filepath.FromSlash(name)))
+				if err != nil || !strings.Contains(string(data), "┌") {
+					t.Errorf("%s is not a text diagram: %q, %v", name, data, err)
+				}
+			}
+		})
+	}
+}
+
 func TestBoardOutputWorkspaceStagedPathsKeepExtension(t *testing.T) {
 	for _, extension := range []string{"", ".svg"} {
 		directory := t.TempDir()
