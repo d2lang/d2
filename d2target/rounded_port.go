@@ -38,7 +38,7 @@ func (arrow Arrowhead) FitToRoundedBox(port, outer *geo.Point, b *geo.Box, radiu
 func fitPort(port, outer *geo.Point, b *geo.Box, radius, inset, run, rise float64) bool {
 	r := min(radius, b.Width/2, b.Height/2)
 	dx, dy := outer.X-port.X, outer.Y-port.Y
-	length := math.Hypot(dx, dy)
+	length := geo.Hypot(dx, dy)
 	if length == 0 || r < 0 {
 		return false
 	}
@@ -56,15 +56,15 @@ func fitPort(port, outer *geo.Point, b *geo.Box, radius, inset, run, rise float6
 	x0, y0 := b.TopLeft.X, b.TopLeft.Y
 	tx, ty := exit(x0, b.Width, port.X, dx), exit(y0, b.Height, port.Y, dy)
 	t := min(tx, ty)
-	px, py := port.X+t*dx, port.Y+t*dy
+	px, py := port.X+float64(t*dx), port.Y+float64(t*dy)
 	left, right := x0+r, x0+b.Width-r
 	top, bottom := y0+r, y0+b.Height-r
 	set := func(t float64) bool {
 		if t >= length {
 			return false
 		}
-		port.X += (t - inset) * dx
-		port.Y += (t - inset) * dy
+		port.X += float64((t - inset) * dx)
+		port.Y += float64((t - inset) * dy)
 		return true
 	}
 	// A flank can reach a flat side before the tip. Resolve the
@@ -75,7 +75,7 @@ func fitPort(port, outer *geo.Point, b *geo.Box, radius, inset, run, rise float6
 		pos, lo, hi, alongFace, normal = px, left, right, dx, math.Abs(dy)
 	}
 	if pos >= lo && pos <= hi {
-		overhang := rise*math.Abs(alongFace) - run*normal
+		overhang := float64(rise*math.Abs(alongFace)) - float64(run*normal)
 		if overhang <= 0 {
 			return set(t)
 		}
@@ -95,7 +95,7 @@ func fitPort(port, outer *geo.Point, b *geo.Box, radius, inset, run, rise float6
 	// measured from the center of the selected quarter circle.
 	cornerX, cornerY := min(max(px, left), right), min(max(py, top), bottom)
 	x, y := port.X-cornerX, port.Y-cornerY
-	along, across := x*dx+y*dy, x*dy-y*dx
+	along, across := float64(x*dx)+float64(y*dy), float64(x*dy)-float64(y*dx)
 	// The renderer trims the line by the stroke inset along its tangent.
 	// Intersect the expanded circle and undo that trim along the same line.
 	// A shallow approach can touch the curve with the flank of a marker
@@ -103,19 +103,19 @@ func fitPort(port, outer *geo.Point, b *geo.Box, radius, inset, run, rise float6
 	across = math.Abs(across)
 	offset := 0.
 	if rise > 0 {
-		h := min(rise, max(0, across-(r+inset)*run/math.Hypot(run, rise)))
+		h := min(rise, max(0, across-(r+inset)*run/geo.Hypot(run, rise)))
 		across -= h
 		offset = h * run / rise
 	}
-	d := (r+inset)*(r+inset) - across*across
+	d := float64((r+inset)*(r+inset)) - float64(across*across)
 	if d >= 0 {
 		return set(math.Sqrt(d) - along - offset)
 	}
 	// A grazing line can miss the arc. Turn the last leg toward the
 	// middle of the visible corner while leaving its bend in place.
-	n := math.Hypot(x, y)
+	n := geo.Hypot(x, y)
 	ax, ay := outer.X-cornerX, outer.Y-cornerY
-	m := math.Hypot(ax, ay)
+	m := geo.Hypot(ax, ay)
 	if n == 0 || m <= r+inset {
 		return false
 	}
@@ -129,9 +129,9 @@ func fitPort(port, outer *geo.Point, b *geo.Box, radius, inset, run, rise float6
 	if vx == 0 && vy == 0 {
 		return false
 	}
-	scale := (r + inset) / math.Hypot(vx, vy)
-	px, py = cornerX+vx*scale, cornerY+vy*scale
-	l := math.Hypot(outer.X-px, outer.Y-py)
+	scale := (r + inset) / geo.Hypot(vx, vy)
+	px, py = cornerX+float64(vx*scale), cornerY+float64(vy*scale)
+	l := geo.Hypot(outer.X-px, outer.Y-py)
 	port.X = px - inset*(outer.X-px)/l
 	port.Y = py - inset*(outer.Y-py)/l
 	return true

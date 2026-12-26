@@ -193,7 +193,7 @@ func edgeLength(ctx context.Context, graph *layoutgraph.Graph, options EdgeLengt
 //
 //go:noinline
 func addCrossingCost(totalSum float64, graph *layoutgraph.Graph, crossings int64) float64 {
-	totalSum += graph.CrossingCost() * float64(crossings)
+	totalSum += float64(graph.CrossingCost() * float64(crossings))
 	return totalSum
 }
 

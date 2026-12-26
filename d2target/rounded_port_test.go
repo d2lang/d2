@@ -96,3 +96,22 @@ func TestShallowMarkerContact(t *testing.T) {
 		})
 	}
 }
+
+// A fused multiply-add on arm64 used to move these ports by their last bit,
+// so the same diagram had other coordinates than on amd64.
+func TestPortFitSameOnEveryMachine(t *testing.T) {
+	for _, tc := range []struct{ w, h, port, outerX, outerY, radius, x, y float64 }{
+		{120, 50, 0, 25, 70, 20, 12.678664502535414, 49.00084510426551},
+		{120, 100, 3, -39, 141, 8, 4.035651624755431, 98.98900674726255},
+		{150, 50, 56, 110, 71, 12, 62.69887783111145, 52.60511915654334},
+	} {
+		p := geo.NewPoint(tc.port, tc.h)
+		b := geo.NewBox(geo.NewPoint(0, 0), tc.w, tc.h)
+		if !TriangleArrowhead.FitToRoundedBox(p, geo.NewPoint(tc.outerX, tc.outerY), b, tc.radius, 2, 2) {
+			t.Fatal("lost the port")
+		}
+		if p.X != tc.x || p.Y != tc.y {
+			t.Errorf("port %v: got %v, %v, want %v, %v", tc.port, p.X, p.Y, tc.x, tc.y)
+		}
+	}
+}
