@@ -1,10 +1,12 @@
 package d2compiler
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2target"
@@ -264,6 +266,39 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 	}
 	obj.GridRowsFirst = go2.Pointer(flow == nil || strings.EqualFold(flow.Primary().Value.ScalarString(), "row"))
 	c.compileGridSizing(obj, widths, heights, padding)
+}
+
+// Check the flat keys after resolving classes and the layout mode, but before
+// layout options write to the same fields. Sequences also use the gap keys.
+func (c *compiler) warnLegacyGrid(obj *d2graph.Object) {
+	if c.warn == nil || !obj.IsGridDiagram() || obj.Layout != nil && obj.Layout.Value != d2target.LayoutGrid {
+		return
+	}
+	for _, setting := range []*d2graph.Scalar{obj.GridRows, obj.GridColumns, obj.GridGap, obj.HorizontalGap, obj.VerticalGap} {
+		if setting == nil || setting.MapKey == nil {
+			continue
+		}
+		k := setting.MapKey
+		path := k.Key
+		if k.HasKeyArray() {
+			path = k.EdgeKey
+		}
+		if path == nil || len(path.Path) == 0 {
+			continue
+		}
+		key := path.Last().Unbox()
+		name := d2ast.Keyword(key)
+		switch name {
+		case "grid-rows", "grid-columns", "grid-map", "grid-gap", "horizontal-gap", "vertical-gap":
+		default:
+			continue
+		}
+		msg := fmt.Sprintf(`%q is deprecated and will be removed in D2 1.0. Use %q inside "layout: grid" instead.`, key.ScalarString(), strings.TrimPrefix(name, "grid-"))
+		if name == "grid-columns" && obj.Layout == nil && obj.GridRowsFirst != nil && !*obj.GridRowsFirst {
+			msg += ` Add "flow: column" to keep the current order.`
+		}
+		c.warnAt("deprecated-grid-key", key.GetRange(), msg)
+	}
 }
 
 func gridSetting(attrs *d2graph.Attributes, name string) **d2graph.Scalar {

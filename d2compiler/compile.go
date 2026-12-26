@@ -778,6 +778,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	for _, options := range shapeOptions {
 		c.compileShapeOptions(obj, options)
 	}
+	c.warnLegacyGrid(obj)
 	if obj.Layout != nil {
 		if obj.IsCycle() {
 			obj.Cycle = &d2graph.CycleOptions{}

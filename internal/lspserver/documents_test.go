@@ -46,6 +46,17 @@ func TestDocumentDiagnostics(t *testing.T) {
 		c.change(uri, 2, "a.layout: hierarchical\nb: {shape: package; layout: sequence {numbered: paired; mirrored: true}; x -> y}")
 		assert.JSON(t, []diagnostic{}, c.waitDiagnostics(uri))
 	})
+	t.Run("DeprecatedGridKey", func(t *testing.T) {
+		c := newTestClient(t)
+		c.open(uri, "rack: {grid-columns: 2; a; b}")
+		got := c.waitDiagnostics(uri)
+		assert.Equal(t, 1, len(got))
+		assert.Equal(t, 2, got[0].Severity)
+		assert.Equal(t, "deprecated-grid-key", got[0].Code)
+		assert.Equal(t, lineRange(0, 7, 19), got[0].Range)
+		c.change(uri, 2, "rack: {layout: grid {columns: 2; vertical-gap: 8}; a; b}")
+		assert.JSON(t, []diagnostic{}, c.waitDiagnostics(uri))
+	})
 	t.Run("DeprecatedShapeAndConstraintWarnings", func(t *testing.T) {
 		c := newTestClient(t)
 		c.open(uri, "t: {shape: sql_table; id: int {constraint: primary_key}}\nbad.style.opacity: 7")
