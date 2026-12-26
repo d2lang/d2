@@ -4,6 +4,7 @@ package d2syntax
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
@@ -34,6 +35,15 @@ func AddError(errors *d2parser.ParseError, e d2ast.Error) {
 	}
 	errors.ErrorsLookup[key] = struct{}{}
 	errors.Errors = append(errors.Errors, e)
+}
+
+// SourceShapes lists shapes that a source generator or editor can propose.
+// The target catalog also contains old layouts for serialized diagrams.
+func SourceShapes() []string {
+	return slices.DeleteFunc(d2target.AllShapes(), func(name string) bool {
+		_, layout := d2target.DeprecatedLayoutShape(name)
+		return layout || name == d2target.ShapeSequenceDiagram
+	})
 }
 
 func CheckShape(errors *d2parser.ParseError, value d2ast.Scalar, filter bool) bool {
