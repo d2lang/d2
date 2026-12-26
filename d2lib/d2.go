@@ -52,7 +52,6 @@ type CompileOptions struct {
 	// SequenceTarget names one board being exported alone. When that board is
 	// a v2 sequence, it gets standalone padding and width fitting. An empty
 	// slice selects the root. Nil keeps the shared policy for board sets.
-	// Built-in layout feature checks apply to the selected board only.
 	// Compile still returns the whole document for Diagram.GetBoard.
 	SequenceTarget []string
 	// AnimateDuration overrides the root animate-duration, in milliseconds.

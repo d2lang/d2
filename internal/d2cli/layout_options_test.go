@@ -88,6 +88,22 @@ func TestTALALayoutSnapshotsSeeds(t *testing.T) {
 	}
 }
 
+func TestBuiltinLayoutResolvers(t *testing.T) {
+	layout := LayoutResolver(t.Context(), nil)
+	router := RouterResolver(t.Context(), nil)
+	for _, name := range []string{"tala", "TaLa", "ElK", "dagre", "", "custom", "d2plugin-tala", "../tala"} {
+		want := strings.EqualFold(name, "tala")
+		l, err := layout(name)
+		if (l != nil) != want || (err == nil) != want {
+			t.Errorf("layout %q: resolved=%v, err=%v", name, l != nil, err)
+		}
+		r, err := router(name)
+		if (r != nil) != want || (err == nil) != want {
+			t.Errorf("router %q: resolved=%v, err=%v", name, r != nil, err)
+		}
+	}
+}
+
 func TestConcurrentResolvedLayouts(t *testing.T) {
 	for _, name := range builtinLayoutNames() {
 		t.Run(name, func(t *testing.T) {
