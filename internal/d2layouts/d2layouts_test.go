@@ -25,6 +25,17 @@ import (
 	"github.com/d2lang/util-go/go2"
 )
 
+func TestLegacySequenceGraph(t *testing.T) {
+	t.Parallel()
+	// A graph loaded from pre-1.0 data can bypass the source compiler.
+	g := compileLayoutTestGraph(t, "a -> b")
+	g.Root.Shape.Value = d2target.ShapeSequenceDiagram
+	err := LayoutNested(t.Context(), g, NestedGraphInfo(g.Root), rowLayout, DefaultRouter)
+	if err == nil || !strings.Contains(err.Error(), "layout: sequence") {
+		t.Fatalf("expected a sequence migration error, got %v", err)
+	}
+}
+
 func TestNestedSequenceContainerShape(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -91,16 +102,16 @@ func TestExtractSubgraphsMatchesSequentialExtraction(t *testing.T) {
 	t.Parallel()
 	input := `
 gridA: {
-  grid-columns: 2
+  layout: grid {columns: 2; flow: column}
   a -> b -> c
 }
 sequenceB: {
-  shape: sequence-diagram
+  layout: sequence
   x -> y: request
 }
 ordinary: {
   inner: {
-    grid-rows: 1
+    layout: grid {rows: 1}
     p -> q
   }
 }
@@ -153,7 +164,7 @@ first: {
 }
 middle
 second: {
-  grid-columns: 1
+  layout: grid {columns: 1; flow: column}
   c -> d
 }
 third: {
@@ -308,7 +319,7 @@ func compileLayoutTestGraph(tb testing.TB, input string) *d2graph.Graph {
 func nestedPartitionSource(diagrams, children int) string {
 	var out strings.Builder
 	for diagram := 0; diagram < diagrams; diagram++ {
-		fmt.Fprintf(&out, "g%d: {\n  grid-columns: 2\n", diagram)
+		fmt.Fprintf(&out, "g%d: {\n  layout: grid {columns: 2; flow: column}\n", diagram)
 		for child := 0; child < children; child++ {
 			fmt.Fprintf(&out, "  n%d\n", child)
 			if child > 0 {
@@ -398,7 +409,7 @@ func TestExtractAsNestedGraphPreservesTheme(t *testing.T) {
 func TestExtractSubgraphsPreservesIndependentConfigData(t *testing.T) {
 	for _, batched := range []bool{false, true} {
 		t.Run(fmt.Sprintf("batched=%t", batched), func(t *testing.T) {
-			g := compileLayoutTestGraph(t, `grid: {grid-columns: 1; a -> b}
+			g := compileLayoutTestGraph(t, `grid: {layout: grid {columns: 1; flow: column}; a -> b}
 note: {near: top-left; c -> d}`)
 			data := map[string]interface{}{
 				"tala-seeds": []interface{}{"7", "11"},
@@ -469,7 +480,7 @@ func TestLayoutNestedLogsShapesLazily(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A grid, a sequence diagram and ordinary shapes reach every log call.
-	g := compileLayoutTestGraph(t, "a -> b\ngrid: {\n  grid-columns: 1\n  c -> d\n}\nsequence: {\n  shape: sequence-diagram\n  e -> f\n}\n")
+	g := compileLayoutTestGraph(t, "a -> b\ngrid: {\n  layout: grid {columns: 1; flow: column}\n  c -> d\n}\nsequence: {\n  layout: sequence\n  e -> f\n}\n")
 	if err := g.ApplyTheme(d2themescatalog.NeutralDefault.ID); err != nil {
 		t.Fatal(err)
 	}
