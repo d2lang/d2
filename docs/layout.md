@@ -258,63 +258,13 @@ activations, lifetimes and branches. The options on an individual
   `shape: sequence-diagram` with `layout: sequence` ahead of D2 1.0.
   Move their options with them. For example, `shape.mirrored` becomes
   `layout.mirrored`.
-- [Migrate flat grid keys](#migrating-a-grid) before D2 1.0.
+- Existing flat grid declarations still work. When
+  migrating a two-axis grid, use `flow: column` if `grid-columns` came first.
+  A legacy single-axis grid can balance tracks unevenly. The new grid
+  always uses a regular matrix.
 - On builds with multiple engines, `hierarchical`, `orthogonal` and `cycle` select
   TALA for the document. Remove explicit Dagre or ELK settings before
   using these modes. Omission and `layout: auto` use the usual engine
   default.
 
 [Compare a dependency graph with a timeline](examples/layout/) or [explore automatic, hierarchical, orthogonal and grid layouts](examples/layout.d2).
-
-### Migrating a grid
-
-Flat grid keys still render with their original placement rules. D2 reports
-a `deprecated-grid-key` warning at each old key in use. D2 1.0 will remove
-this syntax. Move the settings into a single `layout: grid` block on the
-same board or container.
-
-| Old grid key | Inside `layout: grid` |
-| --- | --- |
-| `grid-rows` | `rows` |
-| `grid-columns` | `columns` |
-| `grid-gap` | `gap` |
-| `horizontal-gap` | `horizontal-gap` |
-| `vertical-gap` | `vertical-gap` |
-| `grid-map` | `map` with the same block of cell names |
-
-For example, this grid fills the first column with A and B because
-`grid-columns` comes before `grid-rows`.
-
-```d2
-grid-columns: 2
-grid-rows: 2
-grid-gap: 12
-A
-B
-C
-D
-```
-
-Set `flow: column` to keep that order. If `grid-rows` came first, the
-default row order already matches.
-
-```d2
-layout: grid {
-  columns: 2
-  rows: 2
-  gap: 12
-  flow: column
-}
-A
-B
-C
-D
-```
-
-If you specified only one dimension, check the result after migrating.
-The old layout could balance cells into uneven tracks. The new layout
-aligns cells in a regular matrix. Use [a map](#place-cells-by-name) when
-the exact positions matter.
-
-This change applies only to grids. A sequence message can still set
-`vertical-gap` directly.
