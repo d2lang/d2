@@ -96,4 +96,4 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 
 - Use `await using` to dispose of a D2.js worker automatically when its scope exits. [#3313](https://github.com/d2lang/d2/issues/3313)
 - `render` applies the theme, sketch mode and padding from `vars.d2-config` to every board, not only the root. The types include `motionCorners` on connections.
-- The WebAssembly module is about 67 KB smaller, or 25 KB after Brotli compression.
+- Compared with D2.js 0.5.0, the WebAssembly module is about 40 KB smaller before compression and 20 KB smaller after Brotli compression.
