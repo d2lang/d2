@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/d2lang/util-go/xmain"
 	"golang.org/x/sys/unix"
+
+	"github.com/d2lang/util-go/xmain"
 )
 
 func TestOutputModes(t *testing.T) {
