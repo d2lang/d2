@@ -18,7 +18,7 @@ def check(lines, stylesheet, markdown=None):
     # The two trailing spaces request a hard line break in Markdown.
     label = markdown or "  \n    ".join(lines)
     source = f'''hyp: "Hypervisor cluster" {{
-  grid-columns: 1
+  layout: grid {{columns: 1; padding: 60}}
   description: |md
     {label}
     <br/>
