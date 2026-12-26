@@ -351,7 +351,7 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 				if !sideName(pos) || float64(o.LabelDimensions.Height)+2*label.PADDING > o.Height {
 					o.LabelPosition = new(pos.String())
 				}
-			} else if o.Icon != nil {
+			} else if o.Icon != nil && !label.FromString(*o.IconPosition).IsOutside() {
 				o.LabelPosition = go2.Pointer(label.InsideTopCenter.String())
 				FitIconLabel(o)
 			} else {
