@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2ir"
 )
 
 func TestVariableExpansionLimits(t *testing.T) {
@@ -65,13 +66,13 @@ func TestVariableExpansionLimits(t *testing.T) {
 func TestVariableExpansionDefaultLimit(t *testing.T) {
 	t.Parallel()
 
-	value := strings.Repeat("x", 32_769)
+	value := strings.Repeat("x", int(d2ir.DefaultMaxVariableExpansion/2)+1)
 	_, _, err := d2compiler.Compile(
 		"expansion-default.d2",
 		strings.NewReader(fmt.Sprintf("vars: {x: %s}\nout: ${x}${x}", value)),
 		nil,
 	)
-	assertVariableExpansionError(t, err, 65_536)
+	assertVariableExpansionError(t, err, d2ir.DefaultMaxVariableExpansion)
 }
 
 func TestVariableExpansionBoundaryAndValidation(t *testing.T) {

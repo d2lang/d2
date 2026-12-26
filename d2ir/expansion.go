@@ -9,16 +9,16 @@ import (
 )
 
 // DefaultMaxVariableExpansion is the maximum amount of work that variable
-// substitutions and the copies they induce may add to one compilation. One
+// substitutions, board inheritance and board ASTs may add to one compilation. One
 // work unit is one copied IR node or slice element, one forward dependency,
 // one inserted array member, one produced string byte, one Markdown match
 // candidate, or one byte prepared for a Markdown variable lookup pattern.
-const DefaultMaxVariableExpansion int64 = 65_536
+const DefaultMaxVariableExpansion int64 = 1 << 20
 
 // Imports copy parsed and compiled templates, and applying a class walks its
 // definition once for each use. Account for that work separately by default
 // so shared libraries do not consume the allowance for variable substitution.
-const defaultMaxImportAndClassWork int64 = 1 << 20
+const defaultMaxImportAndClassWork int64 = 1 << 22
 
 type variableExpansionBudget struct {
 	limit               int64
@@ -91,7 +91,7 @@ func (c *compiler) stopped() bool {
 		c.variableExpansion = defaultVariableExpansionBudget()
 	}
 	if c.globExpansion == nil {
-		c.globExpansion = &globExpansionBudget{limit: DefaultMaxGlobExpansion}
+		c.globExpansion = defaultGlobExpansionBudget()
 	}
 	if c.edgeExpansion == nil {
 		c.edgeExpansion = &edgeExpansionBudget{limit: DefaultMaxEdgeExpansion}

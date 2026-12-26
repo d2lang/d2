@@ -39,6 +39,68 @@ func TestGlobExpansionBudgetDefault(t *testing.T) {
 	}
 }
 
+func TestGlobExpansionAcrossBoards(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("scenarios.*: {header}\n***.style.fill: honeydew\nscenarios: {\n")
+	for i := range 20 {
+		fmt.Fprintf(&source, "page%d: {\n", i)
+		for j := range 100 {
+			fmt.Fprintf(&source, "n%d\n", j)
+		}
+		source.WriteString("}\n")
+	}
+	source.WriteString("}\n")
+
+	compile := func(limit int64) (*Map, error) {
+		ast, err := d2parser.Parse("many-boards.d2", strings.NewReader(source.String()), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := Compile(ast, &CompileOptions{MaxGlobExpansion: limit})
+		return m, err
+	}
+	m, err := compile(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := m.Query("scenarios.page19.n99.style.fill")
+	if err != nil || f == nil || f.Primary() == nil || f.Primary().Value.ScalarString() != "honeydew" {
+		t.Fatal("wildcard style missing from the last scenario")
+	}
+
+	// An explicit limit remains fixed, even if it equals the initial default.
+	_, err = compile(DefaultMaxGlobExpansion)
+	want := fmt.Sprintf("glob expansion exceeds limit of %d work units", DefaultMaxGlobExpansion)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("explicit limit error = %v, want %q", err, want)
+	}
+}
+
+func TestGlobExpansionBoardAllowanceIsBounded(t *testing.T) {
+	b := defaultGlobExpansionBudget()
+	c := compiler{globExpansion: b, collectFilterVars: true}
+	c.allowBoardGlobWork()
+	if b.limit != DefaultMaxGlobExpansion {
+		t.Fatalf("revisited boards raised limit to %d", b.limit)
+	}
+	c.collectFilterVars = false
+	for range 100 {
+		c.allowBoardGlobWork()
+	}
+	if b.limit != maxBoardGlobWork {
+		t.Fatalf("empty boards raised limit to %d, want %d", b.limit, maxBoardGlobWork)
+	}
+	for range maxMultiBoardGlobExpansion / maxBoardGlobWork {
+		if err := b.reserve(maxBoardGlobWork); err != nil {
+			t.Fatal(err)
+		}
+		c.allowBoardGlobWork()
+	}
+	if err := b.reserve(1); err == nil {
+		t.Fatal("a new board exceeded the compilation limit")
+	}
+}
+
 func TestGlobExpansionBudgetDoesNotCountExplicitFields(t *testing.T) {
 	var explicit strings.Builder
 	for i := range 100 {

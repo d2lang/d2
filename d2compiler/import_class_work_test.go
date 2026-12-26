@@ -7,7 +7,6 @@ import (
 	"testing/fstest"
 
 	"github.com/d2lang/d2/d2compiler"
-	"github.com/d2lang/d2/d2ir"
 )
 
 // Projects that reuse authored shapes or styles should not have to inline
@@ -41,7 +40,7 @@ func TestOrdinaryImportAndClassWork(t *testing.T) {
 
 	// Each layer copies the classes of the board above it.
 	layers.WriteString("...@common\n")
-	for i := range 20 {
+	for i := range 120 {
 		fmt.Fprintf(&layers, "layers.page%d.card.class: card%d\n", i, i)
 	}
 
@@ -84,14 +83,14 @@ func TestOrdinaryImportAndClassWork(t *testing.T) {
 			}
 
 			// An explicitly configured limit still bounds the combined work.
-			opts.MaxVariableExpansion = d2ir.DefaultMaxVariableExpansion
+			opts.MaxVariableExpansion = 65_536
 			_, _, err = d2compiler.Compile("main.d2", strings.NewReader(tc.source), opts)
 			assertVariableExpansionError(t, err, opts.MaxVariableExpansion)
 		})
 	}
 
 	// The separate allowance still bounds the copies.
-	for i := range 40 {
+	for i := range 120 {
 		fmt.Fprintf(&layers, "layers.more%d.card.class: card%d\n", i, i)
 	}
 	opts := &d2compiler.CompileOptions{FS: fstest.MapFS{"common.d2": {Data: []byte(library.String())}}}
