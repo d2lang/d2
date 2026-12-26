@@ -192,7 +192,7 @@ g -> h`},
 	}
 }
 
-// The router used with ELK can leave a line across a cell. It is
+// A grid route can leave a line across a cell. It is
 // moved around that cell also in a grid with a person no arrow points to.
 func TestGridDetoursBesideUnlinkedName(t *testing.T) {
 	const row = `layout: grid {columns: 3}
@@ -207,7 +207,7 @@ Jobs -> Store`
 		"layout: grid {rows: 3; columns: 2; flow: column}\nWeb; Cache; API; Jobs; Admin.shape: person\nWeb <-> API\nAPI -> Web\nWeb <-> Cache",
 		"layout: grid {rows: 1}\nTeam: {layout: grid {columns: 1}; Web; Admin.shape: person; Cache; API; API -> Web: load address; Web -> API}\nLogs",
 	} {
-		_, g, err := Compile(log.WithDefault(t.Context()), src, elkCompileOptions(new(int)))
+		_, g, err := Compile(log.WithDefault(t.Context()), src, talaCompileOptions(new(int)))
 		if err != nil {
 			t.Fatal(err)
 		}

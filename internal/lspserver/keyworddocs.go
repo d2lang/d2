@@ -32,7 +32,7 @@ var keywordDocs = map[string]keywordDoc{
 	"horizontal-gap":       {"attribute", "Spacing in pixels between columns or sequence actors. On grids, this key is deprecated. Use `layout.horizontal-gap` with `layout: grid`."},
 	"source-arrowhead":     {"connection", "Label and shape of the arrowhead at the source end."},
 	"target-arrowhead":     {"connection", "Label and shape of the arrowhead at the target end."},
-	"elk-layer-constraint": {"attribute", "Places the shape in the first or last layer when using the ELK layout engine."},
+	"elk-layer-constraint": {"attribute", "Asks a custom layout engine to place the shape in the first or last layer. TALA ignores it."},
 	"layers":               {"board", "Boards that start empty. Open one with `link: layers.name`."},
 	"scenarios":            {"board", "Boards that start as a copy of the board they are declared in."},
 	"steps":                {"board", "Boards where each starts as a copy of the previous step."},

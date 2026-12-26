@@ -195,7 +195,7 @@ func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 		}
 		fields := c.objectWarningFields[&obj.Attributes]
 		if strings.EqualFold(c.warningLayout, "tala") && (obj.ELKLayerConstraint == "FIRST" || obj.ELKLayerConstraint == "LAST") && c.directLiteralSetting(fields.constraint) != nil {
-			c.warnAt("elk-constraint-with-tala", fields.constraint.MapKey.Range, fmt.Sprintf("TALA ignores elk-layer-constraint on %q. Select the ELK layout engine to use the constraint, or remove it.", obj.AbsID()))
+			c.warnAt("elk-constraint-with-tala", fields.constraint.MapKey.Range, fmt.Sprintf("TALA ignores elk-layer-constraint on %q. Remove it, or use a custom layout engine that reads it.", obj.AbsID()))
 		}
 		if obj.Icon == nil {
 			if near := obj.Attributes.IconPosition; c.unusedObjectSetting(near) {

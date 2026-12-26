@@ -536,31 +536,6 @@ func TestDeprecatedRawWASMCallsWarnOnceAndRemainCallable(t *testing.T) {
 		assertSingleWASMWarning(t, *warnings, getObjOrderDeprecation)
 	})
 
-	t.Run("getELKGraph", func(t *testing.T) {
-		getELKGraphDeprecationOnce = sync.Once{}
-		warnings := captureWASMWarnings(t)
-		call := wrapWASMCall(GetELKGraph)
-		defer call.Release()
-
-		got := call.Invoke(`{"fs":{"index":"x -> y"}}`).String()
-		var response struct {
-			Data  json.RawMessage `json:"data"`
-			Error *WASMError      `json:"error"`
-		}
-		if err := json.Unmarshal([]byte(got), &response); err != nil {
-			t.Fatalf("invalid response %q: %v", got, err)
-		}
-		if response.Error != nil {
-			t.Fatalf("unexpected error: %v", response.Error)
-		}
-		if len(response.Data) == 0 || string(response.Data) == "null" {
-			t.Fatalf("missing ELK graph in response: %s", got)
-		}
-
-		got = call.Invoke().String()
-		assertWASMError(t, got, "missing JSON argument", 400)
-		assertSingleWASMWarning(t, *warnings, getELKGraphDeprecation)
-	})
 }
 
 func TestDeprecatedRawWASMWarningCannotChangeResponse(t *testing.T) {

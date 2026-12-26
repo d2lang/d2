@@ -262,9 +262,8 @@ activations, lifetimes and branches. The options on an individual
   migrating a two-axis grid, use `flow: column` if `grid-columns` came first.
   A legacy single-axis grid can balance tracks unevenly. The new grid
   always uses a regular matrix.
-- On builds with multiple engines, `hierarchical`, `orthogonal` and `cycle` select
-  TALA for the document. Remove explicit Dagre or ELK settings before
-  using these modes. Omission and `layout: auto` use the usual engine
-  default.
+- `hierarchical`, `orthogonal` and `cycle` are TALA placement modes. TALA
+  is the only built-in engine, so none of these modes needs an engine
+  setting.
 
 [Compare a dependency graph with a timeline](examples/layout/) or [explore automatic, hierarchical, orthogonal and grid layouts](examples/layout.d2).

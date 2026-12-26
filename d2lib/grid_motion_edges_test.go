@@ -100,8 +100,7 @@ a -> b`)
 
 func TestGridMotionSQLRowSwitchesFaces(t *testing.T) {
 	for _, tc := range []struct{ engine, link string }{
-		{"elk", "a.id -> b"}, {"elk", "b -> a.id"}, {"elk", "a.id -> b.id"},
-		{"tala", "a.id -> b"}, {"tala", "b -> a.id"},
+		{"tala", "a.id -> b"}, {"tala", "b -> a.id"}, {"tala", "a.id -> b.id"},
 	} {
 		t.Run(tc.engine+"/"+tc.link, func(t *testing.T) {
 			link := tc.link
@@ -119,7 +118,7 @@ steps: {swap: {
  a: {shape: sql-table; id: int; name: string; value: text}
  ` + link + `
 }}`
-			opts := elkCompileOptions(new(int))
+			opts := talaCompileOptions(new(int))
 			if tc.engine == "tala" {
 				opts.Layout = &tc.engine
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }
@@ -187,7 +186,7 @@ steps: {swap: {
 }
 
 func TestGridMotionSQLAcrossSeparatedRows(t *testing.T) {
-	for _, engine := range []string{"elk", "tala"} {
+	for _, engine := range []string{"tala"} {
 		t.Run(engine, func(t *testing.T) {
 			const source = `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
 grid-rows: 2
@@ -205,7 +204,7 @@ steps: {swap: {
   y
   b.key -> a.name
 }}`
-			opts := elkCompileOptions(new(int))
+			opts := talaCompileOptions(new(int))
 			if engine == "tala" {
 				opts.Layout = &engine
 				opts.LayoutResolver = func(string) (d2graph.LayoutGraph, error) { return d2talalayout.DefaultLayout, nil }
@@ -300,7 +299,8 @@ func TestGridMotionBranches(t *testing.T) {
 			}
 			for _, e := range prev.Connections {
 				if !slices.ContainsFunc(next.TweenFrames[0].Connections, func(c d2target.Connection) bool {
-					return slices.EqualFunc(c.Route, e.Route, (*geo.Point).Equals)
+					// TALA can place the same wire half a pixel apart on two boards.
+					return slices.EqualFunc(c.Route, e.Route, func(a, b *geo.Point) bool { return math.Hypot(a.X-b.X, a.Y-b.Y) <= 1 })
 				}) {
 					t.Errorf("%s does not start where it was", e.ID)
 				}
@@ -329,7 +329,8 @@ func TestGridMotionBranches(t *testing.T) {
 							t.Errorf("sample %d: %s leaves the viewport of its wire", i, e.ID)
 						}
 						if tc.still && !slices.ContainsFunc(append(prev.Connections, next.Connections...), func(c d2target.Connection) bool {
-							return c.ID == e.ID && c.Route[end*(len(c.Route)-1)].Equals(p)
+							q := c.Route[end*(len(c.Route)-1)]
+							return c.ID == e.ID && math.Hypot(q.X-p.X, q.Y-p.Y) <= 1
 						}) {
 							t.Errorf("sample %d: %s slides along its wire", i, e.ID)
 						}

@@ -36,11 +36,11 @@
                   },
                   "primary": {
                     "value": {
-                      "range": "TestCompile/patterns/reserved.d2,2:19:42-2:22:45",
+                      "range": "TestCompile/patterns/reserved.d2,2:19:42-2:23:46",
                       "value": [
                         {
-                          "string": "elk",
-                          "raw_string": "elk"
+                          "string": "tala",
+                          "raw_string": "tala"
                         }
                       ]
                     }
@@ -75,7 +75,7 @@
                       "context": {
                         "edge": null,
                         "key": {
-                          "range": "TestCompile/patterns/reserved.d2,2:4:27-2:22:45",
+                          "range": "TestCompile/patterns/reserved.d2,2:4:27-2:23:46",
                           "key": {
                             "range": "TestCompile/patterns/reserved.d2,2:4:27-2:17:40",
                             "path": [
@@ -95,11 +95,11 @@
                           "primary": {},
                           "value": {
                             "unquoted_string": {
-                              "range": "TestCompile/patterns/reserved.d2,2:19:42-2:22:45",
+                              "range": "TestCompile/patterns/reserved.d2,2:19:42-2:23:46",
                               "value": [
                                 {
-                                  "string": "elk",
-                                  "raw_string": "elk"
+                                  "string": "tala",
+                                  "raw_string": "tala"
                                 }
                               ]
                             }
@@ -144,7 +144,7 @@
                 "context": {
                   "edge": null,
                   "key": {
-                    "range": "TestCompile/patterns/reserved.d2,1:2:10-3:3:49",
+                    "range": "TestCompile/patterns/reserved.d2,1:2:10-3:3:50",
                     "key": {
                       "range": "TestCompile/patterns/reserved.d2,1:2:10-1:11:19",
                       "path": [
@@ -164,11 +164,11 @@
                     "primary": {},
                     "value": {
                       "map": {
-                        "range": "TestCompile/patterns/reserved.d2,1:13:21-3:3:49",
+                        "range": "TestCompile/patterns/reserved.d2,1:13:21-3:3:50",
                         "nodes": [
                           {
                             "map_key": {
-                              "range": "TestCompile/patterns/reserved.d2,2:4:27-2:22:45",
+                              "range": "TestCompile/patterns/reserved.d2,2:4:27-2:23:46",
                               "key": {
                                 "range": "TestCompile/patterns/reserved.d2,2:4:27-2:17:40",
                                 "path": [
@@ -188,11 +188,11 @@
                               "primary": {},
                               "value": {
                                 "unquoted_string": {
-                                  "range": "TestCompile/patterns/reserved.d2,2:19:42-2:22:45",
+                                  "range": "TestCompile/patterns/reserved.d2,2:19:42-2:23:46",
                                   "value": [
                                     {
-                                      "string": "elk",
-                                      "raw_string": "elk"
+                                      "string": "tala",
+                                      "raw_string": "tala"
                                     }
                                   ]
                                 }
@@ -242,7 +242,7 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/reserved.d2,0:0:0-4:1:51",
+              "range": "TestCompile/patterns/reserved.d2,0:0:0-4:1:52",
               "key": {
                 "range": "TestCompile/patterns/reserved.d2,0:0:0-0:4:4",
                 "path": [
@@ -262,11 +262,11 @@
               "primary": {},
               "value": {
                 "map": {
-                  "range": "TestCompile/patterns/reserved.d2,0:6:6-4:1:51",
+                  "range": "TestCompile/patterns/reserved.d2,0:6:6-4:1:52",
                   "nodes": [
                     {
                       "map_key": {
-                        "range": "TestCompile/patterns/reserved.d2,1:2:10-3:3:49",
+                        "range": "TestCompile/patterns/reserved.d2,1:2:10-3:3:50",
                         "key": {
                           "range": "TestCompile/patterns/reserved.d2,1:2:10-1:11:19",
                           "path": [
@@ -286,11 +286,11 @@
                         "primary": {},
                         "value": {
                           "map": {
-                            "range": "TestCompile/patterns/reserved.d2,1:13:21-3:3:49",
+                            "range": "TestCompile/patterns/reserved.d2,1:13:21-3:3:50",
                             "nodes": [
                               {
                                 "map_key": {
-                                  "range": "TestCompile/patterns/reserved.d2,2:4:27-2:22:45",
+                                  "range": "TestCompile/patterns/reserved.d2,2:4:27-2:23:46",
                                   "key": {
                                     "range": "TestCompile/patterns/reserved.d2,2:4:27-2:17:40",
                                     "path": [
@@ -310,11 +310,11 @@
                                   "primary": {},
                                   "value": {
                                     "unquoted_string": {
-                                      "range": "TestCompile/patterns/reserved.d2,2:19:42-2:22:45",
+                                      "range": "TestCompile/patterns/reserved.d2,2:19:42-2:23:46",
                                       "value": [
                                         {
-                                          "string": "elk",
-                                          "raw_string": "elk"
+                                          "string": "tala",
+                                          "raw_string": "tala"
                                         }
                                       ]
                                     }
@@ -338,7 +338,7 @@
     },
     {
       "name": {
-        "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+        "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
         "value": [
           {
             "string": "Spiderman 1",
@@ -349,7 +349,7 @@
       "references": [
         {
           "string": {
-            "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+            "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
             "value": [
               {
                 "string": "Spiderman 1",
@@ -358,11 +358,11 @@
             ]
           },
           "key_path": {
-            "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+            "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+                  "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
                   "value": [
                     {
                       "string": "Spiderman 1",
@@ -376,13 +376,13 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+              "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
               "key": {
-                "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+                "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+                      "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
                       "value": [
                         {
                           "string": "Spiderman 1",
@@ -404,7 +404,7 @@
     },
     {
       "name": {
-        "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+        "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
         "value": [
           {
             "string": "Spiderman 2",
@@ -415,7 +415,7 @@
       "references": [
         {
           "string": {
-            "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+            "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
             "value": [
               {
                 "string": "Spiderman 2",
@@ -424,11 +424,11 @@
             ]
           },
           "key_path": {
-            "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+            "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+                  "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
                   "value": [
                     {
                       "string": "Spiderman 2",
@@ -442,13 +442,13 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+              "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
               "key": {
-                "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+                "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+                      "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
                       "value": [
                         {
                           "string": "Spiderman 2",
@@ -470,7 +470,7 @@
     },
     {
       "name": {
-        "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
+        "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
         "value": [
           {
             "string": "Spiderman 3",
@@ -481,7 +481,7 @@
       "references": [
         {
           "string": {
-            "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
+            "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
             "value": [
               {
                 "string": "Spiderman 3",
@@ -490,11 +490,11 @@
             ]
           },
           "key_path": {
-            "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
+            "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
             "path": [
               {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
+                  "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
                   "value": [
                     {
                       "string": "Spiderman 3",
@@ -508,13 +508,13 @@
           "context": {
             "edge": null,
             "key": {
-              "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
+              "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
               "key": {
-                "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
+                "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
+                      "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
                       "value": [
                         {
                           "string": "Spiderman 3",
@@ -540,7 +540,7 @@
       "edge_id": {
         "src_path": [
           {
-            "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+            "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
             "value": [
               {
                 "string": "Spiderman 1",
@@ -552,7 +552,7 @@
         "src_arrow": false,
         "dst_path": [
           {
-            "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+            "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
             "value": [
               {
                 "string": "Spiderman 2",
@@ -567,7 +567,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
+          "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
           "value": [
             {
               "string": "arrow",
@@ -580,13 +580,13 @@
         {
           "context": {
             "edge": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
               "src": {
-                "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                      "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                       "value": [
                         {
                           "string": "*",
@@ -602,11 +602,11 @@
               },
               "src_arrow": "",
               "dst": {
-                "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                      "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                       "value": [
                         {
                           "string": "*",
@@ -623,16 +623,16 @@
               "dst_arrow": ">"
             },
             "key": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:13:103",
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:13:104",
               "edges": [
                 {
-                  "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
+                  "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
                   "src": {
-                    "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                    "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                     "path": [
                       {
                         "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                          "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                           "value": [
                             {
                               "string": "*",
@@ -648,11 +648,11 @@
                   },
                   "src_arrow": "",
                   "dst": {
-                    "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                    "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                     "path": [
                       {
                         "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                          "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                           "value": [
                             {
                               "string": "*",
@@ -672,7 +672,7 @@
               "primary": {},
               "value": {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
+                  "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
                   "value": [
                     {
                       "string": "arrow",
@@ -692,7 +692,7 @@
       "edge_id": {
         "src_path": [
           {
-            "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+            "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
             "value": [
               {
                 "string": "Spiderman 1",
@@ -704,7 +704,7 @@
         "src_arrow": false,
         "dst_path": [
           {
-            "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
+            "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
             "value": [
               {
                 "string": "Spiderman 3",
@@ -719,7 +719,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
+          "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
           "value": [
             {
               "string": "arrow",
@@ -732,13 +732,13 @@
         {
           "context": {
             "edge": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
               "src": {
-                "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                      "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                       "value": [
                         {
                           "string": "*",
@@ -754,11 +754,11 @@
               },
               "src_arrow": "",
               "dst": {
-                "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                      "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                       "value": [
                         {
                           "string": "*",
@@ -775,16 +775,16 @@
               "dst_arrow": ">"
             },
             "key": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:13:103",
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:13:104",
               "edges": [
                 {
-                  "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
+                  "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
                   "src": {
-                    "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                    "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                     "path": [
                       {
                         "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                          "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                           "value": [
                             {
                               "string": "*",
@@ -800,11 +800,11 @@
                   },
                   "src_arrow": "",
                   "dst": {
-                    "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                    "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                     "path": [
                       {
                         "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                          "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                           "value": [
                             {
                               "string": "*",
@@ -824,7 +824,7 @@
               "primary": {},
               "value": {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
+                  "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
                   "value": [
                     {
                       "string": "arrow",
@@ -844,7 +844,7 @@
       "edge_id": {
         "src_path": [
           {
-            "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+            "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
             "value": [
               {
                 "string": "Spiderman 2",
@@ -856,311 +856,7 @@
         "src_arrow": false,
         "dst_path": [
           {
-            "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
-            "value": [
-              {
-                "string": "Spiderman 1",
-                "raw_string": "Spiderman 1"
-              }
-            ]
-          }
-        ],
-        "dst_arrow": true,
-        "index": 0,
-        "glob": false
-      },
-      "primary": {
-        "value": {
-          "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
-          "value": [
-            {
-              "string": "arrow",
-              "raw_string": "arrow"
-            }
-          ]
-        }
-      },
-      "references": [
-        {
-          "context": {
-            "edge": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
-              "src": {
-                "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
-                "path": [
-                  {
-                    "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
-                      "value": [
-                        {
-                          "string": "*",
-                          "raw_string": "*"
-                        }
-                      ],
-                      "pattern": [
-                        "*"
-                      ]
-                    }
-                  }
-                ]
-              },
-              "src_arrow": "",
-              "dst": {
-                "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
-                "path": [
-                  {
-                    "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
-                      "value": [
-                        {
-                          "string": "*",
-                          "raw_string": "*"
-                        }
-                      ],
-                      "pattern": [
-                        "*"
-                      ]
-                    }
-                  }
-                ]
-              },
-              "dst_arrow": ">"
-            },
-            "key": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:13:103",
-              "edges": [
-                {
-                  "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
-                  "src": {
-                    "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
-                    "path": [
-                      {
-                        "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
-                          "value": [
-                            {
-                              "string": "*",
-                              "raw_string": "*"
-                            }
-                          ],
-                          "pattern": [
-                            "*"
-                          ]
-                        }
-                      }
-                    ]
-                  },
-                  "src_arrow": "",
-                  "dst": {
-                    "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
-                    "path": [
-                      {
-                        "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
-                          "value": [
-                            {
-                              "string": "*",
-                              "raw_string": "*"
-                            }
-                          ],
-                          "pattern": [
-                            "*"
-                          ]
-                        }
-                      }
-                    ]
-                  },
-                  "dst_arrow": ">"
-                }
-              ],
-              "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
-                  "value": [
-                    {
-                      "string": "arrow",
-                      "raw_string": "arrow"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "due_to_glob": true,
-          "due_to_lazy_glob": false
-        }
-      ]
-    },
-    {
-      "edge_id": {
-        "src_path": [
-          {
-            "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
-            "value": [
-              {
-                "string": "Spiderman 2",
-                "raw_string": "Spiderman 2"
-              }
-            ]
-          }
-        ],
-        "src_arrow": false,
-        "dst_path": [
-          {
-            "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
-            "value": [
-              {
-                "string": "Spiderman 3",
-                "raw_string": "Spiderman 3"
-              }
-            ]
-          }
-        ],
-        "dst_arrow": true,
-        "index": 0,
-        "glob": false
-      },
-      "primary": {
-        "value": {
-          "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
-          "value": [
-            {
-              "string": "arrow",
-              "raw_string": "arrow"
-            }
-          ]
-        }
-      },
-      "references": [
-        {
-          "context": {
-            "edge": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
-              "src": {
-                "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
-                "path": [
-                  {
-                    "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
-                      "value": [
-                        {
-                          "string": "*",
-                          "raw_string": "*"
-                        }
-                      ],
-                      "pattern": [
-                        "*"
-                      ]
-                    }
-                  }
-                ]
-              },
-              "src_arrow": "",
-              "dst": {
-                "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
-                "path": [
-                  {
-                    "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
-                      "value": [
-                        {
-                          "string": "*",
-                          "raw_string": "*"
-                        }
-                      ],
-                      "pattern": [
-                        "*"
-                      ]
-                    }
-                  }
-                ]
-              },
-              "dst_arrow": ">"
-            },
-            "key": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:13:103",
-              "edges": [
-                {
-                  "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
-                  "src": {
-                    "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
-                    "path": [
-                      {
-                        "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
-                          "value": [
-                            {
-                              "string": "*",
-                              "raw_string": "*"
-                            }
-                          ],
-                          "pattern": [
-                            "*"
-                          ]
-                        }
-                      }
-                    ]
-                  },
-                  "src_arrow": "",
-                  "dst": {
-                    "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
-                    "path": [
-                      {
-                        "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
-                          "value": [
-                            {
-                              "string": "*",
-                              "raw_string": "*"
-                            }
-                          ],
-                          "pattern": [
-                            "*"
-                          ]
-                        }
-                      }
-                    ]
-                  },
-                  "dst_arrow": ">"
-                }
-              ],
-              "primary": {},
-              "value": {
-                "unquoted_string": {
-                  "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
-                  "value": [
-                    {
-                      "string": "arrow",
-                      "raw_string": "arrow"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "due_to_glob": true,
-          "due_to_lazy_glob": false
-        }
-      ]
-    },
-    {
-      "edge_id": {
-        "src_path": [
-          {
-            "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
-            "value": [
-              {
-                "string": "Spiderman 3",
-                "raw_string": "Spiderman 3"
-              }
-            ]
-          }
-        ],
-        "src_arrow": false,
-        "dst_path": [
-          {
-            "range": "TestCompile/patterns/reserved.d2,6:0:53-6:11:64",
+            "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
             "value": [
               {
                 "string": "Spiderman 1",
@@ -1175,7 +871,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
+          "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
           "value": [
             {
               "string": "arrow",
@@ -1188,13 +884,13 @@
         {
           "context": {
             "edge": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
               "src": {
-                "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                      "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                       "value": [
                         {
                           "string": "*",
@@ -1210,11 +906,11 @@
               },
               "src_arrow": "",
               "dst": {
-                "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                      "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                       "value": [
                         {
                           "string": "*",
@@ -1231,16 +927,16 @@
               "dst_arrow": ">"
             },
             "key": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:13:103",
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:13:104",
               "edges": [
                 {
-                  "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
+                  "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
                   "src": {
-                    "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                    "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                     "path": [
                       {
                         "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                          "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                           "value": [
                             {
                               "string": "*",
@@ -1256,11 +952,11 @@
                   },
                   "src_arrow": "",
                   "dst": {
-                    "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                    "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                     "path": [
                       {
                         "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                          "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                           "value": [
                             {
                               "string": "*",
@@ -1280,7 +976,7 @@
               "primary": {},
               "value": {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
+                  "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
                   "value": [
                     {
                       "string": "arrow",
@@ -1300,11 +996,11 @@
       "edge_id": {
         "src_path": [
           {
-            "range": "TestCompile/patterns/reserved.d2,8:0:77-8:11:88",
+            "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
             "value": [
               {
-                "string": "Spiderman 3",
-                "raw_string": "Spiderman 3"
+                "string": "Spiderman 2",
+                "raw_string": "Spiderman 2"
               }
             ]
           }
@@ -1312,11 +1008,11 @@
         "src_arrow": false,
         "dst_path": [
           {
-            "range": "TestCompile/patterns/reserved.d2,7:0:65-7:11:76",
+            "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
             "value": [
               {
-                "string": "Spiderman 2",
-                "raw_string": "Spiderman 2"
+                "string": "Spiderman 3",
+                "raw_string": "Spiderman 3"
               }
             ]
           }
@@ -1327,7 +1023,7 @@
       },
       "primary": {
         "value": {
-          "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
+          "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
           "value": [
             {
               "string": "arrow",
@@ -1340,13 +1036,13 @@
         {
           "context": {
             "edge": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
               "src": {
-                "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                      "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                       "value": [
                         {
                           "string": "*",
@@ -1362,11 +1058,11 @@
               },
               "src_arrow": "",
               "dst": {
-                "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                 "path": [
                   {
                     "unquoted_string": {
-                      "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                      "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                       "value": [
                         {
                           "string": "*",
@@ -1383,16 +1079,16 @@
               "dst_arrow": ">"
             },
             "key": {
-              "range": "TestCompile/patterns/reserved.d2,10:0:90-10:13:103",
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:13:104",
               "edges": [
                 {
-                  "range": "TestCompile/patterns/reserved.d2,10:0:90-10:6:96",
+                  "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
                   "src": {
-                    "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                    "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                     "path": [
                       {
                         "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:0:90-10:1:91",
+                          "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
                           "value": [
                             {
                               "string": "*",
@@ -1408,11 +1104,11 @@
                   },
                   "src_arrow": "",
                   "dst": {
-                    "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                    "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                     "path": [
                       {
                         "unquoted_string": {
-                          "range": "TestCompile/patterns/reserved.d2,10:5:95-10:6:96",
+                          "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
                           "value": [
                             {
                               "string": "*",
@@ -1432,7 +1128,311 @@
               "primary": {},
               "value": {
                 "unquoted_string": {
-                  "range": "TestCompile/patterns/reserved.d2,10:8:98-10:13:103",
+                  "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
+                  "value": [
+                    {
+                      "string": "arrow",
+                      "raw_string": "arrow"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "due_to_glob": true,
+          "due_to_lazy_glob": false
+        }
+      ]
+    },
+    {
+      "edge_id": {
+        "src_path": [
+          {
+            "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
+            "value": [
+              {
+                "string": "Spiderman 3",
+                "raw_string": "Spiderman 3"
+              }
+            ]
+          }
+        ],
+        "src_arrow": false,
+        "dst_path": [
+          {
+            "range": "TestCompile/patterns/reserved.d2,6:0:54-6:11:65",
+            "value": [
+              {
+                "string": "Spiderman 1",
+                "raw_string": "Spiderman 1"
+              }
+            ]
+          }
+        ],
+        "dst_arrow": true,
+        "index": 0,
+        "glob": false
+      },
+      "primary": {
+        "value": {
+          "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
+          "value": [
+            {
+              "string": "arrow",
+              "raw_string": "arrow"
+            }
+          ]
+        }
+      },
+      "references": [
+        {
+          "context": {
+            "edge": {
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
+              "src": {
+                "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
+                "path": [
+                  {
+                    "unquoted_string": {
+                      "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
+                      "value": [
+                        {
+                          "string": "*",
+                          "raw_string": "*"
+                        }
+                      ],
+                      "pattern": [
+                        "*"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "src_arrow": "",
+              "dst": {
+                "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
+                "path": [
+                  {
+                    "unquoted_string": {
+                      "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
+                      "value": [
+                        {
+                          "string": "*",
+                          "raw_string": "*"
+                        }
+                      ],
+                      "pattern": [
+                        "*"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "dst_arrow": ">"
+            },
+            "key": {
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:13:104",
+              "edges": [
+                {
+                  "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
+                  "src": {
+                    "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
+                    "path": [
+                      {
+                        "unquoted_string": {
+                          "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
+                          "value": [
+                            {
+                              "string": "*",
+                              "raw_string": "*"
+                            }
+                          ],
+                          "pattern": [
+                            "*"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "src_arrow": "",
+                  "dst": {
+                    "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
+                    "path": [
+                      {
+                        "unquoted_string": {
+                          "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
+                          "value": [
+                            {
+                              "string": "*",
+                              "raw_string": "*"
+                            }
+                          ],
+                          "pattern": [
+                            "*"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "dst_arrow": ">"
+                }
+              ],
+              "primary": {},
+              "value": {
+                "unquoted_string": {
+                  "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
+                  "value": [
+                    {
+                      "string": "arrow",
+                      "raw_string": "arrow"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "due_to_glob": true,
+          "due_to_lazy_glob": false
+        }
+      ]
+    },
+    {
+      "edge_id": {
+        "src_path": [
+          {
+            "range": "TestCompile/patterns/reserved.d2,8:0:78-8:11:89",
+            "value": [
+              {
+                "string": "Spiderman 3",
+                "raw_string": "Spiderman 3"
+              }
+            ]
+          }
+        ],
+        "src_arrow": false,
+        "dst_path": [
+          {
+            "range": "TestCompile/patterns/reserved.d2,7:0:66-7:11:77",
+            "value": [
+              {
+                "string": "Spiderman 2",
+                "raw_string": "Spiderman 2"
+              }
+            ]
+          }
+        ],
+        "dst_arrow": true,
+        "index": 0,
+        "glob": false
+      },
+      "primary": {
+        "value": {
+          "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
+          "value": [
+            {
+              "string": "arrow",
+              "raw_string": "arrow"
+            }
+          ]
+        }
+      },
+      "references": [
+        {
+          "context": {
+            "edge": {
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
+              "src": {
+                "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
+                "path": [
+                  {
+                    "unquoted_string": {
+                      "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
+                      "value": [
+                        {
+                          "string": "*",
+                          "raw_string": "*"
+                        }
+                      ],
+                      "pattern": [
+                        "*"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "src_arrow": "",
+              "dst": {
+                "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
+                "path": [
+                  {
+                    "unquoted_string": {
+                      "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
+                      "value": [
+                        {
+                          "string": "*",
+                          "raw_string": "*"
+                        }
+                      ],
+                      "pattern": [
+                        "*"
+                      ]
+                    }
+                  }
+                ]
+              },
+              "dst_arrow": ">"
+            },
+            "key": {
+              "range": "TestCompile/patterns/reserved.d2,10:0:91-10:13:104",
+              "edges": [
+                {
+                  "range": "TestCompile/patterns/reserved.d2,10:0:91-10:6:97",
+                  "src": {
+                    "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
+                    "path": [
+                      {
+                        "unquoted_string": {
+                          "range": "TestCompile/patterns/reserved.d2,10:0:91-10:1:92",
+                          "value": [
+                            {
+                              "string": "*",
+                              "raw_string": "*"
+                            }
+                          ],
+                          "pattern": [
+                            "*"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "src_arrow": "",
+                  "dst": {
+                    "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
+                    "path": [
+                      {
+                        "unquoted_string": {
+                          "range": "TestCompile/patterns/reserved.d2,10:5:96-10:6:97",
+                          "value": [
+                            {
+                              "string": "*",
+                              "raw_string": "*"
+                            }
+                          ],
+                          "pattern": [
+                            "*"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "dst_arrow": ">"
+                }
+              ],
+              "primary": {},
+              "value": {
+                "unquoted_string": {
+                  "range": "TestCompile/patterns/reserved.d2,10:8:99-10:13:104",
                   "value": [
                     {
                       "string": "arrow",

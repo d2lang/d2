@@ -12,27 +12,15 @@ import (
 )
 
 func builtinLayoutNames() []string {
-	if elkEnabled {
-		return []string{"tala", "elk"}
-	}
 	return []string{"tala"}
 }
 
 func isBuiltinLayout(name string) bool {
-	switch strings.ToLower(name) {
-	case "elk":
-		return elkEnabled
-	case "tala":
-		return true
-	default:
-		return false
-	}
+	return strings.EqualFold(name, "tala")
 }
 
 func getBuiltinLayout(name string, ms *xmain.State) (d2graph.LayoutGraph, error) {
 	switch strings.ToLower(name) {
-	case "elk":
-		return elkLayout(ms)
 	case "tala":
 		return talaLayout(ms)
 	default:
@@ -47,7 +35,7 @@ func LayoutResolver(_ context.Context, ms *xmain.State) func(string) (d2graph.La
 		layout d2graph.LayoutGraph
 		err    error
 	}
-	layouts := make(map[string]result, 2)
+	layouts := make(map[string]result, 1)
 	for _, name := range builtinLayoutNames() {
 		layout, err := getBuiltinLayout(name, ms)
 		layouts[name] = result{layout, err}
@@ -77,7 +65,6 @@ func RouterResolver(_ context.Context, _ *xmain.State) func(string) (d2graph.Rou
 
 func populateLayoutOpts(ms *xmain.State) {
 	opts := xmain.NewOpts(nil, nil)
-	registerELKFlags(opts)
 	registerTALAFlags(opts)
 	opts.Flags.VisitAll(func(flag *pflag.Flag) {
 		// Engine options are documented by "d2 layout <name>".

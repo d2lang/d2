@@ -187,7 +187,7 @@ func TestMCPCheck(t *testing.T) {
 
 func TestMCPCheckWarningOptions(t *testing.T) {
 	session := newTestMCP(t, mcpConfig{})
-	const source = "a.style.fill: red\na.style.fill: gold\nnever*.style.stroke: red\nvars.d2-config.layout-engine: elk\na.elk-layer-constraint: first"
+	const source = "a.style.fill: red\na.style.fill: gold\nnever*.style.stroke: red\nvars.d2-config.layout-engine: custom\na.elk-layer-constraint: first"
 	res := callMCP(t, session, "check", map[string]any{
 		"source": source, "warn": []string{"unmatched-glob", "overwritten-style"}, "layout": "tala",
 	})
