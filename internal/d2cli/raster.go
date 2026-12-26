@@ -229,7 +229,7 @@ func renderPNGWithEncoder(ctx context.Context, inputPath string, cacheImages boo
 	if err != nil {
 		return nil, err
 	}
-	frame, err := d2raster.Render(ctx, document, rasterFrameOptions(2, 0))
+	frame, err := d2raster.Render(ctx, document, pngFrameOptions(document))
 	if err != nil {
 		return nil, err
 	}
@@ -351,6 +351,7 @@ func buildSceneWithResourcesAndLinks(ctx context.Context, diagram *d2target.Diag
 		Center:            opts.Center,
 		ThemeID:           opts.ThemeID,
 		ThemeOverrides:    opts.ThemeOverrides,
+		Background:        opts.Background,
 		MaxNodes:          frameOpts.maxNodes,
 		MaxPathCommands:   frameOpts.maxPathCommands,
 		Sketch:            sketch,
@@ -1468,6 +1469,7 @@ func rasterRenderOptions(opts d2svg.RenderOpts) d2svg.RenderOpts {
 		ThemeOverrides:     opts.ThemeOverrides,
 		DarkThemeOverrides: opts.DarkThemeOverrides,
 		OmitVersion:        opts.OmitVersion,
+		Background:         opts.Background,
 	}
 }
 

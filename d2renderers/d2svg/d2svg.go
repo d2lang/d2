@@ -102,7 +102,10 @@ type RenderOpts struct {
 	// Without a title, the description supplies the accessible name.
 	// When empty, Render inherits diagram.Config.Description, then diagram.Description.
 	Description string
-	Font        string
+	// Background accepts "transparent" to let the host page show through
+	// the default canvas. An explicit root style.fill still takes precedence.
+	Background string
+	Font       string
 	// ImageSize supplies metadata for fitted images before SVG drawing.
 	ImageSize ImageSize `json:"-"`
 	// Scale multiplies the outer SVG dimensions by this factor. When nil, Render
@@ -2966,6 +2969,7 @@ func mergeRenderOpts(opts *RenderOpts, cfg *d2target.Config) *RenderOpts {
 		merged.AnimateProgressColor = cfg.ResolveAnimateProgressColor(merged.AnimateProgressColor)
 		merged.Title = cfg.ResolveTitle(merged.Title)
 		merged.Description = cfg.ResolveDescription(merged.Description)
+		merged.Background = cfg.ResolveBackground(merged.Background)
 	}
 	if merged.Scale != nil && *merged.Scale == -1 {
 		merged.Scale = nil
@@ -2987,6 +2991,9 @@ func RenderContext(ctx context.Context, diagram *d2target.Diagram, opts *RenderO
 		return nil, fmt.Errorf("render target is nil")
 	}
 	opts = mergeRenderOpts(opts, diagram.Config)
+	if err := d2target.ValidateBackground(opts.Background); err != nil {
+		return nil, fmt.Errorf("background: %w", err)
+	}
 	if err := d2target.ValidateAnimateProgressColor(opts.AnimateProgressColor); err != nil {
 		return nil, fmt.Errorf("animateProgressColor: %w", err)
 	}
@@ -3327,9 +3334,10 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	backgroundEl.Y = float64(top)
 	backgroundEl.Width = float64(w)
 	backgroundEl.Height = float64(h)
-	backgroundEl.Fill = color.GradientForBox(diagram.Root.Fill, float64(w), float64(h))
+	canvasFill := diagram.CanvasFill(opts.Background)
+	backgroundEl.Fill = color.GradientForBox(canvasFill, float64(w), float64(h))
 	backgroundEl.Stroke = color.GradientForBox(diagram.Root.Stroke, float64(w), float64(h))
-	if backgroundEl.Fill != diagram.Root.Fill {
+	if backgroundEl.Fill != canvasFill {
 		definePaint(backgroundEl.Fill)
 	}
 	if backgroundEl.Stroke != diagram.Root.Stroke {
@@ -3810,6 +3818,9 @@ func RenderMultiboard(diagram *d2target.Diagram, opts *RenderOpts) ([][]byte, er
 	}
 	// Child boards do not repeat the settings recorded on their root.
 	opts = mergeRenderOpts(opts, diagram.Config)
+	if err := d2target.ValidateBackground(opts.Background); err != nil {
+		return nil, fmt.Errorf("background: %w", err)
+	}
 	if err := d2target.ValidateAnimateProgressColor(opts.AnimateProgressColor); err != nil {
 		return nil, fmt.Errorf("animateProgressColor: %w", err)
 	}

@@ -410,3 +410,17 @@ func TestProgressInkStepBoundaries(t *testing.T) {
 		t.Fatalf("explicit fill should retain the adaptive step track, error %v", err)
 	}
 }
+
+func TestTransparentProgressFooter(t *testing.T) {
+	root := d2target.NewDiagram()
+	root.Config = &d2target.Config{Background: "transparent"}
+	frames := []Frame{{Diagram: d2target.NewDiagram(), DurationMS: 1000}}
+	out, err := WrapTimeline(root, nil, frames, [][]byte{[]byte(`<g viewBox="0 0 96 50"></g>`)}, d2svg.RenderOpts{Pad: new(int64)}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With empty artwork the elapsed line is the only rectangle.
+	if strings.Count(string(out), "<rect ") != 1 || !strings.Contains(string(out), `<rect class="d2-progress-`) {
+		t.Fatal("expected a progress line without a canvas behind it")
+	}
+}

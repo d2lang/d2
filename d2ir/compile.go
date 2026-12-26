@@ -698,6 +698,12 @@ func (c *compiler) validateConfigs(configs *Field) {
 				continue
 			}
 		case "layout-engine":
+		case "background":
+			if f.Composite != nil {
+				c.errorf(f.LastRef().AST(), `"background" needs a single value`)
+			} else if err := d2target.ValidateBackground(val); err != nil {
+				c.errorf(f.LastRef().AST(), `"background": %s`, err)
+			}
 		case "title", "description":
 			if f.Composite != nil {
 				c.errorf(f.LastRef().AST(), `"%s" needs a string`, name)
