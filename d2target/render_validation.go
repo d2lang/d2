@@ -94,6 +94,9 @@ func ValidateRenderTarget(root *Diagram) error {
 
 func validateRenderBoard(diagram *Diagram, path string) error {
 	if diagram.Config != nil {
+		if err := ValidateBackground(diagram.Config.Background); err != nil {
+			return fmt.Errorf("render target %s.config.background: %w", path, err)
+		}
 		if err := ValidateAnimateProgressColor(diagram.Config.AnimateProgressColor); err != nil {
 			return fmt.Errorf("render target %s.config.animateProgressColor: %w", path, err)
 		}

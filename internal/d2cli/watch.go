@@ -36,6 +36,7 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/localfile"
 )
 
@@ -467,6 +468,22 @@ func withVideoWatchPreview(ctx context.Context, scale *float64, fill string, pre
 		}
 		return emit(frame, repeats)
 	}
+}
+
+// A single-document export can have a folder at its root. Preview the
+// first drawable board in the same order as static image exports.
+func firstPreviewBoard(d *d2target.Diagram) *d2target.Diagram {
+	if !d.IsFolderOnly {
+		return d
+	}
+	for _, children := range [][]*d2target.Diagram{d.Layers, d.Scenarios, d.Steps} {
+		for _, child := range children {
+			if board := firstPreviewBoard(child); board != nil {
+				return board
+			}
+		}
+	}
+	return nil
 }
 
 type watchPreview struct {
