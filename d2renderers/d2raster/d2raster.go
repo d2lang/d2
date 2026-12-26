@@ -56,7 +56,8 @@ type RenderOpts struct {
 	// Scale multiplies the diagram's pixel dimensions. The default is 2.0, for
 	// crisp HiDPI output, times the scale set in the diagram.
 	Scale *float64
-	// Background sets the canvas background color (default opaque white).
+	// Background sets the matte behind the diagram. By default it is white
+	// unless the source or its root fill selects a transparent background.
 	Background color.Color
 	// Appendix renders static numbered tooltip/link footnotes below the diagram.
 	Appendix bool
@@ -104,10 +105,6 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) (*
 		scale = *ro.Scale
 	} else if c := diagram.Config; c != nil && c.Scale != nil && *c.Scale > 0 {
 		scale *= *c.Scale
-	}
-	bg := ro.Background
-	if bg == nil {
-		bg = color.White
 	}
 	maxWidth := ro.MaxWidth
 	if maxWidth == 0 {
@@ -215,6 +212,10 @@ func Render(ctx context.Context, diagram *d2target.Diagram, opts *RenderOpts) (*
 		return nil, err
 	}
 
+	bg := ro.Background
+	if bg == nil && !doc.TransparentBackground {
+		bg = color.White
+	}
 	return internalraster.Render(ctx, doc, internalraster.FrameOptions{
 		Scale:                 scale,
 		Background:            bg,

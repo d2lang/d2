@@ -18,11 +18,11 @@ import (
 
 const pngBandHeight = 256
 
-func pngFrameOptions() d2raster.FrameOptions {
+func pngFrameOptions(document *d2scene.Document) d2raster.FrameOptions {
 	options := rasterFrameOptions(2, 0)
-	// PNG retains one strip instead of a complete frame. Keep the dimension
-	// and aggregate work limits, without imposing the full-canvas storage cap.
-	options.MaxPixels = int64(rasterMaxDimension) * int64(rasterMaxDimension)
+	if document.TransparentBackground {
+		options.Background = nil
+	}
 	return options
 }
 
@@ -54,15 +54,18 @@ func renderPNGToWriter(ctx context.Context, inputPath string, cacheImages bool, 
 }
 
 func encodePNGBands(ctx context.Context, output io.Writer, document *d2scene.Document, encoder *rasterPNGBandEncoder) error {
-	options := pngFrameOptions()
+	options := pngFrameOptions(document)
+	// PNG retains one strip at a time. Keep the dimension and work limits
+	// without imposing the full-canvas storage cap.
+	options.MaxPixels = int64(rasterMaxDimension) * int64(rasterMaxDimension)
 	started := false
 	defer encoder.close()
 	err := d2raster.RenderBands(ctx, document, options, pngBandHeight, func(band *image.NRGBA) error {
 		if !started {
 			// RenderBands validates the complete dimensions and resource budget
-			// before this callback. Its opaque background guarantees RGB output.
+			// before this callback. Only an opaque matte guarantees RGB output.
 			height := int(math.Ceil(document.LogicalHeight * options.Scale))
-			if err := encoder.start(ctx, output, band.Bounds().Dx(), height, true); err != nil {
+			if err := encoder.start(ctx, output, band.Bounds().Dx(), height, !document.TransparentBackground); err != nil {
 				return err
 			}
 			started = true

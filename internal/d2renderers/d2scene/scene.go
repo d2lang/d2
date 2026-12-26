@@ -161,6 +161,9 @@ const (
 )
 
 type Document struct {
+	// TransparentBackground requests an unmatted canvas when exporting PNG.
+	TransparentBackground bool
+
 	ViewBox       Box
 	LogicalWidth  float64
 	LogicalHeight float64

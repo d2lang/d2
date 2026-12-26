@@ -86,7 +86,7 @@ func ResolveProgressColor(themeID *int64, overrides *d2target.ThemeOverrides, ex
 
 // Step and tween frames already hold a solid footer until their next boundary.
 // Animate just its fill on the existing progress clock, coalescing equal holds.
-func stepInk(css *bytes.Buffer, totalMS int, frames []Frame, light d2themes.Theme, dark *d2themes.Theme, links []layerLink) string {
+func stepInk(css *bytes.Buffer, totalMS int, frames []Frame, background string, light d2themes.Theme, dark *d2themes.Theme, links []layerLink) string {
 	track := func(theme d2themes.Theme) []byte {
 		var stops bytes.Buffer
 		start, previous, lastFill := 0, "", ""
@@ -94,7 +94,7 @@ func stepInk(css *bytes.Buffer, totalMS int, frames []Frame, light d2themes.Them
 		for i, f := range frames {
 			at := start
 			start += f.DurationMS
-			fill := f.Diagram.Root.Fill
+			fill := f.Diagram.CanvasFill(background)
 			if i > 0 && fill == lastFill {
 				continue
 			}
@@ -230,7 +230,7 @@ func footerFill(fill string) string {
 // linkedSlotInkVaries reports whether any clicked multi-step layer sequence
 // changes progress ink color across its own steps (so a single static target
 // fill override in stepInk cannot maintain contrast across every step).
-func linkedSlotInkVaries(frames []Frame, links []layerLink, slots []layerSlot, light d2themes.Theme, dark *d2themes.Theme) bool {
+func linkedSlotInkVaries(frames []Frame, links []layerLink, slots []layerSlot, background string, light d2themes.Theme, dark *d2themes.Theme) bool {
 	if len(slots) == 0 {
 		return false
 	}
@@ -251,7 +251,7 @@ func linkedSlotInkVaries(frames []Frame, links []layerLink, slots []layerSlot, l
 			if !active[id] {
 				continue
 			}
-			ink := progressInk(theme, footerFill(f.Diagram.Root.Fill), canvas)
+			ink := progressInk(theme, footerFill(f.Diagram.CanvasFill(background)), canvas)
 			if prev, ok := seen[id]; ok && prev != ink {
 				return true
 			}
@@ -267,13 +267,14 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 	if err := d2target.ValidateAnimateProgressColor(explicit); err != nil {
 		return "", false, err
 	}
-	fill := root.Root.Fill
+	background := root.Config.ResolveBackground(opts.Background)
+	fill := root.CanvasFill(background)
 	if len(frames) > 0 {
-		fill = frames[0].Diagram.Root.Fill
+		fill = frames[0].Diagram.CanvasFill(background)
 	}
 	uniform := true
 	for _, frame := range frames {
-		if frame.Diagram.Root.Fill != fill {
+		if frame.Diagram.CanvasFill(background) != fill {
 			uniform = false
 			break
 		}
@@ -289,7 +290,7 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 		dark = progressTheme(opts.DarkThemeID, opts.DarkThemeOverrides)
 		night = &dark
 	}
-	filtered := !uniform && (camera || linkedSlotInkVaries(frames, links, slots, light, night))
+	filtered := !uniform && (camera || linkedSlotInkVaries(frames, links, slots, background, light, night))
 	lightInk, darkInk, clock := "white", "", ""
 	if !filtered {
 		lightInk = progressInk(light, fill, progressCanvas(light))
@@ -297,7 +298,7 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 			darkInk = progressInk(*night, fill, progressCanvas(*night))
 		}
 		if !uniform {
-			clock = stepInk(css, totalMS, frames, light, night, links)
+			clock = stepInk(css, totalMS, frames, background, light, night, links)
 		}
 	}
 	segments, clip := progressSegments(hash, footer, totalMS, durations, frames)
@@ -328,7 +329,7 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 		}
 		for i, frame := range frames {
 			if linkedMatte {
-				if rect := paint(footerFill(frame.Diagram.Root.Fill)); rect != "" {
+				if rect := paint(footerFill(frame.Diagram.CanvasFill(background))); rect != "" {
 					writeLayerFrame(&body, hash, i, totalMS, slots, false, true)
 					body.WriteString(rect)
 					body.WriteString("</g></g></g>")
@@ -336,7 +337,7 @@ func svgFooter(css *bytes.Buffer, hash string, footer image.Rectangle, totalMS i
 			} else {
 				matte.ClassName = fmt.Sprintf("d2-matte-%d", i)
 				matte.Style = fmt.Sprintf("transform:none!important;animation:d2Transition-%s-%d %dms steps(1,end) infinite", hash, i, totalMS)
-				body.WriteString(paint(footerFill(frame.Diagram.Root.Fill)))
+				body.WriteString(paint(footerFill(frame.Diagram.CanvasFill(background))))
 			}
 		}
 	}
