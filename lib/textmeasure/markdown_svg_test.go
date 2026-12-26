@@ -440,7 +440,7 @@ func TestLayoutMarkdownReservesCSSFallbackAdvance(t *testing.T) {
 
 	plain, err := textmeasure.LayoutMarkdown("xxxx", ruler, nil, nil, 16)
 	require.NoError(t, err)
-	emoji, err := textmeasure.LayoutMarkdown("🐵🐵🐵🐵", ruler, nil, nil, 16)
+	emoji, err := textmeasure.LayoutMarkdownWithWidth("🐵🐵🐵🐵", ruler, nil, nil, 16, 79)
 	require.NoError(t, err)
 	require.Len(t, emoji.Primitives, 4)
 	assert.Equal(t, []float64{0, 20, 40, 0}, []float64{
@@ -452,7 +452,7 @@ func TestLayoutMarkdownReservesCSSFallbackAdvance(t *testing.T) {
 	for _, primitive := range emoji.Primitives {
 		assert.Equal(t, 20.0, primitive.Width)
 	}
-	assert.Equal(t, plain.Height, emoji.Height)
+	assert.Equal(t, 2*plain.Height, emoji.Height)
 	assert.Equal(t, 79, emoji.Width)
 	assert.Greater(t, emoji.Width, plain.Width)
 }
@@ -495,10 +495,10 @@ func TestLayoutMarkdownDoesNotSplitEmojiZWJGraphemeAtLineBreak(t *testing.T) {
 	require.NoError(t, err)
 	fontFamily := d2fonts.HandDrawn
 
-	layout, err := textmeasure.LayoutMarkdown("🐵🐵🐵🐵 🛡️ ☁️ 👩🏼‍❤️‍👨🏼", ruler, &fontFamily, nil, 16)
+	layout, err := textmeasure.LayoutMarkdownWithWidth("🐵🐵🐵🐵 🛡️ ☁️ 👩🏼‍❤️‍👨🏼", ruler, &fontFamily, nil, 16, 156)
 	require.NoError(t, err)
 	assert.Equal(t, 156, layout.Width)
-	assert.Equal(t, 24, layout.Height)
+	assert.Equal(t, 48, layout.Height)
 
 	var familyEmoji []textmeasure.MarkdownPrimitive
 	for _, primitive := range layout.Primitives {
@@ -513,12 +513,12 @@ func TestLayoutMarkdownDoesNotSplitEmojiZWJGraphemeAtLineBreak(t *testing.T) {
 	assert.Equal(t, 40.0, familyEmoji[0].Y)
 }
 
-func TestLayoutMarkdownHeadingCodeMatchesLegacyClipping(t *testing.T) {
+func TestLayoutMarkdownHeadingCodeWraps(t *testing.T) {
 	t.Parallel()
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
-	layout, err := textmeasure.LayoutMarkdown("# `mono heading`", ruler, nil, nil, 16)
+	layout, err := textmeasure.LayoutMarkdownWithWidth("# `mono heading`", ruler, nil, nil, 16, 222)
 	require.NoError(t, err)
 	require.Positive(t, layout.Height)
 
@@ -534,11 +534,11 @@ func TestLayoutMarkdownHeadingCodeMatchesLegacyClipping(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 222, layout.Width)
-	assert.Equal(t, 58, layout.Height)
+	assert.Equal(t, 91, layout.Height)
 	require.Len(t, codeBackgrounds, 2)
 	assert.Equal(t, 0.0, codeBackgrounds[0].Y)
 	assert.Equal(t, 40.0, codeBackgrounds[1].Y)
-	assert.Greater(t, codeBackgrounds[1].Y+codeBackgrounds[1].Height, float64(layout.Height))
+	assert.LessOrEqual(t, codeBackgrounds[1].Y+codeBackgrounds[1].Height, float64(layout.Height))
 	require.Len(t, codeTexts, 2)
 	assert.Equal(t, []string{"mono", "heading"}, []string{codeTexts[0].Text, codeTexts[1].Text})
 	for _, primitive := range codeTexts {
@@ -561,10 +561,10 @@ func TestLayoutMarkdownWrapsHeadingCodeAtUnicodeBreaks(t *testing.T) {
 		{markdown: "# `日本語日本語`", width: 124, texts: []string{"日本語", "日本語"}},
 	}
 	for _, test := range tests {
-		layout, err := textmeasure.LayoutMarkdown(test.markdown, ruler, nil, nil, 16)
+		layout, err := textmeasure.LayoutMarkdownWithWidth(test.markdown, ruler, nil, nil, 16, test.width)
 		require.NoError(t, err)
 		assert.Equal(t, test.width, layout.Width)
-		assert.Equal(t, 58, layout.Height)
+		assert.Equal(t, 91, layout.Height)
 		var texts, backgrounds []textmeasure.MarkdownPrimitive
 		for _, primitive := range layout.Primitives {
 			if primitive.Kind == textmeasure.MarkdownTextPrimitive {
@@ -615,7 +615,7 @@ func TestLayoutMarkdownSoftHyphenIsConditional(t *testing.T) {
 	require.Len(t, backgrounds, 1)
 	assert.Equal(t, 0.0, backgrounds[0].Y)
 
-	wrapped, err := textmeasure.LayoutMarkdown("# `long\u00adlonglong`", ruler, nil, nil, 16)
+	wrapped, err := textmeasure.LayoutMarkdownWithWidth("# `long\u00adlonglong`", ruler, nil, nil, 16, 238)
 	require.NoError(t, err)
 	assert.Equal(t, 238, wrapped.Width)
 	var wrappedBackgrounds []textmeasure.MarkdownPrimitive
@@ -642,7 +642,7 @@ func TestLayoutMarkdownMovesLeadingCodePaddingWithWrappedFragment(t *testing.T) 
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
-	layout, err := textmeasure.LayoutMarkdown("# long-`abcdefghijk`", ruler, nil, nil, 16)
+	layout, err := textmeasure.LayoutMarkdownWithWidth("# long-`abcdefghijk`", ruler, nil, nil, 16, 277)
 	require.NoError(t, err)
 	var backgrounds []textmeasure.MarkdownPrimitive
 	for _, primitive := range layout.Primitives {
@@ -752,10 +752,10 @@ func TestLayoutMarkdownConstrainedCodeTableMatchesBrowser(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
-	layout, err := textmeasure.LayoutMarkdown("| H |\n|---|\n| `日本語日本語` |", ruler, nil, nil, 16)
+	layout, err := textmeasure.LayoutMarkdownWithWidth("| H |\n|---|\n| `日本語日本語` |", ruler, nil, nil, 16, 90)
 	require.NoError(t, err)
 	assert.Equal(t, 90, layout.Width)
-	assert.Equal(t, 76, layout.Height) // Established graph-layout viewport.
+	assert.Equal(t, 85, layout.Height)
 
 	var canvas textmeasure.MarkdownPrimitive
 	var codeBackgrounds []textmeasure.MarkdownPrimitive
@@ -774,7 +774,7 @@ func TestLayoutMarkdownConstrainedCodeTableMatchesBrowser(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 90.0, canvas.Width)
-	assert.Equal(t, 85.0, canvas.Height) // CSS table paint overflows the legacy viewport.
+	assert.Equal(t, 85.0, canvas.Height)
 	require.Len(t, codeBackgrounds, 2)
 	assert.InDelta(t, 14, codeBackgrounds[0].X, 0.01)
 	assert.InDelta(t, 38.28, codeBackgrounds[0].Y, 0.01)
@@ -791,10 +791,10 @@ func TestLayoutMarkdownTableColumnMinContentAndVerticalCentering(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
-	layout, err := textmeasure.LayoutMarkdown("| H1 | H2 |\n|---|---|\n| `日本語日本語` | x |", ruler, nil, nil, 16)
+	layout, err := textmeasure.LayoutMarkdownWithWidth("| H1 | H2 |\n|---|---|\n| `日本語日本語` | x |", ruler, nil, nil, 16, 136)
 	require.NoError(t, err)
 	assert.Equal(t, 136, layout.Width)
-	assert.Equal(t, 76, layout.Height)
+	assert.Equal(t, 85, layout.Height)
 
 	var h2, bodyX []textmeasure.MarkdownPrimitive
 	var interiorBorders []textmeasure.MarkdownPrimitive
@@ -824,7 +824,7 @@ func TestLayoutMarkdownCenteredTableAlignsEachWrappedLine(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 
-	layout, err := textmeasure.LayoutMarkdown("| H |\n|:---:|\n| `日本語日本語` |", ruler, nil, nil, 16)
+	layout, err := textmeasure.LayoutMarkdownWithWidth("| H |\n|:---:|\n| `日本語日本語` |", ruler, nil, nil, 16, 90)
 	require.NoError(t, err)
 	var backgrounds []textmeasure.MarkdownPrimitive
 	for _, primitive := range layout.Primitives {

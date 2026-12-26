@@ -25,6 +25,7 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 #### Bugfixes ⛑️
 
 - **Markdown labels.** Long lines wrap when you set `width` on a shape or any enclosing container. The shape grows taller to show all the lines. [#633](https://github.com/d2lang/d2/issues/633)
+- **Cut-off Markdown text.** A line with an em dash, an ellipsis or some emoji, or a heading with inline code, no longer loses its last words.
 
 - **TALA container titles.** When a straight arrow would run through a container title, TALA looks for a clear path on either side. It can leave the side of a shape to avoid an extra bend.
 
