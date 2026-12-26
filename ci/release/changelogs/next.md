@@ -25,6 +25,8 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 
 #### Bugfixes ⛑️
 
+- **Output permissions.** On Unix, new files respect your umask. With `umask 002`, your group can edit the files D2 creates. Replacing an output keeps its existing permissions. [#2665](https://github.com/d2lang/d2/issues/2665)
+
 - **Markdown labels.** Long lines wrap when you set `width` on a shape or any enclosing container. The shape grows taller to show all the lines. [#633](https://github.com/d2lang/d2/issues/633)
 - **Cut-off Markdown text.** A line with an em dash, an ellipsis or some emoji, or a heading with inline code, no longer loses its last words.
 
@@ -37,6 +39,8 @@ Try D2 in your browser with a [release flowchart](https://d2lang.com/examples/re
 - **Rounded images.** SVG clip paths now end at the close command so strict path readers can import them.
 
 - **Animated sketches.** Reused shapes and arrows keep their colors and rounded strokes in browsers that isolate styles inside SVG `<use>` instances.
+
+- **Concurrent edits.** You can reuse the same compiled graph for independent `d2oracle` edits and ID previews. Each edit leaves the original graph unchanged, even if the edit fails. [#2517](https://github.com/d2lang/d2/issues/2517)
 
 - **Connection selectors.** Pass `edge.SourceID()` and `board.BoardPath()` to `d2oracle.GetEdge` and editing functions. A render ID from `AbsID()` can select a different connection after `null` or `suspend`, or omit a column or class member. `Create` and arrow changes through `Rename` now return the actual source selector. Reconnecting a wire keeps indexed styles with their original connections.
 

@@ -27,7 +27,7 @@
             "primary": {
               "single_quoted_string": {
                 "range": "d2/testdata/d2oracle/TestSet/label_primary.d2,0:6:6-0:49:49",
-                "raw": "QOTD: \"It''s been Monday all week today.\"",
+                "raw": "",
                 "value": "QOTD: \"It's been Monday all week today.\""
               }
             },

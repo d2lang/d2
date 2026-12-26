@@ -98,8 +98,29 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 		return nil, nil, err
 	}
 
+	return compileAST(ast, opts)
+}
+
+// CompileAST compiles an independent copy of a parsed diagram, preserving its
+// source ranges and comments. Compilation can resolve substitutions in place.
+func CompileAST(ast *d2ast.Map, opts *CompileOptions) (*d2graph.Graph, *d2target.Config, error) {
+	if opts == nil {
+		opts = &CompileOptions{}
+	}
+	if ast == nil {
+		return nil, nil, fmt.Errorf("cannot compile a nil AST")
+	}
+	clone, err := d2ir.CloneAST(opts.Context, ast)
+	if err != nil {
+		return nil, nil, err
+	}
+	return compileAST(clone, opts)
+}
+
+func compileAST(ast *d2ast.Map, opts *CompileOptions) (*d2graph.Graph, *d2target.Config, error) {
 	c := newCompiler(opts.Context)
 	c.ownedRoot = true
+	c.fs = opts.FS
 	irOpts := &d2ir.CompileOptions{
 		Context:               opts.Context,
 		UTF16Pos:              opts.UTF16Pos,
@@ -151,7 +172,6 @@ func Compile(p string, r io.Reader, opts *CompileOptions) (*d2graph.Graph, *d2ta
 			return nil, nil, err
 		}
 	}
-	g.FS = opts.FS
 	g.SortObjectsByAST()
 	g.SortEdgesByAST()
 	if opts.Context != nil {
@@ -260,6 +280,8 @@ func (c *compiler) compileBoard(g *d2graph.Graph, ir *d2ir.Map, base *d2graph.Gr
 	if c.stopped() {
 		return g
 	}
+	// Give every board its import resolver before the graph is shared.
+	g.FS = c.fs
 	// Class lookup follows the board being rendered, including for aliased
 	// maps. Descending into a child board does not require copying its IR.
 	previousBoard := c.boardRoot
@@ -620,6 +642,7 @@ type compiler struct {
 	sequenceNoteSources map[*d2graph.Object]sequenceNoteSource
 	sequenceNoteClears  map[*d2graph.Object]*d2ir.Map
 	ownedRoot           bool
+	fs                  fs.FS
 	sequenceScopes      map[string][]d2ast.String
 	sequenceClassValues d2ir.SequenceShapeCache
 	sequenceRefScopes   map[d2ir.Reference][]d2ast.String
