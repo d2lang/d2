@@ -53,27 +53,27 @@ func (gd *gridDiagram) readMap(areas map[string]d2graph.GridArea) (*mappedGrid, 
 		return nil, err
 	}
 	if len(areas) == 0 || len(areas) != len(gd.objects) || len(areas) > capacity {
-		return nil, fmt.Errorf("grid-map must have one area per child")
+		return nil, fmt.Errorf("layout.map must have one area per child")
 	}
 	m := &mappedGrid{areas: make([]d2graph.GridArea, len(areas))}
 	occupied := make([]bool, capacity)
 	for i, o := range gd.objects {
 		if o == nil || o.Box == nil {
-			return nil, fmt.Errorf("grid-map child %d has no bounds", i)
+			return nil, fmt.Errorf("layout.map child %d has no bounds", i)
 		}
 		a, ok := areas[gridmap.Fold(o.IDVal)]
 		if !ok {
-			return nil, fmt.Errorf("grid-map has no area for %s", o.ID)
+			return nil, fmt.Errorf("layout.map has no area for %s", o.ID)
 		}
 		if a.Row < 0 || a.Rows <= 0 || a.Rows > gd.rows-a.Row ||
 			a.Column < 0 || a.Columns <= 0 || a.Columns > gd.columns-a.Column {
-			return nil, fmt.Errorf("grid-map area %s is outside the grid", o.ID)
+			return nil, fmt.Errorf("layout.map area %s is outside the grid", o.ID)
 		}
 		for r := a.Row; r < a.Row+a.Rows; r++ {
 			start := r*gd.columns + a.Column
 			for j := start; j < start+a.Columns; j++ {
 				if occupied[j] {
-					return nil, fmt.Errorf("grid-map area %s overlaps another area", o.ID)
+					return nil, fmt.Errorf("layout.map area %s overlaps another area", o.ID)
 				}
 				occupied[j] = true
 			}

@@ -85,7 +85,7 @@ d: {class: trace; layout: grid {rows: 1}; x -> y}
 	require.True(t, sequenceObject(t, g, "d").IsGridDiagram())
 }
 
-func TestLayoutShapeDeprecations(t *testing.T) {
+func TestRemovedLayoutShapes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ old, mode string }{
 		{"hierarchy", "hierarchical"},
@@ -94,9 +94,9 @@ func TestLayoutShapeDeprecations(t *testing.T) {
 		t.Run(tc.old, func(t *testing.T) {
 			r, err := d2compiler.Validate("example.d2", strings.NewReader("shape: "+tc.old+"\na -> b"), nil)
 			require.NoError(t, err)
-			require.True(t, r.Valid)
+			require.False(t, r.Valid)
 			require.Len(t, r.Diagnostics, 1)
-			require.Equal(t, "deprecated-layout-shape", r.Diagnostics[0].Code)
+			require.Equal(t, "removed-layout-shape", r.Diagnostics[0].Code)
 			require.Contains(t, r.Diagnostics[0].Message, "layout: "+tc.mode)
 			r, err = d2compiler.Validate("example.d2", strings.NewReader("layout: "+tc.mode+"\na -> b"), nil)
 			require.NoError(t, err)

@@ -1,6 +1,7 @@
 package d2compiler_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -8,110 +9,117 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2compiler"
-	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/d2parser"
 )
 
-func TestDeprecatedShapeAndConstraintWarnings(t *testing.T) {
+// Exercise Compile without opting into source warnings. A retired form
+// must fail even if there is no diagnostic handler installed.
+func sourceErrors(t *testing.T, src string, files fstest.MapFS) []d2ast.Error {
+	t.Helper()
+	_, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), &d2compiler.CompileOptions{FS: files})
+	var pe *d2parser.ParseError
+	if !errors.As(err, &pe) {
+		t.Fatalf("want source errors for %q, got %v", src, err)
+	}
+	return pe.Errors
+}
+
+func TestRemovedShapeAndConstraintNames(t *testing.T) {
 	t.Parallel()
 
 	const library = "shape: sql_table\nid: int {constraint: primary_key}\n"
-	const main = `classes: {
-  storage: {shape: stored_data}
-}
-vars: {
-  tbl: SQL_TABLE
-}
+	const main = `classes.storage.shape: stored_data
+vars.tbl: SQL_TABLE
 a: @legacy
 b: @legacy
-c: {class: storage}
+c.class: storage
 d: {
   shape: ${tbl}
   id: int {constraint: [primary_key; foreign_key; unique; PRIMARY_KEY]}
 }
-e: {
-  shape: sql-table
-  id: int {constraint: primary-key}
-  ref: int {constraint: foreign-key}
-}
-f.shape: stored-data
-*: {&shape: sql_table; style.opacity: 0.9}
-d.*: {&constraint: foreign_key; label: ref}
 `
-	var warnings []d2ast.Error
-	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
-	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(main), &d2compiler.CompileOptions{
-		Context: ctx,
-		FS:      fstest.MapFS{"legacy.d2": {Data: []byte(library)}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	type wantWarning struct {
-		file, code, token, replacement string
-	}
-	wants := []wantWarning{
-		{"legacy.d2", "deprecated-shape-name", "sql_table", "sql-table"},
-		{"legacy.d2", "deprecated-constraint-name", "primary_key", "primary-key"},
-		{"main.d2", "deprecated-shape-name", "stored_data", "stored-data"},
-		{"main.d2", "deprecated-shape-name", "SQL_TABLE", "sql-table"},
-		{"main.d2", "deprecated-constraint-name", "primary_key", "primary-key"},
-		{"main.d2", "deprecated-constraint-name", "foreign_key", "foreign-key"},
-		{"main.d2", "deprecated-shape-name", "sql_table", "sql-table"},
-		{"main.d2", "deprecated-constraint-name", "foreign_key", "foreign-key"},
-	}
-	if len(warnings) != len(wants) {
-		t.Fatalf("got %d warnings, want %d:\n%+v", len(warnings), len(wants), warnings)
-	}
 	sources := map[string]string{"legacy.d2": library, "main.d2": main}
-	for i, want := range wants {
-		w := warnings[i]
-		src := sources[w.Range.Path]
-		gotToken := src[w.Range.Start.Byte:w.Range.End.Byte]
-		if w.Range.Path != want.file || w.Code != want.code || gotToken != want.token ||
-			!strings.Contains(w.Message, "D2 1.0") || !strings.Contains(w.Message, want.replacement) {
-			t.Errorf("warning[%d] = %+v (token %q), want %+v", i, w, gotToken, want)
-		}
+	got := sourceErrors(t, main, fstest.MapFS{"legacy.d2": {Data: []byte(library)}})
+	want := map[string]string{
+		"legacy.d2/sql_table":   "sql-table",
+		"legacy.d2/primary_key": "primary-key",
+		"main.d2/stored_data":   "stored-data",
+		"main.d2/SQL_TABLE":     "sql-table",
+		"main.d2/primary_key":   "primary-key",
+		"main.d2/foreign_key":   "foreign-key",
 	}
-
-	// Compiled graph uses canonical names everywhere.
-	for _, id := range []string{"a", "b", "d", "e"} {
-		obj, ok := g.Root.HasChild([]string{id})
-		if !ok || obj.Shape.Value != d2target.ShapeSQLTable {
-			t.Errorf("object %q shape = %q, want %q", id, obj.Shape.Value, d2target.ShapeSQLTable)
+	for _, e := range got {
+		r := e.Range
+		token := sources[r.Path][r.Start.Byte:r.End.Byte]
+		key := r.Path + "/" + token
+		replacement, ok := want[key]
+		code := "removed-shape-name"
+		if strings.HasSuffix(token, "_key") {
+			code = "removed-constraint-name"
 		}
-	}
-	for _, id := range []string{"c", "f"} {
-		obj, ok := g.Root.HasChild([]string{id})
-		if !ok || obj.Shape.Value != d2target.ShapeStoredData {
-			t.Errorf("object %q shape = %q, want %q", id, obj.Shape.Value, d2target.ShapeStoredData)
+		if !ok || e.Code != code || !strings.Contains(e.Message, replacement) {
+			t.Errorf("unexpected diagnostic at %q: %+v", key, e)
 		}
+		delete(want, key)
 	}
-	dObj, _ := g.Root.HasChild([]string{"d"})
-	wantConstraints := []string{"primary-key", "foreign-key", "unique", "PRIMARY_KEY"}
-	if got := dObj.SQLTable.Columns[0].Constraint; !slices.Equal(got, wantConstraints) {
-		t.Errorf("d.id constraints = %v, want %v", got, wantConstraints)
+	if len(want) != 0 {
+		t.Fatalf("missing diagnostics: %v", want)
 	}
 }
 
-func TestDeprecatedAliasEquivalence(t *testing.T) {
+func TestUnusedClassAndFilterSyntax(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ src, code string }{
+		{"classes.old.shape: sql_table", "removed-shape-name"},
+		{"classes.old.shape: sequence_diagram", "removed-sequence-diagram"},
+		{"classes.old.constraint: [primary_key; unique]", "removed-constraint-name"},
+		{"classes.old.grid-columns: 2", "removed-grid-key"},
+		{"*: {&shape: stored_data; style.fill: blue}", "removed-shape-name"},
+		{"noMatch*: {!&constraint: foreign_key; style.fill: blue}", "removed-constraint-name"},
+		{"vars.old: sql_table; a; *: {&shape: ${old}; style.fill: blue}", "removed-shape-name"},
+	} {
+		got := sourceErrors(t, tc.src, nil)
+		if len(got) != 1 || got[0].Code != tc.code {
+			t.Errorf("got %v for %q, want one %s", got, tc.src, tc.code)
+		}
+	}
+}
+
+func TestLegacyWordsAsUserData(t *testing.T) {
+	t.Parallel()
+	g := compileImplicit(t, `
+stored_data.shape: stored-data
+"grid-rows" -> "grid-map": sequence_diagram
+vars.d2-config.data: {theme-id: private; grid-columns: 2}
+users: {shape: sql-table; id: int {constraint: [primary-key; PRIMARY_KEY; custom_name]}}
+`, nil)
+	if got := g.Edges[0].Label.Value; got != "sequence_diagram" {
+		t.Errorf("unexpected label: %s", got)
+	}
+	table := findObject(t, g, "users")
+	if got := table.SQLTable.Columns[0].Constraint; !slices.Equal(got, []string{"primary-key", "PRIMARY_KEY", "custom_name"}) {
+		t.Errorf("unexpected constraints: %v", got)
+	}
+}
+
+func TestShapeCasingEquivalence(t *testing.T) {
 	t.Parallel()
 
-	const deprecated = `
+	const mixedCase = `
 users: {
-  shape: sql_table
-  id: int {constraint: primary_key}
-  org_id: int {constraint: [foreign_key; unique]}
+  shape: SQL-TABLE
+  id: int {constraint: primary-key}
+  org_id: int {constraint: [foreign-key; unique]}
 }
 projects: {
-  shape: sql_table {primary-key: [tenant_id; project_id]}
+  shape: SQL-TABLE {primary-key: [tenant_id; project_id]}
   tenant_id: uuid
   project_id: uuid
 }
-bucket: {shape: stored_data}
+bucket: {shape: STORED-DATA}
 users.org_id -> bucket
-*: {&shape: sql_table; style.fill: "#eee"}
-*: {&shape: stored_data; style.stroke: "#333"}
+*: {&shape: SQL-TABLE; style.fill: "#eee"}
+*: {&shape: STORED-DATA; style.stroke: "#333"}
 `
 	const canonical = `
 users: {
@@ -130,9 +138,9 @@ users.org_id -> bucket
 *: {&shape: stored-data; style.stroke: "#333"}
 `
 
-	gDep, _, err := d2compiler.Compile("dep.d2", strings.NewReader(deprecated), nil)
+	gMixed, _, err := d2compiler.Compile("mixed.d2", strings.NewReader(mixedCase), nil)
 	if err != nil {
-		t.Fatalf("compile deprecated: %v", err)
+		t.Fatalf("compile mixedCase: %v", err)
 	}
 	var canonicalWarnings []d2ast.Error
 	ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { canonicalWarnings = append(canonicalWarnings, w) })
@@ -147,11 +155,11 @@ users.org_id -> bucket
 		t.Fatalf("canonical source emitted unexpected warnings: %+v", canonicalWarnings)
 	}
 
-	if len(gDep.Objects) != len(gCanon.Objects) {
-		t.Fatalf("object counts differ: %d vs %d", len(gDep.Objects), len(gCanon.Objects))
+	if len(gMixed.Objects) != len(gCanon.Objects) {
+		t.Fatalf("object counts differ: %d vs %d", len(gMixed.Objects), len(gCanon.Objects))
 	}
-	for i := range gDep.Objects {
-		a, b := gDep.Objects[i], gCanon.Objects[i]
+	for i := range gMixed.Objects {
+		a, b := gMixed.Objects[i], gCanon.Objects[i]
 		if a.AbsID() != b.AbsID() || a.Shape.Value != b.Shape.Value {
 			t.Errorf("object[%d] = (%s, %s), want (%s, %s)", i, a.AbsID(), a.Shape.Value, b.AbsID(), b.Shape.Value)
 		}
@@ -178,68 +186,40 @@ users.org_id -> bucket
 	}
 }
 
-func TestDeprecatedWarningsWithErrors(t *testing.T) {
+func TestRemovedNamesWithErrors(t *testing.T) {
 	t.Parallel()
-
-	t.Run("alongside unrelated error", func(t *testing.T) {
-		const src = "t: {shape: sql_table; id: int {constraint: primary_key}}\nbad.style.opacity: 7"
-		var warnings []d2ast.Error
-		ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
-		_, _, err := d2compiler.Compile("err.d2", strings.NewReader(src), &d2compiler.CompileOptions{Context: ctx})
-		if err == nil {
-			t.Fatal("expected opacity error")
-		}
-		codes := make([]string, len(warnings))
-		for i, w := range warnings {
-			codes[i] = w.Code
-		}
-		if !slices.Equal(codes, []string{"deprecated-shape-name", "deprecated-constraint-name"}) {
-			t.Fatalf("warnings = %v, want [deprecated-shape-name deprecated-constraint-name]", codes)
-		}
-	})
-
-	t.Run("suppressed when constraint itself is an error", func(t *testing.T) {
-		const src = "a: {constraint: primary_key}"
-		var warnings []d2ast.Error
-		ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
-		_, _, err := d2compiler.Compile("err.d2", strings.NewReader(src), &d2compiler.CompileOptions{Context: ctx})
-		if err == nil {
-			t.Fatal("expected invalid constraint error")
-		}
-		if len(warnings) != 0 {
-			t.Fatalf("expected overlapping warning to be suppressed, got %+v", warnings)
-		}
-	})
-
-	t.Run("composite primary-key rejects primary_key column", func(t *testing.T) {
-		const src = `t: {shape: sql_table {primary-key: [a; b]}; a: int {constraint: primary_key}; b: int}`
-		_, _, err := d2compiler.Compile("err.d2", strings.NewReader(src), nil)
-		if err == nil || !strings.Contains(err.Error(), "cannot be used with a primary-key constraint") {
-			t.Fatalf("err = %v, want composite primary-key conflict", err)
-		}
-	})
+	const src = "t: {shape: sql_table; id: int {constraint: primary_key}}\nbad.style.opacity: 7"
+	report, err := d2compiler.Validate("err.d2", strings.NewReader(src), nil)
+	if err != nil || report.Valid || report.ErrorCount != 3 || report.WarningCount != 0 {
+		t.Fatalf("expected three errors, got %+v, %v", report, err)
+	}
+	if report.Diagnostics[0].Code != "removed-shape-name" || report.Diagnostics[1].Code != "removed-constraint-name" {
+		t.Fatalf("missing removal codes: %+v", report.Diagnostics)
+	}
+	compileImplicitErr(t, `t: {shape: sql-table {primary-key: [a; b]}; a: int {constraint: primary-key}; b: int}`,
+		"cannot be used with a primary-key constraint")
 }
 
-func TestAliasReassignmentPreservesShapeOptions(t *testing.T) {
+func TestMixedCaseReassignmentPreservesShapeOptions(t *testing.T) {
 	t.Parallel()
 
 	const src = `
 vars: {
-  old_tbl: sql_table
-  new_tbl: sql-table
+  upper_tbl: SQL-TABLE
+  lower_tbl: sql-table
 }
 classes: {
-  tbl: {shape: sql_table {primary-key: [a; b]}}
+  tbl: {shape: SQL-TABLE {primary-key: [a; b]}}
 }
 direct: {
-  shape: sql_table {primary-key: [a; b]}
+  shape: SQL-TABLE {primary-key: [a; b]}
   shape: sql-table
   a: uuid
   b: uuid
 }
 via_var: {
-  shape: ${old_tbl} {primary-key: [a; b]}
-  shape: ${new_tbl}
+  shape: ${upper_tbl} {primary-key: [a; b]}
+  shape: ${lower_tbl}
   a: uuid
   b: uuid
 }
@@ -257,7 +237,7 @@ via_class: {
 	for _, id := range []string{"direct", "via_var", "via_class"} {
 		obj, ok := g.Root.HasChild([]string{id})
 		if !ok || obj.SQLTable == nil || !slices.Equal(obj.SQLTable.PrimaryKey, []int{0, 1}) {
-			t.Errorf("%s primary key not preserved across sql_table -> sql-table: %+v", id, obj)
+			t.Errorf("%s primary key not preserved across SQL-TABLE -> sql-table: %+v", id, obj)
 		}
 	}
 }

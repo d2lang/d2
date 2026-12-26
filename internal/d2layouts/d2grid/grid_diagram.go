@@ -175,7 +175,7 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 	}
 
 	if gd.mapped != nil && invalidGap {
-		return nil, fmt.Errorf("grid-map gaps must be nonnegative integers")
+		return nil, fmt.Errorf("layout.map gaps must be nonnegative integers")
 	}
 
 	// Cell positions have the same lifetime. Give each its own point

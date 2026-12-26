@@ -22,6 +22,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/internal/d2syntax"
 	"github.com/d2lang/d2/internal/gridmap"
 	"github.com/d2lang/d2/internal/htmlentity"
 	"github.com/d2lang/d2/lib/geo"
@@ -707,13 +708,7 @@ func fieldErrorNode(f *d2ir.Field) d2ast.Node {
 func (c *compiler) errorf(n d2ast.Node, f string, v ...interface{}) {
 	c.errorCount++
 	err := d2parser.Errorf(n, f, v...).(d2ast.Error)
-	if c.err.ErrorsLookup == nil {
-		c.err.ErrorsLookup = make(map[d2ast.Error]struct{})
-	}
-	if _, ok := c.err.ErrorsLookup[err]; !ok {
-		c.err.Errors = append(c.err.Errors, err)
-		c.err.ErrorsLookup[err] = struct{}{}
-	}
+	d2syntax.AddError(c.err, err)
 }
 
 func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
@@ -780,7 +775,7 @@ func (c *compiler) compileMap(obj *d2graph.Object, m *d2ir.Map) {
 	for _, options := range shapeOptions {
 		c.compileShapeOptions(obj, options)
 	}
-	c.warnLegacyGrid(obj)
+	c.checkLegacyGrid(obj)
 	if obj.Layout != nil {
 		if obj.IsCycle() {
 			obj.Cycle = &d2graph.CycleOptions{}
@@ -1045,6 +1040,44 @@ func foldClassName(s string) string {
 	return b.String()
 }
 
+// Validate declarations even in classes that no object uses yet. Spacing
+// keys are shared by sequences and grids, so check them after application.
+func (c *compiler) checkClassFields(m *d2ir.Map) {
+	sawRows := false
+	for _, f := range m.Fields {
+		if c.stopped() {
+			return
+		}
+		switch d2ast.Keyword(f.Name) {
+		case "":
+			c.errorf(f.LastRef().AST(), "%s is an invalid class field, must be reserved keyword", f.Name.ScalarString())
+		case "class":
+			c.errorf(f.LastRef().AST(), `"class" cannot appear within "classes"`)
+		case "shape":
+			if f.Primary() != nil && d2syntax.CheckShape(c.err, f.Primary().Value, false) {
+				c.errorCount++
+			}
+		case "constraint":
+			if f.Primary() != nil {
+				c.compileConstraint(f.Primary().Value)
+			} else if a, ok := f.Composite.(*d2ir.Array); ok {
+				for _, value := range a.Values {
+					if s, ok := value.(*d2ir.Scalar); ok {
+						c.compileConstraint(s.Value)
+					}
+				}
+			}
+		case "grid-rows", "grid-columns":
+			c.rejectGridKey(f.Name, !sawRows)
+			sawRows = sawRows || d2ast.Keyword(f.Name) == "grid-rows"
+		case "layout", "grid-map":
+			if d2ast.Keyword(f.Name) == "grid-map" || f.Map() != nil && f.Map().GetField(d2ast.FlatUnquotedString("map")) != nil {
+				c.errorf(f.LastRef().AST(), "layout.map declares children and cannot appear in a class. Set it on the container instead.")
+			}
+		}
+	}
+}
+
 func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconStyle *d2graph.Style) {
 	if c.stopped() {
 		return
@@ -1068,21 +1101,7 @@ func (c *compiler) compileField(obj *d2graph.Object, f *d2ir.Field, imageIconSty
 				if classesField.Map() == nil {
 					continue
 				}
-				for _, cf := range classesField.Map().Fields {
-					if c.stopped() {
-						return
-					}
-					if d2ast.Keyword(cf.Name) == "" {
-						c.errorf(cf.LastRef().AST(), "%s is an invalid class field, must be reserved keyword", cf.Name.ScalarString())
-					}
-					if d2ast.Keyword(cf.Name) == "grid-map" || d2ast.Keyword(cf.Name) == "layout" &&
-						cf.Map() != nil && cf.Map().GetField(d2ast.FlatUnquotedString("map")) != nil {
-						c.errorf(cf.LastRef().AST(), "grid-map declares children and cannot appear in a class. Set it on the container instead.")
-					}
-					if d2ast.Keyword(cf.Name) == "class" {
-						c.errorf(cf.LastRef().AST(), `"class" cannot appear within "classes"`)
-					}
-				}
+				c.checkClassFields(classesField.Map())
 			}
 		}
 		return
@@ -1375,14 +1394,8 @@ func (c *compiler) compileFrameLabelStyle(obj *d2graph.Object, style *d2ir.Field
 func (c *compiler) compileShape(attrs *d2graph.Attributes, f *d2ir.Field) bool {
 	scalar := f.Primary().Value
 	shapeVal := d2target.CanonicalShape(scalar.ScalarString())
-	if shapeVal == d2target.ShapeSequenceDiagram {
-		c.warnAt("deprecated-sequence-diagram", scalar.GetRange(), `shape "sequence_diagram" uses the legacy sequence rules and will be removed in D2 1.0. To migrate, use "layout: sequence" and mark message groups with "shape: edge-group".`)
-	}
-	if mode, deprecated := d2target.DeprecatedLayoutShape(shapeVal); deprecated {
-		c.warnAt("deprecated-layout-shape", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, scalar.ScalarString(), mode))
-	}
-	if canonical, deprecated := d2target.DeprecatedShapeName(scalar.ScalarString()); deprecated {
-		c.warnAt("deprecated-shape-name", scalar.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, scalar.ScalarString(), canonical))
+	if d2syntax.CheckShape(c.err, scalar, false) {
+		c.errorCount++
 	}
 	_, isArrowhead := d2target.Arrowheads[shapeVal]
 	if !d2target.IsShape(shapeVal) && !isArrowhead {
@@ -1429,15 +1442,11 @@ func (c *compiler) compileNear(attrs *d2graph.Attributes, keyword string, f *d2i
 	*field = set
 }
 
-// compileConstraint returns the canonical name of an SQL column constraint,
-// warning about deprecated underscore spellings.
 func (c *compiler) compileConstraint(scalar d2ast.Scalar) string {
-	value := scalar.ScalarString()
-	if canonical, deprecated := d2target.DeprecatedSQLConstraint(value); deprecated {
-		c.warnAt("deprecated-constraint-name", scalar.GetRange(), fmt.Sprintf(`constraint %q is deprecated and will be removed in D2 1.0. Use %q instead.`, value, canonical))
-		return canonical
+	if d2syntax.CheckConstraint(c.err, scalar) {
+		c.errorCount++
 	}
-	return value
+	return scalar.ScalarString()
 }
 
 func (c *compiler) compileReserved(attrs *d2graph.Attributes, f *d2ir.Field, obj *d2graph.Object, imageIconStyle *d2graph.Style) {
@@ -2872,19 +2881,13 @@ func compileConfig(ir *d2ir.Map) (*d2target.Config, error) {
 		config.ForceAppendix = &val
 	}
 
-	f = d2ir.LatestPrimary(
-		configMap.GetField(d2ast.FlatUnquotedString("theme")),
-		configMap.GetField(d2ast.FlatUnquotedString("theme-id")),
-	)
+	f = configMap.GetField(d2ast.FlatUnquotedString("theme"))
 	if f != nil {
 		theme, _ := d2themescatalog.Resolve(f.Primary().Value.ScalarString())
 		config.ThemeID = go2.Pointer(theme.ID)
 	}
 
-	f = d2ir.LatestPrimary(
-		configMap.GetField(d2ast.FlatUnquotedString("dark-theme")),
-		configMap.GetField(d2ast.FlatUnquotedString("dark-theme-id")),
-	)
+	f = configMap.GetField(d2ast.FlatUnquotedString("dark-theme"))
 	if f != nil {
 		theme, _ := d2themescatalog.Resolve(f.Primary().Value.ScalarString())
 		config.DarkThemeID = go2.Pointer(theme.ID)

@@ -11,7 +11,7 @@ import (
 
 func TestParse(t *testing.T) {
 	t.Parallel()
-	const src = `grid-map: |
+	const src = `layout.map: |
   Web    "API v2" "api v2"    Logs
   _      Billing  'on''call'  logs
   SQL    SQL      Cache       logs
@@ -138,7 +138,7 @@ func TestInvalid(t *testing.T) {
 		{strings.Repeat("x", 519), "key length"},
 	} {
 		_, err := gridmap.Parse(&d2ast.BlockString{Value: tc.input})
-		if err == nil || !strings.Contains(err.Error(), tc.message) || !strings.HasPrefix(err.Error(), "grid-map ") {
+		if err == nil || !strings.Contains(err.Error(), tc.message) || !strings.HasPrefix(err.Error(), "layout.map ") {
 			t.Errorf("input %q: got %v, wanted %q", tc.input, err, tc.message)
 		}
 	}

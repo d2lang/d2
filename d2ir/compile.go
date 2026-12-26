@@ -23,6 +23,7 @@ import (
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/d2key"
 	"github.com/d2lang/d2/internal/d2layoutfeatures"
+	"github.com/d2lang/d2/internal/d2syntax"
 	"github.com/d2lang/d2/internal/gridmap"
 	"github.com/d2lang/d2/internal/htmlentity"
 )
@@ -143,8 +144,7 @@ type CompileOptions struct {
 	ReportEdge func(*RefContext, *Edge)
 	// ReportGlobWarning receives non-fatal source findings after a successful full compile.
 	ReportGlobWarning func(code string, r d2ast.Range, message string)
-	// ReportDeprecation receives deprecation warnings discovered during IR evaluation,
-	// such as deprecated shape or constraint names in glob filters.
+	// ReportDeprecation receives warnings for ignored options such as retired ELK settings.
 	ReportDeprecation func(code string, r d2ast.Range, message string)
 	// WarnUnmatchedGlob enables diagnostics for source style selectors that never matched.
 	WarnUnmatchedGlob bool
@@ -700,11 +700,8 @@ func (c *compiler) validateConfigs(configs *Field) {
 				c.errorf(f.LastRef().AST(), "%s: %v", f.Name.ScalarString(), err)
 			}
 		case "theme-id", "dark-theme-id":
-			if _, err := d2themescatalog.Resolve(val); err != nil {
-				c.errorf(f.LastRef().AST(), "%s: %v", f.Name.ScalarString(), err)
-				continue
-			}
-			c.warnDeprecatedConfigKey(f, strings.TrimSuffix(name, "-id"))
+			msg := fmt.Sprintf(`D2 1.0 removed config key %q. Use %q instead.`, name, strings.TrimSuffix(name, "-id"))
+			forConfigToken(f, func(token d2ast.String) { d2syntax.Reject(c.err, token, "removed-config-key", msg) })
 		case "pad":
 			_, err := strconv.Atoi(val)
 			if err != nil {
@@ -746,25 +743,21 @@ func retiredELKOption(key string) bool {
 	return false
 }
 
-func (c *compiler) warnDeprecatedConfigKey(f *Field, replacement string) {
-	if c.reportDeprecation == nil {
-		return
-	}
-	msg := fmt.Sprintf(`config key %q is deprecated and will be removed in D2 1.0. Use %q instead.`, f.Name.ScalarString(), replacement)
-	c.warnConfigKey(f, msg)
+func (c *compiler) warnConfigKey(f *Field, msg string) {
+	forConfigToken(f, func(token d2ast.String) { c.reportDeprecation("deprecated-config-key", token.GetRange(), msg) })
 }
 
-func (c *compiler) warnConfigKey(f *Field, msg string) {
-	warned := false
+func forConfigToken(f *Field, visit func(d2ast.String)) {
+	visited := false
 	for _, ref := range f.References {
 		if ref.String == nil || ref.DueToGlob() {
 			continue
 		}
-		c.reportDeprecation("deprecated-config-key", ref.String.GetRange(), msg)
-		warned = true
+		visit(ref.String)
+		visited = true
 	}
-	if !warned && f.Name != nil {
-		c.reportDeprecation("deprecated-config-key", f.Name.GetRange(), msg)
+	if !visited && f.Name != nil {
+		visit(f.Name)
 	}
 }
 
@@ -2028,6 +2021,20 @@ func (c *compiler) ensureGlobContext(refctx *RefContext) *globContext {
 // independently, as if it had been declared on its own.
 // A wildcard in one item must not replay its literal siblings.
 func (c *compiler) compileMapKey(refctx *RefContext) {
+	// Literal filters belong to the selector, even when the selector has
+	// no matches. Variable operands need their scope during evaluation.
+	if k := refctx.Key; k.Value.Map != nil && k.SupportsGlobFilters() {
+		for _, n := range k.Value.Map.Nodes {
+			filter := n.MapKey
+			if filter == nil || (!filter.Ampersand && !filter.NotAmpersand) || len(filter.Edges) != 0 ||
+				filter.Key == nil || len(filter.Key.Path) == 0 {
+				continue
+			}
+			if value := filter.Value.ScalarBox().Unbox(); value != nil && !hasSubstitution(value) {
+				c.checkRemovedFilter(filter.Key, value)
+			}
+		}
+	}
 	if c.globWarnings != nil && refctx.Key.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && refctx.Key.HasGlob() {
 		c.globWarnings.register(refctx.Key, refctx.ScopeMap)
 	}
@@ -2500,8 +2507,8 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		if filter == nil {
 			return false
 		}
+		c.checkRemovedFilter(keyPath, filter)
 	}
-	c.warnDeprecatedFilter(keyPath, filter)
 
 	owner := refctx.ScopeMap.Parent()
 	scope := refctx.ScopeMap
@@ -2658,22 +2665,15 @@ func isFilterPattern(filter d2ast.Scalar) bool {
 	return ok && us.Pattern != nil
 }
 
-func (c *compiler) warnDeprecatedFilter(keyPath *d2ast.KeyPath, filter d2ast.Scalar) {
-	if c.reportDeprecation == nil || filter == nil || isFilterPattern(filter) {
+func (c *compiler) checkRemovedFilter(keyPath *d2ast.KeyPath, filter d2ast.Scalar) {
+	if filter == nil || isFilterPattern(filter) {
 		return
 	}
-	val := filter.ScalarString()
 	switch globFilterKey(keyPath.Last().Unbox()) {
 	case "shape":
-		if mode, ok := d2target.DeprecatedLayoutShape(val); ok {
-			c.reportDeprecation("deprecated-layout-shape", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, val, mode))
-		} else if canonical, ok := d2target.DeprecatedShapeName(val); ok {
-			c.reportDeprecation("deprecated-shape-name", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
-		}
+		d2syntax.CheckShape(c.err, filter, true)
 	case "constraint":
-		if canonical, ok := d2target.DeprecatedSQLConstraint(val); ok {
-			c.reportDeprecation("deprecated-constraint-name", filter.GetRange(), fmt.Sprintf(`constraint %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
-		}
+		d2syntax.CheckConstraint(c.err, filter)
 	}
 }
 

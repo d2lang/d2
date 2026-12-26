@@ -28,7 +28,7 @@ func sequenceObject(t *testing.T, g *d2graph.Graph, path string) *d2graph.Object
 
 func TestSequenceV2Groups(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram {
+	g := compileSequence(t, `layout: sequence {
   mirrored: true; numbered: true
 }
 team: {shape: actor-group; a}
@@ -77,7 +77,7 @@ first: {
 
 func TestSequenceV2ActorDescendants(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 a: {
   a
   named: Work {label.near: top-left}
@@ -124,17 +124,17 @@ Bank.charge -> App: Approved
 func TestSequenceV2ShapeOptions(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `plain: {
-  shape: sequence-diagram
+  layout: sequence
   vars: {numbered: chapter; mirror: true; mirrored: true}
   numbered -> mirrored: ${numbered}
 }
 configured: {
   vars: {enabled: true}
-  shape.numbered: ${enabled}
-  shape: sequence-diagram {mirrored: true}
+  layout.numbered: ${enabled}
+  layout: sequence {mirrored: true}
   numbered -> mirror: chapter
 }
-scenarios: {unmirrored: {configured.shape.mirrored: false}}
+scenarios: {unmirrored: {configured.layout.mirrored: false}}
 `)
 	plain := sequenceObject(t, g, "plain")
 	configured := sequenceObject(t, g, "configured")
@@ -157,7 +157,7 @@ func TestSequenceV2NumberStyles(t *testing.T) {
 		{"paired", "paired"}, {"inline", "inline"}, {"filled", "filled"}, {"tinted", "tinted"},
 	} {
 		t.Run(tc.value, func(t *testing.T) {
-			source := "shape: sequence-diagram"
+			source := "layout: sequence"
 			if tc.value != "" {
 				source += " {numbered: " + tc.value + "}"
 			}
@@ -194,12 +194,12 @@ func TestSequenceNumberStyleInheritance(t *testing.T) {
 	const source = `...@styles
 vars: {mode: tinted}
 first: {class: trace; a -> b}
-second: {class: trace; shape.numbered: ${mode}; a -> b}
-third: {class: trace; shape.numbered: false; a -> b}
-scenarios: {variant: {first.shape.numbered: inline}}
+second: {class: trace; layout.numbered: ${mode}; a -> b}
+third: {class: trace; layout.numbered: false; a -> b}
+scenarios: {variant: {first.layout.numbered: inline}}
 `
 	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(source), &d2compiler.CompileOptions{
-		FS: fstest.MapFS{"styles.d2": {Data: []byte("classes.trace.shape: sequence-diagram {numbered: filled}")}},
+		FS: fstest.MapFS{"styles.d2": {Data: []byte("classes.trace.layout: sequence {numbered: filled}")}},
 	})
 	require.NoError(t, err)
 	require.Len(t, g.Scenarios, 1)
@@ -220,16 +220,16 @@ func TestSequenceV2ShapeOptionGlobs(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `vars: {show-footer: true}
 *: {
-  &shape: sequence-diagram
-  shape.numbered: true
-  shape.mirrored: ${show-footer}
+  &layout: sequence
+  layout.numbered: true
+  layout.mirrored: ${show-footer}
 }
-checkout: {shape: sequence-diagram; buyer -> shop: Pay}
-refund: {shape: sequence-diagram; shop -> buyer: Refund; shape.numbered: false}
+checkout: {layout: sequence; buyer -> shop: Pay}
+refund: {layout: sequence; shop -> buyer: Refund; layout.numbered: false}
 plain: {a -> b: Ordinary}
 box.shape: rectangle
-*: {&shape.numbered: true; style.stroke: red}
-*: {&shape.numbered: false; style.stroke: blue}
+*: {&layout.numbered: true; style.stroke: red}
+*: {&layout.numbered: false; style.stroke: blue}
 `)
 	checkout := sequenceObject(t, g, "checkout")
 	refund := sequenceObject(t, g, "refund")
@@ -249,29 +249,29 @@ box.shape: rectangle
 func TestSequenceV2Invalid(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ source, want string }{
-		{`shape: sequence-diagram {branched: true}`, "unknown sequence diagram shape option"},
-		{`shape: sequence-diagram; result: {shape: edge-group {branched: yes}}`, "shape.branched must be true or false"},
-		{`shape: sequence-diagram; result: {shape: edge-group {branched: true}; a -> b}`, "place messages inside a named branch"},
-		{`shape: sequence-diagram; result: {shape: edge-group {branched: true}; ok: {shape: square}}`, "a branch cannot have a shape"},
-		{`shape: sequence-diagram {mirrored: maybe}`, "shape.mirrored must be true or false"},
-		{`shape: sequence-diagram; shape.numbered: {yes}`, "shape.numbered must be paired, inline, filled, tinted, true or false"},
-		{`shape: sequence-diagram {numbered: yes}`, "shape.numbered must be paired, inline, filled, tinted, true or false"},
-		{`shape: sequence-diagram; shape.mirror: true`, "unknown sequence diagram shape option \"mirror\" (available: numbered, mirrored)"},
-		{`shape: sequence-diagram {numbering: true}`, "unknown sequence diagram shape option \"numbering\""},
-		{`shape: sequence-diagram {a -> b}`, "cannot contain connections"},
+		{`layout: sequence {branched: true}`, "unknown sequence layout option"},
+		{`layout: sequence; result: {shape: edge-group {branched: yes}}`, "shape.branched must be true or false"},
+		{`layout: sequence; result: {shape: edge-group {branched: true}; a -> b}`, "place messages inside a named branch"},
+		{`layout: sequence; result: {shape: edge-group {branched: true}; ok: {shape: square}}`, "a branch cannot have a shape"},
+		{`layout: sequence {mirrored: maybe}`, "layout.mirrored must be true or false"},
+		{`layout: sequence; layout.numbered: {yes}`, "layout.numbered expects a single value"},
+		{`layout: sequence {numbered: yes}`, "layout.numbered must be paired or inline or filled or tinted or true or false"},
+		{`layout: sequence; layout.mirror: true`, "unknown sequence layout option \"mirror\""},
+		{`layout: sequence {numbering: true}`, "unknown sequence layout option \"numbering\""},
+		{`layout: sequence {a -> b}`, "cannot contain connections"},
 		{`shape: rectangle {mirrored: true}`, "shape does not accept composite"},
-		{`shape: sequence_diagram; shape.numbered: true`, `"shape" must be the last part of the key`},
-		{`a -> b: {shape: sequence-diagram {numbered: true}}`, "connections and arrowheads cannot declare object shape options"},
-		{`shape: sequence-diagram; a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "connections and arrowheads cannot declare object shape options"},
-		{`shape: sequence-diagram; a -> b: hi {label.near: border-left-top}`, "sequence message label.near"},
-		{`shape: sequence-diagram; a.note.shape: page; a.note -> b`, "can only connect actors or spans"},
-		{`shape: sequence-diagram; **.shape: oval; App -> Bank; Legend: {near: top-right; Red -> Blue}`, "can only connect actors or spans"},
-		{`shape: sequence-diagram; a.event.shape: diamond; a.event -> b`, "can only connect actors or spans"},
-		{`shape: sequence-diagram; a.again.shape: actor; a.again -> b`, "can only connect actors or spans"},
-		{`shape: sequence-diagram; group.shape: edge-group; group -> b`, "can only connect actors or spans"},
-		{`shape: sequence-diagram; group.shape: actor-group; group -> b`, "can only connect actors or spans"},
-		{`shape: sequence-diagram; a.note: {shape: page; child}`, "cannot have children"},
-		{`shape: sequence-diagram; inner.shape: sequence_diagram`, "actors in sequence diagrams cannot themselves be sequence diagrams"},
+		{`shape: sequence_diagram; layout.numbered: true`, `D2 1.0 removed "shape: sequence_diagram"`},
+		{`a -> b: {layout: sequence {numbered: true}}`, "connections and arrowheads cannot declare a layout"},
+		{`layout: sequence; a -> b: {target-arrowhead.shape: diamond {mirrored: true}}`, "connections and arrowheads cannot declare object shape options"},
+		{`layout: sequence; a -> b: hi {label.near: border-left-top}`, "sequence message label.near"},
+		{`layout: sequence; a.note.shape: page; a.note -> b`, "can only connect actors or spans"},
+		{`layout: sequence; **.shape: oval; App -> Bank; Legend: {near: top-right; Red -> Blue}`, "can only connect actors or spans"},
+		{`layout: sequence; a.event.shape: diamond; a.event -> b`, "can only connect actors or spans"},
+		{`layout: sequence; a.again.shape: actor; a.again -> b`, "can only connect actors or spans"},
+		{`layout: sequence; group.shape: edge-group; group -> b`, "can only connect actors or spans"},
+		{`layout: sequence; group.shape: actor-group; group -> b`, "can only connect actors or spans"},
+		{`layout: sequence; a.note: {shape: page; child}`, "cannot have children"},
+		{`layout: sequence; inner.shape: sequence_diagram`, "actors in sequence diagrams cannot themselves be sequence diagrams"},
 		{`a.shape: edge-group`, "edge-group must be inside"},
 		{`shape: actor-group`, "actor-group must be inside"},
 		{`a.shape: actor`, "shape actor must be a descendant"},
@@ -288,12 +288,12 @@ func TestSequenceV2ScopesAndBoards(t *testing.T) {
 	g, _, err := d2compiler.Compile("root.d2", strings.NewReader(`...@actors
 ordinary: {a -> b}
 seq: {
-  shape: sequence-diagram
+  layout: sequence
   group: {shape: edge-group; a: {work -> _.b}; a -> b}
 }
-layers: {example: {shape: sequence-diagram; group: {shape: edge-group; x -> y}}}
+layers: {example: {layout: sequence; group: {shape: edge-group; x -> y}}}
 `), &d2compiler.CompileOptions{FS: fstest.MapFS{
-		"actors.d2": &fstest.MapFile{Data: []byte(`imported: {shape: sequence-diagram; group: {shape: edge-group; x -> y}}`)},
+		"actors.d2": &fstest.MapFile{Data: []byte(`imported: {layout: sequence; group: {shape: edge-group; x -> y}}`)},
 	}})
 	require.NoError(t, err)
 	require.NotNil(t, sequenceObject(t, g, "ordinary.a"))
@@ -306,42 +306,42 @@ layers: {example: {shape: sequence-diagram; group: {shape: edge-group; x -> y}}}
 	require.Empty(t, sequenceObject(t, g.Layers[0], "group").ChildrenArray)
 }
 
-func TestLegacyAndV2SequenceRules(t *testing.T) {
+func TestSequenceMigrationWithClassAndImport(t *testing.T) {
 	t.Parallel()
-	g, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(`classes.legacy.shape: sequence_diagram
+	g, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(`classes.chat.layout: sequence {numbered: false}
 before: {
-  class: legacy
+  class: chat
   client; api
-  request: {client -> api: Read}
-  api.memo: Cache hit
+  request: {shape: edge-group; client -> api: Read}
+  api.memo: Cache hit {shape: page}
 }
 after: {
-  shape: sequence-diagram {numbered: true}
+  layout: sequence {numbered: true}
   request: {shape: edge-group; client -> api: Read}
   api.memo: Cache hit {shape: page}
 }
 layers.imported: {...@old}
 `), &d2compiler.CompileOptions{
-		FS: fstest.MapFS{"old.d2": {Data: []byte("shape: sequence_diagram\na; b\npart: {a -> b}")}},
+		FS: fstest.MapFS{"old.d2": {Data: []byte("layout: sequence {numbered: false}\na; b\npart: {shape: edge-group; a -> b}")}},
 	})
 	require.NoError(t, err)
 	require.Len(t, g.Edges, 2)
 	for _, name := range []string{"before", "after"} {
 		diagram := sequenceObject(t, g, name)
-		modern := name == "after"
+		numbered := name == "after"
 		require.True(t, diagram.IsSequenceDiagram())
-		require.Equal(t, modern, diagram.IsSequenceDiagramV2())
+		require.True(t, diagram.IsSequenceDiagramV2())
 		require.True(t, sequenceObject(t, g, name+".request").IsSequenceDiagramGroup())
 		require.True(t, sequenceObject(t, g, name+".api.memo").IsSequenceDiagramNote())
 		edge := g.Edges[0]
-		if modern {
+		if numbered {
 			edge = g.Edges[1]
 			require.Equal(t, 1, edge.SequenceNumber)
 			require.Equal(t, "after.request.(client -> api)[0]", edge.AbsID())
 		} else {
-			require.Nil(t, diagram.Sequence)
+			require.False(t, diagram.Sequence.Numbered)
 			require.Equal(t, 0, edge.SequenceNumber)
-			require.Equal(t, "before.(client -> api)[0]", edge.AbsID())
+			require.Equal(t, "before.request.(client -> api)[0]", edge.AbsID())
 		}
 		require.Same(t, sequenceObject(t, g, name+".client"), edge.Src)
 		require.Same(t, sequenceObject(t, g, name+".api"), edge.Dst)
@@ -349,7 +349,7 @@ layers.imported: {...@old}
 	require.Len(t, g.Layers, 1)
 	board := g.Layers[0]
 	require.True(t, board.Root.IsSequenceDiagram())
-	require.False(t, board.Root.IsSequenceDiagramV2())
+	require.True(t, board.Root.IsSequenceDiagramV2())
 	require.True(t, sequenceObject(t, board, "part").IsSequenceDiagramGroup())
 	require.Same(t, sequenceObject(t, board, "a"), board.Edges[0].Src)
 }
@@ -365,7 +365,7 @@ func TestSequenceV2HoistedAttributeOrder(t *testing.T) {
  a: Middle {style.fill: green}
  second: {shape: edge-group; a: Later {style.fill: blue}; a -> b}`,
 	} {
-		g := compileSequence(t, "shape: sequence-diagram\n"+source)
+		g := compileSequence(t, "layout: sequence\n"+source)
 		a := sequenceObject(t, g, "a")
 		require.Equal(t, "Later", a.Label.Value)
 		require.Equal(t, "blue", a.Style.Fill.Value)
@@ -375,13 +375,13 @@ func TestSequenceV2HoistedAttributeOrder(t *testing.T) {
 func TestSequenceV2ClassShapes(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `classes: {
- diagram: {shape: sequence-diagram {mirrored: true}}
- numbered: {shape.numbered: true}
+ diagram: {layout: sequence {mirrored: true}}
+ numbered: {layout.numbered: true}
  messages: {shape: edge-group}
  participants: {shape: actor-group}
 }
 class: [diagram; numbered]
-shape.mirrored: false
+layout.mirrored: false
 team: {class: participants; a}
 handshake: {class: messages; team.a -> b}
 `)
@@ -395,7 +395,7 @@ handshake: {class: messages; team.a -> b}
 
 func TestSequenceV2HoistedActorMessages(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 first: {shape: edge-group; a: {work -> _.b: first}}
 second: {shape: edge-group; a: {work -> _.b: second}}
 `)
@@ -410,8 +410,8 @@ second: {shape: edge-group; a: {work -> _.b: second}}
 
 func TestSequenceV2ImportOrder(t *testing.T) {
 	t.Parallel()
-	g, _, err := d2compiler.Compile("root.d2", strings.NewReader(`shape: sequence-diagram
-shape.numbered: true
+	g, _, err := d2compiler.Compile("root.d2", strings.NewReader(`layout: sequence
+layout.numbered: true
 a -> b: Before
 ...@messages
 c -> a: After
@@ -443,7 +443,7 @@ API -> Client: Timeout`
 	}
 	for _, imp := range []string{"@template", "@library.attempt"} {
 		t.Run(imp, func(t *testing.T) {
-			src := `shape: sequence-diagram
+			src := `layout: sequence
 Client: Mobile
 Observer
 First: ` + imp + `
@@ -477,7 +477,7 @@ b -> a: End`)},
 a.note: At import {shape: page}
 a -> b: Work`)},
 	}
-	g, _, err := d2compiler.Compile("root.d2", strings.NewReader("shape: sequence-diagram\nouter: @outer"), &d2compiler.CompileOptions{FS: files})
+	g, _, err := d2compiler.Compile("root.d2", strings.NewReader("layout: sequence\nouter: @outer"), &d2compiler.CompileOptions{FS: files})
 	require.NoError(t, err)
 	note := sequenceObject(t, g, "a.note")
 	rows := d2graph.SequenceTimeline(g.Edges, []*d2graph.Object{note}, nil, nil)
@@ -491,9 +491,9 @@ a -> b: Work`)},
 func TestSequenceV2ImportedAttributeOrder(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{
-		"shape: sequence-diagram\n...@early\na: Later {style.fill: blue}",
-		"shape: sequence-diagram\na: Early {style.fill: red}\n...@late",
-		"shape: sequence-diagram\n...@early\na: Middle {style.fill: green}\n...@late",
+		"layout: sequence\n...@early\na: Later {style.fill: blue}",
+		"layout: sequence\na: Early {style.fill: red}\n...@late",
+		"layout: sequence\n...@early\na: Middle {style.fill: green}\n...@late",
 	} {
 		g, _, err := d2compiler.Compile("root.d2", strings.NewReader(source), &d2compiler.CompileOptions{FS: fstest.MapFS{
 			"early.d2": &fstest.MapFile{Data: []byte(`g: {shape: edge-group; a: Early {style.fill: red}; a -> b}`)},
@@ -507,7 +507,7 @@ func TestSequenceV2ImportedAttributeOrder(t *testing.T) {
 
 func TestSequenceV2SubstitutedAttributeOrder(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 vars: {later: Later}
 a: Early
 first: {shape: edge-group; a: ${later}; a -> b}
@@ -520,10 +520,10 @@ a: {style.fill: blue}
 func TestSequenceV2GroupNameEndpoint(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ source, diagnostic string }{
-		{`shape: sequence-diagram; g: {shape: edge-group; g -> b}`, "conflicts with an edge-group"},
-		{`shape: sequence-diagram; g: {shape: edge-group; _.g -> b}`, "can only connect actors or spans"},
-		{`shape: sequence-diagram; g: {shape: edge-group; b -> g}`, "conflicts with an edge-group"},
-		{`shape: sequence-diagram; g: {shape: edge-group; nested: {shape: edge-group; g -> b}}`, "conflicts with an edge-group"},
+		{`layout: sequence; g: {shape: edge-group; g -> b}`, "conflicts with an edge-group"},
+		{`layout: sequence; g: {shape: edge-group; _.g -> b}`, "can only connect actors or spans"},
+		{`layout: sequence; g: {shape: edge-group; b -> g}`, "conflicts with an edge-group"},
+		{`layout: sequence; g: {shape: edge-group; nested: {shape: edge-group; g -> b}}`, "conflicts with an edge-group"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(tc.source), nil)
@@ -531,10 +531,10 @@ func TestSequenceV2GroupNameEndpoint(t *testing.T) {
 			require.NotContains(t, err.Error(), "\n")
 		})
 	}
-	_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(`shape: sequence-diagram
+	_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(`layout: sequence
  g: {shape: edge-group; g: {shape: circle}; g -> b}`), nil)
 	require.ErrorContains(t, err, "conflicts with an edge-group")
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 messages: {shape: edge-group; a: {work -> _.a}}
 `)
 	require.Len(t, g.Edges, 1)
@@ -549,7 +549,7 @@ func TestSequenceV2StructuredActorTimeline(t *testing.T) {
 		{"class", "+name: string; +method()"},
 	} {
 		t.Run(tt.shape, func(t *testing.T) {
-			g := compileSequence(t, `shape: sequence-diagram
+			g := compileSequence(t, `layout: sequence
  a: Actor {shape: `+tt.shape+`; `+tt.members+`}
  a -> b
  a.repeat: {shape: actor}
@@ -573,7 +573,7 @@ func TestSequenceV2StructuredActorTimeline(t *testing.T) {
 }
 
 func TestSequenceV2BranchedGlob(t *testing.T) {
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 *: {&shape: edge-group; &shape.branched: false; shape.branched: true}
 decision: {shape: edge-group; yes: {a -> b: Done}}
 branched: ordinary actor`)
@@ -589,7 +589,7 @@ func TestSequenceV2SpreadActorPrecedence(t *testing.T) {
 		{"a: Local {style.fill: red}\n...${update}", "Grouped", "blue"},
 		{"...${update}\na: Local {style.fill: red}", "Local", "red"},
 	} {
-		g := compileSequence(t, "shape: sequence-diagram\n"+`vars: {update: {g: {shape: edge-group; a: Grouped {style.fill: blue}; a -> b}}}
+		g := compileSequence(t, "layout: sequence\n"+`vars: {update: {g: {shape: edge-group; a: Grouped {style.fill: blue}; a -> b}}}
 `+root.declarations)
 		a := sequenceObject(t, g, "a")
 		require.Equal(t, root.label, a.Label.Value)
@@ -604,7 +604,7 @@ func TestSequenceV2MaterializedFrameMembership(t *testing.T) {
 		t.Run(frame, func(t *testing.T) {
 			const body = `shape: edge-group {branched: true}
 ready: {a.note: Need input {shape: page}; a: {work -> _.b: Ask}}`
-			src := "shape: sequence-diagram\nvars: {frame: {" + body + "}}\na\nop: " + frame
+			src := "layout: sequence\nvars: {frame: {" + body + "}}\na\nop: " + frame
 			g, _, err := d2compiler.Compile("root.d2", strings.NewReader(src), &d2compiler.CompileOptions{FS: fstest.MapFS{
 				"frame.d2": &fstest.MapFile{Data: []byte(body)},
 			}})
@@ -619,7 +619,7 @@ ready: {a.note: Need input {shape: page}; a: {work -> _.b: Ask}}`
 
 func TestNestedSequenceActorError(t *testing.T) {
 	t.Parallel()
-	src := "shape: sequence-diagram\nremote -> outer\ninner: {shape: sequence-diagram; group: {a -> b}}"
+	src := "layout: sequence\nremote -> outer\ninner: {layout: sequence; group: {a -> b}}"
 	_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(src), nil)
 	require.ErrorContains(t, err, "sequence.d2:3:1: actors in sequence diagrams cannot themselves be sequence diagrams: inner")
 }
@@ -632,7 +632,7 @@ func TestSequenceV2InheritedBranchOptions(t *testing.T) {
   colored: {style.fill: blue}
   ordinary: {shape.branched: false}
 }
-shape: sequence-diagram
+layout: sequence
 branchedFrame: {class: [frame; colored; split]; yes: {a -> b}}
 plainFrame: {class: [frame; split; ordinary]; c -> d}
 `)
@@ -649,7 +649,7 @@ app: {style.fill: red; ...${label}}`)
 	// The same variable can clear an ordinary actor fill and an inherited
 	// frame caption. Its name or its position in vars cannot choose which.
 	g := compileSequence(t, `vars: {label: {style.fill: null}}
-shape: sequence-diagram
+layout: sequence
 classes: {tinted: {label.style.fill: green}}
 a: {style.fill: red; ...${label}}
 frame: {shape: edge-group; class: tinted; label: {...${label}}; a -> b}`)
@@ -659,7 +659,7 @@ frame: {shape: edge-group; class: tinted; label: {...${label}}; a -> b}`)
 
 func TestSequenceGroupedNulls(t *testing.T) {
 	t.Parallel()
-	const start = `shape: sequence-diagram {numbered: true}
+	const start = `layout: sequence {numbered: true}
 a
 frame: {shape: edge-group; a.n: Canceled {shape: page}; a.style.fill: red; a -> b: Old}
 `
@@ -702,7 +702,7 @@ func TestSequenceDeletionInCachedNestedImports(t *testing.T) {
 		"clean.d2":  {Data: []byte("a.note: null")},
 		"bundle.d2": {Data: []byte("...@clean")},
 	}
-	const input = `shape: sequence-diagram
+	const input = `layout: sequence
 before: {shape: edge-group; a.note: First {shape: page}; a -> b}
 ...@bundle
 after: {shape: edge-group; a.note: Second {shape: page}; b -> a}
@@ -725,7 +725,7 @@ after: {shape: edge-group; a.note: Second {shape: page}; b -> a}
 func TestSequenceNestedFrameDeletionKeepsActor(t *testing.T) {
 	t.Parallel()
 	for _, decl := range []string{"shape: edge-group", "class: frame"} {
-		src := "shape: sequence-diagram\nclasses: {frame: {shape: edge-group}}\n" +
+		src := "layout: sequence\nclasses: {frame: {shape: edge-group}}\n" +
 			"a: Actor {shape: diamond}\ng: {shape: edge-group; a: {" + decl + "; x -> y}; a: null}\na -> b"
 		g := compileSequence(t, src)
 		require.Equal(t, "Actor", sequenceObject(t, g, "a").Label.Value)
@@ -742,7 +742,7 @@ shop.expiry: Hold {shape: page}
 bank.expiry: {shape: page}
 ledger.expiry: {class: receipt}`)},
 	}
-	g, _, err := d2compiler.Compile("root.d2", strings.NewReader(`shape: sequence-diagram
+	g, _, err := d2compiler.Compile("root.d2", strings.NewReader(`layout: sequence
 classes.receipt: {shape: page; label: Receipt}
 shop; bank; ledger
 hold: @hold
@@ -760,7 +760,7 @@ shop.expiry.style.stroke: green`), &d2compiler.CompileOptions{FS: files})
 
 func TestSequenceRemovedMessageSpans(t *testing.T) {
 	t.Parallel()
-	const base = "shape: sequence-diagram\nQueue; Worker\n"
+	const base = "layout: sequence\nQueue; Worker\n"
 	const removed = "Queue -> Worker.job: Run\n(Queue -> Worker.job)[0]: null\n"
 	for _, body := range []string{
 		removed,

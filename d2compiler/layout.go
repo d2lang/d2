@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2syntax"
 	"github.com/d2lang/util-go/go2"
 )
 
@@ -257,7 +258,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 	}
 	if cellMap != nil {
 		if obj.GridMap != nil || c.conflictsWithCounts(obj, gridSource(false, cellMap.Primary().FromGlob())) {
-			c.errorf(fieldErrorNode(cellMap), "layout.map cannot be combined with rows, columns or grid-map")
+			c.errorf(fieldErrorNode(cellMap), "layout.map cannot be combined with another map, rows or columns")
 			return
 		}
 		c.compileGridMap(obj, cellMap)
@@ -275,8 +276,8 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 
 // Check the flat keys after resolving classes and the layout mode, but before
 // layout options write to the same fields. Sequences also use the gap keys.
-func (c *compiler) warnLegacyGrid(obj *d2graph.Object) {
-	if c.warn == nil || !obj.IsGridDiagram() || obj.Layout != nil && obj.Layout.Value != d2target.LayoutGrid {
+func (c *compiler) checkLegacyGrid(obj *d2graph.Object) {
+	if !obj.IsGridDiagram() && obj.GridRows == nil && obj.GridColumns == nil {
 		return
 	}
 	for _, setting := range []*d2graph.Scalar{obj.GridRows, obj.GridColumns, obj.GridGap, obj.HorizontalGap, obj.VerticalGap} {
@@ -298,12 +299,18 @@ func (c *compiler) warnLegacyGrid(obj *d2graph.Object) {
 		default:
 			continue
 		}
-		msg := fmt.Sprintf(`%q is deprecated and will be removed in D2 1.0. Use %q inside "layout: grid" instead.`, key.ScalarString(), strings.TrimPrefix(name, "grid-"))
-		if name == "grid-columns" && obj.Layout == nil && obj.GridRowsFirst != nil && !*obj.GridRowsFirst {
-			msg += ` Add "flow: column" to keep the current order.`
-		}
-		c.warnAt("deprecated-grid-key", key.GetRange(), msg)
+		c.rejectGridKey(key, obj.Layout == nil && (obj.GridRows == nil || obj.GridRowsFirst != nil && !*obj.GridRowsFirst))
 	}
+}
+
+func (c *compiler) rejectGridKey(key d2ast.String, columnsFirst bool) {
+	name := d2ast.Keyword(key)
+	msg := fmt.Sprintf(`D2 1.0 removed %q. Use %q inside "layout: grid" instead.`, key.ScalarString(), strings.TrimPrefix(name, "grid-"))
+	if name == "grid-columns" && columnsFirst {
+		msg += ` If columns came first or were the only dimension, start with "flow: column" and check cell order.`
+	}
+	c.errorCount++
+	d2syntax.Reject(c.err, key, "removed-grid-key", msg)
 }
 
 func gridSetting(attrs *d2graph.Attributes, name string) **d2graph.Scalar {
