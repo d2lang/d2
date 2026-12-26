@@ -482,6 +482,54 @@ func TestEndpointLabelTransferFollowsBends(t *testing.T) {
 	}
 }
 
+// While a label rounds the inside of a bend, its turning normal points through
+// the wire at a caption on the outside. Only a caption in its way calls for a
+// detour, and that one starts before the two texts touch.
+func TestEndpointLabelTransferIgnoresCaptionAcrossWire(t *testing.T) {
+	uturn := []*geo.Point{{X: 237, Y: 27}, {X: 0, Y: 27}, {X: 0, Y: 58}, {X: 69, Y: 58}}
+	corner := []*geo.Point{{X: 167, Y: 22}, {X: 252, Y: 22}, {X: 252, Y: 133}}
+	step := []*geo.Point{{X: 125, Y: 62}, {X: 178, Y: 62}, {X: 178, Y: 94}, {X: 232, Y: 94}}
+	for _, tc := range []struct {
+		name     string
+		route    []*geo.Point
+		width    int
+		bottom   bool
+		pos      label.Position
+		fraction float64
+		maxStep  float64
+	}{
+		{"outside the turn", uturn, 31, false, label.UnlockedBottom, .55, 4},
+		{"on the wire", uturn, 31, false, label.UnlockedMiddle, .3, 4},
+		{"same side", uturn, 31, false, label.UnlockedTop, .3, 4},
+		{"wide label reaches across", corner, 73, true, label.UnlockedTop, .5, 10},
+		{"touches at the corner", step, 45, true, label.UnlockedTop, .5, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := *d2target.BaseConnection()
+			c.Route, c.BorderRadius, c.StrokeWidth, c.DstArrow = tc.route, 8, 1.5, d2target.TriangleArrowhead
+			c.Label, c.LabelWidth, c.LabelHeight = "HTTPS", 38, 17
+			c.LabelPosition, c.LabelPercentage = tc.pos.String(), tc.fraction
+			caption := tweenRouteTextBox(c.GetLabelTopLeft(), c.LabelWidth, c.LabelHeight)
+			text := &d2target.Text{Label: "req", LabelWidth: tc.width, LabelHeight: 21}
+			path := c.EndpointMotionPath(1.5, 1.5)
+			docks := endpointLabelDocks{tc.bottom, tc.bottom}
+			for _, c.FlipEndpointLabels = range []bool{false, true} {
+				prev := travelingEndpointLabel(c, path, text, 0, docks, tc.bottom, nil).MotionTopLeft
+				for i := 1; i <= 240; i++ {
+					p := travelingEndpointLabel(c, path, text, float64(i)/240, docks, tc.bottom, nil).MotionTopLeft
+					if math.Hypot(p.X-prev.X, p.Y-prev.Y) > tc.maxStep {
+						t.Fatalf("sample %d: label jumped from %v to %v", i, prev, p)
+					}
+					if tweenRouteTextBox(p, text.LabelWidth, text.LabelHeight).Inset(1).Overlaps(caption) {
+						t.Fatalf("sample %d: label at %v covers the caption %v", i, p, caption)
+					}
+					prev = p
+				}
+			}
+		})
+	}
+}
+
 func TestEndpointLabelTransferRoundsFanoutCorners(t *testing.T) {
 	source, err := os.ReadFile("../docs/examples/endpoint-label-transfers/regional-fanout.d2")
 	if err != nil {

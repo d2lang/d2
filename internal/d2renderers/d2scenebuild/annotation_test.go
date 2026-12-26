@@ -5,9 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2renderers/d2scene"
 	"github.com/d2lang/d2/lib/geo"
+	"github.com/d2lang/d2/lib/textmeasure"
 )
 
 func annotatedSceneDiagram() *d2target.Diagram {
@@ -221,5 +223,42 @@ func TestBuildLeavingCaptionBoundsViewBox(t *testing.T) {
 					leavingBox.TopLeft.X, leavingBox.TopLeft.Y, leavingBox.Width, leavingBox.Height, vb)
 			}
 		})
+	}
+}
+
+// The PNG reserves the same room for a note as the SVG.
+func TestAnnotationTextMatchesCallout(t *testing.T) {
+	const text = "p99 — 900 ms  \np50 — 20 ms"
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagram := annotatedSceneDiagram()
+	diagram.Shapes[0].Annotation.Label = text
+	diagram.Shapes[1].Tooltip, diagram.Shapes[1].TooltipPosition = text, "bottom-center"
+	diagram.Root.Annotation.Label = text
+	document, err := Build(t.Context(), diagram, Options{LinkBudget: LinkBudget{MaxRegions: 4, MaxStringBytes: 1_000}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, size := range map[string]int{
+		"a:annotation:note":             d2target.AnnotationFontSize,
+		"root:caption":                  d2target.CaptionFontSize,
+		"b:positioned-tooltip:markdown": d2fonts.FONT_SIZE_M,
+	} {
+		want, err := textmeasure.LayoutMarkdownCallout(text, ruler, nil, nil, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node := lookupSceneNode(document.Root, id)
+		if node == nil || node.Clip == nil {
+			t.Fatalf("%s is missing", id)
+		}
+		if got := node.Clip.Path.Commands[2].P1; got.X != float64(want.Width) || got.Y != float64(want.Height) {
+			t.Errorf("%s is %gx%g, want %dx%d", id, got.X, got.Y, want.Width, want.Height)
+		}
+		if len(node.Children) != len(want.Primitives) {
+			t.Errorf("%s has %d pieces of text, want %d", id, len(node.Children), len(want.Primitives))
+		}
 	}
 }

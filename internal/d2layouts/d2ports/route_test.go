@@ -84,6 +84,45 @@ func TestRouteDogleg(t *testing.T) {
 	}
 }
 
+// A lane a few pixels beside an end would let a path fold back on itself or
+// bend for a pixel or two. Only the lead of a tight exit can be that close
+// to its own end.
+func TestRouteTracksBesideEnds(t *testing.T) {
+	got := routeTracks([]float64{40.0005, 43, 57, 96.5}, 40, 100, 100.0005, 98, 70, 4)
+	want := []float64{20, 40, 57, 60, 70, 80, 98, 100, 120}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got tracks %v, want %v", got, want)
+	}
+	// Without a lane there, go straight ahead and pass a wire or a box a
+	// little closer instead of taking a detour.
+	start, end := geo.NewPoint(0, 0), geo.NewPoint(200, 60)
+	for name, beside := range map[string]*geo.Box{"wire": nil, "box": geo.NewBox(geo.NewPoint(10, 9), 80, 20)} {
+		var boxes []*geo.Box
+		var existing [][]*geo.Point
+		if beside != nil {
+			boxes = append(boxes, beside)
+		} else {
+			existing = append(existing, []*geo.Point{geo.NewPoint(10, 9), geo.NewPoint(90, 9)})
+		}
+		if path := route(start, end, "right", "left", boxes, nil, existing); len(path) != 4 || path[1].Y != 0 {
+			t.Errorf("detour around a %s: %s", name, geo.Points(path).ToString())
+		}
+	}
+}
+
+// A shape and its own port have their ends right beside each other. The way
+// from one to the other needs the lane between them.
+func TestRouteBetweenCloseEnds(t *testing.T) {
+	for _, gap := range []float64{.5, 3, 8} {
+		start, end := geo.NewPoint(100+gap, 0), geo.NewPoint(100, 0)
+		path := route(start, end, "left", "left", nil, nil, nil)
+		n := len(path)
+		if n != 6 || path[1].X >= start.X || path[1].X <= end.X || path[n-2].X >= end.X || math.Abs(path[2].Y) < 4 {
+			t.Errorf("no loop between ends %g px apart: %s", gap, geo.Points(path).ToString())
+		}
+	}
+}
+
 func TestRouteBlocked(t *testing.T) {
 	start, end := geo.NewPoint(0, 20), geo.NewPoint(200, 20)
 	path := route(start, end, "right", "left", nil, nil, nil)
@@ -176,14 +215,14 @@ func TestRouteCrossingGridTrackSymmetric(t *testing.T) {
 	ys := []float64{0}
 	existingMid := [][]*geo.Point{{geo.NewPoint(50, -100), geo.NewPoint(50, 100)}}
 	costs := make([]float64, len(xs)*len(ys))
-	routeCosts(costs, xs, ys, false, nil, nil, existingMid)
+	routeCosts(costs, xs, ys, false, nil, nil, existingMid, nil, nil)
 	if costs[0] != 44 || costs[1] != 44 {
 		t.Fatalf("expected symmetric split [44, 44] on grid track x=50, got %v", costs[:2])
 	}
 
 	existingEdge := [][]*geo.Point{{geo.NewPoint(0, -100), geo.NewPoint(0, 100)}}
 	edgeCosts := make([]float64, len(xs)*len(ys))
-	routeCosts(edgeCosts, xs, ys, false, nil, nil, existingEdge)
+	routeCosts(edgeCosts, xs, ys, false, nil, nil, existingEdge, nil, nil)
 	if edgeCosts[0] != 44 || edgeCosts[1] != 0 {
 		t.Fatalf("expected [44, 0] for crossing on first track x=0, got %v", edgeCosts[:2])
 	}

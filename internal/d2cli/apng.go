@@ -32,6 +32,7 @@ func renderAPNG(ctx context.Context, inputPath string, cacheImages bool, diagram
 			return nil, nil, err
 		}
 	}
+	layers.loop = true
 	plan, err := planVideo(diagram, intervalMS, layers, video.duration)
 	if err != nil {
 		return nil, nil, err
@@ -57,11 +58,17 @@ func renderAPNG(ctx context.Context, inputPath string, cacheImages bool, diagram
 			return nil
 		}
 		delay := min(remaining, ticks*apngTicksPerSample)
+		// Browsers display a frame of 10ms or less for 100ms. Show this one
+		// through the end of the loop instead of leaving such a remainder,
+		// unless the remainder is the only picture of the last board.
+		if remaining-delay <= apngTickRate/100 && !plan.finishOnLast {
+			delay = remaining
+		}
 		remaining -= delay
 		return encoder.WriteFrame(frame, delay)
 	}
 	if wantPreview {
-		emit = withVideoWatchPreview(ctx, opts.Scale, &previewSVG, emit)
+		emit = withVideoWatchPreview(ctx, opts.Scale, plan.previewFill(opts), &previewSVG, emit)
 	}
 	if err := plan.renderFrames(ctx, work, inputPath, cacheImages, opts, forceAppendix, video.size, emit); err != nil {
 		return nil, nil, err

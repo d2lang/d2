@@ -87,6 +87,140 @@ a -- b: Wait
 	require.Equal(t, 5., ordinary.Connections[0].StrokeDash)
 }
 
+// A frame looks the same whether it holds only messages, another frame or
+// branches. The text of its tab and branch captions is dark on light in C4 and
+// light on dark in a dark theme, unless the author sets a color.
+func TestSequenceC4Frames(t *testing.T) {
+	d, err := compile(t.Context(), `vars.d2-config.theme: 303
+layout: sequence
+plain: Plain {shape: edge-group; a -> b}
+outer: Outer {
+  shape: edge-group
+  inner: Inner {shape: edge-group; a -> b}
+}
+alt: A long title that does not fit on the top rule of this frame {
+  shape: edge-group {branched: true}
+  yes: {in: Inner {shape: edge-group; a -> b}}
+  no: {b -> a}
+}
+long: Another long title that does not fit on the top rule of this frame {shape: edge-group; a -> b}
+tint: Tint {shape: edge-group; style: {fill: pink; stroke: red; stroke-dash: 0}; a -> b}
+tab: Tab {shape: edge-group; label.style.fill: navy; a -> b}
+ink: Another long title that does not fit on the top rule of this frame {
+  shape: edge-group
+  style.font-color: yellow
+  a -> b
+}
+`)
+	require.NoError(t, err)
+	frames := map[string]d2target.Shape{}
+	for _, s := range d.Shapes {
+		if s.SequenceRole == "group" || s.SequenceRole == "branch" {
+			frames[s.ID] = s
+		}
+	}
+	require.Len(t, frames, 11)
+	for _, id := range []string{"plain", "outer", "outer.inner", "alt", "alt.yes.in", "long"} {
+		require.Equal(t, "transparent", frames[id].Fill, id)
+		require.Equal(t, color.AA2, frames[id].Stroke, id)
+		require.Equal(t, 5., frames[id].StrokeDash, id)
+	}
+	for _, id := range []string{"alt", "alt.yes", "alt.no", "long"} {
+		require.Equal(t, color.AA5, frames[id].LabelFill, id)
+		require.Equal(t, color.N1, frames[id].Color, id)
+	}
+	require.Equal(t, "pink", frames["tint"].Fill)
+	require.Equal(t, "red", frames["tint"].Stroke)
+	require.Zero(t, frames["tint"].StrokeDash)
+	require.Equal(t, "navy", frames["tab"].LabelFill)
+	require.Equal(t, color.N7, frames["tab"].Color)
+	require.Equal(t, color.B4, frames["ink"].LabelFill)
+	require.Equal(t, "yellow", frames["ink"].Color)
+}
+
+// C4 boxes hold white text. A name beside its shape is on the page or on a
+// transparent frame, where white cannot be read unless the author made it dark.
+func TestC4TextOutsideShapes(t *testing.T) {
+	d, err := compile(t.Context(), `vars.d2-config.theme: 303
+person: Ann {shape: person}
+below: Below {label.near: outside-bottom-center}
+words: Plain words {shape: text}
+md: |md Some *Markdown* |
+onfill: On navy {shape: text; style.fill: navy}
+badge: |md Name | {shape: circle; label.near: outside-bottom-center}
+box: Box
+ink: Ink {shape: person; style.font-color: red}
+clear: Clear {style.fill: transparent}
+clearwords: Plain words {shape: text; style.fill: transparent}
+clearbadge: |md Name | {shape: circle; label.near: outside-bottom-center; style.fill: transparent}
+dark: Dark {
+  style.fill: "#08427B"
+  person: Ann {shape: person}
+  inner: Inner {words: Plain words {shape: text}}
+}
+light: Light {
+  style.fill: "#eef4fb"
+  person: Ann {shape: person}
+}
+gradient: Gradient {
+  style.fill: "linear-gradient(#08427B, #0b1f33)"
+  person: Ann {shape: person}
+}
+seq: "" {
+  shape: sequence-diagram
+  a -> b
+  b.style.fill: navy
+  b.outside: Check stock
+  frame: Frame {
+    shape: edge-group
+    a -> b
+    b.event: Look it up
+    b.person: Ann {shape: person}
+    b.words: Plain words {shape: text}
+    b.md: |md Some *Markdown* | {shape: text}
+    b.inside: Inside {label.near: center-center}
+  }
+  black: Black {
+    shape: edge-group
+    style.fill: black
+    b.black: Look it up
+    white: White {
+      shape: edge-group
+      style.fill: white
+      b.white: Look it up
+    }
+  }
+  patch1: Dark title {shape: edge-group; label: {near: outside-top-left; style.fill: navy}; a -> b}
+  patch2: Dark title {shape: edge-group; style.fill: transparent; label.style.fill: navy; a -> b}
+  patch3: Dark title {shape: edge-group; style.fill: "#08427B"; label.near: outside-top-left; a -> b}
+}
+layers: {
+  night: {
+    style.fill: "#0b1f33"
+    night: Ann {shape: person}
+  }
+}
+`)
+	require.NoError(t, err)
+	want := map[string]string{
+		"person": color.N1, "below": color.N1, "words": color.N1, "md": color.N1,
+		"onfill": color.N7, "badge": color.N7, "box": color.N7, "ink": "red",
+		"clear": color.N1, "clearwords": color.N1, "clearbadge": color.N1,
+		"dark.person": color.N7, "dark.inner.words": color.N7, "light.person": color.N1, "gradient.person": color.N7, "night": color.N7,
+		"seq.a": color.N7, "seq.b.outside": color.N1, "seq.b.event": color.N1, "seq.b.person": color.N1,
+		"seq.b.words": color.N1, "seq.b.md": color.N1, "seq.b.inside": color.N7,
+		"seq.b.black": color.N7, "seq.b.white": color.N7,
+		"seq.patch1": color.N7, "seq.patch2": color.N7, "seq.patch3": color.N7,
+	}
+	for _, s := range append(d.Shapes, d.Layers[0].Shapes...) {
+		if c, ok := want[s.ID]; ok {
+			require.Equal(t, c, s.Color, s.ID)
+			delete(want, s.ID)
+		}
+	}
+	require.Empty(t, want)
+}
+
 func TestSequenceMessageInk(t *testing.T) {
 	d, err := compile(t.Context(), `shape: sequence-diagram
 a; b; c

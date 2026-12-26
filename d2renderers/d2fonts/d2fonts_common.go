@@ -62,6 +62,7 @@ func registerFullWoffEncoding(uri string) {
 // GetEncodedFull returns the complete embedded face, including its shaping
 // tables, in a compressed WOFF when one is available.
 func (f Font) GetEncodedFull() string {
+	f.Size = 0
 	uri := fontEncodings.Get(f)
 	if compressed := fullWoffEncodings[uri]; compressed != nil {
 		return compressed()
@@ -79,6 +80,7 @@ func (f Font) GetSVGEncodedSubset(corpus string) string {
 }
 
 func (f Font) encodedSubset(corpus string, svg bool) string {
+	f.Size = 0
 	seen := make(map[rune]bool)
 	var chars []rune
 	for _, char := range corpus {
@@ -204,6 +206,7 @@ var FontFamilies = []FontFamily{
 
 var fontFamiliesMu sync.Mutex
 
+// Faces serve every text size, so their keys have none.
 var fontEncodings syncmap.SyncMap[Font, string]
 var fontFaces syncmap.SyncMap[Font, []byte]
 
@@ -215,12 +218,14 @@ var d2FontToFamily = map[string]FontFamily{
 // LookupFace returns the registered font bytes for f (size-agnostic).
 // Callers must treat the returned slice as read-only.
 func LookupFace(f Font) ([]byte, bool) {
+	f.Size = 0
 	return fontFaces.Lookup(f)
 }
 
 // LookupEncoding returns the registered stylesheet encoding (data URI or URL)
 // for f (size-agnostic).
 func LookupEncoding(f Font) (string, bool) {
+	f.Size = 0
 	return fontEncodings.Lookup(f)
 }
 
@@ -242,6 +247,7 @@ func RegisteredFontFamilies() []FontFamily {
 // SetFontEncoding registers or overrides the stylesheet encoding (data URI or
 // URL) for f. Passing an empty uri removes the encoding entry for f.
 func SetFontEncoding(f Font, uri string) {
+	f.Size = 0
 	if uri == "" {
 		fontEncodings.Delete(f)
 		return
@@ -278,6 +284,7 @@ func encodeFontFace(ttf []byte) (string, error) {
 }
 
 func AddFontStyle(f Font, style FontStyle, ttf []byte) error {
+	f.Size = 0
 	owned := bytes.Clone(ttf)
 	encoded, err := encodeFontFace(owned)
 	if err != nil {

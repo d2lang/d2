@@ -97,8 +97,13 @@ func (c *compiler) indexWarningKeys(ast *d2ast.Map, ir *d2ir.Map) {
 				continue
 			}
 			target := scope
-			if k.Key != nil {
-				for _, part := range k.Key.Path {
+			path := k.Key
+			if k.HasKeyArray() {
+				// Its shapes share a board, and cannot be board groups.
+				target, path = &warningKeyScope{parent: scope, board: scope.board}, k.EdgeKey
+			}
+			if path != nil {
+				for _, part := range path.Path {
 					target = child(target, part.Unbox())
 					if target == nil {
 						break
@@ -143,9 +148,13 @@ func (c *compiler) emitWarnings(graphErrors []d2ast.Error) {
 	}
 	out := make([]d2ast.Error, 0, len(c.findings))
 	for loc, msg := range c.findings {
-		if len(graphErrors) > 0 && loc.code != "contradictory-glob-filters" && loc.code != "overwritten-style" && loc.code != "deprecated-sequence-diagram" &&
-			loc.code != "deprecated-layout-shape" && loc.code != "deprecated-shape-name" && loc.code != "deprecated-constraint-name" && loc.code != "deprecated-config-key" {
-			continue
+		if len(graphErrors) > 0 {
+			switch loc.code {
+			case "contradictory-glob-filters", "overwritten-style", "deprecated-sequence-diagram",
+				"deprecated-layout-shape", "deprecated-shape-name", "deprecated-constraint-name", "deprecated-config-key", "deprecated-grid-key":
+			default:
+				continue
+			}
 		}
 		out = append(out, d2ast.Error{Code: loc.code, Range: loc.r, Message: msg})
 	}

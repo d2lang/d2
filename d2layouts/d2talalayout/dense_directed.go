@@ -7,6 +7,7 @@ import (
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labelgeom"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
@@ -285,10 +286,22 @@ func runDenseDirectedWithStyle(
 		g.Directions[nil] = geo.Bottom
 	}
 	for _, n := range g.Nodes {
+		icon := n.HasIconDecoration() && n.Icon.Position == label.Unset
+		if icon {
+			n.Icon.Position = label.InsideMiddleCenter
+			if n.IsContainer() {
+				n.Icon.Position = label.InsideTopLeft
+			} else if n.IsTable() || n.IsClass() {
+				n.Icon.Position = label.OutsideTopLeft
+			}
+		}
 		if n.Label != nil && n.Label.Position == label.Unset {
 			if n.IsContainer() {
 				n.Label.Position = label.InsideTopCenter
-			} else if n.Shape != nil && (n.Shape.GetType() == shape.PERSON_TYPE || n.Shape.GetType() == shape.C4_PERSON_TYPE || n.Shape.GetType() == shape.IMAGE_TYPE) {
+			} else if icon && n.Shape != nil && n.Shape.Is(shape.SQUARE_TYPE) && n.Label.Height+labelgeom.IconSize(&n.Box, label.InsideBottomCenter.String())+2*label.PADDING < n.Height {
+				n.Label.Position = label.InsideTopCenter
+				n.Icon.Position = label.InsideBottomCenter
+			} else if icon || n.Shape != nil && (n.Shape.GetType() == shape.PERSON_TYPE || n.Shape.GetType() == shape.C4_PERSON_TYPE || n.Shape.GetType() == shape.IMAGE_TYPE) {
 				n.Label.Position = label.OutsideBottomCenter
 			} else {
 				n.Label.Position = label.InsideMiddleCenter
@@ -302,8 +315,9 @@ func runDenseDirectedWithStyle(
 		return seedResult{}, stats, false, err
 	}
 	// Route any self-loops cleanly at final placed coordinates.
+	touched := func(loop *layoutgraph.Edge) int { return hierarchy.TouchedConnections(g, loop) }
 	for _, n := range g.Nodes {
-		for _, loopEdge := range loops.RouteAvoidingObstacles(n, g.Nodes) {
+		for _, loopEdge := range loops.RouteAvoidingObstacles(n, g.Nodes, touched) {
 			if loopEdge.Label != nil {
 				loopEdge.Label.Position = label.InsideMiddleCenter
 				loopEdge.LabelPercentage = 0.5
@@ -327,6 +341,14 @@ func runDenseDirectedWithStyle(
 	if len(rows) > 0 {
 		if err := routing.RouteEdges(ctx, g, rows); err != nil {
 			return seedResult{}, stats, false, err
+		}
+	}
+	for i, n := range input.graph.Nodes {
+		if n.Label != nil && n.Label.Position != label.Unset {
+			g.Nodes[i].Label.FixPosition()
+		}
+		if n.Icon != nil && n.Icon.Position != label.Unset {
+			g.Nodes[i].Icon.FixPosition()
 		}
 	}
 	return seedResult{graph: g, bindings: input.bindings}, stats, true, nil

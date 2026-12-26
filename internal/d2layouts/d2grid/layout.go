@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	CONTAINER_PADDING = 60
-	DEFAULT_GAP       = 40
+	CONTAINER_PADDING = shape.DefaultContainerPadding
+	DEFAULT_GAP       = d2graph.DefaultGridGap
 )
 
 // Layout places the grid and routes connections using straight joins between cells.
@@ -135,20 +135,7 @@ func checkExtent(width, height float64) error {
 }
 
 func (gd *gridDiagram) padding(obj *d2graph.Object) (int, int) {
-	if s := obj.GridSizing; s != nil && s.Padding != nil {
-		return *s.Padding, *s.Padding
-	}
-	if obj.Layout != nil && obj.Layout.Value == d2target.LayoutGrid {
-		return gd.horizontalGap, gd.verticalGap
-	}
-	x, y := CONTAINER_PADDING, CONTAINER_PADDING
-	if obj.GridGap != nil || obj.HorizontalGap != nil {
-		x = gd.horizontalGap
-	}
-	if obj.GridGap != nil || obj.VerticalGap != nil {
-		y = gd.verticalGap
-	}
-	return x, y
+	return obj.GridPadding(gd.horizontalGap, gd.verticalGap)
 }
 
 func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
@@ -301,6 +288,24 @@ func (gd *gridDiagram) fitContainer(g *d2graph.Graph) {
 	}
 }
 
+// FitIconLabel grows an auto-sized shape with its label above or below an icon
+// in the middle, unless the height left by the icon has room. The icon takes
+// half of the height, up to its largest size.
+func FitIconLabel(o *d2graph.Object) {
+	space, s := float64(o.LabelDimensions.Height+label.PADDING), o.ToShape()
+	height := s.GetInnerBox().Height
+	if o.HeightAttr != nil || label.FromString(*o.IconPosition) != label.InsideMiddleCenter || height-min(height/2, d2target.MAX_ICON_SIZE) >= 2*space {
+		return
+	}
+	if s.AspectRatio1() {
+		if o.WidthAttr != nil {
+			return
+		}
+		o.Width += space
+	}
+	o.Height += space
+}
+
 func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*gridDiagram, error) {
 	obj := g.Root
 	gd, err := newGridDiagram(obj)
@@ -346,8 +351,9 @@ func layoutGrid(g *d2graph.Graph, shared SharedTracks, ports *PortLayout) (*grid
 				if !sideName(pos) || float64(o.LabelDimensions.Height)+2*label.PADDING > o.Height {
 					o.LabelPosition = new(pos.String())
 				}
-			} else if o.Icon != nil {
+			} else if o.Icon != nil && !label.FromString(*o.IconPosition).IsOutside() {
 				o.LabelPosition = go2.Pointer(label.InsideTopCenter.String())
+				FitIconLabel(o)
 			} else {
 				o.LabelPosition = go2.Pointer(label.InsideMiddleCenter.String())
 			}

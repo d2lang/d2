@@ -333,6 +333,92 @@ C1: {left: 90; top: 200; width: 80; height: 60}
 	}
 }
 
+// The two ends of a branch are often almost level. It should not bend for a
+// pixel or two, or fold back on itself so that its arrow points nowhere. It
+// should also leave its host on the side that needs no hook.
+func TestTALABranchWithoutKinks(t *testing.T) {
+	for name, src := range map[string]string{
+		"bridge": `direction: right
+Packed -> In transit: Carrier pickup
+Authorized -> Funds held: Capture
+(Packed -> In transit)[0] -> (Authorized -> Funds held)[0]: Charge buyer
+Hold -> (Packed -> In transit)[0]
+`,
+		"detour": `direction: left
+layout: hierarchical
+Admin -> Bank: HTTPS
+Bank -> Admin
+(Bank -> Admin)[0] -> Web
+`,
+		"other side of the line": `Web -> Auth
+Worker -> Auth
+(Worker -> Auth)[0] -> Admin
+Admin -> Web
+Admin -> Auth
+Web -> Worker
+`,
+		"to own container": `Shop: {
+  Web; Mail
+  Team: {Queue; Logs}
+  Team.Queue -> Mail
+}
+Shop.(Team.Queue -> Mail)[0] -> Shop
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := compileTALAPorts(t, src)
+			for _, c := range d.Connections {
+				for i := 2; i < len(c.Route)-1; i++ {
+					a, b, before, after := c.Route[i-1], c.Route[i], c.Route[i-2], c.Route[i+1]
+					run := math.Hypot(b.X-a.X, b.Y-a.Y)
+					if run < 4 {
+						t.Errorf("%s has a kink: %s", c.ID, geo.Points(c.Route).ToString())
+					}
+					if run < 40 && (a.X-before.X)*(after.X-b.X)+(a.Y-before.Y)*(after.Y-b.Y) < 0 {
+						t.Errorf("%s turns back in a hook: %s", c.ID, geo.Points(c.Route).ToString())
+					}
+				}
+			}
+		})
+	}
+}
+
+// Without a clear place, a label should rather touch a line than hide text.
+func TestTALABranchLabelsApart(t *testing.T) {
+	for name, src := range map[string]string{
+		"onto a line": `layout: hierarchical
+Search -> Queue
+DB -> Search: every night
+Bank -> Queue
+Admin -> Search
+DB -> Admin: writes
+Queue -> (DB -> Admin)[0]: HTTPS
+`,
+		"off a line": `Team.Bank -> Team.Logs: HTTPS
+Web -> Team.Logs
+(Web -> Team.Logs)[0] -> Team.Bank: retries
+Team.Logs -> Web
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := compileTALAPorts(t, src)
+			var labels []geo.Box
+			for _, c := range d.Connections {
+				if c.Label == "" {
+					continue
+				}
+				box := geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))
+				for _, other := range labels {
+					if box.Overlaps(other) {
+						t.Errorf("the label of %s at %s covers one at %s", c.ID, box.ToString(), other.ToString())
+					}
+				}
+				labels = append(labels, *box)
+			}
+		})
+	}
+}
+
 // Check the exported marker and label geometry, including the fill behind
 // the text. Centerline intersection checks alone miss these collisions.
 func checkJunctionInk(t *testing.T, d *d2target.Diagram) {

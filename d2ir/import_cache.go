@@ -7,12 +7,11 @@ import (
 	"github.com/d2lang/d2/d2ast"
 )
 
-// The parser AST is mutable: substitution resolution coalesces strings in
-// place. Import caches therefore retain an immutable parsed tree and compile a
-// deep clone for each importer context.
-func cloneASTMap(src *d2ast.Map) *d2ast.Map {
-	dst, _ := cloneASTMapContext(context.Background(), src)
-	return dst
+// CloneAST copies a parsed diagram for a new compilation. Substitution
+// resolution can coalesce strings in place, so imported trees and edits
+// must not share mutable nodes with the original.
+func CloneAST(ctx context.Context, src *d2ast.Map) (*d2ast.Map, error) {
+	return cloneASTMapContext(ctx, src)
 }
 
 type astCloner struct {
@@ -179,9 +178,17 @@ func (c *astCloner) cloneKey(src *d2ast.Key) *d2ast.Key {
 		if !c.check() {
 			return nil
 		}
+		// In a -> b -> c the parser gives both edges the same path for b.
+		// An edit of either reference must update both ends of the chain.
+		var from *d2ast.KeyPath
+		if i > 0 && edge.Src == src.Edges[i-1].Dst {
+			from = dst.Edges[i-1].Dst
+		} else {
+			from = c.cloneKeyPath(edge.Src)
+		}
 		dst.Edges[i] = &d2ast.Edge{
 			Range:    edge.Range,
-			Src:      c.cloneKeyPath(edge.Src),
+			Src:      from,
 			SrcArrow: edge.SrcArrow,
 			Dst:      c.cloneKeyPath(edge.Dst),
 			DstArrow: edge.DstArrow,

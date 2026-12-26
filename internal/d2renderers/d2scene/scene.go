@@ -130,6 +130,10 @@ type Node struct {
 	Animations []Track
 }
 
+// NewNode returns an untransformed, opaque node. Inlining it into its hundred
+// callers adds about 36 KiB to the macOS/amd64 CLI.
+//
+//go:noinline
 func NewNode(primitive Primitive) *Node {
 	return &Node{
 		Transform: Identity(),
@@ -157,6 +161,9 @@ const (
 )
 
 type Document struct {
+	// TransparentBackground requests an unmatted canvas when exporting PNG.
+	TransparentBackground bool
+
 	ViewBox       Box
 	LogicalWidth  float64
 	LogicalHeight float64

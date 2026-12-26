@@ -64,7 +64,7 @@ func GetParentID(args []js.Value) (interface{}, error) {
 		return "", nil
 	}
 
-	if mk.Key != nil {
+	if mk.Key != nil && !mk.HasKeyArray() {
 		if len(mk.Key.Path) == 1 {
 			return "root", nil
 		}
@@ -715,6 +715,31 @@ func render(input RenderRequest) ([]byte, error) {
 		DarkThemeOverrides:   input.Opts.DarkThemeOverrides,
 		NoXMLTag:             input.Opts.NoXMLTag,
 		OmitVersion:          input.Opts.OmitVersion,
+	}
+	// Only the root board carries the source's config. Take its settings here
+	// so that every board of the diagram is drawn with them.
+	if config := input.Diagram.Config; config != nil {
+		if renderOpts.Sketch == nil {
+			renderOpts.Sketch = config.Sketch
+		}
+		if renderOpts.Pad == nil {
+			renderOpts.Pad = config.Pad
+		}
+		if renderOpts.Center == nil {
+			renderOpts.Center = config.Center
+		}
+		if renderOpts.ThemeID == nil {
+			renderOpts.ThemeID = config.ThemeID
+		}
+		if renderOpts.DarkThemeID == nil {
+			renderOpts.DarkThemeID = config.DarkThemeID
+		}
+		if renderOpts.ThemeOverrides == nil {
+			renderOpts.ThemeOverrides = config.ThemeOverrides
+		}
+		if renderOpts.DarkThemeOverrides == nil {
+			renderOpts.DarkThemeOverrides = config.DarkThemeOverrides
+		}
 	}
 
 	if input.Opts.ASCII != nil && *input.Opts.ASCII {

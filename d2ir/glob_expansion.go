@@ -7,19 +7,25 @@ import (
 	"github.com/d2lang/d2/d2ast"
 )
 
-// DefaultMaxGlobExpansion is the maximum amount of work globs may perform
-// during one compilation. Explicit source fields do not consume this budget.
+// DefaultMaxGlobExpansion is the initial allowance for glob work. Rules
+// like ***.style.fill also run across the boards of a multi-board diagram.
 const DefaultMaxGlobExpansion int64 = 65_536
+
+const (
+	maxBoardGlobWork           int64 = 1 << 18
+	maxMultiBoardGlobExpansion int64 = 1 << 23
+)
 
 // maxGlobCreatedFields independently caps retained materialization. Work is
 // normally the tighter bound for deep expansions, while this ceiling bounds
 // broad, shallow expansions even when callers raise MaxGlobExpansion.
-const maxGlobCreatedFields int64 = 10_000
+const maxGlobCreatedFields int64 = 32_768
 
 type globExpansionBudget struct {
-	limit         int64
-	used          int64
-	createdFields int64
+	limit          int64
+	used           int64
+	createdFields  int64
+	growWithBoards bool
 }
 
 type globExpansionLimitError struct {
@@ -43,9 +49,24 @@ func newGlobExpansionBudget(limit int64) (*globExpansionBudget, error) {
 		return nil, fmt.Errorf("MaxGlobExpansion must not be negative")
 	}
 	if limit == 0 {
-		limit = DefaultMaxGlobExpansion
+		return defaultGlobExpansionBudget(), nil
 	}
 	return &globExpansionBudget{limit: limit}, nil
+}
+
+func defaultGlobExpansionBudget() *globExpansionBudget {
+	return &globExpansionBudget{limit: DefaultMaxGlobExpansion, growWithBoards: true}
+}
+
+// Collecting variables for filters revisits boards with the same budget.
+func (c *compiler) allowBoardGlobWork() {
+	b := c.globExpansion
+	if b == nil || !b.growWithBoards || c.collectFilterVars {
+		return
+	}
+	// Refill from work actually spent. Empty boards cannot accumulate
+	// unused allowances for a later recursive rule.
+	b.limit = min(b.used+maxBoardGlobWork, maxMultiBoardGlobExpansion)
 }
 
 func (b *globExpansionBudget) reserve(units int64) error {

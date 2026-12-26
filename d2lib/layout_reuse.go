@@ -153,6 +153,7 @@ type talaSignatureFlags struct {
 	noEdges     bool
 	anyPinned   bool
 	hasSelfLoop bool
+	plainStyles bool                  // a pass may ask whether shapes and wires are unstyled
 	visibility  *talapaint.Visibility // non-nil for edits on an unprojected core graph
 }
 
@@ -197,21 +198,33 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		return "", false, nil
 	}
 	talaFlags := talaSignatureFlags{
-		enabled: engine == "tala",
-		noEdges: len(g.Edges) == 0,
+		enabled:     engine == "tala",
+		noEdges:     len(g.Edges) == 0,
+		plainStyles: projected,
 	}
 	if talaFlags.enabled {
+		// Beyond pins and self-loops, only endpoint captions, fused steps and the
+		// smaller graphs of a port or cycle projection compare plain styles.
 		for _, obj := range g.Objects {
 			if obj.Left != nil || obj.Top != nil {
 				talaFlags.anyPinned = true
-				break
+			}
+			if strings.EqualFold(obj.Shape.Value, d2target.ShapeStep) {
+				talaFlags.plainStyles = true
 			}
 		}
 		for _, edge := range g.Edges {
 			if edge.Src == edge.Dst {
 				talaFlags.hasSelfLoop = true
-				break
 			}
+			for _, end := range [...]*d2graph.Attributes{edge.SrcArrowhead, edge.DstArrowhead} {
+				if end != nil && end.Label.Value != "" {
+					talaFlags.plainStyles = true
+				}
+			}
+		}
+		if ignoreEndpointLabels || talaFlags.noEdges {
+			talaFlags.plainStyles = false
 		}
 	}
 
@@ -223,6 +236,8 @@ func layoutSignature(g *d2graph.Graph, engine string, ignoreEndpointLabels, revi
 		b.writeBool(g.IsPartialLayout)
 		_, hasSeeds := g.Data["tala-seeds"]
 		b.writeBool(hasSeeds)
+		// TALA skips some passes on the samples of a transition.
+		b.writeBool(g.Parent != nil && slices.Contains(g.Parent.TweenFrames, g))
 		// Port and cycle boards are measured before projection. Use the same
 		// body and ancestor checks as exact board replay in that case.
 		if !projected {
@@ -404,7 +419,10 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSigna
 		b.writeBool(obj.Tooltip != nil)
 		b.writeBool(obj.Tooltip != nil && obj.Tooltip.Value != "")
 		b.writeOptionalScalar(obj.Attributes.TooltipPosition)
-		b.writeBool(len(obj.Classes) > 0)
+		if tala.noEdges || tala.anyPinned || tala.hasSelfLoop || tala.plainStyles {
+			// Only the passes for these boards ask whether a shape has a class.
+			b.writeBool(len(obj.Classes) > 0)
+		}
 		b.writeBool(obj.IconStyle != (d2graph.Style{}))
 		b.writeOptionalScalar(obj.Style.StrokeWidth)
 		b.writeOptionalScalar(obj.Style.BorderRadius)
@@ -434,7 +452,7 @@ func (b *layoutSignatureBuilder) writeObject(obj *d2graph.Object, tala talaSigna
 		if tala.noEdges || tala.anyPinned || tala.hasSelfLoop {
 			b.writeBool(obj.Style == (d2graph.Style{FontSize: obj.Style.FontSize}))
 		}
-		if !ignoreEndpointLabels && !tala.noEdges {
+		if tala.plainStyles {
 			b.writeBool(obj.Style == (d2graph.Style{FontSize: obj.Style.FontSize, StrokeWidth: obj.Style.StrokeWidth}))
 		}
 	}
@@ -533,7 +551,7 @@ func (b *layoutSignatureBuilder) writeEdge(edge *d2graph.Edge, tala talaSignatur
 		if tala.anyPinned || tala.hasSelfLoop {
 			b.writeBool(edge.Style == (d2graph.Style{}))
 		}
-		if !ignoreEndpointLabels {
+		if tala.plainStyles {
 			b.writeBool(edge.Style == (d2graph.Style{FontSize: edge.Style.FontSize, StrokeWidth: edge.Style.StrokeWidth}))
 		}
 	}
@@ -724,12 +742,13 @@ type layoutGeometry struct {
 }
 
 type objectGeometry struct {
-	box             *geo.Box
-	motionOffset    *geo.Point
-	labelPosition   *string
-	labelDimensions d2target.TextDimensions
-	iconPosition    *string
-	layoutFontSize  *string
+	box                *geo.Box
+	contentAspectRatio *float64
+	motionOffset       *geo.Point
+	labelPosition      *string
+	labelDimensions    d2target.TextDimensions
+	iconPosition       *string
+	layoutFontSize     *string
 }
 
 type edgeGeometry struct {
@@ -772,12 +791,13 @@ func captureObjectGeometry(obj *d2graph.Object) objectGeometry {
 		layoutFontSize = &v
 	}
 	return objectGeometry{
-		box:             copyBox(obj.Box),
-		motionOffset:    copyPoint(obj.MotionOffset),
-		labelPosition:   copyString(obj.LabelPosition),
-		labelDimensions: obj.LabelDimensions,
-		iconPosition:    copyString(obj.IconPosition),
-		layoutFontSize:  layoutFontSize,
+		box:                copyBox(obj.Box),
+		contentAspectRatio: copyFloat(obj.ContentAspectRatio),
+		motionOffset:       copyPoint(obj.MotionOffset),
+		labelPosition:      copyString(obj.LabelPosition),
+		labelDimensions:    obj.LabelDimensions,
+		iconPosition:       copyString(obj.IconPosition),
+		layoutFontSize:     layoutFontSize,
 	}
 }
 
@@ -846,6 +866,7 @@ func (geometry *layoutGeometry) apply(g *d2graph.Graph, exactSignature, unionSig
 
 func applyObjectGeometry(obj *d2graph.Object, geometry objectGeometry) {
 	obj.Box = copyBox(geometry.box)
+	obj.ContentAspectRatio = copyFloat(geometry.contentAspectRatio)
 	obj.MotionOffset = copyPoint(geometry.motionOffset)
 	obj.LabelPosition = copyString(geometry.labelPosition)
 	obj.LabelDimensions = geometry.labelDimensions

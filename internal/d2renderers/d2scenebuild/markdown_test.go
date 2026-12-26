@@ -290,3 +290,33 @@ func markdownRasterOptions() d2raster.FrameOptions {
 		MaxOffscreenBytes: 64 * 1024 * 1024, MaxEvenOddClipWork: 1_000_000_000,
 	}
 }
+
+func TestBuildMarkdownWrapsToLabelWidth(t *testing.T) {
+	diagram := d2target.NewDiagram()
+	diagram.Shapes = []d2target.Shape{{
+		ID: "wrapped", Type: d2target.ShapeText,
+		Width: 80, Height: 96, Fill: "none", Stroke: "none", Opacity: 1,
+		Text: d2target.Text{
+			Label: "first line second line last line", Language: "markdown",
+			LabelWidth: 80, LabelHeight: 96, FontSize: 16,
+		},
+	}}
+	document, err := Build(t.Context(), diagram, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := make(map[float64]bool)
+	var words []string
+	for _, child := range findSceneNode(t, document.Root, "wrapped:markdown").Children {
+		if run, ok := child.Primitive.(d2scene.TextRun); ok {
+			if run.Ink.Max.X > 80 || run.Ink.Max.Y > 96 {
+				t.Fatalf("text %q escapes the label: %+v", run.Text, run.Ink)
+			}
+			lines[run.Origin.Y] = true
+			words = append(words, strings.Fields(run.Text)...)
+		}
+	}
+	if len(lines) < 2 || strings.Join(words, " ") != diagram.Shapes[0].Label {
+		t.Fatalf("painted %q on %d lines", words, len(lines))
+	}
+}

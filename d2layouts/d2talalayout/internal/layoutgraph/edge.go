@@ -190,10 +190,14 @@ func (edge *Edge) isUndirected() bool {
 // Edge.From and Edge.To preserve declaration order, so a source-arrow-only edge
 // points from To to From.
 func (edge *Edge) directedEndpoints() (from, to *Node, ok bool) {
-	if edge == nil || !edge.isDirected() {
+	if edge == nil {
 		return nil, nil, false
 	}
-	if edge.HasSourceArrow() {
+	hasSource, hasTarget := edge.HasSourceArrow(), edge.HasTargetArrow()
+	if hasSource == hasTarget {
+		return nil, nil, false
+	}
+	if hasSource {
 		return edge.To, edge.From, true
 	}
 	return edge.From, edge.To, true
@@ -483,7 +487,7 @@ func (e *Edge) ArrowheadLabelTopLeft(route geo.Route, isTarget bool) *geo.Point 
 	g := labelgeom.RouteLabels{
 		Source:  endpoint(e.SourceArrowhead, e.SourceArrowheadLabel),
 		Target:  endpoint(e.TargetArrowhead, e.TargetArrowheadLabel),
-		IsCurve: e.IsCurve, MovingIcon: e.MovingIcon,
+		IsCurve: e.IsCurve, Loop: e.From == e.To, MovingIcon: e.MovingIcon,
 	}
 	if e.Label != nil {
 		g.Caption = e.Label.Text

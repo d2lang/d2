@@ -210,6 +210,7 @@ type Map struct {
 	globs             []*globContext
 	edgePropertyRules *spreadEdgeRule
 	pendingSpreads    []*Field
+	gridMapID         uint32 // Identifies the last grid map that declared cells here.
 
 	// Fields and Edges retain source order. These indexes are derived lookup
 	// accelerators only; they never determine iteration order.
@@ -802,12 +803,27 @@ func (f *Field) Copy(newParent Node) Node {
 }
 
 func (f *Field) LastPrimaryRef() Reference {
+	var bare Reference
 	for i := len(f.References) - 1; i >= 0; i-- {
-		if f.References[i].Primary() {
-			return f.References[i]
+		ref := f.References[i]
+		if !ref.Primary() {
+			continue
+		}
+		if !ref.bareItem() {
+			return ref
+		}
+		if bare == nil {
+			bare = ref
 		}
 	}
-	return nil
+	return bare
+}
+
+// An array without a value, such as [a; b], only names its shapes, and so does
+// a grid map. Edits and diagnostics about a value belong to another declaration
+// if there is one.
+func (r *FieldReference) bareItem() bool {
+	return (r.context.ArrayItem != nil || r.context.gridMapID != 0) && r.context.Key.Primary.Unbox() == nil && r.context.Key.Value.Unbox() == nil
 }
 
 // PrimarySourceRef returns the reference that supplied f's primary value for
@@ -818,7 +834,7 @@ func (f *Field) PrimarySourceRef() Reference {
 	if f.primary != nil && f.primary.implicit&implicitGlob == 0 {
 		for i := len(f.References) - 1; i >= 0; i-- {
 			ref := f.References[i]
-			if ref.Primary() && !ref.dueToGlob {
+			if ref.Primary() && !ref.dueToGlob && !ref.bareItem() {
 				return ref
 			}
 		}
@@ -1186,8 +1202,9 @@ func (er *EdgeReference) Primary() bool {
 }
 
 type RefContext struct {
-	// ArrayKey is the written declaration when Key represents one expanded pair.
-	ArrayKey             *d2ast.Key `json:"-"`
+	// ArrayKey is the written declaration when Key is one shape or pair of an array.
+	ArrayKey             *d2ast.Key       `json:"-"`
+	ArrayItem            *d2key.ArrayItem `json:"-"`
 	importedPlaybackRoot bool
 	importedVarsEscape   bool
 	gridMapID            uint32
@@ -1213,10 +1230,19 @@ func (rc *RefContext) EdgeIndex() int {
 	return -1
 }
 
+// block returns the array item whose block contains the declaration. The
+// shapes of an array share Scope, but wildcards apply to each separately.
+func (rc *RefContext) block() *d2key.ArrayItem {
+	if rc.ArrayItem != nil && rc.ArrayItem.Key == rc.Key {
+		return rc.ArrayItem.Outer
+	}
+	return rc.ArrayItem
+}
+
 func (rc *RefContext) Equal(rc2 *RefContext) bool {
 	// We intentionally ignore edges here because the same glob can produce multiple RefContexts that should be treated  the same with only the edge as the difference.
 	// Same with ScopeMap.
-	if !(rc.Key.Equals(rc2.Key) && rc.Scope == rc2.Scope && rc.ScopeAST == rc2.ScopeAST) {
+	if !(rc.Key.Equals(rc2.Key) && rc.Scope == rc2.Scope && rc.ScopeAST == rc2.ScopeAST && rc.block().Equal(rc2.block())) {
 		return false
 	}
 
@@ -1385,7 +1411,7 @@ func astMapHasChildContent(mp *d2ast.Map) bool {
 	if mp == nil {
 		return false
 	}
-	for _, cn := range mp.Nodes {
+	for _, cn := range d2key.Nodes(mp) {
 		if cn.MapKey == nil {
 			continue
 		}
@@ -1409,7 +1435,7 @@ func (c *compiler) IsContainer(m *Map) bool {
 	f := m.Parent().(*Field)
 	for _, ref := range f.References {
 		if ref.Primary() && ref.context.Key != nil && ref.context.Key.Value.Map != nil {
-			nodes := ref.context.Key.Value.Map.Nodes
+			nodes := d2key.Nodes(ref.context.Key.Value.Map)
 			childShape := map[string]string{}
 			childPortClass := map[string]bool{}
 			hasWildcardPortGlob := false
@@ -1728,7 +1754,8 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 			// The edge itself is deduplicated by its resolved endpoints.
 			if len(refctx.Key.Edges) == 0 || kp == refctx.Key.Key || kp == refctx.Key.EdgeKey {
 				if _, ok := applied[ks]; ok {
-					return false
+					// A match can contain further matches, as in **.*.*.
+					return passthrough && i+1 < createFrom
 				}
 				if !passthrough && gctx.inheritsApplication(f) {
 					// The board will start as a copy of a board the glob
@@ -1783,8 +1810,8 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 	if ok && us.Pattern != nil {
 		var fa2 []*Field
 		var multi bool
-		if c != nil && c.lazyGlobTarget != nil && gctx != nil &&
-			(d2ast.IsDoubleGlob(us.Pattern) || d2ast.IsTripleGlob(us.Pattern)) {
+		toward := c != nil && c.lazyGlobTarget != nil && gctx != nil && !m.within(c.lazyGlobTarget)
+		if toward && (d2ast.IsDoubleGlob(us.Pattern) || d2ast.IsTripleGlob(us.Pattern)) {
 			fa2 = m.multiGlobMatchesToward(c.lazyGlobTarget, us.Pattern, visitGlobCandidate)
 			multi = true
 		} else {
@@ -1841,7 +1868,7 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 			return nil
 		}
 		fields := m.Fields
-		if c != nil && c.lazyGlobTarget != nil && gctx != nil {
+		if toward {
 			if candidate := m.directChildToward(c.lazyGlobTarget); candidate != nil {
 				fields = []*Field{candidate}
 			} else {
@@ -2027,6 +2054,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 		if !c.reserveGlobField(globSource) {
 			return nil
 		}
+	} else if c != nil && isBoardGroup(m) {
+		// Count the declaration once, even if a wildcard opens its map.
+		c.allowBoardGlobWork()
 	}
 	if c != nil {
 		f.declaration = c.nextFieldOrder()
@@ -2342,6 +2372,16 @@ func (m *Map) getEdgesIndexed(eid *EdgeID) []*Edge {
 	return edges
 }
 
+// writtenKeyPath keeps the quotes of each name, which tell a shape from a
+// reserved keyword.
+func writtenKeyPath(ida []d2ast.String) *d2ast.KeyPath {
+	kp := &d2ast.KeyPath{}
+	for _, name := range ida {
+		kp.Path = append(kp.Path, d2ast.MakeValueBox(name).StringBox())
+	}
+	return kp
+}
+
 func (m *Map) getEdges(eid *EdgeID, refctx *RefContext, gctx *globContext, c *compiler, indexed bool, ea *[]*Edge) error {
 	if c != nil && c.stopped() {
 		return nil
@@ -2352,17 +2392,7 @@ func (m *Map) getEdges(eid *EdgeID, refctx *RefContext, gctx *globContext, c *co
 	}
 
 	if len(common) > 0 {
-		commonKP := d2ast.MakeKeyPathString(common)
-		lastMatch := 0
-		for i, el := range commonKP.Path {
-			for j := lastMatch; j < len(refctx.Edge.Src.Path); j++ {
-				realEl := refctx.Edge.Src.Path[j]
-				if el.ScalarString() == realEl.ScalarString() {
-					commonKP.Path[i] = realEl
-					lastMatch += j + 1
-				}
-			}
-		}
+		commonKP := writtenKeyPath(common)
 		fa, err := m.ensureFieldMode(commonKP, nil, false, c, indexed)
 		if err != nil {
 			return nil
@@ -2476,28 +2506,13 @@ func (m *Map) createEdge(eid *EdgeID, refctx *RefContext, gctx *globContext, c *
 		return d2parser.Errorf(refctx.Edge, err.Error())
 	}
 	if len(common) > 0 {
-		commonKP := d2ast.MakeKeyPathString(common)
-		lastMatch := 0
-		for i, el := range commonKP.Path {
-			for j := lastMatch; j < len(refctx.Edge.Src.Path); j++ {
-				realEl := refctx.Edge.Src.Path[j]
-				if el.ScalarString() == realEl.ScalarString() {
-					commonKP.Path[i] = realEl
-					lastMatch += j + 1
-				}
-			}
-		}
+		commonKP := writtenKeyPath(common)
 		var ctx *RefContext
-		if eid.HasEdgeEndpoint() {
+		if eid.SrcEdge != nil && eid.DstEdge != nil {
 			// A branch between two connections has no shape endpoint to
-			// introduce its shared scope. Retain its spelling and source
-			// reference even if both hosts are declared later.
-			for i, part := range common {
-				commonKP.Path[i] = d2ast.MakeValueBox(part).StringBox()
-			}
-			if eid.SrcEdge != nil && eid.DstEdge != nil {
-				ctx = refctx
-			}
+			// introduce its shared scope. Retain its source reference even
+			// if both hosts are declared later.
+			ctx = refctx
 		}
 		// A shared literal prefix of two wildcard endpoints is still
 		// part of the selector. A literal endpoint can declare its scope.
@@ -2623,17 +2638,7 @@ func (m *Map) createEdge2(eid *EdgeID, refctx *RefContext, gctx *globContext, c 
 		return nil, d2parser.Errorf(refctx.Edge, err.Error())
 	}
 	if len(common) > 0 {
-		commonKP := d2ast.MakeKeyPathString(common)
-		lastMatch := 0
-		for i, el := range commonKP.Path {
-			for j := lastMatch; j < len(refctx.Edge.Src.Path); j++ {
-				realEl := refctx.Edge.Src.Path[j]
-				if el.ScalarString() == realEl.ScalarString() {
-					commonKP.Path[i] = realEl
-					lastMatch += j + 1
-				}
-			}
-		}
+		commonKP := writtenKeyPath(common)
 		fa, err := m.ensureFieldMode(commonKP, nil, true, c, indexed)
 		if err != nil {
 			return nil, err

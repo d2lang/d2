@@ -4,10 +4,9 @@
 package labeling
 
 import (
-	"github.com/d2lang/d2/lib/label"
-
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/nodeshape"
+	"github.com/d2lang/d2/lib/label"
 )
 
 // searchRange is the fraction of an edge route searched for an unlocked
@@ -157,6 +156,15 @@ func initializeNodePositions(node *layoutgraph.Node) {
 	} else {
 		node.Label.FixPosition()
 	}
+}
+
+// Positions lists the places for the icon of node, or else for its name, the
+// preferred ones first.
+func Positions(node *layoutgraph.Node, icon bool) []label.Position {
+	if icon {
+		return iconPositionPreferences(node)
+	}
+	return labelPositionPreferences(node)
 }
 
 func compareLabelPositions(node *layoutgraph.Node, first, second label.Position) int {

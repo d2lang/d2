@@ -68,7 +68,10 @@ func (bindings connectionIndices) reindex(g, board *d2graph.Graph, base *d2ast.M
 		return nil
 	}
 	return traceConnections(g, func(ref *d2ir.RefContext, e *d2ir.Edge) {
-		if ref.ScopeAST != base || ref.Key.EdgeIndex != nil || ref.Key.HasGlob() || e.ID.Index == nil {
+		// The block of a shape array makes a connection in each shape from the
+		// same declaration. The caller has split the arrays whose connections
+		// this edit renumbers, so the indexes in the other blocks stay.
+		if ref.ScopeAST != base || ref.ArrayItem != nil || ref.Key.EdgeIndex != nil || ref.Key.HasGlob() || e.ID.Index == nil {
 			return
 		}
 		for _, idx := range bindings[ref.Edge] {

@@ -283,7 +283,7 @@ func TestLayoutMarkdownSoftHyphensDoNotLeakOrEmitEmptyPrimitives(t *testing.T) {
 		{"# `long\u00ad longlonglonglong`", "longlonglonglonglong"},
 		{"# `long\u00ad!longlonglonglong`", "long!longlonglonglong"},
 	} {
-		layout, err := textmeasure.LayoutMarkdown(tc.md, ruler, nil, nil, 16)
+		layout, err := textmeasure.LayoutMarkdownWithWidth(tc.md, ruler, nil, nil, 16, 385)
 		require.NoError(t, err)
 		var rendered strings.Builder
 		for _, p := range layout.Primitives {

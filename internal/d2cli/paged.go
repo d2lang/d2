@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"io"
 	"math"
 
@@ -42,6 +43,8 @@ type pagedRenderer struct {
 	renderedBoards   int
 	remainingPixels  int64
 	remainingEncoded int64
+	// background fills the images that follow. Nil keeps them transparent.
+	background color.Color
 }
 
 func (r *pagedRenderer) close() {
@@ -137,6 +140,7 @@ func (r *pagedRenderer) render(diagram *d2target.Diagram, wantsPreview bool) (*p
 	if err != nil {
 		return nil, err
 	}
+	frameOptions.Background = r.background
 	document, err := buildSceneWithResourcesAndLinks(r.ctx, &board, renderOpts, r.assets, r.fonts, r.linkBudget, sceneOptionsForFrame(frameOptions))
 	if err != nil {
 		return nil, fmt.Errorf("paged board %d scene: %w", r.renderedBoards, err)
@@ -427,6 +431,14 @@ func renderPDFWithExporter(ctx context.Context, opts d2svg.RenderOpts, inputPath
 				return fmt.Errorf("PDF board %q has page index %d/%v, want %d", boardID, page, ok, renderer.renderedBoards)
 			}
 			rootFill := board.Root.Fill
+			// PDF viewers resample color and opacity separately, so the black
+			// under transparent pixels would show as a gray line around the
+			// near-white label backgrounds. Paint the page into the image.
+			fill, err := document.GetFillRGB(themeID(opts), rootFill)
+			if err != nil {
+				return err
+			}
+			renderer.background = color.NRGBA{R: fill.Red, G: fill.Green, B: fill.Blue, A: 0xff}
 			rendered, err := renderer.render(board, wantsPreview)
 			if err != nil {
 				return err

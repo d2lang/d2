@@ -278,3 +278,42 @@ API -> Cache`)
 		}
 	}
 }
+
+// The labels at the ends of a loop go outside it, away from its own line,
+// its caption and the other arrows at the same shape.
+func TestLoopEndLabels(t *testing.T) {
+	const loop = "B -> B: retry {source-arrowhead: one; target-arrowhead: many}\n"
+	for _, src := range []string{
+		loop,
+		"B.shape: circle\n" + loop,
+		"A -> B\n" + loop + "B -> C\nB -> D",
+		"layout: hierarchical\nA -> B\n" + loop + "B -> C",
+		"layout: grid {columns: 2}\nA; B\n" + loop + "A -> B",
+	} {
+		t.Run(src, func(t *testing.T) {
+			d, _ := compileSizedGrid(t, src)
+			for _, c := range d.Connections {
+				if c.Src != c.Dst {
+					continue
+				}
+				box := func(p *geo.Point, w, h int) *geo.Box {
+					return geo.NewBox(p, float64(w), float64(h))
+				}
+				one := box(c.GetArrowheadLabelPosition(false), c.SrcLabel.LabelWidth, c.SrcLabel.LabelHeight)
+				many := box(c.GetArrowheadLabelPosition(true), c.DstLabel.LabelWidth, c.DstLabel.LabelHeight)
+				caption := box(c.GetLabelTopLeft(), c.LabelWidth, c.LabelHeight)
+				if one.Overlaps(*many) || one.Overlaps(*caption) || many.Overlaps(*caption) {
+					t.Errorf("labels at %v, %v and %v overlap", one.TopLeft, many.TopLeft, caption.TopLeft)
+				}
+				for _, o := range d.Connections {
+					for i, q := range o.Route[1:] {
+						s := geo.Segment{Start: o.Route[i], End: q}
+						if one.Intersects(s, 0) || many.Intersects(s, 0) {
+							t.Errorf("a label covers %s between %v and %v", o.ID, *s.Start, *s.End)
+						}
+					}
+				}
+			}
+		})
+	}
+}

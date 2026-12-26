@@ -530,6 +530,39 @@ dev: @other`,
 			want:  map[string]string{"": "prod{api{style{fill:red}}} dev{db}"},
 		},
 		{
+			name: "imports/container-selector-before-value",
+			text: `prod.*.style.fill: red
+prod: @service
+dev.**: {&shape: circle; style.fill: red}
+dev: {...@service}
+eu.test.api.*.class: k
+eu: {test: @service}
+q*.*.style.fill: red
+qa: @themed`,
+			files: map[string]string{
+				"service.d2": "api.db.shape: circle; web.style.fill: blue",
+				// An outer rule outranks the file's own rules, but not its set values.
+				"themed.d2": "*.style.fill: blue; api; web.style.fill: blue",
+			},
+			want: map[string]string{"": "prod{api{db{shape:circle} style{fill:red}} web{style{fill:blue}}} " +
+				"dev{api{db{shape:circle style{fill:red}}} web{style{fill:blue}}} " +
+				"eu{test{api{db{shape:circle class:k}} web{style{fill:blue}}}} " +
+				"qa{api{style{fill:red}} web{style{fill:blue}}}"},
+		},
+		{
+			name: "imports/board-selector-before-value",
+			text: `layers.*.*.style.fill: red
+layers: @lib-boards
+scenarios.*.*.style.fill: red
+scenarios: {w: {b}}`,
+			files: map[string]string{"lib-boards.d2": "w: {b}; v: {c}"},
+			want: map[string]string{
+				"layers.w":    "b{style{fill:red}}",
+				"layers.v":    "c{style{fill:red}}",
+				"scenarios.w": "b{style{fill:red}}",
+			},
+		},
+		{
 			name: "imports/value",
 			text: `scenarios: @lib-boards
 scenarios.*: {a}`,

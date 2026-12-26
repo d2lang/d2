@@ -392,6 +392,19 @@ scenarios: {
 	checkCycle(t, d.Scenarios[1], 0, "H", "A", "B", "C", "D")
 	checkCycle(t, d.Scenarios[2], -math.Pi/2, "A", "B", "C", "D", "H")
 	checkCycle(t, d.Scenarios[3], -math.Pi/2, "", "A", "B", "C", "D", "H")
+
+	// The layout refits a cloud, whose label is placed by the refitted ratio.
+	const cloud = `layout: cycle
+AWS: {shape: cloud; api -> db -> cache}
+users -> AWS
+users.style.fill: red
+steps: {x: {users.style.fill: blue}}`
+	d, calls = compilePortReplay(t, cloud, "tala", true)
+	fresh, all = compilePortReplay(t, cloud, "tala", false)
+	assertExactDiagramAndSVG(t, d, fresh)
+	if calls >= all {
+		t.Errorf("paint-only step did not reuse layout: %d/%d", calls, all)
+	}
 }
 
 func TestCycleSmallAndParallel(t *testing.T) {

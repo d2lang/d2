@@ -54,7 +54,7 @@ func roundConnectionPorts(c *d2target.Connection, edge *d2graph.Edge, theme *d2t
 	}
 	// On a direct lane use the old endpoints as the fixed references.
 	delta := func(p *geo.Point, old geo.Point, next *geo.Point) float64 {
-		return math.Hypot(p.X-next.X, p.Y-next.Y) - math.Hypot(old.X-next.X, old.Y-next.Y)
+		return geo.Hypot(p.X-next.X, p.Y-next.Y) - geo.Hypot(old.X-next.X, old.Y-next.Y)
 	}
 	srcNext, dstNext := r[1], r[last-1]
 	if last == 1 {
@@ -129,15 +129,15 @@ func roundPort(obj *d2graph.Object, theme *d2themes.Theme, point, outer *geo.Poi
 			// Otherwise the renderer flips the arrowhead by half a turn.
 			// Allow the full border at a slant and two pixels for rounding.
 			dx, dy := outer.X-point.X, outer.Y-point.Y
-			length := math.Hypot(dx, dy)
-			if d := 1.5*stroke + border + 2; length > 0 && length < d {
+			length := geo.Hypot(dx, dy)
+			if d := float64(1.5*stroke) + border + 2; length > 0 && length < d {
 				// Extend the normal, leaving the handle's position
 				// along the face unchanged. A thick head then stays
 				// inside its lane instead of reaching into the next box.
 				if min(x, obj.Width-x) < min(y, obj.Height-y) {
-					outer.X = point.X + math.Copysign(math.Sqrt(d*d-dy*dy), dx)
+					outer.X = point.X + math.Copysign(math.Sqrt(float64(d*d)-float64(dy*dy)), dx)
 				} else {
-					outer.Y = point.Y + math.Copysign(math.Sqrt(d*d-dx*dx), dy)
+					outer.Y = point.Y + math.Copysign(math.Sqrt(float64(d*d)-float64(dx*dx)), dy)
 				}
 			}
 		}

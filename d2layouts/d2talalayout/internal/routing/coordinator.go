@@ -12,7 +12,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
-
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -680,7 +679,7 @@ func routeEdgesWithResourceGuards(
 			existingPortEdges[toPort] = append(existingPortEdges[toPort], e)
 			isRouted[tree.SentinelEdge] = struct{}{}
 		} else {
-			for _, routedEdge := range loops.RouteAvoidingObstacles(node, loopObstacles) {
+			for _, routedEdge := range loops.RouteAvoidingObstacles(node, loopObstacles, nil) {
 				existingRoutes = append(existingRoutes, makeLoopRoute(routedEdge, routedEdge.Points, ovg))
 				isRouted[routedEdge] = struct{}{}
 			}

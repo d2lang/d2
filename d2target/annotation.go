@@ -396,6 +396,16 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 	// it sits on its own board. Otherwise a note would reserve room beside the
 	// one it replaces, at a place it never appears.
 	var placed [2][]*geo.Box
+	// The names of shapes. A container around the target is no obstacle, but
+	// its title is, and so is a name beside its shape.
+	var names []*geo.Box
+	if len(notes) > 0 {
+		for i := range diagram.Shapes {
+			if name, ok := shapeLabelBox(&diagram.Shapes[i]); ok {
+				names = append(names, name)
+			}
+		}
+	}
 	inkBoxes := make([]*geo.Box, len(marks))
 	inkBox := func(j int) *geo.Box {
 		if inkBoxes[j] == nil {
@@ -420,7 +430,7 @@ func (diagram *Diagram) annotationMarks(cut bool) []AnnotationMark {
 			w, h = 0, 0
 		}
 		collisions := func(box *geo.Box) float64 {
-			score := diagram.noteCollisions(box, note.target, placed[generation])
+			score := diagram.noteCollisions(box, note.target, names, placed[generation])
 			for j := range marks {
 				if j != i && notes[j].leaving == note.leaving && overlapArea(inkBox(j), box) > 0 {
 					score += inkInside(marks[j].Strokes, box)
@@ -559,10 +569,11 @@ func inkInside(strokes [][]geo.Point, box *geo.Box) float64 {
 	return score
 }
 
-// noteCollisions scores how much a note would cover: other shapes, the
-// routes and labels of connections, and notes already placed. A container
-// around the target is not an obstacle; the note is expected to sit in it.
-func (diagram *Diagram) noteCollisions(note, target *geo.Box, notes []*geo.Box) float64 {
+// noteCollisions scores how much a note would cover: other shapes, the names
+// of shapes, the routes and labels of connections, and notes already placed.
+// A container around the target is not an obstacle; the note is expected to
+// sit in it.
+func (diagram *Diagram) noteCollisions(note, target *geo.Box, names, notes []*geo.Box) float64 {
 	score := 0.
 	for i := range diagram.Shapes {
 		s := &diagram.Shapes[i]
@@ -577,11 +588,14 @@ func (diagram *Diagram) noteCollisions(note, target *geo.Box, notes []*geo.Box) 
 		if routeNear(c.Route, note) {
 			score += lineInside(c.Route, note, func(p *geo.Point) geo.Point { return *p })
 		}
-		if c.Label != "" {
+		if c.HasLabel() {
 			if tl := c.GetLabelTopLeft(); tl != nil {
 				score += 4 * overlapArea(note, geo.NewBox(tl, float64(c.LabelWidth), float64(c.LabelHeight)))
 			}
 		}
+	}
+	for _, name := range names {
+		score += 4 * overlapArea(note, name)
 	}
 	for _, other := range notes {
 		score += 8 * overlapArea(note, other)

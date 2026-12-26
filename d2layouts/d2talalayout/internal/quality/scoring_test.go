@@ -336,7 +336,7 @@ func TestCrossContainerCrossingsRequireAnExternalWire(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			counts, err := countRouteCrossings(edges, guard, nil)
+			counts, err := countRouteCrossings(edges, guard, inspectionDetails{})
 			if err != nil {
 				t.Fatal(err)
 			}

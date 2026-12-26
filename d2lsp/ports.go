@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 // portCompletions finds explicitly declared ports without compiling an
@@ -120,8 +121,9 @@ func collectPortClasses(root *d2ast.Map, classBoards [][]*d2ast.StringBox) map[s
 		cleared := false
 		var walk func(*d2ast.Map, []*d2ast.StringBox)
 		walk = func(m *d2ast.Map, prefix []*d2ast.StringBox) {
-			for i := len(m.Nodes) - 1; i >= 0 && !cleared; i-- {
-				k := m.Nodes[i].MapKey
+			nodes := d2key.Nodes(m)
+			for i := len(nodes) - 1; i >= 0 && !cleared; i-- {
+				k := nodes[i].MapKey
 				if k == nil || k.Key == nil || k.Key.HasGlob() || len(k.Edges) != 0 || k.Ampersand || k.NotAmpersand {
 					continue
 				}
@@ -174,8 +176,9 @@ func collectPortsForOwner(root *d2ast.Map, owner []*d2ast.StringBox, classBoards
 	collect = func(m *d2ast.Map, prefix []*d2ast.StringBox) {
 		// Later shape assignments override earlier ones, including a
 		// change from port back to an ordinary shape.
-		for i := len(m.Nodes) - 1; i >= 0 && !cleared; i-- {
-			k := m.Nodes[i].MapKey
+		nodes := d2key.Nodes(m)
+		for i := len(nodes) - 1; i >= 0 && !cleared; i-- {
+			k := nodes[i].MapKey
 			if k == nil || k.Key == nil || len(k.Edges) != 0 || k.Ampersand || k.NotAmpersand {
 				continue
 			}
@@ -315,6 +318,11 @@ func portOwnerAt(m *d2ast.Map, scope []*d2ast.StringBox, line, column int) ([]*d
 		if k == nil || line < k.Range.Start.Line || line > k.Range.End.Line {
 			continue
 		}
+		shapes := d2key.Shapes(k)
+		if len(shapes) == 0 {
+			continue
+		}
+		k = shapes[0] // Its fields are those of the others.
 		if isPositionInMap(line, column, k.Value.Map) {
 			if k.Key == nil || len(k.Edges) != 0 {
 				return nil, ""

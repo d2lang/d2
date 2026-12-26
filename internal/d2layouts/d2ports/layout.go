@@ -134,6 +134,16 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 		}
 	}
 	p.project(g.Root, 0)
+	for _, o := range p.proxy {
+		// A sequence finds the frame of a note through its references.
+		o.References = slices.Clone(o.References)
+		for i := range o.References {
+			ref := &o.References[i]
+			if frame := p.proxy[ref.ScopeObj]; frame != nil {
+				ref.ScopeObj = frame
+			}
+		}
+	}
 	p.sanitizeNearKeys(g)
 	tala := strings.EqualFold(engine, "tala")
 	p.connect(g, tala && p.fixedPortBoard(g))
@@ -207,6 +217,30 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 			if h := p.owners[o]; h != nil {
 				h.place()
 			}
+		}
+	}
+	// The engine does not know the ports of a face. Move the end of a
+	// connection that it attached to one. A straight line, whose ends can be
+	// a pixel off, needs its other end moved too. Route it like the wires of
+	// the ports, as well as one that would now run through a shape.
+	for _, e := range g.Edges {
+		n := len(e.Route)
+		if n < 2 || e.IsBranch() || e.Src.Port != nil || e.Dst.Port != nil {
+			continue
+		}
+		a, b := e.Route[0], e.Route[n-1]
+		if p.socketSide(e.Src, a)+p.socketSide(e.Dst, b) == "" {
+			continue
+		}
+		crossed := shapesCrossed(g, e)
+		tl, br := geo.Route(e.Route).GetBoundingBox()
+		if d := min(br.X-tl.X, br.Y-tl.Y); d > 1 || n > 2 && d == 1 {
+			p.slideContact(e.Src, a, e.Route[1], e.Route[min(2, n-1)])
+			p.slideContact(e.Dst, b, e.Route[n-2], e.Route[max(0, n-3)])
+		}
+		if e.Src != e.Dst && (p.socketSide(e.Src, a)+p.socketSide(e.Dst, b) != "" || shapesCrossed(g, e) > crossed) {
+			e.Route = nil
+			p.wires = append(p.wires, e)
 		}
 	}
 	if !g.Root.IsCycle() {
@@ -319,7 +353,11 @@ func (p *plan) project(owner *d2graph.Object, depth int) {
 			o.Box = &geo.Box{Width: child.Width, Height: child.Height}
 			o.Graph, o.Parent = part, parent
 			o.Children, o.ChildrenArray = make(map[string]*d2graph.Object), nil
-			parent.Children[strings.ToLower(o.ID)] = &o
+			key := o.ID
+			if o.SequencePath != nil {
+				key = o.AbsID()
+			}
+			parent.Children[strings.ToLower(key)] = &o
 			parent.ChildrenArray = append(parent.ChildrenArray, &o)
 			part.Objects = append(part.Objects, &o)
 			p.at[child], p.proxy[child] = s, &o
@@ -437,8 +475,10 @@ func branchPeer(e *d2graph.Edge, src bool) *d2graph.Object {
 // wires on the same pair of boxes need just one placement constraint.
 func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	seen := make(map[[2]*d2graph.Object]bool)
+	hosts := make(map[*d2graph.Edge]bool)
 	for _, e := range g.Edges {
 		if e.IsBranch() {
+			hosts[e.SrcEdge], hosts[e.DstEdge] = true, true
 			continue
 		}
 		a, b := ownerOf(e.Src), ownerOf(e.Dst)
@@ -494,11 +534,24 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 		edge.Src, edge.Dst = p.proxy[a], p.proxy[b]
 		edge.SrcEdge, edge.DstEdge = nil, nil
 		edge.Route = nil
+		// A sequence finds the frame of a message the same way.
+		edge.References = slices.Clone(e.References)
+		for i := range edge.References {
+			ref := &edge.References[i]
+			if frame := p.proxy[ref.ScopeObj]; frame != nil {
+				ref.ScopeObj = frame
+			}
+		}
 		if a != e.Src {
 			edge.SrcTableColumnIndex = nil
 		}
 		if b != e.Dst {
 			edge.DstTableColumnIndex = nil
+		}
+		if (wire || hosts[e]) && a.Shape.Value == d2target.ShapeStep && b.Shape.Value == d2target.ShapeStep && edge.Tooltip == nil {
+			// TALA would fuse the two steps and drop the connection, with no
+			// path left for a branch or a port. A tooltip keeps them apart.
+			edge.Tooltip = &d2graph.Scalar{}
 		}
 		if !wire {
 			s.edges[edge.AbsID()] = e
@@ -509,12 +562,19 @@ func (p *plan) connect(g *d2graph.Graph, fixedOuter bool) {
 	}
 }
 
+// bounds covers the whole drawing of a scope, including the names and icons
+// outside its shapes and the labels of its connections and arrowheads.
 func bounds(g *d2graph.Graph) *geo.Box {
 	x, y := math.Inf(1), math.Inf(1)
 	right, bottom := math.Inf(-1), math.Inf(-1)
 	for _, o := range g.Objects {
-		x, y = min(x, o.TopLeft.X), min(y, o.TopLeft.Y)
-		right, bottom = max(right, o.TopLeft.X+o.Width), max(bottom, o.TopLeft.Y+o.Height)
+		m := o.GetMargin()
+		x, y = min(x, o.TopLeft.X-m.Left), min(y, o.TopLeft.Y-m.Top)
+		right, bottom = max(right, o.TopLeft.X+o.Width+m.Right), max(bottom, o.TopLeft.Y+o.Height+m.Bottom)
+	}
+	for _, b := range routedLabels(g.Edges, true) {
+		x, y = min(x, b.TopLeft.X), min(y, b.TopLeft.Y)
+		right, bottom = max(right, b.TopLeft.X+b.Width), max(bottom, b.TopLeft.Y+b.Height)
 	}
 	for _, e := range g.Edges {
 		for _, pt := range e.Route {
@@ -592,7 +652,7 @@ func (s *scope) restore(p *plan) {
 				Y: box.TopLeft.Y - orig.TopLeft.Y + (box.Height-h.body.bounds.Height)/2,
 			}
 		}
-		orig.MotionOffset = o.MotionOffset
+		orig.MotionOffset, orig.SequenceAppendixLeft = o.MotionOffset, o.SequenceAppendixLeft
 	}
 	for _, edge := range s.graph.Edges {
 		id := edge.AbsID()
@@ -600,7 +660,8 @@ func (s *scope) restore(p *plan) {
 			delete(s.edges, id)
 			// The layout engine attached the route to the outer box.
 			// Reconnect it to the visible face, clear of protruding tabs.
-			if s.owner.IsCycle() || p.padded(e.Src) || p.padded(e.Dst) {
+			loop := e.Src == e.Dst && len(edge.Route) > 2
+			if s.owner.IsCycle() || !loop && (p.padded(e.Src) || p.padded(e.Dst)) {
 				e.Route = nil
 				p.wires = append(p.wires, e)
 				continue
@@ -608,12 +669,35 @@ func (s *scope) restore(p *plan) {
 			e.Route, e.IsCurve, e.ZIndex = edge.Route, edge.IsCurve, edge.ZIndex
 			e.LabelPosition, e.LabelPercentage = edge.LabelPosition, edge.LabelPercentage
 			e.LabelDimensions, e.WrappedLabel = edge.LabelDimensions, edge.WrappedLabel
+			e.SequenceEndpointSide, e.SequenceReplyInset, e.SequenceLabelOffsetY = edge.SequenceEndpointSide, edge.SequenceReplyInset, edge.SequenceLabelOffsetY
 			e.Move(dx, dy)
-		} else if d2sequence.IsLifelineEnd(edge.Dst) {
-			// Lifelines are generated during layout. Their synthetic ends
-			// have no parent, but the actor must belong to the real graph.
+			if loop && p.padded(e.Src) {
+				// Only a loop knows its corner of the outer box. Move it to
+				// the same corner of the visible face.
+				o, r := e.Src, p.owners[e.Src].reserve
+				tl, br := geo.Route(e.Route).GetBoundingBox()
+				var by geo.Point
+				if tl.X < o.TopLeft.X-r.Left {
+					by.X = r.Left
+				} else if br.X > o.TopLeft.X+o.Width+r.Right {
+					by.X = -r.Right
+				}
+				if tl.Y < o.TopLeft.Y-r.Top {
+					by.Y = r.Top
+				} else if br.Y > o.TopLeft.Y+o.Height+r.Bottom {
+					by.Y = -r.Bottom
+				}
+				e.Move(by.X, by.Y)
+			}
+		} else if d2sequence.IsLifelineEnd(edge.Dst) || edge.Dst.IsSequenceDiagramBranch() {
+			// Lifelines and the lines between branches are generated during
+			// layout. The synthetic end of a lifeline has no parent, but
+			// actors, frames and branches must belong to the real graph.
 			line := *edge
 			line.Src = s.objects[edge.Src.AbsID()]
+			if edge.Dst.Parent != nil {
+				line.Dst = s.objects[edge.Dst.AbsID()]
+			}
 			line.Move(dx, dy)
 			g := s.owner.Graph
 			g.Edges = append(g.Edges, &line)

@@ -168,6 +168,18 @@ func (obj *Object) IsSequenceDiagramNote() bool {
 	return !obj.hasEdgeRef() && !obj.ContainsAnyEdge(obj.Graph.Edges) && len(obj.ChildrenArray) == 0 && !obj.ContainsAnyObject(obj.Graph.Objects)
 }
 
+// isOriginalSequenceNote reports a note that the original sequence layout puts
+// on a lifeline. Grids and constant-near objects are laid out separately, so
+// the boxes inside them are not notes.
+func (obj *Object) isOriginalSequenceNote() bool {
+	for p := obj.Parent; p != nil && !p.IsSequenceDiagram() && !p.IsGridDiagram() && !p.IsConstantNear(); p = p.Parent {
+		if p.Parent.IsSequenceDiagram() {
+			return obj.IsSequenceDiagramNote()
+		}
+	}
+	return false
+}
+
 func (obj *Object) hasEdgeRef() bool {
 	for _, ref := range obj.References {
 		if ref.MapKey != nil && len(ref.MapKey.Edges) > 0 {

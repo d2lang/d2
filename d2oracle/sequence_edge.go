@@ -316,15 +316,19 @@ func sequenceMoveSource(g *d2graph.Graph, key, newKey string) *d2graph.Object {
 // Unwrapping a frame merges its message index families with its parent's.
 // Renumber explicit overrides in declaration order so they still style the
 // same messages when a pair of participants also communicates outside it.
-func unwrappedMessageKeys(g *d2graph.Graph, frame *d2ast.KeyPath) map[*d2graph.Edge]*d2ast.Key {
-	var parent *d2ast.KeyPath
-	if len(frame.Path) > 1 {
-		parent = &d2ast.KeyPath{Path: frame.Path[:len(frame.Path)-1]}
+func unwrappedMessageIndexes(g *d2graph.Graph, frame *d2graph.Object) map[*d2graph.Edge]int {
+	outer := frame.Parent
+	if !outer.IsSequenceDiagramGroup() && !outer.IsSequenceDiagramBranch() {
+		outer = nil
 	}
 	var messages []*d2graph.Edge
 	for _, edge := range g.Edges {
-		if k := edge.SequenceKey; k != nil && (k.Key.EqualFold(parent) || k.Key.EqualFold(frame)) {
-			messages = append(messages, edge)
+		// The scope of a message can go on past its frame, as in
+		// frame.group.(a -> b)[0], so go by the frame itself.
+		if edge.SequenceKey != nil && edge.Src.OuterSequenceDiagram() == frame.OuterSequenceDiagram() {
+			if group := edge.GetGroup(); group == frame || group == outer {
+				messages = append(messages, edge)
+			}
 		}
 	}
 	xsort.StableFunc(messages, func(a, b *d2graph.Edge) int { return slices.Compare(a.SequenceOrder, b.SequenceOrder) })
@@ -333,26 +337,21 @@ func unwrappedMessageKeys(g *d2graph.Graph, frame *d2ast.KeyPath) map[*d2graph.E
 		head, tail bool
 	}
 	counts := make(map[family]int)
-	keys := make(map[*d2graph.Edge]*d2ast.Key)
+	indexes := make(map[*d2graph.Edge]int)
 	for _, edge := range messages {
 		f := family{edge.Src, edge.Dst, edge.SrcArrow, edge.DstArrow}
 		if _, ok := counts[f]; !ok {
 			f = family{edge.Dst, edge.Src, edge.DstArrow, edge.SrcArrow}
 		}
-		index := counts[f]
+		indexes[edge] = counts[f]
 		counts[f]++
-		next := *edge.SequenceKey
-		next.Key = parent
-		next.EdgeIndex = &d2ast.EdgeIndex{Int: go2.Pointer(index)}
-		keys[edge] = &next
 	}
-	return keys
+	return indexes
 }
 
-func unwrapMessageIndexes(g *d2graph.Graph, ast *d2ast.Map, frame *d2ast.KeyPath) error {
+func unwrapMessageIndexes(g *d2graph.Graph, ast *d2ast.Map, frame *d2graph.Object) error {
 	updates := make(map[*int]int)
-	for edge, next := range unwrappedMessageKeys(g, frame) {
-		index := *next.EdgeIndex.Int
+	for edge, index := range unwrappedMessageIndexes(g, frame) {
 		if index == edge.SourceIndex() {
 			continue
 		}
@@ -415,34 +414,62 @@ func cascadeSequenceDeltas(g *d2graph.Graph, obj *d2graph.Object) map[string]str
 // Moving a frame rewrites a message's source scope. Moving a participant can
 // rewrite its endpoints even though that participant was hoisted out of the
 // frame. Start with both full source paths and trim their new common scope.
-func movedSequenceMessageDeltas(g *d2graph.Graph, deltas map[string]string) {
-	if len(deltas) == 0 {
+// The children of a removed container join its parent. A moved participant
+// of a legacy diagram can leave the diagram, or become a span of another.
+func movedSequenceMessageDeltas(g *d2graph.Graph, deltas map[string]string, removed, moved *d2graph.Object) {
+	if len(deltas) == 0 && removed == nil {
 		return
 	}
+	// movedScope returns the new path of a diagram, frame or container.
+	movedScope := func(id string) (*d2ast.KeyPath, bool) {
+		to, ok := deltas[id]
+		if removed != nil && id == removed.AbsID() {
+			if removed.Parent == g.Root {
+				return &d2ast.KeyPath{}, true
+			}
+			to, ok = removed.Parent.AbsID(), true
+		}
+		if !ok || to == id {
+			return nil, false
+		}
+		path, _ := d2parser.ParseKey(to)
+		return path, true
+	}
+	var indexes map[*d2graph.Edge]int
+	if removed != nil && removed.Shape.Value == d2target.ShapeSequenceDiagramEdgeGroup {
+		indexes = unwrappedMessageIndexes(g, removed)
+	}
 	for _, e := range g.Edges {
-		if e.SequenceKey == nil {
+		next := *e
+		key, id := &next.SequenceKey, (*d2graph.Edge).AbsID
+		if *key == nil {
+			key, id = &next.LegacySequenceKey, (*d2graph.Edge).SourceID
+		}
+		if *key == nil || id(e) == "" {
 			continue
 		}
-		k := *e.SequenceKey
-		scope := k.Key
-		if scope == nil {
-			scope = &d2ast.KeyPath{}
-		}
-		for i := len(scope.Path); i > 0; i-- {
-			prefix := &d2ast.KeyPath{Path: scope.Path[:i]}
-			old := d2format.Format(prefix)
-			if to, ok := deltas[old]; ok && old != to {
+		k := **key
+		diagram := e.Src.OuterSequenceDiagram()
+		movedEndpoint := func(path *d2ast.KeyPath, endpoint *d2graph.Object) *d2ast.KeyPath {
+			full := &d2ast.KeyPath{}
+			if k.Key != nil {
+				full.Path = slices.Clone(k.Key.Path)
+			}
+			full.Path = append(full.Path, path.Path...)
+			for i := len(full.Path) - 1; i > 0; i-- {
+				prefix := &d2ast.KeyPath{Path: full.Path[:i]}
+				to, ok := movedScope(d2format.Format(prefix))
+				if !ok {
+					continue
+				}
+				// A participant inside a block of a legacy diagram moves with
+				// the block, and its own new path replaces the old one below.
 				obj, _ := g.Root.HasChild(d2graph.Key(prefix))
-				if obj != nil && obj.SequenceDiagramActor() == nil && !obj.IsSequenceDiagramActorGroup() {
-					path, _ := d2parser.ParseKey(to)
-					scope = &d2ast.KeyPath{Path: append(path.Path, scope.Path[i:]...)}
+				if obj != nil && (obj.OuterSequenceDiagram() == nil || !endpoint.IsDescendantOf(obj)) {
+					full.Path = append(to.Path, full.Path[i:]...)
 					break
 				}
 			}
-		}
-		diagram := e.Src.OuterSequenceDiagram()
-		movedEndpoint := func(path *d2ast.KeyPath, endpoint *d2graph.Object) *d2ast.KeyPath {
-			full := &d2ast.KeyPath{Path: append(slices.Clone(scope.Path), path.Path...)}
 			oldID := endpoint.AbsID()
 			newID, ok := deltas[oldID]
 			if !ok || newID == oldID {
@@ -450,13 +477,16 @@ func movedSequenceMessageDeltas(g *d2graph.Graph, deltas map[string]string) {
 			}
 			old, _ := d2parser.ParseKey(oldID)
 			newPath, _ := d2parser.ParseKey(newID)
+			if e.SequenceKey == nil && (!endpoint.IsDescendantOf(diagram) ||
+				moved != nil && moved != diagram && moved.IsDescendantOf(diagram) && (endpoint == moved || removed == nil && endpoint.IsDescendantOf(moved))) {
+				return newPath
+			}
 			if diagram != nil && diagram.Parent != nil {
 				prefix := len(diagram.AbsIDArray())
 				if len(old.Path) > prefix {
 					old.Path = old.Path[prefix:]
 				}
-				if newDiagram, ok := deltas[diagram.AbsID()]; ok {
-					d, _ := d2parser.ParseKey(newDiagram)
+				if d, ok := movedScope(diagram.AbsID()); ok {
 					prefix = len(d.Path)
 				}
 				if len(newPath.Path) > prefix {
@@ -470,8 +500,11 @@ func movedSequenceMessageDeltas(g *d2graph.Graph, deltas map[string]string) {
 		ends.Dst = movedEndpoint(ends.Dst, e.Dst)
 		k.Key, k.Edges = nil, []*d2ast.Edge{&ends}
 		edgeTrimCommon(&k)
-		before, after := e.AbsID(), d2format.Format(&k)
-		if before != after {
+		if index, ok := indexes[e]; ok {
+			k.EdgeIndex = &d2ast.EdgeIndex{Int: &index}
+		}
+		*key = &k
+		if before, after := id(e), id(&next); before != after {
 			deltas[before] = after
 		}
 	}

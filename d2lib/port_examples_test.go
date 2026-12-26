@@ -1,6 +1,7 @@
 package d2lib
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -98,6 +99,55 @@ admin -> gate.expired
 	})
 }
 
+// The name of a port stays on one side of the slope that the port is on:
+// outside of a plain diamond, inside if the wire goes on to a child.
+func TestPortDiamondCaptionsClearSlope(t *testing.T) {
+	const inner = "a -> stock -> y; b -> price -> n"
+	for _, tc := range []struct{ name, from, to, direction, inner string }{
+		{"plain", "top", "bottom", "down", ""},
+		{"vertical", "top", "bottom", "down", inner},
+		{"horizontal", "left", "right", "right", inner},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testPortLayouts(t, fmt.Sprintf(`direction: %[3]s
+gate: Choose {
+  shape: diamond
+  a: Delta {shape: port {side: %[1]s}}
+  b: Omega {shape: port {side: %[1]s}}
+  y: Yes {shape: port {side: %[2]s}}
+  n: Never {shape: port {side: %[2]s}}
+  %[4]s
+}
+u -> gate.a
+v -> gate.b
+gate.y -> w
+gate.n -> x
+`, tc.from, tc.to, tc.direction, tc.inner), func(t *testing.T, d *d2target.Diagram) {
+				gate := shapeByID(t, d, "gate")
+				w, h := float64(gate.Width)/2, float64(gate.Height)/2
+				x, y := float64(gate.Pos.X)+w, float64(gate.Pos.Y)+h
+				for _, s := range d.Shapes {
+					if s.PortMarker == "" {
+						continue
+					}
+					dx := math.Copysign(1/w, float64(s.Pos.X)+float64(s.Width)/2-x)
+					dy := math.Copysign(1/h, float64(s.Pos.Y)+float64(s.Height)/2-y)
+					box := captionBox(s)
+					inside := 0
+					for _, corner := range [][2]float64{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+						if (box.TopLeft.X+corner[0]*box.Width-x)*dx+(box.TopLeft.Y+corner[1]*box.Height-y)*dy < 1 {
+							inside++
+						}
+					}
+					if tc.inner == "" && inside != 0 || tc.inner != "" && inside != 4 {
+						t.Errorf("the outline runs through the name of %s", s.ID)
+					}
+				}
+			})
+		})
+	}
+}
+
 func TestPortAsymmetricCaptions(t *testing.T) {
 	testPortLayouts(t, `api: Session {
   in: "Shipping\nimports\nlegacy order\nalerts and warnings\nrequests" {shape: port {side: top}}
@@ -114,9 +164,7 @@ func checkPortCaptions(t *testing.T, d *d2target.Diagram) {
 		if s.Label == "" {
 			continue
 		}
-		pos := label.FromString(s.LabelPosition)
-		pt := s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry()))
-		box := geo.NewBox(pt, float64(s.LabelWidth), float64(s.LabelHeight))
+		box := captionBox(s)
 		for _, other := range labels {
 			if box.Overlaps(*other) {
 				t.Errorf("label %q overlaps another caption", s.ID)
@@ -124,4 +172,9 @@ func checkPortCaptions(t *testing.T, d *d2target.Diagram) {
 		}
 		labels = append(labels, box)
 	}
+}
+
+func captionBox(s d2target.Shape) *geo.Box {
+	pos := label.FromString(s.LabelPosition)
+	return geo.NewBox(s.LabelTopLeft(pos, s.LabelBox(pos, s.Geometry())), float64(s.LabelWidth), float64(s.LabelHeight))
 }

@@ -265,6 +265,9 @@ func (w *ShapingWorkspace) ShapeTextTransient(ctx context.Context, text string, 
 	}
 	result.Runs = len(inputs)
 
+	// The shaper rounds a fractional size up to a whole pixel, while the
+	// outlines are drawn at the exact size.
+	scale := fixedToFloat(size) / float64(size.Ceil())
 	totalGlyphs := 0
 	for index, input := range inputs {
 		if err := ctx.Err(); err != nil {
@@ -312,9 +315,9 @@ func (w *ShapingWorkspace) ShapeTextTransient(ctx context.Context, text string, 
 				return ShapedText{}, err
 			}
 			source, sourceAt := shapedGlyphSource(runes, glyph.ClusterIndex)
-			positionX := runPen + fixedToFloat(glyph.XOffset)
-			positionY := -fixedToFloat(glyph.YOffset)
-			advance := fixedToFloat(glyph.XAdvance)
+			positionX := runPen + fixedToFloat(glyph.XOffset)*scale
+			positionY := -fixedToFloat(glyph.YOffset) * scale
+			advance := fixedToFloat(glyph.XAdvance) * scale
 			if glyph.GlyphID == gotextfont.EmptyGlyph {
 				result.Glyphs = append(result.Glyphs, ShapedGlyph{
 					Face: run.face, PositionX: positionX, PositionY: positionY, Advance: advance,

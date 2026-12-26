@@ -50,6 +50,8 @@ func TestMoveParsedValueIntoArray(t *testing.T) {
 		{`backslash\\]`, `backslash\\\]`},
 		{`before]${v}after]`, `before\]${v}after\]`},
 		{`@file.field]name`, `@file.field\]name`},
+		{`@file.queue[1]`, `@file.queue[1]`},
+		{`@file.[*].queue[1]]`, `@file.[*].queue[1]\]`},
 		{`...$5`, `...$5`},
 		{"costs $", "costs $"},
 	} {

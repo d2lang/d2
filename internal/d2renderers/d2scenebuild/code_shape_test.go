@@ -264,6 +264,28 @@ func TestBuildSyntaxHighlightedLabelOnOrdinaryShape(t *testing.T) {
 	}
 }
 
+func TestBuildCodeOnPort(t *testing.T) {
+	t.Parallel()
+
+	diagram := validDiagram()
+	port := &diagram.Shapes[0]
+	port.PortMarker, port.Width, port.Height = "square", 10, 10
+	port.LabelPosition = "OUTSIDE_RIGHT_MIDDLE"
+	port.Text = d2target.Text{
+		Label: "package main", Language: "go", FontSize: 16,
+		LabelWidth: 120, LabelHeight: 20,
+	}
+	document := buildCodeDocument(t, diagram, nil)
+	if findOptionalSceneNode(document.Root, "a:code-background") != nil {
+		t.Fatal("the name of a port has a frame")
+	}
+	keyword := mustFindCodeNode(t, document.Root, "a:code-line:0:token:0").Primitive.(d2scene.TextRun)
+	// Beside the marker and centered on it.
+	if keyword.Text != "package" || keyword.Origin != (d2scene.Point{X: 15, Y: 11}) {
+		t.Fatalf("name of a port = %+v", keyword)
+	}
+}
+
 func TestBuildSyntaxHighlightedConnectionLabel(t *testing.T) {
 	t.Parallel()
 

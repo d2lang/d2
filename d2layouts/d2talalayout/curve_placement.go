@@ -3,14 +3,15 @@ package d2talalayout
 import (
 	"context"
 	"math"
+	"slices"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labeling"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/loops"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/quality"
-
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -115,6 +116,107 @@ func curvePlacementTrial(ctx context.Context, source *d2graph.Graph, input seedI
 	}
 	applyNonOrthogonalHierarchyContainers(source, input, nested)
 	return check(nested)
+}
+
+// makeWayForCurves moves the loops that meet another connection to a freer
+// corner of their shape, then the names and icons that a connection or another
+// shape covers, that lie on each other, or that cross the border of their
+// container. The layout places them before it draws the curves, and the dense
+// one keeps no room for what lies outside a shape. A name or icon with a written
+// position stays. So does one that has no better place.
+func makeWayForCurves(g *layoutgraph.Graph) {
+	if !slices.ContainsFunc(g.Edges, func(e *layoutgraph.Edge) bool { return e.IsCurve }) {
+		return
+	}
+	touched := func(loop *layoutgraph.Edge) int { return hierarchy.TouchedConnections(g, loop) }
+	// Twice, as a loop can move onto one that had no reason to move before.
+	for range 2 {
+		for _, e := range g.Edges {
+			if e.IsLoop() && !e.IsInvisible && !loops.IsTableRowLoop(e) && touched(e) > 0 {
+				loops.RouteAvoidingObstacles(e.From, g.Nodes, touched)
+			}
+		}
+	}
+	// The icon and the name of each shape in turn, without a corner if absent.
+	boxes := make([]geo.Box, 2*len(g.Nodes))
+	place := func(i int, pos label.Position) geo.Box {
+		n := g.Nodes[i/2]
+		if i%2 == 0 {
+			size := n.IconSize(pos)
+			return geo.Box{TopLeft: n.IconTopLeft(pos, size, size), Width: size, Height: size}
+		}
+		return geo.Box{TopLeft: n.LabelTopLeft(pos, n.Label.Width, n.Label.Height), Width: n.Label.Width, Height: n.Label.Height}
+	}
+	for i, n := range g.Nodes {
+		if n.HasIconDecoration() && !n.IsInvisible {
+			boxes[2*i] = place(2*i, n.Icon.Position)
+		}
+		if n.Label != nil && !n.IsInvisible {
+			boxes[2*i+1] = place(2*i+1, n.Label.Position)
+		}
+	}
+	// inTheWay counts the connections over box, a name or an icon there as two
+	// of them, and the shapes and borders that box lies on.
+	inTheWay := func(i int, box geo.Box) (lines, shapes int) {
+		n := g.Nodes[i/2]
+		lines = hierarchy.ConnectionsOver(g, box)
+		for j, o := range boxes {
+			// Of an icon and a name that can both move, the name moves.
+			if j != i && o.TopLeft != nil && box.Overlaps(o) && (j != i+1 || i%2 == 1 || n.Label.PositionFixed()) {
+				lines += 2
+			}
+		}
+		if c := n.Container; c != nil && !layoutgraph.LabelBoxFits(&c.Box, &box) {
+			shapes++
+		}
+		for _, o := range g.Nodes {
+			if o != n && !o.IsInvisible && box.Overlaps(o.Box) && !n.IsDescendantOf(o) {
+				shapes++
+			}
+		}
+		return
+	}
+	for i := range boxes {
+		n := g.Nodes[i/2]
+		// The layout itself keeps connections away from a plain box.
+		if boxes[i].TopLeft == nil || !n.IsContainer() && n.Icon == nil && !n.Label.Position.IsOutside() {
+			continue
+		}
+		var pos *label.Position
+		if i%2 == 1 && !n.Label.PositionFixed() {
+			pos = &n.Label.Position
+		} else if i%2 == 0 && !n.Icon.PositionFixed() {
+			pos = &n.Icon.Position
+		} else {
+			continue
+		}
+		lines, shapes := inTheWay(i, boxes[i])
+		best := 100 * (lines + shapes)
+		if best == 0 {
+			continue
+		}
+		for _, p := range labeling.Positions(n, i%2 == 0) {
+			box := place(i, p)
+			if !p.IsOutside() {
+				// Only where it fits, and not over the rows of a table.
+				var tl geo.Point
+				inner := n.LabelInnerBoxValue(p, box.Width, box.Height, &tl)
+				if n.IsTable() || n.IsClass() || box.Width+2*label.PADDING > inner.Width || box.Height+2*label.PADDING > inner.Height {
+					continue
+				}
+			}
+			l, s := inTheWay(i, box)
+			if l > lines || s > shapes || 100*(l+s) >= best {
+				continue
+			}
+			// Of several places as good, prefer one with some room around it.
+			const pad = label.PADDING - 1
+			wl, ws := inTheWay(i, geo.Box{TopLeft: geo.NewPoint(box.TopLeft.X-pad, box.TopLeft.Y-pad), Width: box.Width + 2*pad, Height: box.Height + 2*pad})
+			if k := 100*(l+s) + wl + ws; k < best {
+				best, *pos, boxes[i] = k, p, box
+			}
+		}
+	}
 }
 
 func curvesStayInFrames(g *layoutgraph.Graph) bool {

@@ -657,13 +657,27 @@ func equalCompletionSets(a, b []CompletionItem) bool {
 	return true
 }
 
+func TestStyleCompletionsAreSorted(t *testing.T) {
+	t.Parallel()
+	for range 5 {
+		items, err := GetCompletionItems("a.style.", 0, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.IsSortedFunc(items, func(a, b CompletionItem) int { return strings.Compare(a.Label, b.Label) }) {
+			t.Fatalf("style completions are not in alphabetical order: %v", items)
+		}
+	}
+}
+
 func TestGetArrowheadShapeCompletions(t *testing.T) {
 	got := getArrowheadShapeCompletions()
 
 	expectedLabels := []string{
-		"triangle", "arrow", "diamond", "circle",
+		"triangle", "arrow", "diamond", "circle", "box",
 		"cf-one", "cf-one-required",
 		"cf-many", "cf-many-required",
+		"cross",
 	}
 
 	if len(got) != len(expectedLabels) {
@@ -808,6 +822,29 @@ func TestConnectionIconCompletions(t *testing.T) {
 		}
 		if !slices.Contains(labels, tc.want) || slices.Contains(labels, tc.absent) {
 			t.Errorf("%q: got %v, want %q and exclude %q", tc.source, labels, tc.want, tc.absent)
+		}
+	}
+}
+
+func TestShapeArrayCompletions(t *testing.T) {
+	for source, want := range map[string]string{
+		"[a; b].style.|":     "fill",
+		"[a; b].shape: |":    "circle",
+		"[a; b]: {shape: |}": "circle",
+		"[a; b]: {style.|}":  "fill",
+		// An array that is still empty does not disturb the rest of the file.
+		"[\n]\nx.shape: |":       "circle",
+		"[ # core\n]\nx.style.|": "fill",
+		"[;]; x.shape: |":        "circle",
+	} {
+		before, after, _ := strings.Cut(source, "|")
+		line := strings.Count(before, "\n")
+		items, err := GetCompletionItems(before+after, line, len(before)-strings.LastIndexByte(before, '\n')-1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(items, func(item CompletionItem) bool { return item.Label == want }) {
+			t.Errorf("%q: missing %q in %v", source, want, items)
 		}
 	}
 }

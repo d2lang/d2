@@ -1,0 +1,49 @@
+vars: {
+  d2-config: {
+    theme: Grape Soda
+    sketch: true
+  }
+}
+
+layout: hierarchical
+direction: right
+
+intake: Media jobs {
+  Uploads -> Dispatcher
+  Backfill -> Dispatcher
+}
+
+images: Image resizing {
+  jobs: Images {shape: queue}
+  w1: CPU 1
+  w2: CPU 2
+  jobs -> w*
+}
+video: Video encoding {
+  jobs: Video {shape: queue}
+  w1: GPU 1
+  w2: GPU 2
+  jobs -> w*
+}
+audio: Audio normalization {
+  jobs: Audio {shape: queue}
+  w1: CPU 3
+  w2: CPU 4
+  jobs -> w*
+}
+
+output: Publishing {
+  Collector -> files
+  Collector -> metadata
+  Collector -> events
+  files: Object store {shape: cylinder}
+  metadata: Postgres {shape: cylinder}
+  events: Events {shape: queue}
+}
+
+intake.Dispatcher -> images.jobs
+intake.Dispatcher -> video.jobs
+intake.Dispatcher -> audio.jobs
+images.w* -> output.Collector
+video.w* -> output.Collector
+audio.w* -> output.Collector

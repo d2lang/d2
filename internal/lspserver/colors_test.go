@@ -28,6 +28,22 @@ func TestL73_DocumentColor(t *testing.T) {
 	}
 }
 
+func TestFillPatternColors(t *testing.T) {
+	const uri = "untitled:colors"
+	c := newTestClient(t)
+	c.open(uri, `a.style.fill-pattern.color: red
+b.style.fill-pattern: dots {color: "#3B6FD9"}
+c: {style: {fill-pattern: {COLOR: blue}}}
+[d; e].style.fill-pattern.color: red
+f.style.fill-pattern."color": red
+g: {color: red; color.fill: red}`)
+	got := decode[[]colorInformation](t, c.request("textDocument/documentColor", docParams(uri)))
+	assert.Equal(t, 4, len(got))
+	for i, want := range []lspRange{lineRange(0, 28, 31), lineRange(1, 35, 44), lineRange(2, 34, 38), lineRange(3, 33, 36)} {
+		assert.Equal(t, want, got[i].Range)
+	}
+}
+
 func TestL74_ColorPresentation(t *testing.T) {
 	const uri = "untitled:colors"
 	c := newTestClient(t)

@@ -121,9 +121,9 @@ _italics are all measured correctly_
 	"`inline code`":      {103, 24},
 	"`code`":             {46, 24},
 	"`a`":                {21, 24},
-	"`日本語日本語`":           {62, 24},
+	"`日本語日本語`":           {93, 24},
 	"```\n日本語日本語\n```":   {81, 56},
-	"# `日本語日本語`":         {124, 58},
+	"# `日本語日本語`":         {205, 58},
 	"```\n👩🏼‍❤️‍👨🏼\n```": {98, 56},
 	"👩🏼‍❤️‍👨🏼":           {84, 24},
 	"\u0301x":            {18, 24},
@@ -135,7 +135,7 @@ _italics are all measured correctly_
 	"*":                  {32, 0},
 	"-":                  {32, 0},
 	"1.":                 {32, 0},
-	`# Cloud Run Egress Architecture — Backend / Exporter / Autolayout / Fetcher`: {1018, 51},
+	`# Cloud Run Egress Architecture — Backend / Exporter / Autolayout / Fetcher`: {1022, 51},
 }
 
 func TestTextMeasureMarkdown(t *testing.T) {
@@ -155,7 +155,7 @@ func TestTextMeasureMarkdown(t *testing.T) {
 
 }
 
-func TestMarkdownUnsupportedEmojiMatchesLegacyViewport(t *testing.T) {
+func TestMarkdownUnsupportedEmojiKeepsLastWord(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	if err != nil {
 		t.Fatal(err)
@@ -165,10 +165,8 @@ func TestMarkdownUnsupportedEmojiMatchesLegacyViewport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Keep the graph-layout dimension used by the former browser renderer.
-	// Native painting reserves a browser-like fallback advance inside it rather
-	// than expanding every Markdown box with global safety padding.
-	assert.Equal(t, 236, width)
+	// The historical estimate is 236 pixels, where "here" wraps and is cut off.
+	assert.Equal(t, 242, width)
 }
 
 func TestMarkdownZeroWidthCharactersDoNotAddWidth(t *testing.T) {

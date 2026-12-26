@@ -1,6 +1,7 @@
 package d2compiler_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -123,4 +124,39 @@ func TestGlobFilterImportAttachment(t *testing.T) {
 		assert.String(t, "outside", node.Label.Value)
 		assert.String(t, "green", node.Style.Fill.Value)
 	})
+}
+
+func TestGlobVariablesOnEarlierShapes(t *testing.T) {
+	t.Parallel()
+	// A spread or a grid map applies the globs again. One written after the
+	// first container brings its variable into shapes that are already there.
+	const vars = "vars: {look: {fill: red}; fill: red; t: {a}; kid: {b}; cells: | a |; msgs: {a -> b}}\n"
+	opts := &d2compiler.CompileOptions{FS: fstest.MapFS{"leaf.d2": {Data: []byte("tooltip: leaf")}}}
+	for _, tc := range []struct{ src, shapes string }{
+		{"o: {...${t}}; *.*.style: {...${look}}; p: {...${t}}", "o.a p.a"},
+		{"o: {...${t}}; *.*.style.fill: ${fill}; p: {...${t}}", "o.a p.a"},
+		{"o: {...${t}}; *.a.label: ${fill}; p: {...${t}}", "o.a p.a"},
+		{"o: {grid-map: ${cells}}; *.*.style: {...${look}}; p: {grid-map: ${cells}}", "o.a p.a"},
+		{"*.*.style: {...${look}}; o.layout: grid {map: ${cells}}; p: {a}", "o.a p.a"},
+		{"o: {...${t}}; *.a: {...${kid}}; *.*.*.style: {...${look}}; p: {...${t}}", "o.a.b p.a.b"},
+		{"o: {layout: sequence; loop: {...${msgs}}; **.style: {...${look}}}", "o.loop o.loop.a o.loop.b"},
+		{"o: {...${t}}; *.*.style: {...${look}}; *.*: {...@leaf}; p: {...${t}}", "o.a p.a"},
+	} {
+		g, _, err := d2compiler.Compile("main.d2", strings.NewReader(vars+tc.src), opts)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.src, err)
+		}
+		var red []string
+		for _, obj := range g.Objects {
+			if obj.Label.Value == "red" || obj.Style.Fill != nil && obj.Style.Fill.Value == "red" {
+				red = append(red, obj.AbsID())
+			}
+		}
+		slices.Sort(red)
+		assert.String(t, tc.shapes, strings.Join(red, " "))
+	}
+	_, _, err := d2compiler.Compile("main.d2", strings.NewReader(vars+"vars.d2-config.pad: x; o: {...${t}}; *.*.style: {...${look}}; p: {...${t}}"), nil)
+	if err == nil || strings.Count(err.Error(), "expected an integer") != 1 {
+		t.Fatalf("expected one configuration error, got %v", err)
+	}
 }

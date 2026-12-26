@@ -132,23 +132,28 @@ func escapeFoldedToken(raw string, inKey, first bool) string {
 // Preserve its source spelling, escaping only characters that gain meaning.
 func escapeRawInContext(raw string, pos tokenPosition, valueStart, last bool) string {
 	// A folded line continuation can also leave a hash alone at value start.
-	if strings.HasPrefix(raw, "#") && (pos == arrayItem || !valueStart || (last && raw == "#")) {
+	if strings.HasPrefix(raw, "#") && (pos&arrayItem != 0 || !valueStart || (last && raw == "#")) {
 		raw = `\` + raw
 	}
-	brackets := pos == arrayItem && strings.Contains(raw, "]")
+	brackets := pos&arrayItem != 0 && strings.Contains(raw, "]")
 	dollar := pos&beforeMap != 0 && last && strings.HasSuffix(raw, "$")
 	hash := strings.IndexByte(raw, '#') > 0 && (pos&linkValue == 0 || (pos&beforeMap != 0 && last && strings.HasSuffix(raw, "#")))
 	if !brackets && !dollar && !hash {
 		return raw
 	}
 	var b strings.Builder
-	start := 0
+	start, open := 0, 0
 	for i := 0; i < len(raw); i++ {
 		if raw[i] == '\\' {
 			i++
 			continue
 		}
-		if (brackets && raw[i] == ']') || (dollar && i == len(raw)-1) || (hash && i > 0 && raw[i] == '#') {
+		if raw[i] == '[' && pos&importPath != 0 {
+			// The parser keeps a balanced suffix such as queue[1] in the path.
+			open++
+		} else if raw[i] == ']' && open > 0 {
+			open--
+		} else if (brackets && raw[i] == ']') || (dollar && i == len(raw)-1) || (hash && i > 0 && raw[i] == '#') {
 			b.WriteString(raw[start:i])
 			b.WriteByte('\\')
 			start = i

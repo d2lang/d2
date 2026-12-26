@@ -190,6 +190,9 @@ func changedRect(a, b *image.RGBA) image.Rectangle {
 	for y := range h {
 		ra := a.Pix[y*a.Stride : y*a.Stride+4*w]
 		rb := b.Pix[y*b.Stride : y*b.Stride+4*w]
+		if bytes.Equal(ra, rb) {
+			continue
+		}
 		first := -1
 		for x := 0; x < w; x++ {
 			if !sameRGB(ra[4*x:], rb[4*x:]) {

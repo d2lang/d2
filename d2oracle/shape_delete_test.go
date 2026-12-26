@@ -718,3 +718,67 @@ func TestDeleteShapeOptions(t *testing.T) {
 		})
 	}
 }
+
+// The children of a deleted container get names that nothing else has, in every
+// run the same ones, and the ones that DeleteIDDeltas announces.
+func TestDeleteRenamesConflictingChildren(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, text, exp string }{
+		{"names_differ_in_case", "job 3\nJob 2\nold: {\n  Job 2\n  job 3\n}\n", "job 3\nJob 2\n\nJob\njob 4\n"},
+		{"two_spellings_of_one_child", "job 2\nold: {\n  Job 2: first\n  job 2: second\n}\n", "job 2\n\nJob: first\nJob: second\n"},
+		{"container_opened_twice", "job\njob 2\nold: {\n  job\n  job 2\n}\nold: {\n  job 3\n}\n", "job\njob 2\n\njob 4\njob 5\n\njob 3\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for range 30 {
+				g, _, err := d2compiler.Compile("", strings.NewReader(tc.text), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				objects := len(g.Objects)
+				deltas, err := d2oracle.DeleteIDDeltas(g, nil, "old")
+				if err != nil {
+					t.Fatal(err)
+				}
+				g, err = d2oracle.Delete(g, nil, "old")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := d2format.Format(g.AST); got != tc.exp {
+					t.Fatalf("got:\n%s\nwant:\n%s", got, tc.exp)
+				}
+				if len(g.Objects) != objects-1 {
+					t.Fatalf("%d of %d shapes left", len(g.Objects), objects)
+				}
+				for from, to := range deltas {
+					if _, ok := g.Root.HasChild([]string{to}); !ok {
+						t.Fatalf("%s was to become %s", from, to)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestDeleteShapeInChain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, key, want string }{
+		{"a -> b -> c -> b -> a", "b", "c\na\n"},
+		{"a -> b -> a -> a", "b", "a -> a\n"},
+		{"x -> a -> b -> c -> a -> x: hi", "b", "x -> a: hi\nc -> a -> x: hi\n"},
+		{"a -> b -> b -> c -> a", "b", "c -> a\n"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("", strings.NewReader(tc.source), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g, err = d2oracle.Delete(g, nil, tc.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := d2format.Format(g.AST); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

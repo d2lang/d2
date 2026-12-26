@@ -54,6 +54,17 @@ func nodeSegmentsGuarded(nodes layoutgraph.Nodes, isHorizontal bool, guard *rout
 	return out, nil
 }
 
+// markCellSides expects the segments of nodeSegmentsGuarded. The first of each
+// node's two segments starts at the node's own corner.
+func markCellSides(nodes []*layoutgraph.Node, segments []balanceBoundSegment) {
+	for _, n := range nodes {
+		if len(segments) > 1 && segments[0].segment.Start == n.TopLeft {
+			segments[0].cellSide = n.GridCell && !n.IsContainer()
+			segments = segments[2:]
+		}
+	}
+}
+
 func boxSegmentsGuarded(boxes []geo.Box, isHorizontal bool, guard *routeWorkGuard) ([]*geo.Segment, error) {
 	out := make([]*geo.Segment, 0, len(boxes)*2)
 	for _, box := range boxes {
@@ -335,10 +346,16 @@ func distributeWithinOpenBounds(minStart, minEnd, effLo, effHi float64, rawVals 
 }
 
 type balanceBoundSegment struct {
-	segment      *geo.Segment
-	edgeSegment  *layoutgraph.EdgeSegment
+	segment     *geo.Segment
+	edgeSegment *layoutgraph.EdgeSegment
+	balanceSegmentFlags
+}
+
+// These are apart because Go keeps only structs of up to four fields in registers.
+type balanceSegmentFlags struct {
 	startBlocked bool
 	endBlocked   bool
+	cellSide     bool // left or top side of a grid cell, from the cell's own corner
 }
 
 type balanceSegmentBounds struct {
@@ -427,10 +444,9 @@ func balanceSegmentEndBlocked(es *layoutgraph.EdgeSegment, isHorizontal bool) (s
 func makeBalanceBoundSegment(es *layoutgraph.EdgeSegment, isHorizontal bool) balanceBoundSegment {
 	startBlocked, endBlocked := balanceSegmentEndBlocked(es, isHorizontal)
 	return balanceBoundSegment{
-		segment:      &es.Segment,
-		edgeSegment:  es,
-		startBlocked: startBlocked,
-		endBlocked:   endBlocked,
+		segment:             &es.Segment,
+		edgeSegment:         es,
+		balanceSegmentFlags: balanceSegmentFlags{startBlocked: startBlocked, endBlocked: endBlocked},
 	}
 }
 
@@ -442,6 +458,10 @@ func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBou
 		return floor, ceil, guard.step()
 	}
 	isHorizontal := segment.Start.X == segment.End.X
+	var owner *layoutgraph.Edge
+	if target.edgeSegment != nil {
+		owner = target.edgeSegment.Owner()
+	}
 	for i := 0; i < len(segments); i++ {
 		if i%gridBlockSize == 0 && i/gridBlockSize < len(blocks) {
 			if err := guard.step(); err != nil {
@@ -468,6 +488,9 @@ func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBou
 		if target.endBlocked || other.startBlocked {
 			endBuf = balancePortTouchBuffer
 		}
+		// A wire along the left or top side of another cell belongs in the
+		// gap before the cell, not between its two sides.
+		before := other.cellSide && (owner == nil || owner.From.TopLeft != otherSegment.Start && owner.To.TopLeft != otherSegment.Start)
 		if isHorizontal {
 			if otherSegment.End.Y < segment.Start.Y-startBuf {
 				continue
@@ -475,11 +498,10 @@ func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBou
 			if otherSegment.Start.Y > segment.End.Y+endBuf {
 				continue
 			}
-			if otherSegment.Start.X <= segment.Start.X {
-				floor = math.Max(floor, otherSegment.Start.X)
-			}
-			if otherSegment.Start.X > segment.Start.X {
+			if otherSegment.Start.X > segment.Start.X || before && otherSegment.Start.X == segment.Start.X {
 				ceil = math.Min(ceil, otherSegment.Start.X)
+			} else {
+				floor = math.Max(floor, otherSegment.Start.X)
 			}
 		} else {
 			if otherSegment.End.X < segment.Start.X-startBuf {
@@ -488,11 +510,10 @@ func balanceBoundSegmentBounds(target balanceBoundSegment, segments []balanceBou
 			if otherSegment.Start.X > segment.End.X+endBuf {
 				continue
 			}
-			if otherSegment.Start.Y <= segment.Start.Y {
-				floor = math.Max(floor, otherSegment.Start.Y)
-			}
-			if otherSegment.Start.Y > segment.Start.Y {
+			if otherSegment.Start.Y > segment.Start.Y || before && otherSegment.Start.Y == segment.Start.Y {
 				ceil = math.Min(ceil, otherSegment.Start.Y)
+			} else {
+				floor = math.Max(floor, otherSegment.Start.Y)
 			}
 		}
 	}

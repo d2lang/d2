@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -91,6 +92,23 @@ func stageOutputFile(outputPath, pattern string) (*stagedOutputFile, error) {
 	}
 }
 
+func writeStagedOutput(ctx context.Context, path, pattern string, render func(io.Writer) error) (bool, error) {
+	staged, err := stageOutputFile(path, pattern)
+	if err != nil {
+		return false, err
+	}
+	defer staged.cleanup()
+	if err := render(staged.file); err != nil {
+		return false, err
+	}
+	if err := staged.close(); err != nil {
+		return false, err
+	}
+	return runStatusFinalizer(ctx, func() (bool, error) {
+		return staged.publish(ctx, path)
+	})
+}
+
 func (s *stagedOutputFile) close() error {
 	if s.file == nil {
 		return nil
@@ -111,6 +129,21 @@ func (s *stagedOutputFile) cleanup() {
 	}
 }
 
+// Ask the filesystem what permissions a new output would receive in this
+// directory. Only the empty probe is created with 0666. The rendered data
+// stays private while staging and no goroutine changes the process umask.
+func newOutputMode(stagedPath string) (os.FileMode, error) {
+	probe, err := os.OpenFile(stagedPath+".mode", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil {
+		return 0, err
+	}
+	info, err := probe.Stat()
+	if err := errors.Join(err, probe.Close(), os.Remove(probe.Name())); err != nil {
+		return 0, err
+	}
+	return info.Mode().Perm(), nil
+}
+
 func (s *stagedOutputFile) publish(ctx context.Context, outputPath string) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -120,26 +153,32 @@ func (s *stagedOutputFile) publish(ctx context.Context, outputPath string) (bool
 	}
 	if s.atomic {
 		info, err := os.Lstat(outputPath)
+		var mode os.FileMode
 		switch {
-		case err == nil:
-			if info.IsDir() {
-				return false, fmt.Errorf("output path %s is a directory", outputPath)
-			}
-			if info.Mode().IsRegular() {
-				if perm := info.Mode().Perm(); perm != 0o600 && perm&0o600 == 0o600 {
-					_ = os.Chmod(s.path, perm)
-				}
-				if err := os.Rename(s.path, outputPath); err == nil {
-					s.path = ""
-					return true, nil
-				}
-			}
 		case errors.Is(err, os.ErrNotExist):
-			if err := os.Rename(s.path, outputPath); err == nil {
-				s.path = ""
-				return true, nil
+			mode, err = newOutputMode(s.path)
+			if err != nil {
+				return false, err
 			}
+		case err != nil:
+			return false, err
+		case info.IsDir():
+			return false, fmt.Errorf("output path %s is a directory", outputPath)
+		case !info.Mode().IsRegular():
+			return copyStagedFileWithStatus(ctx, s.path, outputPath)
 		default:
+			mode = info.Mode().Perm()
+		}
+
+		if err := os.Chmod(s.path, mode); err != nil {
+			return false, err
+		}
+		if err := os.Rename(s.path, outputPath); err == nil {
+			s.path = ""
+			return true, nil
+		}
+		// The copy fallback must be able to read even a write-only output.
+		if err := os.Chmod(s.path, 0o600); err != nil {
 			return false, err
 		}
 	}

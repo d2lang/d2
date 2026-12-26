@@ -287,7 +287,7 @@ func assignBorderLine(line shaftLine, spans []shaftSpan, pieces []borderPiece, c
 	for _, s := range spans {
 		points = append(points, s.lo, s.hi)
 	}
-	xsort.Func(points, func(a, b geo.Point) int { return cmp.Compare(line.coord(a), line.coord(b)) })
+	xsort.SharedFunc(points, func(a, b geo.Point) int { return cmp.Compare(line.coord(a), line.coord(b)) })
 	points = slices.Compact(points)
 	pos := make(map[geo.Point]int, len(points))
 	next := make([]int, len(points))

@@ -97,7 +97,7 @@ func (counts directionCounts) transformsTo(direction geo.Orientation) directionT
 		{geo.Left, counts.left},
 		{geo.Top, counts.top},
 	}
-	xsort.StableFunc(values, func(a, b directionCount) int {
+	xsort.SharedStableFunc(values, func(a, b directionCount) int {
 		return compareDirectionCounts(a, b, direction)
 	})
 	primary, secondary := values[0], values[1]

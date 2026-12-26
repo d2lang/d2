@@ -115,3 +115,103 @@ func TestHardBreakWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestCalloutHoldsPaintedText(t *testing.T) {
+	t.Parallel()
+	ruler, err := NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, in string
+		lines    int
+	}{
+		{"dash", "p99 — 900 ms  \np50 — 20 ms", 2},
+		{"ellipsis", "wait… then retry  \nor give up", 2},
+		{"one line", "p99 — 900 ms", 1},
+		{"loose list", "- one\n\n- two\n\n- three", 3},
+		{"after a table", "| k | v |\n|---|---|\n| 1 | 2 |\n\nafter", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			layout, err := LayoutMarkdownCallout(tc.in, ruler, nil, nil, 16)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := make(map[float64]bool)
+			for _, p := range layout.Primitives {
+				if p.Kind != MarkdownTextPrimitive || strings.TrimSpace(p.Text) == "" {
+					continue
+				}
+				lines[p.Y] = true
+				bottom := p.Y + p.FontSize/4 // below the baseline
+				if p.X+p.Width > float64(layout.Width) || bottom > float64(layout.Height) {
+					t.Errorf("%q ends at (%g, %g), outside the %dx%d box", p.Text, p.X+p.Width, bottom, layout.Width, layout.Height)
+				}
+			}
+			if len(lines) != tc.lines {
+				t.Errorf("painted %d lines, want %d", len(lines), tc.lines)
+			}
+		})
+	}
+}
+
+func TestLabelHoldsPaintedText(t *testing.T) {
+	t.Parallel()
+	ruler, err := NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		in    string
+		lines int
+	}{
+		{"# Alpha — Beta", 1},
+		{"## Alpha — Beta", 1},
+		{"Alpha — Beta", 1},
+		{"**Alpha — Beta**", 1},
+		{"Alpha—Beta", 1},
+		{"Alpha… Beta", 1},
+		{"…", 1},
+		{"- one — two\n- three", 2},
+		{"a — b  \nc — d", 2},
+		{"> quote — here", 1},
+		{"# Run `d2 fmt` now", 1},
+		{"### Use `a.b.c()`", 1},
+		{"### **bold x**", 1},
+		{"| k — v | v |\n|---|---|\n| 1 | 2 |", 2},
+	} {
+		// A limit with room to spare must not change the label either.
+		for _, maxWidth := range []int{0, 400} {
+			layout, err := LayoutMarkdownWithWidth(tc.in, ruler, nil, nil, 16, maxWidth)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if layout.Wrapped {
+				t.Errorf("%q wrapped with room to spare", tc.in)
+			}
+			lines := make(map[float64]bool)
+			for _, p := range layout.Primitives {
+				if p.Kind != MarkdownTextPrimitive || strings.TrimSpace(p.Text) == "" {
+					continue
+				}
+				lines[p.Y] = true
+				if p.X+p.Width > float64(layout.Width) || p.Y+p.FontSize/4 > float64(layout.Height) {
+					t.Errorf("%q: %q ends at (%g, %g), outside the %dx%d box", tc.in, p.Text, p.X+p.Width, p.Y, layout.Width, layout.Height)
+				}
+			}
+			if len(lines) != tc.lines {
+				t.Errorf("%q painted %d lines, want %d", tc.in, len(lines), tc.lines)
+			}
+		}
+	}
+
+	// A loose list is taller than its box for want of a margin. More width
+	// would not help, so its size stays.
+	layout, err := LayoutMarkdown("- one\n\n- two\n\n- three", ruler, nil, nil, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if layout.Width != 68 || layout.Height != 104 {
+		t.Errorf("loose list measured %dx%d, want 68x104", layout.Width, layout.Height)
+	}
+}

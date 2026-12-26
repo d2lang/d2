@@ -17,33 +17,57 @@ func parseEditKey(key string) (*d2ast.Key, error) {
 	if err == nil && mk.HasEndpointArray() {
 		return nil, errors.New("edit one connection at a time using its endpoints and index")
 	}
+	if err == nil && mk.HasKeyArray() {
+		return nil, errors.New("edit one shape at a time using its key")
+	}
 	return mk, err
 }
 
 // A connection can be hidden by a later null or suspension. Use the
 // same trace as index binding, so those declarations and selectors split
 // along with the visible ones, even in the destination family of a move.
-func splitArrayFamilies(g *d2graph.Graph, base *d2ast.Map, key, destination *d2ast.Key) (*d2graph.Graph, error) {
-	targets := make(map[d2ast.Range]bool)
-	err := traceConnections(g, func(ref *d2ir.RefContext, e *d2ir.Edge) {
-		if ref.ArrayKey == nil || ref.ScopeAST != base || ref.Key.Range.Path != base.Range.Path {
-			return
+func splitArrayFamilies(g *d2graph.Graph, boardPath []string, key, destination *d2ast.Key) (*d2graph.Graph, error) {
+	for {
+		board := GetBoardGraph(g, boardPath)
+		base := g.AST
+		if board != g {
+			base = board.BaseAST
 		}
-		resolved := resolvedConnectionKey(e)
-		if key.SameEdgeFamily(resolved) || (destination != nil && destination.SameEdgeFamily(resolved)) {
-			targets[ref.Key.Range] = true
+		blocks, targets := make(map[d2ast.Range]bool), make(map[d2ast.Range]bool)
+		err := traceConnections(g, func(ref *d2ir.RefContext, e *d2ir.Edge) {
+			if ref.ArrayKey == nil && ref.ArrayItem == nil || ref.ScopeAST != base || ref.Key.Range.Path != base.Range.Path {
+				return
+			}
+			resolved := resolvedConnectionKey(e)
+			edgeTrimCommon(resolved)
+			if !key.SameEdgeFamily(resolved) && (destination == nil || !destination.SameEdgeFamily(resolved)) {
+				return
+			}
+			if ref.ArrayItem != nil {
+				blocks[outermostItem(ref.ArrayItem).Key.Path[0].Unbox().GetRange()] = true
+			} else {
+				targets[ref.Key.Range] = true
+			}
+		})
+		if err != nil {
+			return nil, err
 		}
-	})
-	if err != nil {
-		return nil, err
+		// Separate the shapes around a connection before the connection.
+		next, err := splitShapeArrays(g, blocks)
+		if err != nil {
+			return nil, err
+		}
+		if next == g {
+			return splitArrayTargets(g, targets)
+		}
+		g = next
 	}
-	return splitArrayTargets(g, targets)
 }
 
-func hasArrayConnections(m *d2ast.Map) bool {
+func hasArrays(m *d2ast.Map) bool {
 	for _, n := range m.Nodes {
 		if k := n.MapKey; k != nil {
-			if k.HasEndpointArray() || k.Value.Map != nil && hasArrayConnections(k.Value.Map) {
+			if k.HasEndpointArray() || k.HasKeyArray() || k.Value.Map != nil && hasArrays(k.Value.Map) {
 				return true
 			}
 		}
@@ -64,10 +88,24 @@ func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2g
 		}
 	}
 	if len(mk.Edges) > 0 {
-		if mk.EdgeIndex == nil || mk.EdgeIndex.Int == nil || !hasArrayConnections(base) {
+		if mk.EdgeIndex == nil || mk.EdgeIndex.Int == nil || !hasArrays(base) {
 			return g, nil
 		}
-		return splitArrayFamilies(g, base, mk, nil)
+		return splitArrayFamilies(g, boardPath, mk, nil)
+	}
+	if mk.Key == nil || !hasArrays(base) {
+		return g, nil
+	}
+	if obj, found := board.Root.HasChild(d2graph.Key(mk.Key)); !found || obj == board.Root {
+		return isolateShapes(g, boardPath, setsProperty, mk.Key)
+	}
+	g, err := isolateShapes(g, boardPath, removesShape, mk.Key)
+	if err != nil {
+		return nil, err
+	}
+	board, base = GetBoardGraph(g, boardPath), g.AST
+	if board != g {
+		base = board.BaseAST
 	}
 	targets := make(map[d2ast.Range]bool)
 	if obj, found := board.Root.HasChild(d2graph.Key(mk.Key)); found && mk.Key != nil {
@@ -80,6 +118,18 @@ func prepareArrayEdit(g *d2graph.Graph, boardPath []string, mk *d2ast.Key) (*d2g
 		}
 	}
 	return splitArrayTargets(g, targets)
+}
+
+// Clearing the value of a shape can't be written as an override.
+func prepareArrayReset(g *d2graph.Graph, boardPath []string, key string) (*d2graph.Graph, error) {
+	mk, err := parseEditKey(key)
+	if err != nil {
+		return nil, err
+	}
+	if len(mk.Edges) != 0 || mk.Key == nil {
+		return g, nil
+	}
+	return isolateShapes(g, boardPath, setsProperty, mk.Key)
 }
 
 func splitArrayTargets(g *d2graph.Graph, targets map[d2ast.Range]bool) (*d2graph.Graph, error) {
@@ -103,7 +153,22 @@ func splitArrayDeclarations(m *d2ast.Map, targets map[d2ast.Range]bool, inTarget
 			continue
 		}
 		affected := inTarget || targets[k.Range]
-		if affected && k.HasEndpointArray() {
+		if affected && k.HasKeyArray() {
+			nodes = append(nodes, m.Nodes[start:i]...)
+			start = i + 1
+			for _, item := range k.Key.Array.Nodes {
+				if item.Comment != nil || item.BlockComment != nil {
+					nodes = append(nodes, d2ast.MapNodeBox{Comment: item.Comment, BlockComment: item.BlockComment})
+				}
+			}
+			if k.Value.Map != nil {
+				k = k.Copy()
+				k.Value.Map = splitArrayDeclarations(k.Value.Map, targets, true)
+			}
+			for _, shape := range d2key.Shapes(k) {
+				nodes = append(nodes, d2ast.MakeMapNodeBox(shape))
+			}
+		} else if affected && k.HasEndpointArray() {
 			nodes = append(nodes, m.Nodes[start:i]...)
 			start = i + 1
 			// Keep comments once, before the expanded declaration.

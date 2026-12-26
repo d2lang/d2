@@ -160,8 +160,9 @@ func Route(n *layoutgraph.Node) []*layoutgraph.Edge {
 // RouteAvoidingObstacles computes self-edge routes for node using the default
 // corner assignment when clear, and falls back to alternate corner rotations
 // only when the default assignment collides with an unrelated node or escapes
-// the parent container.
-func RouteAvoidingObstacles(n *layoutgraph.Node, nodes []*layoutgraph.Node) []*layoutgraph.Edge {
+// the parent container. When the other connections are already routed, touched
+// counts those that a routed loop meets; else it is nil.
+func RouteAvoidingObstacles(n *layoutgraph.Node, nodes []*layoutgraph.Node, touched func(loop *layoutgraph.Edge) int) []*layoutgraph.Edge {
 	routed := routeLoops(n, nil, 0)
 	if len(routed) == 0 || len(nodes) == 0 {
 		return routed
@@ -176,7 +177,7 @@ func RouteAvoidingObstacles(n *layoutgraph.Node, nodes []*layoutgraph.Node) []*l
 	if !hasCornerLoop {
 		return routed
 	}
-	bestScore := scoreLoopPlacement(n, routed, nodes)
+	bestScore := scoreLoopPlacement(n, routed, nodes, touched)
 	if bestScore.isClean() {
 		return routed
 	}
@@ -185,7 +186,7 @@ func RouteAvoidingObstacles(n *layoutgraph.Node, nodes []*layoutgraph.Node) []*l
 	for rot := 1; rot < 4; rot++ {
 		cand := routeLoops(n, nil, rot)
 		lastRot = rot
-		score := scoreLoopPlacement(n, cand, nodes)
+		score := scoreLoopPlacement(n, cand, nodes, touched)
 		if score.betterThan(bestScore) {
 			bestScore = score
 			bestRot = rot
@@ -241,7 +242,7 @@ func isRelatedLoopNode(a, b *layoutgraph.Node) bool {
 	return false
 }
 
-func scoreLoopPlacement(host *layoutgraph.Node, routed []*layoutgraph.Edge, nodes []*layoutgraph.Node) loopCollisionScore {
+func scoreLoopPlacement(host *layoutgraph.Node, routed []*layoutgraph.Edge, nodes []*layoutgraph.Node, touched func(*layoutgraph.Edge) int) loopCollisionScore {
 	var score loopCollisionScore
 	var containerBox *geo.Box
 	if host.Container != nil && host.Container.TopLeft != nil && host.Container.Width > 0 && host.Container.Height > 0 {
@@ -251,6 +252,9 @@ func scoreLoopPlacement(host *layoutgraph.Node, routed []*layoutgraph.Edge, node
 	for _, e := range routed {
 		if e.IsInvisible || len(e.Points) < 2 || IsTableRowLoop(e) {
 			continue
+		}
+		if touched != nil {
+			score.labelOverlaps += touched(e)
 		}
 		var lblBox *geo.Box
 		if e.Label != nil && e.Label.Width > 0 && e.Label.Height > 0 {
@@ -300,7 +304,7 @@ func scoreLoopPlacement(host *layoutgraph.Node, routed []*layoutgraph.Edge, node
 				lblBox.TopLeft.X+lblBox.Width > ob.TopLeft.X &&
 				lblBox.TopLeft.Y < ob.TopLeft.Y+ob.Height &&
 				lblBox.TopLeft.Y+lblBox.Height > ob.TopLeft.Y {
-				score.labelOverlaps++
+				score.labelOverlaps += 2 // as bad as an arrow in touched
 			}
 		}
 	}

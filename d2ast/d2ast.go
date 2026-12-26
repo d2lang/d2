@@ -810,6 +810,9 @@ type Key struct {
 	// Key, Edges, EdgeIndex and EdgeKey:
 	//   container.(x -> y -> z)[*].label
 	//   container.(x -> y -> z)[4].label
+	// Key holding an array of shapes, and optionally the EdgeKey they share:
+	//   [x; y]
+	//   [x; y].style.fill
 	Key       *KeyPath   `json:"key,omitempty"`
 	Edges     []*Edge    `json:"edges,omitempty"`
 	EdgeIndex *EdgeIndex `json:"edge_index,omitempty"`
@@ -855,28 +858,14 @@ func (mk1 *Key) D2OracleEquals(mk2 *Key) bool {
 		return false
 	}
 
-	if mk1.Key != nil {
-		if len(mk1.Key.Path) != len(mk2.Key.Path) {
-			return false
-		}
-		for i, id := range mk1.Key.Path {
-			if id.Unbox().ScalarString() != mk2.Key.Path[i].Unbox().ScalarString() {
-				return false
-			}
-		}
+	if mk1.Key != nil && !mk1.Key.Equals(mk2.Key) {
+		return false
 	}
-	if mk1.EdgeKey != nil {
-		if len(mk1.EdgeKey.Path) != len(mk2.EdgeKey.Path) {
-			return false
-		}
-		for i, id := range mk1.EdgeKey.Path {
-			if id.Unbox().ScalarString() != mk2.EdgeKey.Path[i].Unbox().ScalarString() {
-				return false
-			}
-		}
+	if mk1.EdgeKey != nil && !mk1.EdgeKey.Equals(mk2.EdgeKey) {
+		return false
 	}
 
-	if mk1.Value.Map != nil && len(mk1.Value.Map.Nodes) > 0 {
+	if mk1.Value.Map != nil && mk2.Value.Map != nil {
 		if len(mk1.Value.Map.Nodes) != len(mk2.Value.Map.Nodes) {
 			return false
 		}
@@ -947,28 +936,14 @@ func (mk1 *Key) Equals(mk2 *Key) bool {
 		return false
 	}
 
-	if mk1.Key != nil {
-		if len(mk1.Key.Path) != len(mk2.Key.Path) {
-			return false
-		}
-		for i, id := range mk1.Key.Path {
-			if id.Unbox().ScalarString() != mk2.Key.Path[i].Unbox().ScalarString() {
-				return false
-			}
-		}
+	if mk1.Key != nil && !mk1.Key.Equals(mk2.Key) {
+		return false
 	}
-	if mk1.EdgeKey != nil {
-		if len(mk1.EdgeKey.Path) != len(mk2.EdgeKey.Path) {
-			return false
-		}
-		for i, id := range mk1.EdgeKey.Path {
-			if id.Unbox().ScalarString() != mk2.EdgeKey.Path[i].Unbox().ScalarString() {
-				return false
-			}
-		}
+	if mk1.EdgeKey != nil && !mk1.EdgeKey.Equals(mk2.EdgeKey) {
+		return false
 	}
 
-	if mk1.Value.Map != nil && len(mk1.Value.Map.Nodes) > 0 {
+	if mk1.Value.Map != nil && mk2.Value.Map != nil {
 		if len(mk1.Value.Map.Nodes) != len(mk2.Value.Map.Nodes) {
 			return false
 		}
@@ -990,10 +965,10 @@ func (mk1 *Key) Equals(mk2 *Key) bool {
 		}
 	}
 
+	if (mk1.Primary.Unbox() == nil) != (mk2.Primary.Unbox() == nil) {
+		return false
+	}
 	if mk1.Primary.Unbox() != nil {
-		if (mk1.Primary.Unbox() == nil) != (mk2.Primary.Unbox() == nil) {
-			return false
-		}
 		if mk1.Primary.ScalarString() != mk2.Primary.ScalarString() {
 			return false
 		}
@@ -1008,6 +983,11 @@ func (mk *Key) SetScalar(scalar ScalarBox) {
 	} else {
 		mk.Value = MakeValueBox(scalar.Unbox())
 	}
+}
+
+// HasKeyArray reports whether the key declares each shape in an array.
+func (mk *Key) HasKeyArray() bool {
+	return mk.Key != nil && mk.Key.Array != nil
 }
 
 // HasEndpointArray reports whether a connection has any array endpoints.
@@ -1095,7 +1075,7 @@ type KeyPath struct {
 	// connection and its numeric index, e.g. net.(a -> b)[0].
 	Edge *Key `json:"edge,omitempty"`
 
-	// An endpoint array such as [api; db] contains KeyPaths and comments.
+	// An array of shapes such as [api; db] contains KeyPaths and comments.
 	// Path and Edge are nil. A chain shares its middle endpoint as usual.
 	Array *Array `json:"array,omitempty"`
 }
@@ -1418,7 +1398,7 @@ func (mb MapNodeBox) IsBoardNode() bool {
 
 // ArrayNodeBox is used to box ArrayNode for JSON persistence.
 type ArrayNodeBox struct {
-	// KeyPath occurs only in connection endpoint arrays.
+	// KeyPath occurs only in arrays of shapes.
 	KeyPath            *KeyPath            `json:"key_path,omitempty"`
 	Comment            *Comment            `json:"comment,omitempty"`
 	BlockComment       *BlockComment       `json:"block_comment,omitempty"`

@@ -53,7 +53,7 @@ func (b *builder) buildShapeMarkdown(targetShape d2target.Shape) ([]*d2scene.Nod
 		fmt.Sprintf("shape %q", targetShape.ID), targetShape.ID+":markdown",
 		targetShape.Text,
 		targetShape.GetFontColor(), d2sketch.MarkdownBackground(targetShape, b.options.Sketch),
-		targetShape.Link != "" || targetShape.SequenceRole != "" && targetShape.Opacity == 0, topLeft,
+		targetShape.Link != "" || targetShape.SequenceRole != "" && targetShape.Opacity == 0, topLeft, false,
 	)
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func (b *builder) buildConnectionMarkdown(connection d2target.Connection, topLef
 		&connection, fmt.Sprintf("connection %q", connection.ID), connection.ID+":markdown",
 		connection.Text,
 		connection.GetFontColor(), connection.Fill,
-		connection.Link != "" || connection.SequenceRole != "" && connection.Opacity == 0, topLeft,
+		connection.Link != "" || connection.SequenceRole != "" && connection.Opacity == 0, topLeft, false,
 	)
 }
 
@@ -84,8 +84,9 @@ func (b *builder) buildMarkdownLabel(
 	foreground, background string,
 	disableLinks bool,
 	topLeft *geo.Point,
+	callout bool,
 ) (*d2scene.Node, error) {
-	return b.buildMarkdownLabelFor(nil, object, id, text, foreground, background, disableLinks, topLeft)
+	return b.buildMarkdownLabelFor(nil, object, id, text, foreground, background, disableLinks, topLeft, callout)
 }
 
 func (b *builder) buildMarkdownLabelFor(
@@ -93,6 +94,7 @@ func (b *builder) buildMarkdownLabelFor(
 	foreground, background string,
 	disableLinks bool,
 	topLeft *geo.Point,
+	callout bool,
 ) (*d2scene.Node, error) {
 	if err := b.ctx.Err(); err != nil {
 		return nil, err
@@ -114,15 +116,21 @@ func (b *builder) buildMarkdownLabelFor(
 		layoutFontSize = d2fonts.FONT_SIZE_M
 	}
 	var layout *textmeasure.MarkdownLayout
+	maxWidth := 0
+	if c == nil {
+		maxWidth = width
+	}
 	if c != nil && c.Language != "markdown" {
 		layout = textmeasure.LayoutCodeBlock(text.Label, text.Language, width-c.SequenceNumberWidth, layoutFontSize, &mono, ruler)
 	} else if strike := text.MarkdownStrike; strike != nil {
 		if len(strike.From) > maxMarkdownSourceBytes {
 			return nil, invalidField(object, "markdownStrike.from", len(strike.From), "Markdown source exceeds limit")
 		}
-		layout, err = textmeasure.LayoutMarkdownStrikeFrame(strike.From, text.Label, strike.Progress, ruler, &primary, &mono, layoutFontSize)
+		layout, err = textmeasure.LayoutMarkdownStrikeFrameWithWidth(strike.From, text.Label, strike.Progress, ruler, &primary, &mono, layoutFontSize, maxWidth)
+	} else if callout {
+		layout, err = textmeasure.LayoutMarkdownCallout(text.Label, ruler, &primary, &mono, layoutFontSize)
 	} else {
-		layout, err = textmeasure.LayoutMarkdown(text.Label, ruler, &primary, &mono, layoutFontSize)
+		layout, err = textmeasure.LayoutMarkdownWithWidth(text.Label, ruler, &primary, &mono, layoutFontSize, maxWidth)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s Markdown layout: %w", object, err)

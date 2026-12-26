@@ -102,7 +102,10 @@ type RenderOpts struct {
 	// Without a title, the description supplies the accessible name.
 	// When empty, Render inherits diagram.Config.Description, then diagram.Description.
 	Description string
-	Font        string
+	// Background accepts "transparent" to let the host page show through
+	// the default canvas. An explicit root style.fill still takes precedence.
+	Background string
+	Font       string
 	// ImageSize supplies metadata for fitted images before SVG drawing.
 	ImageSize ImageSize `json:"-"`
 	// Scale multiplies the outer SVG dimensions by this factor. When nil, Render
@@ -1134,8 +1137,11 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 		pathAttrs = append(pathAttrs, crossing.attribute())
 	}
 
+	// The dashes still run toward an arrowhead that a junction replaces.
+	flow := connection
+	flow.SrcArrow, flow.DstArrow = srcArrow, dstArrow
 	if sketch {
-		out, err := d2sketch.ConnectionWithStyle(connection, path, pathAttrs, writer.connectionStyle(&connection))
+		out, err := d2sketch.ConnectionWithStyle(flow, path, pathAttrs, writer.connectionStyle(&flow))
 		if err != nil {
 			return "", err
 		}
@@ -1164,7 +1170,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			pathAttrs = append(pathAttrs, svg.Attr("stroke-opacity", "0"))
 		}
 		stroke := func(d, extraStyle string, attrs ...svg.Attribute) {
-			pathEl := writer.connectionPath(&connection, d, inlineTheme)
+			pathEl := writer.connectionPath(&flow, d, inlineTheme)
 			pathEl.Style += extraStyle
 			pathEl.AddAttributes(append(attrs, pathAttrs...)...)
 			writer.element(pathEl)
@@ -1183,7 +1189,7 @@ func drawConnection(writer *objectWriter, markerScope string, effects connection
 			dashEnd = nil
 		}
 		// If connection is animated and bidirectional
-		if connection.Animated && (connection.DstArrow == d2target.NoArrowhead) == (connection.SrcArrow == d2target.NoArrowhead) {
+		if flow.Animated && (flow.DstArrow == d2target.NoArrowhead) == (flow.SrcArrow == d2target.NoArrowhead) {
 			// There is no pure CSS way to animate bidirectional connections in two directions, so we split it up
 			path1, path2, err := svg.SplitPath(path, 0.5)
 			if err != nil {
@@ -2214,7 +2220,7 @@ func drawShape(writer *objectWriter, appendixWriter io.Writer, captions *bytes.B
 			}
 			fmt.Fprint(writer, gEl.Render())
 		} else if targetShape.Language == "markdown" {
-			layout, err := markdown.layout(targetShape.Label, targetShape.FontFamily, targetShape.FontSize, targetShape.MarkdownStrike)
+			layout, err := markdown.layoutShape(&targetShape)
 			if err != nil {
 				return labelMask, err
 			}
@@ -2748,11 +2754,26 @@ func renderText(text string, x, height float64, visit func(string)) string {
 	return svgassets.RenderTextVisit(text, x, height, visit)
 }
 
+// Animations, legends and legacy styles may combine runs from separate
+// Markdown renderers. Recover generated glyphs such as bullets and decoded
+// entities from the SVG when one renderer cannot provide the full corpus.
+func appendMarkdownCorpus(source, corpus string) string {
+	if !strings.Contains(source, "md-text") {
+		return corpus
+	}
+	var rendered strings.Builder
+	rendered.WriteString(corpus)
+	for _, match := range nativeMarkdownTextPattern.FindAllStringSubmatch(source, -1) {
+		rendered.WriteString(htmlentity.Unescape(match[1]))
+	}
+	return rendered.String()
+}
+
 func embedFonts(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2fonts.FontFamily, monoFontFamily *d2fonts.FontFamily, corpus string, corpora fontCorpora) {
 	start := buf.Len()
 	buf.WriteString(legacyStyleOpen)
 	contentStart := buf.Len()
-	writeFontCSS(buf, diagramHash, source, fontFamily, monoFontFamily, corpus, corpora, false)
+	writeFontCSS(buf, diagramHash, source, fontFamily, monoFontFamily, appendMarkdownCorpus(source, corpus), corpora, false)
 	if buf.Len() == contentStart {
 		buf.Truncate(start)
 		return
@@ -2775,17 +2796,6 @@ func writeFontCSS(buf *bytes.Buffer, diagramHash, source string, fontFamily *d2f
 		monoFontFamily = &family
 	}
 
-	// Markdown generates text that may not exist literally in the D2 source,
-	// such as list markers and decoded entities. Include those rendered runs in
-	// every font subset, including multi-board animations where render-local
-	// Markdown layout state is not available here.
-	// The pattern can only match where the class name occurs, which most
-	// diagrams never contain; skip scanning the whole document for those.
-	if strings.Contains(source, "md-text") {
-		for _, match := range nativeMarkdownTextPattern.FindAllStringSubmatch(source, -1) {
-			corpus += htmlentity.Unescape(match[1])
-		}
-	}
 	corpora = restrictFontCorpora(corpora, corpus)
 	appendFace := func(class, face string, font *d2fonts.FontFamily, style d2fonts.FontStyle, triggers ...string) {
 		appendFontOnTrigger(buf, source, triggers, corpora, class, corpus, func(corpus string) string {
@@ -2959,6 +2969,7 @@ func mergeRenderOpts(opts *RenderOpts, cfg *d2target.Config) *RenderOpts {
 		merged.AnimateProgressColor = cfg.ResolveAnimateProgressColor(merged.AnimateProgressColor)
 		merged.Title = cfg.ResolveTitle(merged.Title)
 		merged.Description = cfg.ResolveDescription(merged.Description)
+		merged.Background = cfg.ResolveBackground(merged.Background)
 	}
 	if merged.Scale != nil && *merged.Scale == -1 {
 		merged.Scale = nil
@@ -2980,6 +2991,9 @@ func RenderContext(ctx context.Context, diagram *d2target.Diagram, opts *RenderO
 		return nil, fmt.Errorf("render target is nil")
 	}
 	opts = mergeRenderOpts(opts, diagram.Config)
+	if err := d2target.ValidateBackground(opts.Background); err != nil {
+		return nil, fmt.Errorf("background: %w", err)
+	}
 	if err := d2target.ValidateAnimateProgressColor(opts.AnimateProgressColor); err != nil {
 		return nil, fmt.Errorf("animateProgressColor: %w", err)
 	}
@@ -3320,9 +3334,10 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 	backgroundEl.Y = float64(top)
 	backgroundEl.Width = float64(w)
 	backgroundEl.Height = float64(h)
-	backgroundEl.Fill = color.GradientForBox(diagram.Root.Fill, float64(w), float64(h))
+	canvasFill := diagram.CanvasFill(opts.Background)
+	backgroundEl.Fill = color.GradientForBox(canvasFill, float64(w), float64(h))
 	backgroundEl.Stroke = color.GradientForBox(diagram.Root.Stroke, float64(w), float64(h))
-	if backgroundEl.Fill != diagram.Root.Fill {
+	if backgroundEl.Fill != canvasFill {
 		definePaint(backgroundEl.Fill)
 	}
 	if backgroundEl.Stroke != diagram.Root.Stroke {
@@ -3416,8 +3431,12 @@ func renderValidated(ctx context.Context, diagram *d2target.Diagram, opts *Rende
 			}
 			themeStylesheet = pruneThemeCSSWithClasses(themeStylesheet, classes, backgroundStr, doubleBorderElStr)
 		}
+		corpus := diagram.GetCorpus() + markdown.generatedCorpus()
+		if compact && hasLegend(diagram) {
+			corpus = appendMarkdownCorpus(bufStr, corpus)
+		}
 		styleStart = writeDiagramCSS(upperBuf, diagramHash, bufStr, diagram.FontFamily, diagram.MonoFontFamily,
-			diagram.GetCorpus()+markdown.generatedCorpus(), corpora, classes, themeStylesheet, compact)
+			corpus, corpora, classes, themeStylesheet, compact)
 
 		if sketch && !compact {
 			writeSketchPatterns(upperBuf, diagramHash)
@@ -3582,7 +3601,11 @@ func WriteAnimationStylesWithTransitions(buf *bytes.Buffer, diagramHash, source 
 			stylesheet = pruneThemeCSSWithClasses(stylesheet, classes)
 		}
 	}
-	start := writeDiagramCSS(buf, diagramHash, source, diagram.FontFamily, diagram.MonoFontFamily, diagram.GetNestedCorpus(), corpora, classes, stylesheet, compact)
+	corpus := diagram.GetNestedCorpus()
+	if compact {
+		corpus = appendMarkdownCorpus(source, corpus)
+	}
+	start := writeDiagramCSS(buf, diagramHash, source, diagram.FontFamily, diagram.MonoFontFamily, corpus, corpora, classes, stylesheet, compact)
 	if compact {
 		buf.Write(transitions)
 		closeStyle(buf, start)
@@ -3792,6 +3815,14 @@ func hash(s string, base int) string {
 func RenderMultiboard(diagram *d2target.Diagram, opts *RenderOpts) ([][]byte, error) {
 	if err := d2target.ValidateRenderTarget(diagram); err != nil {
 		return nil, err
+	}
+	// Child boards do not repeat the settings recorded on their root.
+	opts = mergeRenderOpts(opts, diagram.Config)
+	if err := d2target.ValidateBackground(opts.Background); err != nil {
+		return nil, fmt.Errorf("background: %w", err)
+	}
+	if err := d2target.ValidateAnimateProgressColor(opts.AnimateProgressColor); err != nil {
+		return nil, fmt.Errorf("animateProgressColor: %w", err)
 	}
 	return renderMultiboard(diagram, opts)
 }

@@ -60,7 +60,7 @@ jobs:
 
       - name: Install supported npm and Bun
         run: |
-          npm install --global npm@12.2.3 bun@1.4.5
+          npm install --global npm@12.2.3 bun@1.5.0
           npm --version
           bun --version
 

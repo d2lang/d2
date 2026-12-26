@@ -187,7 +187,7 @@ func (p *Placement) checkCaptions(container *d2graph.Object) {
 		}
 		if box.TopLeft == nil {
 			// A line can move with its caption once the panel is final.
-			if p.moveTips && p.gd.hasInsetCells && len(p.gd.names) == 0 &&
+			if p.moveTips && p.gd.hasInsetCells && !p.gd.linkedNames &&
 				(container != nil || p.gd.frame == nil) {
 				plan := loopPlan{objects: p.gd.objects, edges: p.direct, frame: container, inner: inner, final: true, captions: labels}
 				if plan.bounded() {

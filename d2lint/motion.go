@@ -13,6 +13,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2key"
 	"github.com/d2lang/d2/internal/xsort"
 )
 
@@ -312,7 +313,7 @@ func indexRemovals(m *d2ast.Map, scope *d2graph.Object, out map[*d2graph.Object]
 	if m == nil {
 		return
 	}
-	for _, node := range m.Nodes {
+	for _, node := range d2key.Nodes(m) {
 		k := node.MapKey
 		if k == nil || k.Key == nil || len(k.Edges) > 0 || k.Key.HasGlob() || d2ast.Keyword(k.Key.Last().Unbox()) != "" {
 			continue

@@ -44,10 +44,21 @@ func TestEscapeSingleQuoted(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.String(t, tc.exp, d2format.Format(&d2ast.SingleQuotedString{
-				Value: tc.str,
-			}))
+			str := &d2ast.SingleQuotedString{Value: tc.str}
+			assert.String(t, tc.exp, d2format.Format(str))
+			assert.String(t, "", str.Raw)
 		})
+	}
+}
+
+func TestFormatBlockStringPreservesInput(t *testing.T) {
+	t.Parallel()
+
+	b := d2ast.BlockString{Value: "  a\nb  "}
+	before := b
+	assert.String(t, "|\n  a\n  b\n|", d2format.Format(&b))
+	if b != before {
+		t.Fatal("formatting modified the block string")
 	}
 }
 

@@ -58,6 +58,35 @@ rack: {
 	}
 }
 
+// A quoted reserved word is an ordinary shape name at any depth.
+func TestLayoutQuotedNameInConnections(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source  string
+		objects int
+	}{
+		{`x.y."layout".w -> x.y."layout".v`, 5},
+		{`x.y."grid-map".w -> x.y."grid-map".v`, 5},
+		{`x.y."style".w -> x.y."style".v`, 5},
+		{`"layout"."layout".w -> "layout"."layout".v`, 4},
+		{`x.y."layout".z."layout".w -> x.y."layout".z."layout".v`, 7},
+		{`x.x."layout".w -> x.x."layout".v`, 5},
+		{`a: {_.x.y."layout".w -> _.x.y."layout".v}`, 6},
+		{`x.y."layout".w; x.y."layout".v; x.y.*.w -> x.y.*.v`, 5},
+		{"x.y.\"layout\".w -> x.y.\"layout\".v\n(x.y.\"layout\".w -> x.y.\"layout\".v)[0].style.stroke: red", 5},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("", strings.NewReader(tc.source), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(g.Objects) != tc.objects || len(g.Edges) != 1 || g.Edges[0].Src.ID != "w" || g.Edges[0].Dst.ID != "v" {
+				t.Fatalf("got %d shapes and %d connections", len(g.Objects), len(g.Edges))
+			}
+		})
+	}
+}
+
 func TestLayoutClasses(t *testing.T) {
 	t.Parallel()
 	g, _, err := d2compiler.Compile("", strings.NewReader(`
@@ -90,6 +119,49 @@ d: {class: tiles; layout: auto}
 	}
 }
 
+func TestLayoutInapplicableDefaults(t *testing.T) {
+	t.Parallel()
+	g, _, err := d2compiler.Compile("", strings.NewReader(`
+classes.roomy.layout.gap: 40
+**.layout: {numbered: false; flow: column}
+grid: {class: roomy; layout: grid; a; b}
+ranks: {class: roomy; layout: hierarchical; a -> b}
+calls: {layout: sequence; a -> b}
+plain: {class: roomy; a}
+old: {class: roomy; shape: hierarchy; a -> b}
+leaf
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid, calls := g.Root.Children["grid"], g.Root.Children["calls"]
+	if grid.GridGap.Value != "40" || *grid.GridRowsFirst || calls.Sequence.Numbered {
+		t.Fatal("options must apply to the containers with their mode")
+	}
+	for _, name := range []string{"plain", "old", "leaf"} {
+		if obj := g.Root.Children[name]; obj.Layout != nil || obj.GridGap != nil {
+			t.Fatalf("an option must not choose a layout for %s", name)
+		}
+	}
+}
+
+func TestLayoutOverridesFlatGrid(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		"classes.row.grid-rows: 1; x: {class: row; layout: auto}",
+		"*.grid-columns: 2; x.layout: hierarchical",
+		"*.grid-rows: 1; classes.calls.layout: sequence; x.class: calls",
+		"classes: {row.grid-rows: 1; ranks.layout: hierarchical}; x: {class: row; layout: auto; a.class: ranks}",
+	} {
+		g, _, err := d2compiler.Compile("", strings.NewReader(src+"; x.a -> x.b"), nil)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if x := g.Root.Children["x"]; x.IsGridDiagram() || x.Layout == nil {
+			t.Errorf("%s: kept the grid", src)
+		}
+	}
+}
+
 func TestLayoutDiagnostics(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ source, want string }{
@@ -97,6 +169,18 @@ func TestLayoutDiagnostics(t *testing.T) {
 		{"layout: hierarchy", "unknown layout"},
 		{"layout: [grid]", "layout expects"},
 		{"layout.columns: 2", "specify a layout mode"},
+		{"*.layout.gap: 5; x.layout.columns: 2; x.a", "specify a layout mode"},
+		{"*.layout.gapp: 5; x.a", "specify a layout mode"},
+		{"*.layout.map: | a b |; x", "specify a layout mode"},
+		{"*.layout.gap: 5; x: {a; grid-columns: 2}", "specify a layout mode"},
+		{"classes.c: {grid-rows: 2; layout.gap: 5}; x: {class: c; a}", "specify a layout mode"},
+		{"**.layout.numbered: false; x: {shape: sequence-diagram; a -> b}", "specify a layout mode"},
+		{"classes.c: {shape: hierarchy; layout.orthogonal: false}; x: {class: c; a}", "specify a layout mode"},
+		{"vars.o.gap: 5; x.layout: ${o}; x.a", "specify a layout mode"},
+		{"classes.c.layout: grid {orthogonal: false}; x: {class: c; a}", "unknown grid layout option"},
+		{"classes.c.api.layout: grid; x.class: c", "api is an invalid class field"},
+		{"classes.c.api.layout: [a; b]; x.class: c", "api is an invalid class field"},
+		{"*.layout: auto; x.grid-rows: 1; x.a", "conflicts"},
 		{"layout: auto {columns: 2}", "unknown auto layout option"},
 		{"layout: grid {a -> b}", "layout options cannot contain connections"},
 		{"layout: grid {rows: {a}}", "expects a single value"},
@@ -111,6 +195,8 @@ func TestLayoutDiagnostics(t *testing.T) {
 		{"layout: sequence {columns: 2}", "unknown sequence layout option"},
 		{"layout: sequence; direction: right; A -> B", "direction must be down"},
 		{"layout: sequence; A.layout: grid; A -> B", "layout cannot be set"},
+		{"layout: sequence; A: {grid-columns: 2; api -> db}; B -> A", "1:23: layout cannot be set"},
+		{"layout: sequence; team: {shape: actor-group; grid-rows: 1; A -> B}", "layout cannot be set"},
 		{"shape: sequence-diagram; layout: sequence", "cannot be set alongside"},
 		{"layout: orthogonal {orthogonal: false}", "unknown orthogonal layout option"},
 		{"layout: orthogonal; grid-rows: 1", "conflicts"},

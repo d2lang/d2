@@ -175,8 +175,14 @@ func markdownWithoutStrike(source string) (string, [][2]int, bool) {
 // LayoutMarkdownStrikeFrame lays out the decorated endpoint. A transition between
 // two different sets of strikes also needs the old positions to retain shared ink.
 func LayoutMarkdownStrikeFrame(from, to string, progress float64, ruler *Ruler, family, mono *d2fonts.FontFamily, size int) (*MarkdownLayout, error) {
+	return LayoutMarkdownStrikeFrameWithWidth(from, to, progress, ruler, family, mono, size, 0)
+}
+
+// LayoutMarkdownStrikeFrameWithWidth keeps strikes on the same wrapped
+// lines as the static label at both ends of a transition.
+func LayoutMarkdownStrikeFrameWithWidth(from, to string, progress float64, ruler *Ruler, family, mono *d2fonts.FontFamily, size, maxWidth int) (*MarkdownLayout, error) {
 	layout := func(source string) (*MarkdownLayout, error) {
-		l, err := LayoutMarkdown(source, ruler, family, mono, size)
+		l, err := LayoutMarkdownWithWidth(source, ruler, family, mono, size, maxWidth)
 		if l != nil {
 			l.animatedStrike = true
 		}

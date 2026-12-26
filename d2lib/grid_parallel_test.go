@@ -92,6 +92,70 @@ bank -> orders: receipt`, 4)
 	}
 }
 
+// Moving a call and its reply apart must not put either one on the line of
+// another connection. A loop needs a line of its own from the start.
+func TestGridSeparateRuns(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{
+		{"straight reply", `layout: grid {gap: 10; rows: 2; columns: 3; flow: column}
+A; B; C; D
+A -> E
+E -> A
+A -> D`},
+		{"captioned call", `layout: grid {gap: 0; columns: 4}
+A; B; C; D; E; F
+B <-> D
+D <- B
+E -- C: publish`},
+		{"turning reply", `layout: grid {gap: 4; columns: 2}
+A
+B <-> C
+B <-> C: sync
+A -- D`},
+		{"retry", `layout: grid {columns: 2}
+A; B
+A -> B
+B -> A
+B -> B`},
+		{"retry after two calls", `layout: grid {columns: 2}
+A; B
+B -> A
+B -> A
+B -> B`},
+		{"retry in a chain", `layout: grid {columns: 3}
+A; B; C
+A -> B
+B -> C
+C -> B
+B -> A
+B -> B`},
+		{"retry at the far end", `layout: grid {map: |
+  _ A A B
+  _ _ _ _
+|}
+B -- A: sync
+B <- B
+B -> A`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _ := compileSizedGrid(t, tc.source)
+			for i, c := range d.Connections {
+				for _, o := range d.Connections[:i] {
+					for j, b := range c.Route[1:] {
+						for k, v := range o.Route[1:] {
+							a, u := c.Route[j], o.Route[k]
+							x := min(max(a.X, b.X), max(u.X, v.X)) - max(min(a.X, b.X), min(u.X, v.X))
+							y := min(max(a.Y, b.Y), max(u.Y, v.Y)) - max(min(a.Y, b.Y), min(u.Y, v.Y))
+							if min(x, y) == 0 && max(x, y) > 1 {
+								t.Errorf("%s and %s share %g pixels", c.ID, o.ID, max(x, y))
+							}
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
 func checkParallelGrid(t *testing.T, src string, points int) {
 	t.Helper()
 	d, g := compileSizedGrid(t, src)

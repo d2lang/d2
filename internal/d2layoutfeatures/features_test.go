@@ -39,8 +39,8 @@ func TestFeatureSupport(t *testing.T) {
 				if (err == nil) != wantOK {
 					t.Errorf("%s feature support = %v, want success %v", name, err, wantOK)
 				}
-				if err != nil && !strings.Contains(err.Error(), `layout engine "`+canonicalName+`"`) {
-					t.Errorf("feature error does not identify the engine: %v", err)
+				if err != nil && (!strings.Contains(err.Error(), `layout engine "`+canonicalName+`"`) || !strings.HasSuffix(err.Error(), "Use TALA instead (--layout=tala).")) {
+					t.Errorf("feature error does not name the engine and the one to use: %v", err)
 				}
 			}
 		})

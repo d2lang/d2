@@ -167,21 +167,32 @@ func judgeNestedPlacement(ctx context.Context, incumbent, candidate seedResult) 
 	return judgeNestedPlacementMode(ctx, incumbent, candidate, true)
 }
 
+// A fork may count as a contact in just one edge order. Keep the
+// established score for ranking. For the nested veto, an increase must
+// be entirely due to such forks, with no extra interior crossing.
+func addsNestedCrossings(before, after quality.NestedMetrics) bool {
+	if after.Crossings <= before.Crossings {
+		return false
+	}
+	return after.InteriorCrossings > before.InteriorCrossings ||
+		after.Crossings-before.Crossings > after.SharedDepartures-before.SharedDepartures
+}
+
 func judgeNestedPlacementMode(ctx context.Context, incumbent, candidate seedResult, plainChannels bool) (seedResult, error) {
 	if candidate.graph == nil {
 		return incumbent, nil
 	}
 	return refineSeedResult(ctx, incumbent, func() (seedResult, error) {
 		g := candidate.graph
-		before, err := quality.Inspect(ctx, incumbent.graph)
+		before, err := quality.InspectNested(ctx, incumbent.graph)
 		if err != nil {
 			return incumbent, err
 		}
-		after, err := quality.Inspect(ctx, g)
+		after, err := quality.InspectNested(ctx, g)
 		if err != nil {
 			return incumbent, err
 		}
-		if after.HiddenTerminals > before.HiddenTerminals || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions || after.Crossings > before.Crossings {
+		if after.HiddenTerminals > before.HiddenTerminals || after.NodeOverlaps > before.NodeOverlaps || after.RouteObstructions > before.RouteObstructions || after.TextOcclusions > before.TextOcclusions || addsNestedCrossings(before, after) {
 			return incumbent, nil
 		}
 		if !plainChannels && after.InteriorCrossings > 0 && after.InteriorCrossings >= before.InteriorCrossings {

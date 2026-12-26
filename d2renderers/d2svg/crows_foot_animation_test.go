@@ -119,6 +119,56 @@ func TestAnimatedTriangleIsUnchangedByCrowsFootTrim(t *testing.T) {
 	}
 }
 
+// The dashes run toward the arrowheads, also when a connection ends on another
+// one and its circle is painted there as a junction.
+func TestAnimatedJunctionKeepsItsDirection(t *testing.T) {
+	for _, tc := range []struct {
+		src, dst d2target.Arrowhead
+		flow     string
+	}{
+		{d2target.NoArrowhead, d2target.CircleArrowhead, ">"},
+		{d2target.NoArrowhead, d2target.FilledCircleArrowhead, ">"},
+		{d2target.CircleArrowhead, d2target.NoArrowhead, "<"},
+		{d2target.CircleArrowhead, d2target.CircleArrowhead, "<>"},
+		{d2target.CircleArrowhead, d2target.TriangleArrowhead, "<>"},
+		{d2target.NoArrowhead, d2target.NoArrowhead, "<>"},
+	} {
+		for _, joinSrc := range []bool{false, true} {
+			for _, sketch := range []bool{false, true} {
+				diagram := straightDiagram()
+				conn := diagram.Connections[0]
+				conn.ID, conn.Animated, conn.SrcArrow, conn.DstArrow = "branch", true, tc.src, tc.dst
+				other := tc.src
+				if joinSrc {
+					conn.Src, conn.SrcIsConnection, other = "a-b", true, tc.dst
+				} else {
+					conn.Dst, conn.DstIsConnection = "a-b", true
+				}
+				if !conn.CenteredJunction(!joinSrc) {
+					continue
+				}
+				diagram.Connections = append(diagram.Connections, conn)
+				doc := renderCrossingSVG(t, diagram, &d2svg.RenderOpts{Sketch: &sketch})
+				flow := ""
+				doc.Find("path.animated-connection").Each(func(_ int, sel *goquery.Selection) {
+					style := sel.AttrOr("style", "")
+					if strings.Contains(style, "direction: reverse") || !strings.Contains(style, "stroke-dashoffset:-") {
+						flow += "<"
+					} else {
+						flow += ">"
+					}
+				})
+				if flow != tc.flow {
+					t.Errorf("%s to %s, joined at the source %t, sketch %t: dashes run %s, want %s", tc.src, tc.dst, joinSrc, sketch, flow, tc.flow)
+				}
+				if other == d2target.NoArrowhead && doc.Find(`marker, mask[id*="-ha"], path.connection[transform]`).Length() != 0 {
+					t.Errorf("%s to %s, joined at the source %t, sketch %t: an arrowhead covers the junction", tc.src, tc.dst, joinSrc, sketch)
+				}
+			}
+		}
+	}
+}
+
 func TestSketchAnimatedCrowsFootStopsOutsideRearBar(t *testing.T) {
 	for _, arrow := range []d2target.Arrowhead{
 		d2target.CfOne, d2target.CfMany, d2target.CfOneRequired, d2target.CfManyRequired,

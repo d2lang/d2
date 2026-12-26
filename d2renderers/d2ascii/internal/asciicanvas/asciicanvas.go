@@ -16,6 +16,7 @@ import (
 
 type Canvas struct {
 	grid        [][]string
+	text        map[int][]edgeLabel // the lines of the captions on each row
 	labelsAbove map[int][]edgeLabel
 }
 
@@ -54,7 +55,7 @@ func New(width, height int) *Canvas {
 			grid[i][j] = " "
 		}
 	}
-	return &Canvas{grid: grid}
+	return &Canvas{grid: grid, text: make(map[int][]edgeLabel)}
 }
 
 func (c *Canvas) Set(x, y int, char string) {
@@ -99,6 +100,8 @@ func (c *Canvas) DrawCaption(x, y int, caption Caption) {
 			break
 		}
 		label.drawLine(c.grid[y], line)
+		label.Text = line
+		c.text[y] = append(c.text[y], label)
 		y++
 	}
 }
@@ -143,6 +146,17 @@ func (c *Canvas) ContainsAlphaNumeric(x, y int) bool {
 	char := c.Get(x, y)
 	for _, r := range char {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// InText reports whether one of the cells from x on belongs to a caption, be it
+// a letter, a sign or the space between two words.
+func (c *Canvas) InText(x, y, width int) bool {
+	for _, line := range c.text[y] {
+		if x+width > line.x && x < line.x+line.LineWidth(line.Text) {
 			return true
 		}
 	}

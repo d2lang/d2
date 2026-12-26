@@ -62,6 +62,13 @@ steps: {next: {swatch.style.fill: blue}}`
 	if err != nil {
 		t.Fatal(err)
 	}
+	again, err := imageCLIWithEnv(t, dir, source, env, stdoutFormat, "--video-duration=700ms", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(clip, again) {
+		t.Fatal("exporting the same diagram twice gave two different files")
+	}
 	switch format {
 	case MP4:
 		if moov, mdat := bytes.Index(clip, []byte("moov")), bytes.Index(clip, []byte("mdat")); moov < 0 || mdat <= moov {

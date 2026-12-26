@@ -180,7 +180,7 @@ func (c *compiler) warnObjectSettings(g *d2graph.Graph, _ *d2ir.Map) {
 		}
 		for _, gap := range objectGaps(obj) {
 			if !gap.used && c.unusedObjectSetting(gap.value) {
-				c.warnAt("grid-gap-without-grid", gap.value.MapKey.Range, fmt.Sprintf("%s has no effect here. Set grid-columns, grid-rows or grid-map on this container, or remove %s.", gap.name, gap.name))
+				c.warnAt("grid-gap-without-grid", gap.value.MapKey.Range, fmt.Sprintf(`%s has no effect here. Use %q inside "layout: grid" on this container, or remove %s.`, gap.name, strings.TrimPrefix(gap.name, "grid-"), gap.name))
 			}
 		}
 	}

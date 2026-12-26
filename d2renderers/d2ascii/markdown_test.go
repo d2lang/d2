@@ -9,6 +9,115 @@ import (
 	"github.com/d2lang/d2/d2renderers/d2ascii"
 )
 
+func TestMarkdownShapeWidth(t *testing.T) {
+	const md = "**Review** the [release](https://example.org) before it ships"
+	board := compileSequence(t, "note: |md "+md+" | {width: 130; shape: rectangle}")
+	out, err := d2ascii.Render(t.Context(), board, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) < 5 || uniseg.StringWidth(lines[0]) > 15 {
+		t.Fatalf("unexpected box size:\n%s", out)
+	}
+	var words []string
+	for _, line := range lines[1 : len(lines)-1] {
+		words = append(words, strings.Fields(strings.Trim(line, "│ "))...)
+	}
+	if strings.Join(words, " ") != "Review the release before it ships" {
+		t.Fatalf("missing or unwrapped Markdown:\n%s", out)
+	}
+	if board.Shapes[0].Label != md {
+		t.Fatal("text export changed the graphical label")
+	}
+}
+
+func TestMarkdownCellWidth(t *testing.T) {
+	const md = "这个形状的宽度应该受到限制，所有文字应该自动换行。"
+	board := compileSequence(t, "p: {width: 200; layout: grid {columns: 1; padding: 20}; note: |md "+md+" |}")
+	out, err := d2ascii.Render(t.Context(), board, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	width := uniseg.StringWidth(lines[0])
+	var visible strings.Builder
+	for _, line := range lines {
+		if uniseg.StringWidth(line) != width {
+			t.Fatalf("terminal columns shifted on %q:\n%s", line, out)
+		}
+		if strings.Count(line, "│") == 4 {
+			visible.WriteString(strings.Trim(line, "│ "))
+		}
+	}
+	if visible.String() != md {
+		t.Fatalf("text missing from the grid cell:\n%s", out)
+	}
+}
+
+func TestMarkdownOutsideWidth(t *testing.T) {
+	const md = "**Review** the [release](https://example.org) before it ships to the customer today."
+	for _, side := range []string{"top", "bottom", "left", "right"} {
+		t.Run(side, func(t *testing.T) {
+			board := compileSequence(t, "a: |md "+md+" | {shape: rectangle; width: 130; label.near: outside-"+side+"-center}")
+			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{MaxCells: 4096})
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(out)
+			var words []string
+			switch side {
+			case "top":
+				before, _, _ := strings.Cut(text, "┌")
+				words = strings.Fields(before)
+			case "bottom":
+				_, after, _ := strings.Cut(text, "┘")
+				words = strings.Fields(after)
+			case "left", "right":
+				column := 0
+				if side == "right" {
+					column = 2
+				}
+				for line := range strings.SplitSeq(text, "\n") {
+					if parts := strings.Split(line, "│"); len(parts) == 3 {
+						words = append(words, strings.Fields(parts[column])...)
+					}
+				}
+			}
+			if strings.Join(words, " ") != "Review the release before it ships to the customer today." {
+				t.Fatalf("missing or misplaced caption:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestMarkdownOutsideWideGlyph(t *testing.T) {
+	board := compileSequence(t, "a: |md 测试文字 | {shape: rectangle; width: 16; label.near: outside-left-center}")
+	out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{MaxCells: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range "测试文字" {
+		if !strings.Contains(string(out), string(r)+" │") {
+			t.Fatalf("glyph %c lost or touching border:\n%s", r, out)
+		}
+	}
+}
+
+func TestMarkdownNarrowCaption(t *testing.T) {
+	// A long single word in a one-cell column should need a tall,
+	// narrow canvas. The original word must not also determine its width.
+	const count = 4096
+	board := compileSequence(t, "a: |md "+strings.Repeat("i", count)+" | {width: 32}")
+	out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{MaxCells: 100_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(out), "i"); n != count {
+		t.Fatalf("got %d characters, want %d", n, count)
+	}
+}
+
 func TestSequenceMarkdownCaptions(t *testing.T) {
 	for _, tc := range []struct {
 		markdown, want string

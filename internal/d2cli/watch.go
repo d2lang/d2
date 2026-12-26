@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"image"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +36,7 @@ import (
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/localfile"
 )
 
@@ -77,9 +80,9 @@ type watcher struct {
 
 	compileCh chan struct{}
 
-	fw               *fsnotify.Watcher
-	l                net.Listener
-	staticFileServer http.Handler
+	fw          *fsnotify.Watcher
+	l           net.Listener
+	staticFiles fs.FS // has the directory static
 
 	boardpathMu sync.Mutex
 	wsclientsMu sync.Mutex
@@ -147,32 +150,36 @@ func (w *watcher) init() error {
 		return err
 	}
 	w.fw = fw
-	err = w.initStaticFileServer()
-	if err != nil {
-		return err
-	}
-	return w.listen()
-}
-
-func (w *watcher) initStaticFileServer() error {
+	w.staticFiles = staticFS
 	// Serve files directly in dev mode for fast iteration.
 	if w.devMode {
 		_, file, _, ok := runtime.Caller(0)
 		if !ok {
 			return errors.New("d2: runtime failed to provide path of watch.go")
 		}
-
-		staticFilesDir := filepath.Join(filepath.Dir(file), "./static")
-		w.staticFileServer = http.FileServer(http.Dir(staticFilesDir))
-		return nil
+		w.staticFiles = os.DirFS(filepath.Dir(file))
 	}
+	return w.listen()
+}
 
-	sfs, err := fs.Sub(staticFS, "static")
+// handleStatic serves the few small files of the watch page. http.FileServer
+// would link directory listings, byte ranges and conditional requests for them.
+func (w *watcher) handleStatic(hw http.ResponseWriter, r *http.Request) {
+	data, err := fs.ReadFile(w.staticFiles, strings.TrimPrefix(r.URL.Path, "/"))
 	if err != nil {
-		return err
+		http.NotFound(hw, r)
+		return
 	}
-	w.staticFileServer = http.FileServer(http.FS(sfs))
-	return nil
+	contentType := mime.TypeByExtension(filepath.Ext(r.URL.Path))
+	if contentType == "" {
+		contentType = http.DetectContentType(data)
+	}
+	hw.Header().Set("Content-Type", contentType)
+	hw.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	hw.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		hw.Write(data)
+	}
 }
 
 func (w *watcher) run() error {
@@ -437,7 +444,7 @@ func (w *watcher) replaceWatchList(ctx context.Context, paths []string) error {
 
 // The watch client displays a nested SVG for every raster format. Use the
 // video's first rendered frame so the preview shares its camera and assets.
-func withVideoWatchPreview(ctx context.Context, scale *float64, preview *[]byte, emit func(image.Image, int) error) func(image.Image, int) error {
+func withVideoWatchPreview(ctx context.Context, scale *float64, fill string, preview *[]byte, emit func(image.Image, int) error) func(image.Image, int) error {
 	return func(frame image.Image, repeats int) error {
 		if *preview == nil {
 			var encoder rasterPNGEncoder
@@ -453,12 +460,30 @@ func withVideoWatchPreview(ctx context.Context, scale *float64, preview *[]byte,
 				displayWidth /= *scale
 				displayHeight /= *scale
 			}
-			svg := fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg"><svg class="d2-svg" width="%g" height="%g" viewBox="0 0 %d %d"><image width="%d" height="%d" href="data:image/png;base64,`, displayWidth, displayHeight, width, height, width, height)
+			// The page takes the color of the rectangle, which has no size and
+			// so is not painted.
+			svg := fmt.Appendf(nil, `<svg xmlns="http://www.w3.org/2000/svg"><svg class="d2-svg" width="%g" height="%g" viewBox="0 0 %d %d"><rect fill="%s"/><image width="%d" height="%d" href="data:image/png;base64,`, displayWidth, displayHeight, width, height, fill, width, height)
 			svg = base64.StdEncoding.AppendEncode(svg, data)
 			*preview = append(svg, `"/></svg></svg>`...)
 		}
 		return emit(frame, repeats)
 	}
+}
+
+// A single-document export can have a folder at its root. Preview the
+// first drawable board in the same order as static image exports.
+func firstPreviewBoard(d *d2target.Diagram) *d2target.Diagram {
+	if !d.IsFolderOnly {
+		return d
+	}
+	for _, children := range [][]*d2target.Diagram{d.Layers, d.Scenarios, d.Steps} {
+		for _, child := range children {
+			if board := firstPreviewBoard(child); board != nil {
+				return board
+			}
+		}
+	}
+	return nil
 }
 
 type watchPreview struct {
@@ -555,10 +580,10 @@ func (w *watcher) goServe() error {
 	// TODO: Add cmdlog logging and error reporting middleware
 	// TODO: Add standard debug/profiling routes
 	m.HandleFunc("/", w.handleRoot)
-	m.Handle("/static/", http.StripPrefix("/static", w.staticFileServer))
+	m.HandleFunc("/static/", w.handleStatic)
 	m.Handle("/watch", xhttp.HandlerFuncAdapter{Log: w.ms.Log, Func: w.handleWatch})
 
-	logged := xhttp.Log(w.ms.Log, m)
+	logged := logWatchRequests(w.ms.Log, m)
 	authenticated := http.HandlerFunc(func(hw http.ResponseWriter, r *http.Request) {
 		if w.authorizeRequest(hw, r) {
 			logged.ServeHTTP(hw, r)

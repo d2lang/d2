@@ -200,8 +200,47 @@ func TestConnectionEditSourceIDs(t *testing.T) {
 		{"deleted destination", "a -> b: move; a -> c: hidden; (a -> c)[0]: null; a -> c: keep; (a -> c)[0].style.stroke: red", "(a -> b)[0]", "c", map[string]string{
 			"(a -> b)[0]": "(a -> c)[0]", "(a -> c)[0]": "(a -> c)[1]",
 		}},
+		{"shape array", "k: {a -> e: first}; [k; d]: {a -> e: second}; k.(a -> e)[1].style.stroke: red; x -> y: move", "(x -> y)[0]", "c", map[string]string{
+			"(x -> y)[0]": "(x -> c)[0]",
+		}},
+		{"shape array in other order", "k: {a -> e: first}; [d; k]: {a -> e: second}; d.(a -> e)[0].style.stroke: red; x -> y: move", "(x -> y)[0]", "(x <-> y)[0]", map[string]string{
+			"(x -> y)[0]": "(x <-> y)[0]",
+		}},
+		{"nested shape arrays", "k.i.a -> k.i.e: first; [k; d]: {[i; j]: {a -> e: second}}; k.i.(a -> e)[1].style.stroke: red; x -> y: move", "(x -> y)[0]", "c", map[string]string{
+			"(x -> y)[0]": "(x -> c)[0]",
+		}},
+		{"shape twice in array", "[k; k]: {a -> e: both}; k.(a -> e)[0].style.stroke: red; x -> y: move", "(x -> y)[0]", "c", map[string]string{
+			"(x -> y)[0]": "(x -> c)[0]",
+		}},
+		{"column to array", "t: {shape: sql_table; x: int}; b -> t.x: move; b -> [c; d]: other; (b -> c)[0].style.stroke: red", "(b -> t.x)[0]", "c", map[string]string{
+			"(b -> t.x)[0]": "(b -> c)[0]", "(b -> c)[0]": "(b -> c)[1]",
+		}},
+		{"host to array", "a -> b: host; x -> (a -> b)[0]: move; x -> [c; d]: other; (x -> c)[0].style.stroke: red", "(x -> (a -> b)[0])[0]", "c", map[string]string{
+			"(x -> (a -> b)[0])[0]": "(x -> c)[0]", "(x -> c)[0]": "(x -> c)[1]",
+		}},
+		{"array to host in container", "net: {a -> b: host}; [p; q] -> net.(a -> b)[0]: move; (q -> net.(a -> b)[0])[0].style.stroke: red", "(p -> net.(a -> b)[0])[0]", "c", map[string]string{
+			"(p -> net.(a -> b)[0])[0]": "(p -> c)[0]",
+		}},
+		{"reversed host", "a -> b: host; (b <- a)[0] -> x: move; (b <- a)[0] -> x: next; ((b <- a)[0] -> x)[1].style.stroke: red", "((a -> b)[0] -> x)[0]", "c", map[string]string{
+			"((a -> b)[0] -> x)[0]": "((a -> b)[0] -> c)[0]", "((a -> b)[0] -> x)[1]": "((a -> b)[0] -> x)[0]",
+		}},
+		{"reversed hosts", "a -> b: host; x -> y: other; (y <- x)[0] -> (b <- a)[0]: move", "((x -> y)[0] -> (a -> b)[0])[0]", "(x <-> y)[0]", map[string]string{
+			"((x -> y)[0] -> (a -> b)[0])[0]": "((x -> y)[0] <-> (a -> b)[0])[0]",
+		}},
+		{"host in container", "net: {b <- a: host}; x -> net.(a -> b)[0]: move", "(x -> net.(b <- a)[0])[0]", "(x -- y)[0]", map[string]string{
+			"(x -> net.(b <- a)[0])[0]": "(x -- net.(b <- a)[0])[0]",
+		}},
+		{"needlessly quoted scope", `"My Net": {a -> b: move}`, "My Net.(a -> b)[0]", "(x <-> y)[0]", map[string]string{
+			"My Net.(a -> b)[0]": "My Net.(a <-> b)[0]",
+		}},
 		{"arrow", parallel + "; (a -> b)[1].style.stroke: red; a <-> b: other", "(b <- a)[1]", "(b <-> a)[1]", map[string]string{
 			"(b <- a)[1]": "(b <-> a)[0]", "(a <-> b)[0]": "(a <-> b)[1]",
+		}},
+		{"arrow in frame", "layout: sequence; shop: {shape: actor-group; a; b}; f: {shape: edge-group; shop.a -> shop.b: first; shop.a -> shop.b: second}", "f.shop.(a -> b)[0]", "(x <- y)[0]", map[string]string{
+			"f.shop.(a -> b)[0]": "f.shop.(a <- b)[0]", "f.shop.(a -> b)[1]": "f.shop.(a -> b)[0]",
+		}},
+		{"arrow between spans in block", "shape: sequence_diagram; a.s; a.t; f: {a.s -> a.t: first; a.s -> a.t: second}", "f.a.(s -> t)[0]", "(x <- y)[0]", map[string]string{
+			"f.a.(s -> t)[0]": "f.a.(s <- t)[0]", "f.a.(s -> t)[1]": "f.a.(s -> t)[0]",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

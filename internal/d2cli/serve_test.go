@@ -371,6 +371,27 @@ func TestServeHandlerErrorsAndSecurity(t *testing.T) {
 		{"invalid dark-theme name", http.MethodPost, "/render/svg?dark-theme=bogus", "a", http.StatusBadRequest, "invalid dark-theme parameter:"},
 		{"empty dark-theme", http.MethodPost, "/render/svg?dark-theme=", "a", http.StatusBadRequest, "invalid dark-theme parameter:"},
 		{"invalid sketch bool", http.MethodPost, "/render/svg?sketch=maybe", "a", http.StatusBadRequest, ""},
+		{"near an object", http.MethodPost, "/render/svg?layout=dagre", "a; b.near: a", http.StatusBadRequest, "only supports constant values"},
+		{"locked position", http.MethodPost, "/render/svg?layout=elk", "a: {top: 5; left: 5}", http.StatusBadRequest, "does not support locked positions"},
+		{"container width", http.MethodPost, "/render/svg?layout=dagre", "a: {width: 500; b}", http.StatusBadRequest, "does not support dimensions"},
+		{"container loop", http.MethodPost, "/render/svg?layout=dagre", "a: {b}; a -> a", http.StatusBadRequest, "is a self loop on a container"},
+		{"edge into a container", http.MethodPost, "/render/svg?layout=dagre", "a: {b}; a -> a.b", http.StatusBadRequest, "from a container to a descendant"},
+		{"cycle without TALA", http.MethodPost, "/render/svg?layout=dagre", "layout: cycle; a; b; c", http.StatusBadRequest, "requires TALA"},
+		{"too many objects", http.MethodPost, "/render/svg?layout=dagre", "x: {" + strings.Repeat("a -> b;", 1025) + "}", http.StatusBadRequest, "edge count 1025 exceeds"},
+		{"PNG width", http.MethodPost, "/render/png", "a.width: 100000", http.StatusBadRequest, "frame width"},
+		{"PNG scale", http.MethodPost, "/render/png?scale=1000", "a", http.StatusBadRequest, "frame width"},
+		{"PNG area", http.MethodPost, "/render/png", "a: {width: 16000; height: 16000}", http.StatusBadRequest, "scanline work"},
+		{"PDF height", http.MethodPost, "/render/pdf", "a.height: 100000", http.StatusBadRequest, "frame height"},
+		{"PPTX area", http.MethodPost, "/render/pptx", "a: {width: 16000; height: 16000}", http.StatusBadRequest, "frame pixels"},
+		{"GIF width", http.MethodPost, "/render/gif?animate-interval=500", "a.width: 100000; steps: {b: {c}}", http.StatusBadRequest, "scene dimensions"},
+		{"GIF area", http.MethodPost, "/render/gif?animate-interval=500", "a: {width: 9000; height: 9000}; steps: {b: {c}}", http.StatusBadRequest, "GIF frame pixels"},
+		{"APNG width", http.MethodPost, "/render/apng?animate-interval=500", "a.width: 100000; steps: {b: {c}}", http.StatusBadRequest, "video canvas"},
+		{"GIF frames", http.MethodPost, "/render/gif?target=*&animate-interval=600000", "a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "1800-frame limit"},
+		{"GIF total pixels", http.MethodPost, "/render/gif?target=*&animate-interval=20000", "a: {width: 1000; height: 1000}; a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "cumulative-pixel limit"},
+		{"APNG total pixels", http.MethodPost, "/render/apng?target=*&animate-interval=1500000", "a: {width: 1300; height: 700}; a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "cumulative-pixel limit"},
+		{"APNG duration", http.MethodPost, "/render/apng?target=*&animate-interval=3000000", "a; steps: {b: {c}}", http.StatusBadRequest, "duration limit"},
+		{"grid gap", http.MethodPost, "/render/svg", "layout: grid {gap: 2000000000}; a; b; c; d", http.StatusBadRequest, "grid exceeds"},
+		{"nested sequence diagram", http.MethodPost, "/render/svg", "shape: sequence_diagram; a: {shape: sequence_diagram; b}; a -> c", http.StatusBadRequest, "cannot themselves be sequence diagrams"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.target, strings.NewReader(tc.body))
@@ -695,6 +716,26 @@ func TestServeHardeningAndParity(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/render/svg", strings.NewReader("a -> b")))
 		if rec.Code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("capped output status = %d, want 413: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("bundled_fonts_only", func(t *testing.T) {
+		t.Parallel()
+		h := (&diagramServer{ctx: context.Background()}).handler()
+		for _, format := range []string{"png", "apng"} {
+			render := func(label string) []byte {
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/render/"+format, strings.NewReader("a: "+label)))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s status = %d: %s", format, rec.Code, rec.Body.String())
+				}
+				return rec.Body.Bytes()
+			}
+			// No bundled font has these letters, so both are the same empty
+			// box unless a font of this machine draws them.
+			if !bytes.Equal(render("क"), render("ख")) {
+				t.Errorf("%s used a system font", format)
+			}
 		}
 	})
 }

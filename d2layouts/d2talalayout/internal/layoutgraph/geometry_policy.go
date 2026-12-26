@@ -1,5 +1,7 @@
 package layoutgraph
 
+import "github.com/d2lang/d2/lib/shape"
+
 // Shared geometry invariants used by multiple layout stages.
 const (
 	// AxisAlignmentTolerance is the maximum coordinate difference still treated
@@ -12,7 +14,7 @@ const (
 	// TableNodeGap leaves enough room for table-edge routing.
 	TableNodeGap = 2 * ConnectedNodeGap
 	// ContainerPadding is the ordinary padding on each side of a container.
-	ContainerPadding = 60
+	ContainerPadding = shape.DefaultContainerPadding
 
 	// MaxIconSize caps positioned icon geometry.
 	MaxIconSize = 64

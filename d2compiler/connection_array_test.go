@@ -112,7 +112,7 @@ func TestArrayConnectionLimits(t *testing.T) {
 	require.ErrorContains(t, compile(src, 4, 3), "work limit of 3")
 	require.ErrorContains(t, compile("a -> [b; b]\na -> [d; e]", 3, 0), "limit of 3")
 	_, _, err := d2compiler.Compile("test.d2", strings.NewReader("a -> [b; c]: "+strings.Repeat("x", 100)), &d2compiler.CompileOptions{MaxVariableExpansion: 100})
-	require.ErrorContains(t, err, "connection array expansion exceeds the shared copy limit")
+	require.ErrorContains(t, err, "array expansion exceeds the shared copy limit")
 	// A small limit must stop iteration without allocating the full product.
 	list := "[" + strings.Repeat("x;", 10000) + "]"
 	require.ErrorContains(t, compile(list+" -> "+list, 1, 0), "limit of 1")

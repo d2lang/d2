@@ -8,7 +8,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/shape"
 )
 
 const maxDynamicFacePorts = 24
@@ -17,8 +16,7 @@ func isDirectedMultiPortRect(node *layoutgraph.Node) bool {
 	if node == nil || node.Hierarchy == nil || node.IsContainer() || node.IsTable() || node.IsInvisible || node.TopLeft == nil {
 		return false
 	}
-	st := node.ShapeType()
-	return st == "" || st == shape.SQUARE_TYPE || st == shape.REAL_SQUARE_TYPE
+	return rectangleOutline(node)
 }
 
 func directedScopeFlowDir(node *layoutgraph.Node) geo.Orientation {
@@ -431,7 +429,7 @@ func (router *ovgEdgeRouter) directedHubPeersAndPorts(
 		return nil, nil, -1, false, nil
 	}
 
-	xsort.Func(pts, func(a, b geo.Point) int {
+	xsort.SharedFunc(pts, func(a, b geo.Point) int {
 		if horizontal {
 			return cmp.Compare(a.Y, b.Y)
 		}

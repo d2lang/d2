@@ -560,11 +560,6 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 					packedRootChildren = append(packedRootChildren, n)
 				}
 			}
-			xd, yd, err := binPackSmallestDeltas(toPack, guard)
-			if err != nil {
-				return err
-			}
-
 			// We only care about segments of packed nodes that are descendants of root.
 			var filtered layoutgraph.Nodes
 			for _, n := range ns {
@@ -582,7 +577,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 					filtered = append(filtered, n)
 				}
 			}
-			segments, err := estimateRouteSegments(filtered, g, xd, yd, guard)
+			segments, err := estimateRouteSegments(filtered, g, guard)
 			if err != nil {
 				return err
 			}
@@ -797,11 +792,6 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 		}
 		bestScore := worstPackingScore
 
-		packedXD, packedYD, err := binPackSmallestDeltas(packed, guard)
-		if err != nil {
-			return err
-		}
-
 		// evaluate commits currPacking's translation to p and runs the checks
 		// that follow it; for a valid position it reports the packing's score
 		// there. The transaction is rolled back either way.
@@ -888,7 +878,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 				}
 			}
 			blocked, err := blocksRoutesWithModeGuarded(
-				g, currPacking, packed, packedSegments, packedXD, packedYD, edgesPlaced, originalPos, guard,
+				g, currPacking, packed, packedSegments, edgesPlaced, originalPos, guard,
 			)
 			if err != nil {
 				txn.Rollback()
@@ -999,10 +989,6 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 			}
 		}
 		packed = append(packed, currPacking)
-		xd, yd, err := binPackSmallestDeltas(toPack, guard)
-		if err != nil {
-			return err
-		}
 
 		if edgesPlaced {
 			var edges []*layoutgraph.Edge
@@ -1059,7 +1045,7 @@ func packGuarded(ctx context.Context, g *layoutgraph.Graph, root *layoutgraph.No
 				}
 			}
 
-			segments, err := estimateRouteSegments(filtered, g, xd, yd, guard)
+			segments, err := estimateRouteSegments(filtered, g, guard)
 			if err != nil {
 				return err
 			}
@@ -1218,7 +1204,21 @@ func binPackWrapAndValidateContainer(
 	originalRoute map[*layoutgraph.Edge][]*geo.Point,
 	guard *limits.WorkGuard,
 ) error {
-	if root == nil || root.Cluster != nil {
+	if root == nil {
+		return nil
+	}
+	if root.Cluster != nil {
+		// The cluster sets this container's size, so the packed children have
+		// to fit the box as it is.
+		innerBox := root.InnerBox()
+		for _, child := range g.Containers[root] {
+			if err := guard.Step(); err != nil {
+				return err
+			}
+			if !layoutgraph.Covers(innerBox, &child.Box) {
+				return restoreOriginalPackState(g, originalPosOrder, originalPos, originalRouteOrder, originalRoute, guard)
+			}
+		}
 		return nil
 	}
 	// record state to revert to if fitting to the children's packed position causes a bad state
@@ -1704,6 +1704,7 @@ func movingSubgraphRoutesCollide(
 	originalPos map[*layoutgraph.Node]pointerSnapshot[geo.Point],
 	guard *limits.WorkGuard,
 ) (bool, error) {
+	routes := make([][]*geo.Segment, len(subgraphs))
 	for i, ns := range subgraphs {
 		segs, err := translatedRoutedSegments(ns, originalPos, guard)
 		if err != nil {
@@ -1712,9 +1713,15 @@ func movingSubgraphRoutesCollide(
 		if len(segs) == 0 {
 			continue
 		}
+		routes[i] = segs
 		for j, other := range subgraphs {
 			if i == j {
 				continue
+			}
+			for _, seg := range segs {
+				if met, err := meetsRoute(seg, routes[j], guard); err != nil || met {
+					return met, err
+				}
 			}
 			for _, node := range other {
 				for _, seg := range segs {
@@ -1726,6 +1733,25 @@ func movingSubgraphRoutesCollide(
 					}
 				}
 			}
+		}
+	}
+	return false, nil
+}
+
+// meetsRoute reports whether a wire crosses, touches or runs along a route of
+// another subgraph.
+func meetsRoute(a *geo.Segment, route []*geo.Segment, guard *limits.WorkGuard) (bool, error) {
+	for _, b := range route {
+		if err := guard.Step(); err != nil {
+			return false, err
+		}
+		if math.Max(a.Start.X, a.End.X) < math.Min(b.Start.X, b.End.X) || math.Max(b.Start.X, b.End.X) < math.Min(a.Start.X, a.End.X) ||
+			math.Max(a.Start.Y, a.End.Y) < math.Min(b.Start.Y, b.End.Y) || math.Max(b.Start.Y, b.End.Y) < math.Min(a.Start.Y, a.End.Y) {
+			continue
+		}
+		// Two axis-aligned segments meet wherever their bounding boxes do.
+		if (a.Start.X == a.End.X || a.Start.Y == a.End.Y) && (b.Start.X == b.End.X || b.Start.Y == b.End.Y) || a.Intersects(*b) {
+			return true, nil
 		}
 	}
 	return false, nil
@@ -1947,25 +1973,14 @@ func placementCandidatesGuarded(
 	return candidatePoints, guard.Finish()
 }
 
-// blocksRoutesWithDeltasGuarded checks if the given `packing` placement overlaps
-// with desired routes in `packed` or if `packed` nodes overlap with routes in `packing`.
-func blocksRoutesWithDeltasGuarded(
-	g *layoutgraph.Graph,
-	packing layoutgraph.Nodes,
-	packed []layoutgraph.Nodes,
-	packedSegments []*geo.Segment,
-	xd, yd float64,
-	guard *limits.WorkGuard,
-) (bool, error) {
-	return blocksRoutesWithModeGuarded(g, packing, packed, packedSegments, xd, yd, false, nil, guard)
-}
-
+// blocksRoutesWithModeGuarded checks if the given `packing` placement overlaps
+// with desired routes in `packed`, if `packed` nodes overlap with routes in
+// `packing`, or if routes of the two meet.
 func blocksRoutesWithModeGuarded(
 	g *layoutgraph.Graph,
 	packing layoutgraph.Nodes,
 	packed []layoutgraph.Nodes,
 	packedSegments []*geo.Segment,
-	xd, yd float64,
 	edgesPlaced bool,
 	originalPos map[*layoutgraph.Node]pointerSnapshot[geo.Point],
 	guard *limits.WorkGuard,
@@ -1978,11 +1993,24 @@ func blocksRoutesWithModeGuarded(
 	if edgesPlaced && originalPos != nil {
 		packingSegments, err = translatedRoutedSegments(packing, originalPos, guard)
 	} else {
-		packingSegments, err = estimateRouteSegments(packing, g, xd, yd, guard)
+		packingSegments, err = estimateRouteSegments(packing, g, guard)
 	}
 	if err != nil {
 		return false, err
 	}
+
+	// On a large board most of `packed` is out of reach of any one position.
+	// Pass over it in single steps, not one for each node and wire of `packing`.
+	const reach = layoutgraph.NodeGap + 1
+	tl, br, err := packBoundingBox(packing, guard)
+	if err != nil {
+		return false, err
+	}
+	for _, seg := range packingSegments {
+		tl.X, br.X = math.Min(tl.X, math.Min(seg.Start.X, seg.End.X)), math.Max(br.X, math.Max(seg.Start.X, seg.End.X))
+		tl.Y, br.Y = math.Min(tl.Y, math.Min(seg.Start.Y, seg.End.Y)), math.Max(br.Y, math.Max(seg.Start.Y, seg.End.Y))
+	}
+	area := geo.Segment{Start: &tl, End: &br}
 
 	// check if `packed` nodes could block routes in `packing`
 	for _, nodes := range packed {
@@ -1992,6 +2020,9 @@ func blocksRoutesWithModeGuarded(
 		for _, n := range nodes {
 			if err := guard.Step(); err != nil {
 				return false, err
+			}
+			if n.TopLeft.X-br.X >= reach || tl.X-n.TopLeft.X-n.Width >= reach || n.TopLeft.Y-br.Y >= reach || tl.Y-n.TopLeft.Y-n.Height >= reach {
+				continue
 			}
 			for _, seg := range packingSegments {
 				if err := guard.Step(); err != nil {
@@ -2006,28 +2037,27 @@ func blocksRoutesWithModeGuarded(
 			}
 		}
 	}
-	// check if `packing` nodes could block routes in `packed`
-	for _, n := range packing {
+	// check if `packing` could block or meet routes in `packed`
+	for _, seg := range packedSegments {
 		if err := guard.Step(); err != nil {
 			return false, err
 		}
-		for _, seg := range packedSegments {
+		if !seg.Overlaps(area, true, reach) || !seg.Overlaps(area, false, reach) {
+			continue
+		}
+		for _, n := range packing {
 			if err := guard.Step(); err != nil {
 				return false, err
 			}
 			if n.OverlapsLine(seg.Start, seg.End, layoutgraph.NodeGap) {
-				if err := guard.Finish(); err != nil {
-					return false, err
-				}
-				return true, nil
+				return true, guard.Finish()
 			}
 		}
+		if met, err := meetsRoute(seg, packingSegments, guard); err != nil || met {
+			return met, err
+		}
 	}
-
-	if err := guard.Finish(); err != nil {
-		return false, err
-	}
-	return false, nil
+	return false, guard.Finish()
 }
 
 // translatedRoutedSegments builds the actual routed segments of a moving
@@ -2080,7 +2110,6 @@ func translatedRoutedSegments(
 func estimateRouteSegments(
 	nodes layoutgraph.Nodes,
 	g *layoutgraph.Graph,
-	smallestXGap, smallestYGap float64,
 	guard *limits.WorkGuard,
 ) ([]*geo.Segment, error) {
 	segments := make([]*geo.Segment, 0, len(nodes)*6)
@@ -2097,7 +2126,7 @@ func estimateRouteSegments(
 				continue
 			}
 			unique[e] = struct{}{}
-			edgeSegments, err := estimateEdgeSegments(e, g, smallestXGap, smallestYGap, guard)
+			edgeSegments, err := estimateEdgeSegments(e, g, guard)
 			if err != nil {
 				return nil, err
 			}
@@ -2143,7 +2172,7 @@ func routedEdgeSegmentsAll(edges layoutgraph.Edges, guard *limits.WorkGuard) ([]
 }
 
 // estimateEdgeSegments generates horizontal and vertical segments for the given edge.
-func estimateEdgeSegments(e *layoutgraph.Edge, g *layoutgraph.Graph, smallestXGap, smallestYGap float64, guard *limits.WorkGuard) ([]*geo.Segment, error) {
+func estimateEdgeSegments(e *layoutgraph.Edge, g *layoutgraph.Graph, guard *limits.WorkGuard) ([]*geo.Segment, error) {
 	if err := guard.Step(); err != nil {
 		return nil, err
 	}
@@ -2152,23 +2181,12 @@ func estimateEdgeSegments(e *layoutgraph.Edge, g *layoutgraph.Graph, smallestXGa
 	}
 	o := e.From.Orientation(e.To)
 
-	// Straight lines only matter if they're long (can potentially fit other subgraphs)
+	// Short straight lines count too: a gap too small for a whole subgraph can
+	// still take one of its nodes.
 	if !o.IsDiagonal() && !e.From.IsClusterVessel() && !e.To.IsClusterVessel() {
-		from := e.From.Center()
-		to := e.To.Center()
-
-		if o.IsHorizontal() {
-			if math.Abs(from.X-to.X) > smallestXGap {
-				return []*geo.Segment{geo.NewSegment(from, to)}, nil
-			}
+		if o.IsHorizontal() || o.IsVertical() {
+			return []*geo.Segment{geo.NewSegment(e.From.Center(), e.To.Center())}, nil
 		}
-
-		if o.IsVertical() {
-			if math.Abs(from.Y-to.Y) > smallestYGap {
-				return []*geo.Segment{geo.NewSegment(from, to)}, nil
-			}
-		}
-
 		return nil, nil
 	}
 

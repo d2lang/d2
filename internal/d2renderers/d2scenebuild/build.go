@@ -117,6 +117,7 @@ type Options struct {
 	Center            *bool
 	ThemeID           *int64
 	ThemeOverrides    *d2target.ThemeOverrides
+	Background        string
 	// MaxNodes and MaxPathCommands enable an early, target-level admission
 	// guard when positive. The guard rejects only when the target already
 	// proves that the eventual scene must exceed a downstream renderer limit;
@@ -197,6 +198,9 @@ func Build(ctx context.Context, diagram *d2target.Diagram, options Options) (*d2
 	}
 	if options.Scale != nil && (!finite(*options.Scale) || *options.Scale <= 0) {
 		return nil, invalidField("options", "scale", *options.Scale, "must be finite and greater than zero")
+	}
+	if err := d2target.ValidateBackground(diagram.Config.ResolveBackground(options.Background)); err != nil {
+		return nil, fmt.Errorf("scene: background: %w", err)
 	}
 	if options.MaxNodes < 0 {
 		return nil, invalidField("options", "maxNodes", options.MaxNodes, "must be non-negative")
@@ -491,9 +495,6 @@ func (b *builder) preflightConnection(connection d2target.Connection) error {
 			return err
 		}
 	}
-	if (connection.Tooltip != "" || connection.Link != "") && !connection.HasLabel() && connection.SequenceRole != "message" {
-		return unsupported(object, "link/tooltip metadata without a label (the box-only link representation cannot encode route hit geometry)")
-	}
 	if connection.HasLabel() {
 		position := label.FromString(connection.LabelPosition)
 		if !position.IsEdgePosition() {
@@ -624,7 +625,8 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	if !ok {
 		return nil, invalidPaddingError(pad)
 	}
-	rootFill, err := b.paint(libcolor.GradientForBox(b.diagram.Root.Fill, float64(backgroundWidth), float64(backgroundHeight)), "root fill")
+	canvasFill := b.diagram.CanvasFill(b.options.Background)
+	rootFill, err := b.paint(libcolor.GradientForBox(canvasFill, float64(backgroundWidth), float64(backgroundHeight)), "root fill")
 	if err != nil {
 		return nil, err
 	}
@@ -685,20 +687,24 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 
 	objects := make([]diagramObject, 0, len(b.diagram.Shapes)+len(b.diagram.Connections))
 	for i, targetShape := range b.diagram.Shapes {
-		objects = append(objects, diagramObject{shape: &b.diagram.Shapes[i], z: targetShape.ZIndex, level: targetShape.Level, shapeObject: true, order: i})
+		rank := 0
+		if targetShape.PortMarker != "" && targetShape.PortMarker != "none" {
+			rank = 2
+		}
+		objects = append(objects, diagramObject{shape: &b.diagram.Shapes[i], z: targetShape.ZIndex, rank: rank, level: targetShape.Level, order: i})
 	}
 	for i, connection := range b.diagram.Connections {
-		objects = append(objects, diagramObject{connection: &b.diagram.Connections[i], z: connection.ZIndex, order: len(b.diagram.Shapes) + i})
+		objects = append(objects, diagramObject{connection: &b.diagram.Connections[i], z: connection.ZIndex, rank: 1, order: len(b.diagram.Shapes) + i})
 	}
 	sort.SliceStable(objects, func(i, j int) bool {
 		if objects[i].z != objects[j].z {
 			return objects[i].z < objects[j].z
 		}
-		if objects[i].shapeObject && objects[j].shapeObject && objects[i].level != objects[j].level {
-			return objects[i].level < objects[j].level
+		if objects[i].rank != objects[j].rank {
+			return objects[i].rank < objects[j].rank
 		}
-		if objects[i].shapeObject != objects[j].shapeObject {
-			return objects[i].shapeObject
+		if objects[i].level != objects[j].level {
+			return objects[i].level < objects[j].level
 		}
 		return objects[i].order < objects[j].order
 	})
@@ -866,6 +872,13 @@ func (b *builder) buildDocument() (*d2scene.Document, error) {
 	document := d2scene.NewDocument(d2scene.Box{
 		X: float64(left), Y: float64(top), Width: float64(width), Height: float64(height),
 	}, root)
+	// The PNG encoder must choose its color model before the first band.
+	// Resolve the actual canvas paint once, including any theme override.
+	if solid, ok := rootFill.(d2scene.SolidPaint); ok {
+		document.TransparentBackground = solid.Color.A < 255
+	} else if strings.EqualFold(canvasFill, libcolor.None) {
+		document.TransparentBackground = true
+	}
 	document.Assets = b.assets
 	document.Links = append([]d2scene.LinkRegion(nil), b.links...)
 	document.ViewportFit = d2scene.ViewportMeet
@@ -936,12 +949,12 @@ func (b *builder) placeMotionNode(node *d2scene.Node, clip *d2target.MotionClip,
 }
 
 type diagramObject struct {
-	shape       *d2target.Shape
-	connection  *d2target.Connection
-	z           int
-	level       int
-	shapeObject bool
-	order       int
+	shape      *d2target.Shape
+	connection *d2target.Connection
+	z          int
+	rank       int // like in SVG: shapes, connections, visible markers of ports
+	level      int
+	order      int
 }
 
 func (b *builder) buildShape(targetShape d2target.Shape, borders borderplan.ShapeBorderPlan) (*d2scene.Node, error) {

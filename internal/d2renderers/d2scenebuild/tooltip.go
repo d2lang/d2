@@ -29,7 +29,7 @@ func (b *builder) buildPositionedTooltip(targetShape d2target.Shape) (*d2scene.N
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s Markdown ruler: %w", object, err)
 	}
-	layout, err := textmeasure.LayoutMarkdown(targetShape.Tooltip, ruler, &primary, &mono, d2fonts.FONT_SIZE_M)
+	layout, err := textmeasure.LayoutMarkdownCallout(targetShape.Tooltip, ruler, &primary, &mono, d2fonts.FONT_SIZE_M)
 	if err != nil {
 		return nil, fmt.Errorf("scene: %s Markdown layout: %w", object, err)
 	}
@@ -82,7 +82,7 @@ func (b *builder) buildPositionedTooltip(targetShape d2target.Shape) (*d2scene.N
 	content, err := b.buildMarkdownLabel(
 		object, root.ID+":markdown", d2target.Text{Label: targetShape.Tooltip, FontFamily: targetShape.FontFamily, FontSize: d2fonts.FONT_SIZE_M, LabelWidth: layout.Width, LabelHeight: layout.Height},
 		libcolor.N1, "", false,
-		geo.NewPoint(x+positionedTooltipPadding, y+positionedTooltipPadding),
+		geo.NewPoint(x+positionedTooltipPadding, y+positionedTooltipPadding), true,
 	)
 	if err != nil {
 		return nil, err

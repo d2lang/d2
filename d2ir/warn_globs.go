@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 // A selector can run repeatedly during IR compilation. Observe successful
@@ -118,7 +119,12 @@ func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
 		return nil
 	}
 	// The selector includes every shape ID before the style property.
-	path := k.Key.Path
+	var path []*d2ast.StringBox
+	if fields := d2key.FieldPath(k); fields != nil {
+		path = fields.Path
+	}
+	array := k.Key.Array
+	atBoardRoot = atBoardRoot && array == nil
 	cut := len(path)
 	for i := 0; i < len(path); i++ {
 		keyword := d2ast.Keyword(path[i].Unbox())
@@ -137,15 +143,25 @@ func globStyleSelector(k *d2ast.Key, atBoardRoot bool) d2ast.Node {
 		}
 		atBoardRoot = false
 	}
-	if !(&d2ast.KeyPath{Path: path[:cut]}).HasGlob() {
+	if !(&d2ast.KeyPath{Path: path[:cut], Array: array}).HasGlob() {
 		return nil
 	}
 	if !globStyleValue(&d2ast.KeyPath{Path: path[cut:]}, k.Primary, k.Value, false) {
 		return nil
 	}
 	r := k.Key.Range
-	r.End = path[cut-1].Unbox().GetRange().End
-	return &d2ast.KeyPath{Range: r, Path: path[:cut]}
+	if cut != 0 {
+		r.End = path[cut-1].Unbox().GetRange().End
+	}
+	shapes := &d2ast.KeyPath{Range: r, Path: path[:cut]}
+	if array == nil {
+		return shapes
+	}
+	selector := &d2ast.Key{Range: r, Key: k.Key}
+	if cut != 0 {
+		selector.EdgeKey = shapes
+	}
+	return selector
 }
 
 // Accept style.fill, style: {fill: ...} and filtered maps of directly

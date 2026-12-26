@@ -192,6 +192,18 @@ func TestLayoutGridMapScopes(t *testing.T) {
 		"glob variable":           "vars.setting: grid {map: | a b |}; *.layout: ${setting}; g; *.*.style.fill: red",
 		"variable options spread": "vars.setting: {map: | a b |}; g: {layout: grid {...${setting}}; *.style.fill: red}",
 		"full layout variable":    "vars.setting: grid {map: | a b |}; g: {layout: ${setting}; *.style.fill: red}",
+		"dotted variable":         "vars.cells: | a b |; g.*.style.fill: red; g.layout: grid {map: ${cells}}",
+		"dotted interpolation":    "vars.cell: b; g.layout: grid {map: | a ${cell} |}; g.*.style.fill: red",
+		"dotted options":          "vars.cells: | a b |; g: {layout: grid}; **.style.fill: red; g.layout: {map: ${cells}}",
+		"wildcard variable":       "vars.cells: | a b |; g; h; *.*.style.fill: red; *.layout: grid {map: ${cells}}",
+		"recursive wildcard":      "vars.cells: | a b |; g; **.style.fill: red; **.layout: grid {map: ${cells}}",
+		"recursive flat key":      "vars.cells: | a b |; g; **.style.fill: red; **.grid-map: ${cells}",
+		"recursive block":         "vars.cells: | a b |; g; **.style.fill: red; **: {grid-map: ${cells}}",
+		"recursive layout block":  "vars.cell: b; g; **.style.fill: red; **: {layout: grid {map: | a ${cell} |}}",
+		"recursive beside glob":   "vars.cells: | a b |; **.style.fill: red; **.grid-map: ${cells}; h; * -> g",
+		"later container glob":    "vars.cells: | a b |; g.layout: grid {map: ${cells}}; g: {*.style.fill: red}",
+		"glob after flat key":     "vars.cells: | a b |; g.grid-map: ${cells}; g: {*.style.fill: red}",
+		"repeated layout":         "vars.cells: | a b |; g: {layout: grid {map: ${cells}}; *.style.fill: red}; g.layout: grid {map: ${cells}}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := compileIRTest(t, src, nil)
@@ -199,7 +211,7 @@ func TestLayoutGridMapScopes(t *testing.T) {
 			if names := gridAreaNames(g); !slices.Equal(names, []string{"a", "b"}) {
 				t.Fatalf("unexpected children %v", names)
 			}
-			if fieldAt(m, "a") != nil || fieldAt(g, "layout", "a") != nil {
+			if fieldAt(m, "a") != nil || fieldAt(g, "layout", "a") != nil || fieldAt(g, "a", "layout") != nil {
 				t.Fatal("grid-map children escaped their container")
 			}
 			assertLazyGlobScalar(t, g, "red", "b", "style", "fill")
@@ -212,7 +224,86 @@ func TestLayoutGridMapScopes(t *testing.T) {
 			if n != 1 {
 				t.Fatalf("b has %d declarations, want one", n)
 			}
+			if fieldAt(g, "b", "b") != nil {
+				t.Fatal("a cell of the grid became a grid too")
+			}
 		})
+	}
+}
+
+func TestLayoutGridMapBoards(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		"g.layout: grid {map: ${cells}}; g.*.style.fill: red; scenarios: {s: {z}}",
+		"g.layout: grid {map: ${cells}}; g.*.style.fill: red; scenarios: {r: {z}; s: {vars.cells: | b |}}",
+		"g.layout: grid {map: ${cells}}; *.*.style.fill: blue; scenarios: {s: {g.*.style.fill: red}}",
+		"g.layout: grid {map: ${cells}}; *.*.style.fill: blue; scenarios: {s: {g: {*.style.fill: red}}}",
+		"g; **.layout: grid {map: ${cells}}; g.*.style.fill: red; scenarios: {s: {z}}",
+	} {
+		for _, kind := range []string{"scenarios", "steps"} {
+			m := compileIRTest(t, "vars.cells: | a b |; "+strings.Replace(src, "scenarios", kind, 1), nil)
+			assertLazyGlobScalar(t, fieldAt(m, kind, "s").Map(), "red", "g", "b", "style", "fill")
+		}
+	}
+}
+
+// The importer can supply the names of cells and other shapes of an imported
+// container. The globs of the file already applied and must not crash on them.
+func TestImportedGlobsBesideLateShapes(t *testing.T) {
+	t.Parallel()
+	for _, racks := range []string{
+		"**.style.fill: red; rack: {grid-map: | ${name} west |}",
+		"rack: {*.style.fill: red; layout: grid {map: | west ${name} |}}",
+		"**.style.fill: red; rack: {west; ...${shapes}}",
+		"rack: {*.style.fill: red; west; ...${shapes}}",
+		"rack: {west; * -> hub; ...${shapes}}",
+		"rack: {*.style.fill: red; west; east: {hub; ...${shapes}}}; *: {}",
+	} {
+		files := fstest.MapFS{"racks.d2": {Data: []byte(racks)}, "hall.d2": {Data: []byte("site: @racks")}}
+		for _, src := range []string{"site: @racks", "site: {...@racks}", "...@hall"} {
+			m := compileIRTest(t, "vars: {name: east; shapes: {east}}; "+src, files)
+			for _, name := range []string{"east", "west"} {
+				if fieldAt(m, "site", "rack", name) == nil {
+					t.Errorf("%s with %s: missing %s", src, racks, name)
+				}
+			}
+		}
+	}
+}
+
+func TestLayoutGridMapImports(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"wide.d2":   {Data: []byte("vars.cell: b; layout: grid {map: | a ${cell} |}")},
+		"cells.d2":  {Data: []byte("map: | a b |")},
+		"shared.d2": {Data: []byte("wide: grid {map: | a b |}")},
+		"box.d2":    {Data: []byte("g.layout: @wide.layout")},
+	}
+	for _, src := range []string{
+		"g.layout: @wide.layout",
+		"g: {layout: @wide.layout}",
+		"g.layout: grid {...@cells}",
+		"g.layout: @shared.wide",
+		"g; *.layout: @wide.layout",
+		"...@box",
+		"vars.wide: @wide.layout; g.layout: ${wide}",
+		"vars.shared: @shared; g.layout: ${shared.wide}; g.layout.gap: 5",
+		"vars.cells: @cells; g.layout: grid {...${cells}}",
+	} {
+		g := fieldAt(compileIRTest(t, src+"; *.*.style.fill: red", files), "g").Map()
+		if names := gridAreaNames(g); !slices.Equal(names, []string{"a", "b"}) {
+			t.Fatalf("%s: unexpected children %v", src, names)
+		}
+		assertLazyGlobScalar(t, g, "red", "b", "style", "fill")
+	}
+	// Neither a later option nor a repeated mode restores a deleted cell.
+	for _, src := range []string{
+		"g.layout: @wide.layout; g.a: null; g.layout: {gap: 5}",
+		"g.layout.map: | a b |; g.a: null; g.layout: grid",
+	} {
+		if names := gridAreaNames(fieldAt(compileIRTest(t, src, files), "g").Map()); !slices.Equal(names, []string{"b"}) {
+			t.Fatalf("%s: unexpected children %v", src, names)
+		}
 	}
 }
 

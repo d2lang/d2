@@ -49,7 +49,8 @@ const (
 	standalone tokenPosition = iota
 	arrayItem
 	beforeMap
-	linkValue tokenPosition = 4 // can combine with beforeMap
+	linkValue  tokenPosition = 4 // can combine with beforeMap
+	importPath tokenPosition = 8 // can combine with arrayItem and beforeMap
 )
 
 func (p *printer) nodeAt(n d2ast.Node, pos tokenPosition) {
@@ -78,9 +79,6 @@ func (p *printer) nodeAt(n d2ast.Node, pos tokenPosition) {
 		p.sb.WriteByte('"')
 	case *d2ast.SingleQuotedString:
 		p.sb.WriteByte('\'')
-		if n.Raw == "" {
-			n.Raw = escapeSingleQuotedValue(n.Value)
-		}
 		p.sb.WriteString(escapeSingleQuotedValue(n.Value))
 		p.sb.WriteByte('\'')
 	case *d2ast.BlockString:
@@ -202,27 +200,26 @@ func (p *printer) blockString(bs *d2ast.BlockString) {
 		quote += string(extend)
 	}
 
+	value, oneLine := bs.Value, bs.Range.OneLine()
 	if bs.Range == (d2ast.Range{}) {
-		if strings.IndexByte(bs.Value, '\n') > -1 {
-			bs.Range = d2ast.MakeRange(",1:0:0-2:0:0")
-		}
-		bs.Value = strings.TrimSpace(bs.Value)
+		oneLine = !strings.Contains(value, "\n")
+		value = strings.TrimSpace(value)
 	}
 
 	p.sb.WriteString("|" + quote)
 	p.sb.WriteString(bs.Tag)
-	if !bs.Range.OneLine() {
+	if !oneLine {
 		p.indent()
 	} else {
 		p.sb.WriteByte(' ')
 	}
 
-	p.blockLines(bs.Value, bs.Range.OneLine())
+	p.blockLines(value, oneLine)
 
-	if !bs.Range.OneLine() {
+	if !oneLine {
 		p.deindent()
 		p.newline()
-	} else if bs.Value != "" {
+	} else if value != "" {
 		p.sb.WriteByte(' ')
 	}
 	p.sb.WriteString(quote + "|")
@@ -269,7 +266,7 @@ func (p *printer) _import(i *d2ast.Import, pos tokenPosition) {
 	}
 	if len(i.Path) > 1 {
 		p.sb.WriteByte('.')
-		p.path(i.Path[1:], pos)
+		p.path(i.Path[1:], pos|importPath)
 	}
 }
 
@@ -381,7 +378,16 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 	}
 	valueScope, link := p.keyScope.Assignment(mk)
 	var layout, gridMap bool
-	if mk.Key != nil {
+	if mk.HasKeyArray() {
+		p.key(mk.Key)
+		if mk.EdgeKey != nil {
+			p.sb.WriteByte('.')
+			parent := p.keyScope
+			p.keyScope = d2key.ShapeFields
+			layout, gridMap = p.fieldPath(mk.EdgeKey)
+			p.keyScope = parent
+		}
+	} else if mk.Key != nil {
 		layout, gridMap = p.fieldPath(mk.Key)
 		if len(mk.Edges) != 0 || mk.Ampersand || mk.NotAmpersand {
 			layout, gridMap = false, false

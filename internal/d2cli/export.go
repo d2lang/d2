@@ -17,8 +17,9 @@ const PPTX exportExtension = ".pptx"
 const PDF exportExtension = ".pdf"
 const SVG exportExtension = ".svg"
 const TXT exportExtension = ".txt"
+const JSON exportExtension = ".json"
 
-var SUPPORTED_EXTENSIONS = []exportExtension{SVG, PNG, PDF, PPTX, GIF, APNG, MP4, WEBM, TXT}
+var SUPPORTED_EXTENSIONS = []exportExtension{SVG, PNG, PDF, PPTX, GIF, APNG, MP4, WEBM, TXT, JSON}
 
 var STDOUT_FORMAT_MAP = map[string]exportExtension{
 	"png":   PNG,
@@ -31,9 +32,10 @@ var STDOUT_FORMAT_MAP = map[string]exportExtension{
 	"apng":  APNG,
 	"mp4":   MP4,
 	"webm":  WEBM,
+	"json":  JSON,
 }
 
-var SUPPORTED_STDOUT_FORMATS = []string{"png", "svg", "ascii", "txt", "pdf", "pptx", "gif", "apng", "mp4", "webm"}
+var SUPPORTED_STDOUT_FORMATS = []string{"png", "svg", "ascii", "txt", "pdf", "pptx", "gif", "apng", "mp4", "webm", "json"}
 
 func getOutputFormat(stdoutFormatFlag *string, outputPath string) (exportExtension, error) {
 	if stdoutFormatFlag != nil && *stdoutFormatFlag != "" {

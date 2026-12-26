@@ -67,6 +67,7 @@ type Config struct {
 	LayoutEngine         *string         `json:"layoutEngine"`
 	Title                string          `json:"title,omitempty"`
 	Description          string          `json:"description,omitempty"`
+	Background           string          `json:"background,omitempty"`
 	ThemeOverrides       *ThemeOverrides `json:"themeOverrides,omitempty"`
 	DarkThemeOverrides   *ThemeOverrides `json:"darkThemeOverrides,omitempty"`
 	// Data is a data structure for holding user-defined data
@@ -117,6 +118,32 @@ func (c *Config) ResolveDescription(override string) string {
 		return override
 	}
 	return c.Description
+}
+
+// ValidateBackground checks the optional canvas setting for SVG and PNG.
+func ValidateBackground(value string) error {
+	if value != "" && !strings.EqualFold(value, "transparent") {
+		return fmt.Errorf(`expected "transparent", got %q`, value)
+	}
+	return nil
+}
+
+// ResolveBackground uses the source setting when the caller omits the option.
+func (c *Config) ResolveBackground(override string) string {
+	if override != "" || c == nil {
+		return override
+	}
+	return c.Background
+}
+
+// CanvasFill applies the export setting only to the default canvas. Authored
+// fills and other uses of the theme's background color keep their own paint.
+func (d *Diagram) CanvasFill(override string) string {
+	fill := d.Root.Fill
+	if (fill == "" || fill == BG_COLOR) && strings.EqualFold(d.Config.ResolveBackground(override), "transparent") {
+		return "transparent"
+	}
+	return fill
 }
 
 // ValidateAnimateProgressColor permits an unset override or a solid, opaque
@@ -1041,6 +1068,7 @@ type Shape struct {
 	// SequenceRepeatOf identifies the participant whose footnotes a repeated header shares.
 	SequenceRepeatOf     string   `json:"sequenceRepeatOf,omitempty"`
 	SequenceAppendixLeft bool     `json:"sequenceAppendixLeft,omitempty"`
+	MarkdownWrapped      bool     `json:"markdownWrapped,omitempty"`
 	WrappedLabel         string   `json:"wrappedLabel,omitempty"`
 	Classes              []string `json:"classes,omitempty"`
 

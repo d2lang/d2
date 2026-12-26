@@ -318,4 +318,36 @@ box: {
 			t.Fatalf("expected disconnected container without boundary flow not to be flagged, got %v", gotD)
 		}
 	})
+
+	t.Run("even-split-does-not-follow-map-order", func(t *testing.T) {
+		g, in := buildGraph(`direction: right
+ext -> box.a
+box: {
+  a -> b -> c -> d
+}
+`)
+		nodeByAbsID(g, in, "ext").TopLeft = geo.NewPoint(0, 100)
+		box := nodeByAbsID(g, in, "box")
+		box.TopLeft = geo.NewPoint(200, 0)
+		box.Width, box.Height = 400, 400
+		// The steps go as far down as they go right: 1/2+1/3+2/3 of them either
+		// way, which rounds to one side or the other by the order of the sum.
+		var x, y float64 = 240, 60
+		for _, step := range []struct {
+			id     string
+			dx, dy float64
+		}{{"box.a", 0, 0}, {"box.b", 60, 60}, {"box.c", 60, 120}, {"box.d", 120, 60}} {
+			x, y = x+step.dx, y+step.dy
+			n := nodeByAbsID(g, in, step.id)
+			n.TopLeft, n.Width, n.Height = geo.NewPoint(x, y), 50, 50
+		}
+
+		_, authoredNears, fixedSize := directedScopeInputs(g, in)
+		want := perpHierarchicalContainers(in.graph, authoredNears, fixedSize)[box.ID]
+		for range 200 {
+			if got := perpHierarchicalContainers(in.graph, authoredNears, fixedSize)[box.ID]; got != want {
+				t.Fatalf("the same flow was read as %v and as %v", want, got)
+			}
+		}
+	})
 }

@@ -296,6 +296,8 @@ export interface ShapeBase {
   sequenceRepeatOf?: string;
   /** Dock the activation's tooltip and link icons to the left. */
   sequenceAppendixLeft?: boolean;
+  /** The Markdown label reflowed to fit its shape or a containing frame. */
+  markdownWrapped?: boolean;
   /** Display-only line breaks for a plain sequence note. The label retains the original text. */
   wrappedLabel?: string;
   /** Add to pos for a continuous translation. A zero offset marks a whole-unit sample. */
@@ -466,6 +468,8 @@ export interface Connection extends Text {
   sequenceLost?: boolean;
   motionClip?: MotionClip;
   motionLabel?: Point & { opacity: number };
+  /** Keep terminal corners inside short approach segments. */
+  motionCorners?: boolean;
   /** Free end of a partially drawn polyline connection. */
   motionTip?: "source" | "destination";
   motionDashOffset?: number;
@@ -624,6 +628,8 @@ export interface GraphObject {
   sequenceBoundary?: boolean;
   /** Dock the activation's tooltip and link icons to the left. */
   sequenceAppendixLeft?: boolean;
+  /** The Markdown label reflowed to fit its shape or a containing frame. */
+  markdownWrapped?: boolean;
   /** Display-only wrapping for a sequence note. */
   wrappedLabel?: string;
   /** This page extends a shared note started on the previous actor. */

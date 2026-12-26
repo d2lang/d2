@@ -124,6 +124,35 @@ Probe -> (Encoder.out -> Backup.in)[0]: {target-arrowhead.shape: circle}
 	})
 }
 
+// TALA can draw connected steps as one row, without connections in between.
+// All others have to keep their own ends, and one with a branch stays visible.
+func TestTALABranchesBesideSteps(t *testing.T) {
+	for name, tc := range map[string]struct {
+		src   string
+		wires [][2]string
+	}{
+		"beside a row":     {"Plan -> Build\nClient -> Server\nAudit -> (Client -> Server)[0]\nServer -> Database", [][2]string{{"Client", "Server"}, {"Audit", "(Client -> Server)[0]"}, {"Server", "Database"}}},
+		"to a transition":  {"Plan -> Build\nNotes\nAudit -> (Plan -> Build)[0]", [][2]string{{"Plan", "Build"}, {"Audit", "(Plan -> Build)[0]"}}},
+		"off a transition": {"Ship.shape: step\nPlan -> Build -> Ship\n(Build -> Ship)[0] -> Review\nOps -> Alerts", [][2]string{{"Build", "Ship"}, {"(Build -> Ship)[0]", "Review"}, {"Ops", "Alerts"}}},
+		"no transition":    {"Client -> Build\nPlan -> (Client -> Build)[0]\nPlan -> (Client -> Build)[0]", [][2]string{{"Client", "Build"}, {"Plan", "(Client -> Build)[0]"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := compileTALAPorts(t, "Plan.shape: step\nBuild.shape: step\n"+tc.src)
+			for _, ends := range tc.wires {
+				c := continuityWire(t, d, ends[0], ends[1])
+				if c.SrcIsConnection {
+					verifyBranchContact(t, d, c.Src, c.Route[0], 0, .6)
+				} else if c.DstIsConnection {
+					verifyBranchContact(t, d, c.Dst, c.Route[len(c.Route)-1], 1, 10)
+				}
+			}
+			if name == "no transition" && continuityRect(t, d, "Plan").Overlaps(continuityRect(t, d, "Build")) {
+				t.Error("steps without a connection are drawn as one row")
+			}
+		})
+	}
+}
+
 func TestConnectionEndpointLayoutCache(t *testing.T) {
 	const src = `a -> b
 a -> b
@@ -243,6 +272,27 @@ steps.move.vars.x: 831
 		host := continuityWire(t, d, "a", "b")
 		branch := continuityWire(t, d, host.ID, "probe")
 		verifyBranchContact(t, d, host.ID, branch.Route[0], 0, .6)
+	}
+}
+
+// The route smoother must not move a wire away from the wires that join it.
+func TestResizedBranch(t *testing.T) {
+	for _, link := range []string{"b -> (a -> c)[0]", "(a -> c)[0] -> b; direction: left"} {
+		t.Run(link, func(t *testing.T) {
+			src := "vars.d2-config: {animate-interval: 1s; animate-duration: 600ms}\na.height: 60\na -> b\na -> c\n" + link + "\nsteps.shrink.a.height: 40"
+			board, _ := compileContinuityTween(t, src, d2talalayout.ContinueBoard, d2talalayout.TweenResize)
+			if len(board.Steps[0].TweenFrames) == 0 {
+				t.Fatal("missing tween frames")
+			}
+			for _, d := range board.Steps[0].TweenFrames {
+				branch := &d.Connections[2]
+				if branch.DstIsConnection {
+					verifyBranchContact(t, d, branch.Dst, branch.Route[len(branch.Route)-1], 1, 10)
+				} else {
+					verifyBranchContact(t, d, branch.Src, branch.Route[0], 0, .6)
+				}
+			}
+		})
 	}
 }
 

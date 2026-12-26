@@ -31,6 +31,9 @@ func ShortcutEdgeRoutes(ctx context.Context, g *layoutgraph.Graph) error {
 	return err
 }
 
+// Use the same bounded route scan across the optional routing passes.
+//
+//go:noinline
 func shortcutInputTooLarge(g *layoutgraph.Graph) bool {
 	if g == nil {
 		return false
@@ -196,6 +199,9 @@ func shortcutLength(points []*geo.Point) float64 {
 	return length
 }
 
+// Share the bend-count loop just like the length loop above.
+//
+//go:noinline
 func shortcutBends(points []*geo.Point) int {
 	bends := 0
 	for i := 2; i < len(points); i++ {
@@ -283,7 +289,7 @@ func shortcutGeometrySafe(g *layoutgraph.Graph, e *layoutgraph.Edge, points []*g
 				return false, nil
 			}
 		}
-		safe, err := shortcutWallClearance(g, e.Points, a, b, guard)
+		safe, err := shortcutWallClearance(g, e.Points, a, b, segmentSpacingBuffer, guard)
 		if err != nil || !safe {
 			return safe, err
 		}
@@ -423,10 +429,9 @@ func shortcutThroughRays(points []*geo.Point, p *geo.Point, guard *routeWorkGuar
 	return left && right, above && below, nil
 }
 
-// A new parallel leg must retain min(previous gap,40) to every projected node
-// wall, including container walls. With no old parallel leg on that side of
-// the wall, require40. Existing short port approaches are handled separately.
-func shortcutWallClearance(g *layoutgraph.Graph, before []*geo.Point, a, b *geo.Point, guard *routeWorkGuard) (bool, error) {
+// New parallel legs keep the requested spacing from each projected wall,
+// including container walls. An existing tighter gap may remain unchanged.
+func shortcutWallClearance(g *layoutgraph.Graph, before []*geo.Point, a, b *geo.Point, spacing float64, guard *routeWorkGuard) (bool, error) {
 	horizontal := a.Y == b.Y
 	position := channelCoordinate(a, !horizontal)
 	lo, hi := math.Min(channelCoordinate(a, horizontal), channelCoordinate(b, horizontal)), math.Max(channelCoordinate(a, horizontal), channelCoordinate(b, horizontal))
@@ -446,10 +451,10 @@ func shortcutWallClearance(g *layoutgraph.Graph, before []*geo.Point, a, b *geo.
 		}
 		for _, wall := range walls {
 			gap := math.Abs(position - wall)
-			if gap >= segmentSpacingBuffer-shortcutEpsilon {
+			if gap >= spacing-shortcutEpsilon {
 				continue
 			}
-			minimum := segmentSpacingBuffer
+			minimum := spacing
 			for j := 1; j < len(before); j++ {
 				if err := guard.step(); err != nil {
 					return false, err

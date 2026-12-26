@@ -1,10 +1,12 @@
 package d2compiler
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2target"
@@ -49,10 +51,11 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		mode = value
 		layout = &d2graph.Scalar{Value: mode, MapKey: f.PrimarySourceKey()}
 		implicit = entry.fromClass || f.PrimaryImplicit()
+		c.gridDefaults[layout] = gridSource(entry.fromClass, f.Primary().FromGlob())
 	}
 	if mode == "" {
-		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal, grid, cycle or sequence)")
-		return nil
+		// Keys such as grid-rows, compiled later, tell whether these matter.
+		return entries
 	}
 	if obj.OuterSequenceDiagram() != nil || cannotHaveChildren(obj) ||
 		obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass {
@@ -73,12 +76,56 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 	return entries[start:]
 }
 
+// isLayoutOption reports whether f names an option of any layout mode.
+func isLayoutOption(f *d2ir.Field) bool {
+	for _, mode := range d2target.Layouts {
+		if d2target.FindLayoutOption(mode, f.Name.ScalarString()) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// checkLayoutOptions reports options for a container without a mode. A class or
+// glob can set one on every container. It is ignored where it has no effect,
+// just as with another mode, but not where an older key or shape selects its mode.
+func (c *compiler) checkLayoutOptions(obj *d2graph.Object, entries []shapeOptionEntry) {
+	var mode string
+	switch {
+	case obj.IsGridDiagram():
+		mode = d2target.LayoutGrid
+	case obj.IsSequenceDiagram():
+		mode = d2target.LayoutSequence
+	case obj.IsHierarchical():
+		mode = d2target.LayoutHierarchical
+	}
+	var options, ignored int
+	for _, entry := range entries {
+		fields := entry.field.Map().Fields
+		options += len(fields)
+		for _, f := range fields {
+			// Cells of a map are children, which need their grid.
+			if name := f.Name.ScalarString(); (entry.fromClass || f.Primary().FromGlob()) && isLayoutOption(f) &&
+				!strings.EqualFold(name, "map") && d2target.FindLayoutOption(mode, name) == nil {
+				ignored++
+			}
+		}
+	}
+	if options == 0 || options != ignored {
+		c.errorf(fieldErrorNode(entries[0].field), "specify a layout mode before using layout options (auto, hierarchical, orthogonal, grid, cycle or sequence)")
+	}
+}
+
 func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOptionEntry) {
 	mode := obj.Layout.Value
 	if obj.Shape.Value == d2target.ShapeHierarchy && mode != d2target.LayoutHierarchical ||
-		mode != d2target.LayoutGrid && (obj.GridRows != nil || obj.GridColumns != nil) {
+		mode != d2target.LayoutGrid && (obj.GridMap != nil || c.conflictsWithCounts(obj, c.gridDefaults[obj.Layout])) {
 		c.errorf(obj.Layout.MapKey, "layout %q conflicts with an existing grid or hierarchy declaration", mode)
 		return
+	}
+	if mode != d2target.LayoutGrid {
+		// A class or glob may have declared a grid with flat keys.
+		obj.GridRows, obj.GridColumns, obj.GridRowsFirst = nil, nil, nil
 	}
 
 	var cellMap, flow, widths, heights, padding *d2ir.Field
@@ -142,9 +189,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 			name := f.Name.ScalarString()
 			spec := d2target.FindLayoutOption(mode, name)
 			if spec == nil {
-				if f.Implicit() && slices.ContainsFunc(d2target.Layouts, func(other string) bool {
-					return d2target.FindLayoutOption(other, name) != nil
-				}) {
+				if (entry.fromClass && entry.field.Primary() == nil || f.Implicit()) && isLayoutOption(f) {
 					continue
 				}
 				c.errorf(f.LastRef().AST(), "unknown %s layout option %q", mode, name)
@@ -206,7 +251,7 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 		return
 	}
 	if cellMap != nil {
-		if obj.GridMap != nil || c.mapConflictsWithCounts(obj, cellMap) {
+		if obj.GridMap != nil || c.conflictsWithCounts(obj, gridSource(false, cellMap.Primary().FromGlob())) {
 			c.errorf(fieldErrorNode(cellMap), "layout.map cannot be combined with rows, columns or grid-map")
 			return
 		}
@@ -221,6 +266,39 @@ func (c *compiler) compileLayoutOptions(obj *d2graph.Object, entries []shapeOpti
 	}
 	obj.GridRowsFirst = go2.Pointer(flow == nil || strings.EqualFold(flow.Primary().Value.ScalarString(), "row"))
 	c.compileGridSizing(obj, widths, heights, padding)
+}
+
+// Check the flat keys after resolving classes and the layout mode, but before
+// layout options write to the same fields. Sequences also use the gap keys.
+func (c *compiler) warnLegacyGrid(obj *d2graph.Object) {
+	if c.warn == nil || !obj.IsGridDiagram() || obj.Layout != nil && obj.Layout.Value != d2target.LayoutGrid {
+		return
+	}
+	for _, setting := range []*d2graph.Scalar{obj.GridRows, obj.GridColumns, obj.GridGap, obj.HorizontalGap, obj.VerticalGap} {
+		if setting == nil || setting.MapKey == nil {
+			continue
+		}
+		k := setting.MapKey
+		path := k.Key
+		if k.HasKeyArray() {
+			path = k.EdgeKey
+		}
+		if path == nil || len(path.Path) == 0 {
+			continue
+		}
+		key := path.Last().Unbox()
+		name := d2ast.Keyword(key)
+		switch name {
+		case "grid-rows", "grid-columns", "grid-map", "grid-gap", "horizontal-gap", "vertical-gap":
+		default:
+			continue
+		}
+		msg := fmt.Sprintf(`%q is deprecated and will be removed in D2 1.0. Use %q inside "layout: grid" instead.`, key.ScalarString(), strings.TrimPrefix(name, "grid-"))
+		if name == "grid-columns" && obj.Layout == nil && obj.GridRowsFirst != nil && !*obj.GridRowsFirst {
+			msg += ` Add "flow: column" to keep the current order.`
+		}
+		c.warnAt("deprecated-grid-key", key.GetRange(), msg)
+	}
 }
 
 func gridSetting(attrs *d2graph.Attributes, name string) **d2graph.Scalar {
@@ -293,10 +371,5 @@ func (c *compiler) compileGridAttribute(attrs *d2graph.Attributes, f *d2ir.Field
 		}
 	}
 	*dst = &d2graph.Scalar{Value: value, MapKey: f.PrimarySourceKey()}
-	if priority != gridExplicit {
-		if c.gridDefaults == nil {
-			c.gridDefaults = make(map[*d2graph.Scalar]gridPriority)
-		}
-		c.gridDefaults[*dst] = priority
-	}
+	c.gridDefaults[*dst] = priority
 }

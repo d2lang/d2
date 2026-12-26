@@ -4,13 +4,14 @@ package log
 import (
 	"context"
 	"log/slog"
-	"os"
 
 	"github.com/d2lang/d2/internal/testlog"
 )
 
 var (
-	_default = slog.New(NewPrettyHandler(NewLevelHandler(slog.LevelInfo, slog.NewTextHandler(os.Stderr, nil)))).With(slog.String("logger", "default"))
+	// PrettyHandler prints by itself, so the handler it wraps only has to decide
+	// which levels are enabled.
+	_default = slog.New(NewPrettyHandler(NewLevelHandler(slog.LevelInfo, slog.DiscardHandler)))
 	_discard = slog.New(slog.DiscardHandler)
 )
 
@@ -55,10 +56,6 @@ func WithTB(ctx context.Context, tb interface {
 	Log(args ...any)
 }) context.Context {
 	return With(ctx, testlog.New(tb))
-}
-
-func Debug(ctx context.Context, msg string, attrs ...slog.Attr) {
-	from(ctx).LogAttrs(ctx, slog.LevelDebug, msg, attrs...)
 }
 
 func Info(ctx context.Context, msg string, attrs ...slog.Attr) {

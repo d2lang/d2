@@ -2,6 +2,7 @@ package d2talalayout
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -175,4 +176,48 @@ c1: "Explicit Outside Left Title For Wide Container" {
 		}
 	}
 	t.Fatalf("c1 container not found")
+}
+
+// The straight connection hits the center of the heading. A wide child
+// leaves an open part of its top edge reachable directly from the side of
+// the client. Retain that one-elbow solution with either declaration order.
+func TestContainerTitleSideApproach(t *testing.T) {
+	const frames = `api: Billing {
+  label.near: top-center
+  payment: Payment processing
+}
+`
+	for _, tc := range []struct{ direction, connection string }{
+		{"down", "Client -> api.payment"},
+		{"down", "api.payment <- Client"},
+		{"up", "Client <- api.payment"},
+		{"down", "Client -- api.payment"},
+		{"down", "Client <-> api.payment"},
+		{"down", "Client -> api.payment\n*.style.border-radius: 12\napi.payment.shape: page"},
+	} {
+		edge := tc.connection
+		g := compileAndLayoutContainerTitleTest(t, "direction: "+tc.direction+"\n"+frames+edge)
+		e := g.Edges[0]
+		route := e.Route
+		client, payment := e.Src, e.Dst
+		if client.Parent != g.Root {
+			client, payment = payment, client
+			route = slices.Clone(route)
+			slices.Reverse(route)
+		}
+		frame := payment.Parent
+		if frame.LabelPosition == nil || label.FromString(*frame.LabelPosition) != label.InsideTopCenter {
+			t.Fatalf("%s: moved pinned heading", edge)
+		}
+		if len(route) != 3 || route[0].Y != route[1].Y || route[1].X != route[2].X {
+			t.Fatalf("%s: expected one bend from the client side, got %v", edge, route)
+		}
+		if x := route[0].X; x != client.TopLeft.X && x != client.TopLeft.X+client.Width {
+			t.Fatalf("%s: client endpoint is off the side", edge)
+		}
+		x := frame.GetLabelTopLeft().X
+		if route[1].X >= x && route[1].X <= x+float64(frame.LabelDimensions.Width) {
+			t.Fatalf("%s: route crosses heading", edge)
+		}
+	}
 }

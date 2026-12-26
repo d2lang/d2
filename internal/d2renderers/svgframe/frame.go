@@ -4,9 +4,9 @@ package svgframe
 import (
 	"bytes"
 	"encoding/xml"
-	"fmt"
 	"image"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -33,9 +33,20 @@ func Read(fragment []byte) (Frame, bool) {
 			viewBox = attr.Value
 		}
 	}
-	var x, y, w, h int
-	_, err = fmt.Sscanf(viewBox, "%d %d %d %d", &x, &y, &w, &h)
-	if err != nil || w < 0 || h < 0 || x > math.MaxInt-w || y > math.MaxInt-h {
+	// Not fmt.Sscanf: it would be the only scan in the CLI and in D2.js, and it
+	// links a scanner for every type.
+	fields := strings.Fields(viewBox)
+	if len(fields) != 4 {
+		return Frame{}, false
+	}
+	var box [4]int
+	for i, field := range fields {
+		if box[i], err = strconv.Atoi(field); err != nil {
+			return Frame{}, false
+		}
+	}
+	x, y, w, h := box[0], box[1], box[2], box[3]
+	if w < 0 || h < 0 || x > math.MaxInt-w || y > math.MaxInt-h {
 		return Frame{}, false
 	}
 	frame.ViewBox = image.Rect(x, y, x+w, y+h)

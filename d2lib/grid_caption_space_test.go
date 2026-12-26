@@ -48,6 +48,12 @@ Cache -> Orders: request`,
   Cache -> Shipping
   Cache <-> Catalog: update
 }`,
+		"reply beside a rounded port": `layout: grid {gap: 10; rows: 3}
+A
+B -> C: load shipping address
+B -> C
+C -> A: ack
+C <-> C: ok`,
 		"fixed": `layout: grid {widths: equal; columns: 3; gap: 60}
 Auth; Cart; Tax
 Bus; Invoices; Payments

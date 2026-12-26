@@ -3,6 +3,7 @@ package d2lib
 import (
 	"bytes"
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -333,6 +334,39 @@ func TestLayoutCacheVisibleRecolor(t *testing.T) {
 	}
 }
 
+// Captions of a fused row only move away from each other on plain steps.
+func TestLayoutCacheFusedCaptions(t *testing.T) {
+	const board = `Payments: {
+  direction: right
+  Intake: Validate incoming payment {shape: step; width: 120; height: 60}
+  Review: Check settlement window {shape: step; width: 120; height: 60}
+  Release: Release payment to merchant {shape: step; width: 120; height: 60}
+  Record: Record transaction state {shape: step; width: 120; height: 60}
+  Archive: Archive customer ledger {shape: step; width: 120; height: 60}
+  Intake -> Review -> Release -> Record -> Archive
+}
+`
+	var c LayoutCache
+	var calls int
+	plain, _, err := Compile(t.Context(), board, previewOptions(t, &c, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const recolor = "Payments.Intake.style.fill: honeydew\n"
+	got, _, err := Compile(t.Context(), board+recolor, previewOptions(t, &c, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _, err := Compile(t.Context(), board+recolor, previewOptions(t, nil, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(diagramGeometryOf(want), diagramGeometryOf(plain)) {
+		t.Fatal("the example no longer depends on paint")
+	}
+	assertExactDiagramAndSVG(t, got, want)
+}
+
 func TestLayoutCachePortEdits(t *testing.T) {
 	const board = `direction: right
 svc: {
@@ -409,5 +443,49 @@ func TestLayoutCachePortVisibility(t *testing.T) {
 		if color == "blue" && calls == 0 {
 			t.Fatal("the newly visible obstacle should force a new wire route")
 		}
+	}
+}
+
+// An annotation is drawn over the finished diagram. Adding one moves nothing,
+// and the preview cache agrees with a fresh compile.
+func TestAnnotationKeepsLayout(t *testing.T) {
+	for _, tc := range []struct{ name, board string }{
+		{"shapes", "direction: right\nOrders -> Queue\nAudit\nQueue -> Worker: ack\nQueue -> Worker: job\n"},
+		{"ports", "direction: right\nOrders.api.shape: port\nAudit\nOrders -> Queue\nQueue -> Worker: ack\nQueue -> Worker: job\n"},
+		{"port beside a skipped rank", "Orders -> Queue\nOrders -> Audit\nQueue -> Worker\nAudit -> Worker\nOrders -> Worker: skip\nOrders.new.shape: port {side: right}\n"},
+		{"hierarchy", "layout: hierarchical\nOrders -> Queue: job\nOrders -> Audit\nQueue -> Worker\nAudit -> Worker\nOrders -> Worker: skip\n"},
+		{"containers", `Orders -> Web.Build -> Web.Test -> Deploy
+Orders -> API.Build -> API.Test -> Deploy
+Orders -> Mobile.Build -> Mobile.Test -> Deploy
+Orders -> Queue
+API.Build -> Web.Test
+API.Build -> Mobile.Test
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls int
+			plain, _, err := Compile(t.Context(), tc.board, previewOptions(t, nil, &calls))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, note := range []string{"Orders.annotation: note", "(Orders -> Queue)[0].annotation: note"} {
+				var history LayoutCache
+				if _, _, err := Compile(t.Context(), tc.board, previewOptions(t, &history, &calls)); err != nil {
+					t.Fatal(err)
+				}
+				cached, _, err := Compile(t.Context(), tc.board+note, previewOptions(t, &history, &calls))
+				if err != nil {
+					t.Fatal(err)
+				}
+				fresh, _, err := Compile(t.Context(), tc.board+note, previewOptions(t, nil, &calls))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(diagramGeometryOf(fresh), diagramGeometryOf(plain)) {
+					t.Errorf("%s changes the layout", note)
+				}
+				assertExactDiagramAndSVG(t, cached, fresh)
+			}
+		})
 	}
 }

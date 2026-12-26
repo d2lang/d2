@@ -119,7 +119,7 @@ func renderBands(ctx context.Context, document *d2scene.Document, options FrameO
 
 func planBandResources(ctx context.Context, root *preparedNode, bounds image.Rectangle, patterns []*preparedPatternTile, options FrameOptions, bandHeight int) (renderResources, error) {
 	// Patterns are rendered and retained once, not re-created for every band.
-	resources, err := planRenderResourcesRegion(ctx, nil, image.Rectangle{}, patterns, options.MaxOffscreenBytes, true)
+	resources, err := planRenderResources(ctx, nil, image.Rectangle{}, patterns, options.MaxOffscreenBytes)
 	if err != nil {
 		return renderResources{}, err
 	}
@@ -138,7 +138,7 @@ func planBandResources(ctx context.Context, root *preparedNode, bounds image.Rec
 		}
 		bottom := top + min(bandHeight, bounds.Max.Y-top)
 		band := image.Rect(bounds.Min.X, top, bounds.Max.X, bottom)
-		bandResources, err := planRenderResourcesRegion(ctx, root, band, nil, options.MaxOffscreenBytes, true)
+		bandResources, err := planRenderResources(ctx, root, band, nil, options.MaxOffscreenBytes)
 		if err != nil {
 			return renderResources{}, err
 		}

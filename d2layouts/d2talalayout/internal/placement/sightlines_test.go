@@ -179,3 +179,31 @@ func TestSightlinesCanceledTrials(t *testing.T) {
 		t.Fatalf("cancellation returned %v", err)
 	}
 }
+
+// The search compares sums of these costs, so one different bit can lead to
+// another drawing. A fused multiply-add on arm64 used to change them.
+func TestSightlinesCostSameOnEveryMachine(t *testing.T) {
+	e := &layoutgraph.Edge{TargetArrowhead: layoutgraph.TriangleArrowhead}
+	for _, tc := range []struct {
+		at              [6]float64
+		footprint, cost float64
+	}{
+		{[6]float64{480, 0, 40, 80, 320, 460}, 15.187600000000002, 47.786243975244744},
+		{[6]float64{200, 140, 360, 120, 200, 340}, 4.879200000000001, 22.431274621156902},
+		{[6]float64{100, 120, 540, 580, 240, 340}, 15.187600000000002, 139.01320408737132},
+	} {
+		m := &sightMesh{
+			links:    []meshLink{{a: 0, b: 1, edges: []*layoutgraph.Edge{e}}, {a: 1, b: 2, edges: []*layoutgraph.Edge{e}}},
+			incident: [][]int{{0}, {0, 1}, {1}},
+		}
+		for i := range 3 {
+			m.boxes = append(m.boxes, meshBox{tc.at[2*i], tc.at[2*i+1], 40, 33})
+		}
+		for i := range m.links {
+			m.update(i)
+		}
+		if f, c := m.footprint(), m.localCost(1, .7); f != tc.footprint || c != tc.cost {
+			t.Errorf("%v: got %v, %v, want %v, %v", tc.at, f, c, tc.footprint, tc.cost)
+		}
+	}
+}

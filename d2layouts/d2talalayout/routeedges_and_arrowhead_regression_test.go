@@ -1,11 +1,13 @@
 package d2talalayout_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -52,5 +54,68 @@ rhs -> avis`
 		assert.Falsef(t, box.Intersects(*seg, 0),
 			"incremental RouteEdges segment %v -> %v must not slice through Refund Options (2) box %+v",
 			ic.Route[i], ic.Route[i+1], box)
+	}
+}
+
+// A wire that turns into a table row needs room for its arrowhead, and one that
+// leaves a row must not run along the table.
+func TestTableRowEndsKeepRoom(t *testing.T) {
+	tables := func(link, name string) string {
+		return "backend: {api}\nbackend -> user\n" + link + "\nuser: " + name + " {shape: sql-table; id}\norder: {shape: sql-table; id}"
+	}
+	for name, source := range map[string]string{
+		"target row":       tables("user.id -> order.id", "user"),
+		"target row, up":   "direction: up\n" + tables("user.id -> order.id", "user"),
+		"source row":       tables("user.id -> order.id", "Accounts"),
+		"both rows":        tables("user.id <-> order.id", "Accounts"),
+		"clean-up, source": tables("user.id <- order.id", "Accounts"),
+		"clean-up, target": "a: User service {shape: sql-table}\nb: {shape: sql-table}\nc: Mail\nb.c0 -> a.c0\ne -> a.c0\nc -> e",
+	} {
+		t.Run(name, func(t *testing.T) {
+			for seed := int64(1); seed <= 3; seed++ {
+				d := compileRoutingDiagram(t, t.Context(), "layout: hierarchical\n"+source, seed, nil)
+				for _, c := range d.Connections {
+					n := len(c.Route)
+					if n < 3 {
+						continue
+					}
+					for _, end := range [2][2]*geo.Point{{c.Route[0], c.Route[1]}, {c.Route[n-1], c.Route[n-2]}} {
+						if room := math.Abs(end[0].X-end[1].X) + math.Abs(end[0].Y-end[1].Y); room < 15 {
+							t.Errorf("seed %d: %s turns %.0f px from its end", seed, c.ID, room)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+// A label at the end of a connection must not cover a wire or an arrowhead when
+// the other side of its line is free.
+func TestEndLabelsTakeFreeSide(t *testing.T) {
+	for name, source := range map[string]string{
+		"loop":       "direction: up; b -> a: {source-arrowhead: 1}; b -> b",
+		"own bend":   "layout: hierarchical; b -> a: {target-arrowhead: 1}; b -- a: {target-arrowhead: many}; a -- c; c -> a",
+		"other wire": "layout: hierarchical; Store -> Users: {target-arrowhead: 1}; Users -> Users: {target-arrowhead: 1}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := compileRoutingDiagram(t, t.Context(), source, 1, nil)
+			for _, c := range d.Connections {
+				bottom, _ := c.EndpointLabelLane()
+				for i, text := range [2]*d2target.Text{c.SrcLabel, c.DstLabel} {
+					if text == nil {
+						continue
+					}
+					box := geo.NewBox(c.ArrowheadLabelDock(i == 1, bottom, text), float64(text.LabelWidth), float64(text.LabelHeight))
+					for _, other := range d.Connections {
+						for j := 1; j < len(other.Route); j++ {
+							if box.Intersects(*geo.NewSegment(other.Route[j-1], other.Route[j]), 0) {
+								t.Errorf("label %q of %s covers %s", text.Label, c.ID, other.ID)
+							}
+						}
+					}
+				}
+			}
+		})
 	}
 }

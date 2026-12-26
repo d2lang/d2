@@ -191,6 +191,9 @@ func channelInputTooLarge(g *layoutgraph.Graph) bool {
 	return false
 }
 
+// Share the axis projection across the channel, port and clearance checks.
+//
+//go:noinline
 func channelCoordinate(p *geo.Point, horizontal bool) float64 {
 	if horizontal {
 		return p.X

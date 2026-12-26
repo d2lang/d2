@@ -15,6 +15,7 @@ import (
 	"github.com/d2lang/d2/d2themes"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/color"
+	"github.com/d2lang/d2/lib/version"
 )
 
 const TITLE_SEP = "  /  "
@@ -40,6 +41,8 @@ func Init() *GoFPDF {
 	newGofPDF.SetAutoPageBreak(false, 0)
 	newGofPDF.SetLineWidth(2)
 	newGofPDF.SetMargins(0, 0, 0)
+	newGofPDF.SetCreator("D2", false)
+	newGofPDF.SetProducer("D2 "+version.Version, false)
 
 	fpdf := GoFPDF{
 		pdf: newGofPDF,

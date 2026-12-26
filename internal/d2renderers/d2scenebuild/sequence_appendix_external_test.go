@@ -44,6 +44,8 @@ func TestSequencePrintedMessageOwners(t *testing.T) {
 		{"first", "\nShop -> Bank: Authorize {tooltip: Hold}\nBank -> Shop: Approved", []string{"1", "Authorize", "Hold"}},
 		{"second", "\nShop -> Bank: Authorize\nBank -> Shop: Approved {tooltip: Hold}", []string{"2", "Approved", "Hold"}},
 		{"empty caption", "\nA <- B: {tooltip: Reply}", []string{"1", "B → A", "Reply"}},
+		// The fonts of PNG and PDF have the two-way arrow only as a color emoji.
+		{"two ways", "\nA <-> B: {tooltip: Sync}", []string{"1", "A <-> B", "Sync"}},
 		{"inline", " {numbered: inline}\nA -> B: Pay\nA -> B: Pay {tooltip: Again}", []string{"2. Pay", "Again"}},
 		{"no numbers", " {numbered: false}\nA: Shop\nB: Bank\nA -> B: Pay\nA.job -> B: Pay {tooltip: Again}", []string{"Pay · Shop → Bank (2 of 2)", "Again"}},
 		{"actor and waits", "\nA: Shop {tooltip: Seller}\nA -- A: Pause {tooltip: Short}\nA -- B: Pause {tooltip: Long}\nA -> B: Pay {tooltip: Sent}", []string{"1", "Seller", "Pause · Shop", "Short", "Pause · Shop – B", "Long", "1", "Pay", "Sent"}},
@@ -105,6 +107,47 @@ A -> B: |md
 				t.Fatalf("printed %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestFootnoteNumbersSkipMessages(t *testing.T) {
+	diagram, _, err := d2lib.Compile(t.Context(), `
+s: {
+  layout: sequence {numbered: false}
+  A: {tooltip: Shop}
+  A -> B: Pay {tooltip: Sent}
+}
+c -> d: record {tooltip: Nightly}
+d -> e: export {tooltip: Weekly}`, &d2lib.CompileOptions{LayoutFunc: d2dagrelayout.DefaultLayout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := d2scenebuild.Build(t.Context(), diagram, d2scenebuild.Options{
+		Appendix: true, LinkBudget: d2scenebuild.LinkBudget{MaxRegions: 16, MaxStringBytes: 1 << 20},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	ids := make(map[string]bool)
+	var visit func(*d2scene.Node)
+	visit = func(node *d2scene.Node) {
+		if strings.HasPrefix(node.ID, "appendix:row:") {
+			if ids[node.ID] {
+				t.Errorf("node ID %s is used twice", node.ID)
+			}
+			ids[node.ID] = true
+		}
+		if run, ok := node.Primitive.(d2scene.TextRun); ok {
+			got = append(got, run.Text)
+		}
+		for _, child := range node.Children {
+			visit(child)
+		}
+	}
+	visit(doc.Root.Children[len(doc.Root.Children)-1])
+	if want := []string{"1", "Shop", "Pay · A → B", "Sent", "2", "Nightly", "3", "Weekly"}; !slices.Equal(got, want) {
+		t.Fatalf("printed %q, want %q", got, want)
 	}
 }
 

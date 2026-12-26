@@ -12,17 +12,8 @@ func DrawRect(ctx *Context, x, y, w, h float64, label, labelPosition, symbol str
 	log.Debug(ctx.Ctx, "drawing rectangle", slog.Float64("x", x), slog.Float64("y", y), slog.Float64("w", w), slog.Float64("h", h), slog.String("label", label), slog.String("symbol", symbol))
 
 	x1, y1, wC, hC := ctx.Calibrate(x, y, w, h)
-	originalHC := hC
-	shouldPreserveHeight := len(preserveHeight) > 0 && preserveHeight[0]
-	if label != "" && hC%2 == 0 && !shouldPreserveHeight {
-		if hC > 2 {
-			hC--
-			y1++
-			log.Debug(ctx.Ctx, "height adjustment for label centering", slog.Int("original", originalHC), slog.Int("new", hC), slog.Int("oldY1", y1-1), slog.Int("newY1", y1))
-		} else {
-			hC++
-			log.Debug(ctx.Ctx, "height expanded for small shape", slog.Int("original", originalHC), slog.Int("new", hC))
-		}
+	if len(preserveHeight) == 0 || !preserveHeight[0] {
+		y1, hC = ctx.FitRows(y, h, y1, hC, label, labelPosition, true)
 	}
 	wC = AdjustWidthForLabel(ctx, x, y, w, h, wC, label)
 	x2, y2 := x1+wC, y1+hC
@@ -57,5 +48,5 @@ func DrawRect(ctx *Context, x, y, w, h float64, label, labelPosition, symbol str
 	}
 	log.Debug(ctx.Ctx, "drew border characters", slog.Int("count", charsDrawn))
 
-	DrawShapeLabel(ctx, x1, y1, x2, y2, wC, hC, label, labelPosition)
+	DrawBoxLabel(ctx, x1, y1, x2, y2, label, labelPosition)
 }

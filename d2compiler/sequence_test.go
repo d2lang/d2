@@ -95,6 +95,32 @@ a.a -> a.named
 	require.True(t, sequenceObject(t, g, "a.note").IsSequenceDiagramNote())
 }
 
+func TestSequenceConstantNearContents(t *testing.T) {
+	t.Parallel()
+	g := compileSequence(t, `layout: sequence
+Title: {near: top-center}
+App -> Bank.charge: Charge
+Key: {
+  near: bottom-center
+  Team: {Customer}
+  Request -> Reply
+  Request -> Reply: Sends
+}
+App -> Title
+Bank.charge -> App: Approved
+`)
+	for path, label := range map[string]string{
+		"Key.Team": "Team", "Key.Team.Customer": "Customer", "Key.Request": "Request", "Key.Reply": "Reply", "Bank.charge": "",
+	} {
+		require.Equal(t, label, sequenceObject(t, g, path).Label.Value, path)
+	}
+	var numbers []int
+	for _, e := range g.Edges {
+		numbers = append(numbers, e.SequenceNumber)
+	}
+	require.Equal(t, []int{1, 0, 0, 0, 2}, numbers)
+}
+
 func TestSequenceV2ShapeOptions(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `plain: {

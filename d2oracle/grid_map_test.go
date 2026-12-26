@@ -1,6 +1,7 @@
 package d2oracle_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -34,6 +35,20 @@ func TestEditGridMap(t *testing.T) {
 		_, err = d2oracle.Set(g, nil, "rack."+field, nil, &n)
 		require.ErrorContains(t, err, "cannot be combined")
 	}
+}
+
+func TestDeleteGridCellIDDeltas(t *testing.T) {
+	t.Parallel()
+	const src = "layout: grid {map: | api db |}\napi: {x; y; x -> y}\ndb -> api.x"
+	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
+	require.NoError(t, err)
+	deltas, err := d2oracle.DeleteIDDeltas(g, nil, "api")
+	require.NoError(t, err)
+	require.Empty(t, deltas)
+	g, err = d2oracle.Delete(g, nil, "api")
+	require.NoError(t, err)
+	require.Nil(t, d2oracle.GetObj(g, nil, "x"))
+	require.Empty(t, g.Edges)
 }
 
 func TestEditLayoutGridMap(t *testing.T) {
@@ -199,5 +214,25 @@ func TestDeleteInheritedCellFit(t *testing.T) {
 		require.Contains(t, d2format.Format(g.AST), "x.width: null")
 		require.Nil(t, g.Root.Children["x"].GridSizing)
 		require.True(t, g.Root.Children["y"].GridSizing.FitWidth)
+	}
+}
+
+func TestSetMappedCellLabel(t *testing.T) {
+	t.Parallel()
+	label := "API"
+	for _, tc := range []struct{ key, cell, want string }{
+		{"rack.api", "api: {worker}", "api: API {worker}"},
+		{"rack.api", "api: Old {worker}", "api: API {worker}"},
+		{"rack.api", "api: Old", "api: API"},
+		{"rack.api.label", "api: {shape: circle}", "api: API {shape: circle}"},
+	} {
+		// The map names the same cell, above or below its declaration.
+		for _, format := range []string{"rack: {\n  %s\n  layout: grid {map: | api  db |}\n}\n", "rack: {\n  layout: grid {map: | api  db |}\n  %s\n}\n"} {
+			g, _, err := d2compiler.Compile("main.d2", strings.NewReader(fmt.Sprintf(format, tc.cell)), nil)
+			require.NoError(t, err)
+			g, err = d2oracle.Set(g, nil, tc.key, nil, &label)
+			require.NoError(t, err, tc.cell)
+			require.Equal(t, fmt.Sprintf(format, tc.want), d2format.Format(g.AST))
+		}
 	}
 }

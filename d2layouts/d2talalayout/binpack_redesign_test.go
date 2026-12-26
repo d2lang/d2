@@ -3,6 +3,7 @@ package d2talalayout_test
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2target"
@@ -139,6 +140,52 @@ c3 <-> d3
 		}
 		if vertical && !(src.Pos.Y < dst.Pos.Y && src.Pos.X == dst.Pos.X) {
 			t.Errorf("expected consistent top-to-bottom pair %s (%v) <-> %s (%v)", p[0], src.Pos, p[1], dst.Pos)
+		}
+	}
+}
+
+// Unconnected parts are packed near each other, never into each other: a box of
+// one pair used to slide into the gap of another, and one loop over the next.
+func TestSeparatePartsStayApart(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		bends        int
+	}{
+		{"pairs down", "direction: down; Web -> API; Auth -> Users; Orders -> Billing; Search -> Index; Queue -> Worker; Mail -> SMS", 0},
+		{"pairs right", "direction: right; a1 -> b1; a2 -> b2; a3 -> b3; a4 -> b4", 0},
+		{"loops", "a0 -> b0 -> c0 -> a0; a1 -> b1 -> c1 -> a1", 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for seed := int64(1); seed <= 3; seed++ {
+				d := compileRoutingDiagram(t, t.Context(), tc.source, seed, nil)
+				bends := 0
+				for _, c := range d.Connections {
+					bends += len(c.Route) - 2
+				}
+				if crossings := fanRouteCrossings(d.Connections); crossings > 0 || bends > tc.bends {
+					t.Errorf("seed %d: %d crossings, %d bends", seed, crossings, bends)
+				}
+			}
+		})
+	}
+}
+
+// A container that is sized with its siblings keeps that size when its own
+// children are packed, so the packed children have to fit it.
+func TestPackedChildrenFitClusteredContainer(t *testing.T) {
+	const source = `c0: API Payments { n0: Billing; n1: Auth Payments; n2: Analytics Cache }
+c1: Users Inventory { n0: Analytics Payments; n1: Billing Payments; n2: Auth; n3: Auth; n4: Trial }
+c2: Inventory Worker Search { n0: Gateway Auth; n1: Cache; n2: Sessions Orders; n3: Sessions Users; n4: Trial; n5: Shared }
+c0 -> c1
+c0 -> c2
+c0 -> l0`
+	for seed := int64(1); seed <= 3; seed++ {
+		byID := shapesByID(compileRoutingDiagram(t, t.Context(), source, seed, nil))
+		for id, s := range byID {
+			parent, _, nested := strings.Cut(id, ".")
+			if p := byID[parent]; nested && (s.Pos.X <= p.Pos.X || s.Pos.Y <= p.Pos.Y || s.Pos.X+s.Width >= p.Pos.X+p.Width || s.Pos.Y+s.Height >= p.Pos.Y+p.Height) {
+				t.Errorf("seed %d: %s sticks out of %s", seed, id, parent)
+			}
 		}
 	}
 }

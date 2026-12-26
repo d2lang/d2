@@ -86,6 +86,38 @@ func inBox(p geo.Point, x0, y0, x1, y1 float64) bool {
 	return p.X > x0 && p.X < x1 && p.Y > y0 && p.Y < y1
 }
 
+// Next to a container, no curve runs down from a small shape near its top, and
+// halfway between the centers of a wide one and its neighbor is inside it.
+func TestNonOrthogonalCurveBesideContainerJoinsFacingSides(t *testing.T) {
+	for _, tc := range []struct {
+		width, y float64
+		edges    int
+	}{{100, 15, 1}, {300, 140, 2}} {
+		g := layoutgraph.NewGraph()
+		g.Directions[nil] = geo.Bottom
+		box := layoutgraph.NewNode(1, tc.width, 300)
+		small := layoutgraph.NewNode(2, 60, 20)
+		g.AddNewNodeToContainer(nil, box)
+		g.AddNewNodeToContainer(nil, small)
+		box.TopLeft = geo.NewPoint(0, 0)
+		small.TopLeft = geo.NewPoint(tc.width+30, tc.y)
+		for i := range tc.edges {
+			y := tc.y + 5 + 10*float64(i)
+			g.Connect(small, box).Points = []*geo.Point{geo.NewPoint(tc.width+30, y), geo.NewPoint(tc.width, y)}
+		}
+
+		RouteNonOrthogonalSubgraphEdges(g, g.Edges, geo.Bottom)
+
+		for _, e := range g.Edges {
+			for _, p := range sampleRoute(e.Points, e.IsCurve) {
+				if p.X < tc.width || p.X > tc.width+30 {
+					t.Fatalf("runs through its own shapes at (%.1f, %.1f): %v", p.X, p.Y, e.Points)
+				}
+			}
+		}
+	}
+}
+
 // A curve that crosses another connection follows its route instead only if
 // the route passes through no more shapes than the curve.
 func TestNonOrthogonalCurveKeepsClearOfShapesOnItsRoute(t *testing.T) {

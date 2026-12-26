@@ -15,6 +15,8 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2key"
+	"github.com/d2lang/d2/internal/xsort"
 )
 
 type CompletionKind int
@@ -221,6 +223,11 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 		if n.MapKey == nil {
 			continue
 		}
+		shapes := d2key.Shapes(n.MapKey)
+		if len(shapes) == 0 { // an array still being written
+			continue
+		}
+		n.MapKey = shapes[0] // Its fields are those of the others.
 
 		var firstPart, lastPart, lastKeyword string
 		edgeField := s.edgeField
@@ -612,8 +619,9 @@ func declaredKey(m *d2ast.Map, path []*d2ast.StringBox) (*d2ast.Key, bool) {
 
 // A declaration for a.b.shape may be split across maps or dotted keys.
 func localKey(m *d2ast.Map, path []*d2ast.StringBox) (*d2ast.Key, bool) {
-	for i := len(m.Nodes) - 1; i >= 0; i-- {
-		k := m.Nodes[i].MapKey
+	nodes := d2key.Nodes(m)
+	for i := len(nodes) - 1; i >= 0; i-- {
+		k := nodes[i].MapKey
 		if k == nil || len(k.Edges) != 0 || k.NotAmpersand || k.Key == nil {
 			continue
 		}
@@ -1009,8 +1017,13 @@ func getValueCompletions(property string) []CompletionItem {
 }
 
 func getStyleCompletions() []CompletionItem {
-	items := make([]CompletionItem, 0, len(d2ast.StyleKeywords))
+	keywords := make([]string, 0, len(d2ast.StyleKeywords))
 	for keyword := range d2ast.StyleKeywords {
+		keywords = append(keywords, keyword)
+	}
+	xsort.Ordered(keywords)
+	items := make([]CompletionItem, 0, len(keywords))
+	for _, keyword := range keywords {
 		item := CompletionItem{
 			Label:      keyword,
 			Kind:       StyleCompletion,
@@ -1199,8 +1212,10 @@ func getArrowheadShapeCompletions() []CompletionItem {
 		"arrow",
 		"diamond",
 		"circle",
+		"box",
 		"cf-one", "cf-one-required",
 		"cf-many", "cf-many-required",
+		"cross",
 	}
 
 	items := make([]CompletionItem, len(arrowheads))
@@ -1211,6 +1226,7 @@ func getArrowheadShapeCompletions() []CompletionItem {
 		"cf-one-required":  "crows foot one (required)",
 		"cf-many":          "crows foot many",
 		"cf-many-required": "crows foot many (required)",
+		"cross":            "e.g. a lost message",
 	}
 
 	for i, shape := range arrowheads {

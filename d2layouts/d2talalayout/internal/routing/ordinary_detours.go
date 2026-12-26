@@ -9,7 +9,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
-	"github.com/d2lang/d2/lib/shape"
 )
 
 // RefineOrdinaryDetours repairs unnecessary wall crossings on the selected
@@ -83,17 +82,17 @@ func wallTransitions(points []*geo.Point, n *layoutgraph.Node) (int, bool) {
 	return count, true
 }
 
-func (env fanObstacles) repairBoundaryDetour(e *layoutgraph.Edge) error {
+func (env fanObstacles) boundaryObstacles(e *layoutgraph.Edge) (fanObstacles, layoutgraph.Nodes, []int, error) {
 	// Wall scores own endpoint ancestors. The ordinary paint checks still
 	// include their captions and every unrelated container and child body.
 	var ancestors, obstacles layoutgraph.Nodes
 	for _, n := range env.g.Nodes {
 		if err := env.guard.add(uint64(1 + 2*len(env.g.Nodes))); err != nil {
-			return err
+			return env, nil, nil, err
 		}
 		if n != e.From && n != e.To && n.IsContainer() && (e.From.IsDescendantOf(n) || e.To.IsDescendantOf(n)) {
 			if n.IsInvisible || !n.Shape.IsRectangular() {
-				return nil
+				return env, nil, nil, nil
 			}
 			ancestors = append(ancestors, n)
 		} else {
@@ -104,11 +103,19 @@ func (env fanObstacles) repairBoundaryDetour(e *layoutgraph.Edge) error {
 	for i, n := range ancestors {
 		var ok bool
 		if old[i], ok = wallTransitions(e.Points, n); !ok {
-			return nil
+			return env, nil, nil, nil
 		}
 	}
 	paint := env
 	paint.g = &layoutgraph.Graph{Nodes: obstacles, Edges: env.g.Edges}
+	return paint, ancestors, old, nil
+}
+
+func (env fanObstacles) repairBoundaryDetour(e *layoutgraph.Edge) error {
+	paint, ancestors, old, err := env.boundaryObstacles(e)
+	if err != nil {
+		return err
+	}
 	for i, n := range ancestors {
 		if old[i] < 2 {
 			continue
@@ -121,7 +128,7 @@ func (env fanObstacles) repairBoundaryDetour(e *layoutgraph.Edge) error {
 			if lo <= lane && lane <= hi {
 				continue
 			}
-			if err := env.guard.add(uint64(1 + len(obstacles) + len(env.labels))); err != nil {
+			if err := env.guard.add(uint64(1 + len(paint.g.Nodes) + len(env.labels))); err != nil {
 				return err
 			}
 			bands := paint.detourBands(p, q, n, xAxis)
@@ -219,8 +226,7 @@ func (env fanObstacles) detourClear(e *layoutgraph.Edge, candidate []*geo.Point,
 }
 
 func ordinaryRectangle(n *layoutgraph.Node) bool {
-	return n.TopLeft != nil && n.Hierarchy == nil && !n.IsInvisible && !n.Is3D && !n.IsMultiple &&
-		(n.ShapeType() == "" || n.ShapeType() == shape.SQUARE_TYPE || n.ShapeType() == shape.REAL_SQUARE_TYPE)
+	return n.Hierarchy == nil && fanRectangle(n)
 }
 
 func (env fanObstacles) repairCrossedDogleg(e *layoutgraph.Edge) error {

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -12,7 +13,9 @@ import (
 type apngSummary struct {
 	frames, plays uint32
 	fcTL          int
+	painted       int // frames that repaint more than the progress bar
 	durationS     float64
+	delays        []float64
 }
 
 func readAPNGSummary(t *testing.T, data []byte) apngSummary {
@@ -30,7 +33,12 @@ func readAPNGSummary(t *testing.T, data []byte) apngSummary {
 			s.frames, s.plays = binary.BigEndian.Uint32(body), binary.BigEndian.Uint32(body[4:])
 		case "fcTL":
 			s.fcTL++
-			s.durationS += float64(binary.BigEndian.Uint16(body[20:])) / float64(binary.BigEndian.Uint16(body[22:]))
+			if binary.BigEndian.Uint32(body[8:]) > 10 {
+				s.painted++
+			}
+			delay := float64(binary.BigEndian.Uint16(body[20:])) / float64(binary.BigEndian.Uint16(body[22:]))
+			s.durationS += delay
+			s.delays = append(s.delays, delay)
 		}
 		b = b[12+n:]
 	}
@@ -61,6 +69,8 @@ func TestAPNGExport(t *testing.T) {
 		{"animated connection", "a -> b: {style.animated: true}", nil, 0.37, 2},
 		// Automatic loops need not be whole numbers of 60fps samples.
 		{"exact icon loop period", "a -> b: {icon.style.animated: 200ms}", nil, 0.2, 2},
+		// The third board only shows in the last sample, which is 7ms long.
+		{"short last board", "a\nsteps: {1: {b}; 2: {c}; 3: {d}}", []string{"--animate-interval=6"}, 0.024, 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			args := append([]string{"--scale=.5", "--stdout-format=apng"}, tt.args...)
@@ -78,7 +88,45 @@ func TestAPNGExport(t *testing.T) {
 			if tt.wantS > 0 && math.Abs(s.durationS-tt.wantS) > 1e-6 {
 				t.Errorf("duration %gs, want %gs", s.durationS, tt.wantS)
 			}
+			// Browsers stretch a frame of 10ms or less to 100ms.
+			if shortest := slices.Min(s.delays); strings.Contains(tt.source, "animated") && shortest <= .01 {
+				t.Errorf("shortest frame %gs stalls the loop", shortest)
+			}
 		})
+	}
+}
+
+func TestAPNGLayersZoomBackOut(t *testing.T) {
+	data, err := imageCLI(t, t.TempDir(), "a: {link: layers.x}\nlayers: {x: {b}}\nvars.d2-config: {animate-duration: 300ms}",
+		"--scale=.5", "--stdout-format=apng", "--animate-interval=500", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The zoom into the layer alone repaints 12 frames.
+	if s := readAPNGSummary(t, data); s.painted < 20 || math.Abs(s.durationS-1) > 1e-6 {
+		t.Fatalf("%d painted frames in %gs, want at least 20 in 1s", s.painted, s.durationS)
+	}
+}
+
+// The zoom back from the inner layer blurs each board at several times the size
+// of the frame.
+func TestAPNGNestedLayerZoomAtScale(t *testing.T) {
+	data, err := imageCLI(t, t.TempDir(), `direction: right
+a -> b -> c -> d -> e -> f
+c: {link: layers.x}
+layers: {
+  x: {
+    direction: right
+    g -> h -> i
+    h: {link: layers.y}
+    layers: {y: {j}}
+  }
+}`, "--scale=2", "--stdout-format=apng", "--animate-interval=200", "--animate-duration=50", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := readAPNGSummary(t, data); s.painted < 5 {
+		t.Fatalf("%d painted frames", s.painted)
 	}
 }
 

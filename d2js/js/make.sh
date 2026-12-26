@@ -19,7 +19,7 @@ fi
 if ! command -v bun >/dev/null 2>&1 || [ "$(bun --version)" != "$BUN_VERSION" ]; then
   if [ -n "${CI-}" ]; then
     echo "Installing Bun ${BUN_VERSION}..."
-    curl -fsSL \
+    curl --retry 5 -fsSL \
       "https://raw.githubusercontent.com/oven-sh/bun/${BUN_INSTALLER_COMMIT}/src/runtime/cli/install.sh" |
       bash -s "bun-v${BUN_VERSION}"
     export PATH="${BUN_INSTALL:-$HOME/.bun}/bin:$PATH"

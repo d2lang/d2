@@ -8,6 +8,7 @@ import (
 
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/d2themes/d2themescatalog"
 )
 
 func TestWrapRejectsTimelineOverflow(t *testing.T) {
@@ -57,6 +58,7 @@ func TestShortSVGSwitchesOnlyAtBoardBoundaries(t *testing.T) {
 func TestHiddenFrameInteraction(t *testing.T) {
 	link := []byte(`<g><a href="https://example.org"><rect/></a></g>`)
 	tooltip := []byte(`<g><rect/><title>Next stage</title></g>`)
+	trigger := []byte(`<g class="tooltip-trigger" tabindex="0"><title>Next stage</title></g>`)
 	for _, tc := range []struct {
 		name      string
 		durations []int
@@ -66,6 +68,7 @@ func TestHiddenFrameInteraction(t *testing.T) {
 		{"linked board followed by a plain board", []int{1000, 1000}, [][]byte{link, []byte("<g/>")}, "opacity:0"},
 		{"links in sampled frames", []int{1000, 25}, [][]byte{link, link}, "clip-path:inset(50%)"},
 		{"tooltip without a link", []int{1000, 1000}, [][]byte{tooltip, tooltip}, "opacity:0"},
+		{"focusable tooltip", []int{1000, 1000}, [][]byte{trigger, trigger}, "opacity:0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := WrapTimed(d2target.NewDiagram(), tc.frames, d2svg.RenderOpts{}, tc.durations)
@@ -82,6 +85,10 @@ func TestHiddenFrameInteraction(t *testing.T) {
 					t.Errorf("missing frame interaction rule %q", rule)
 				}
 			}
+			focusable := strings.Contains(string(tc.frames[0]), "tooltip-trigger")
+			if strings.Contains(style, " .tooltip-trigger{visibility:var(--d2-link-visibility,inherit)}") != focusable {
+				t.Errorf("tooltip visibility rule present = %v, want %v", !focusable, focusable)
+			}
 		})
 	}
 }
@@ -94,6 +101,34 @@ func TestWrapDefaultsMissingPadding(t *testing.T) {
 	}
 	if !strings.Contains(string(out), `viewBox="-100 -100 200 200"`) {
 		t.Fatalf("Wrap() did not use default padding: %q", out)
+	}
+}
+
+func TestWrapInheritsConfig(t *testing.T) {
+	on, off, pad, zero := true, false, int64(10), int64(0)
+	dark, accent := d2themescatalog.DarkMauve.ID, "#123456"
+	overrides := &d2target.ThemeOverrides{N7: &accent}
+	diagram := d2target.NewDiagram()
+	diagram.Config = &d2target.Config{
+		Pad: &pad, Center: &on, ThemeID: &dark, DarkThemeID: &dark, ThemeOverrides: overrides, DarkThemeOverrides: overrides,
+	}
+	settings := d2svg.RenderOpts{
+		Pad: &pad, Center: &on, ThemeID: &dark, DarkThemeID: &dark, ThemeOverrides: overrides, DarkThemeOverrides: overrides,
+	}
+	wrap := func(opts d2svg.RenderOpts) string {
+		t.Helper()
+		out, err := Wrap(diagram, [][]byte{[]byte("<g/>"), []byte("<g/>")}, opts, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	if wrap(d2svg.RenderOpts{}) != wrap(settings) {
+		t.Error("inherited settings differ from the same settings in RenderOpts")
+	}
+	out := wrap(d2svg.RenderOpts{Pad: &zero, Center: &off})
+	if !strings.Contains(out, `viewBox="0 0 0 0"`) || strings.Contains(out, "xMidYMid") {
+		t.Errorf("RenderOpts did not override the diagram's settings: %.300s", out)
 	}
 }
 

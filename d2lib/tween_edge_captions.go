@@ -162,7 +162,7 @@ func chooseEdgeCaptionTrack(track []*d2target.Connection, frames []tweenCaptionF
 		}
 		native := choices[i][0]
 		choices[i] = choices[i][1:]
-		xsort.StableFunc(choices[i], func(a, b edgeCaptionChoice) int {
+		xsort.SharedStableFunc(choices[i], func(a, b edgeCaptionChoice) int {
 			return cmp.Compare(captionDistance2(a.point, native.point), captionDistance2(b.point, native.point))
 		})
 	}

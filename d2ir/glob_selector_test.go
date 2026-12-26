@@ -27,6 +27,8 @@ func TestGlobObjectPaths(t *testing.T) {
 		{"recursive scope", "box.**.api.style.fill: red; box.api; box.inner.api; api", "box{api{style{fill:red}} inner{api{style{fill:red}}}} api"},
 		{"recursive below root", "*.**.api.style.fill: red; api; box.api; box.inner.api", "api box{api{style{fill:red}} inner{api{style{fill:red}}}}"},
 		{"adjacent recursive globs", "api; box.api; **.**.api -> hub", "api box{api} hub (api -> hub)[0] (box.api -> hub)[0]"},
+		{"match inside a match", "a.b.c.d; **.*.*: {class: hit}", "a{b{c{d{class:hit} class:hit} class:hit}}"},
+		{"match inside a match first", "**.b.*: {class: hit}; a.b.b.b", "a{b{b{b{class:hit} class:hit}}}"},
 		{"recursive quoted keyword", `**."shape".style.fill: red; "shape"; box."shape"; x.shape: oval`, "shape{style{fill:red}} box{shape{style{fill:red}}} x{shape:oval}"},
 		{"recursive property", "a; box.b; **.style.fill: red", "a{style{fill:red}} box{b{style{fill:red}} style{fill:red}}"},
 		{"recursive endpoints", "**.Q* -> hub; Q1; box.Q2", "hub Q1 box{Q2} (Q1 -> hub)[0] (box.Q2 -> hub)[0]"},

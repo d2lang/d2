@@ -18,6 +18,12 @@ ring.layout.center: bus`,
 bu¦s -> x`,
 		`classes.ring.layout: cycle
 net: {class: ring; layout.center: bu¦s; bus -> e}`,
+		// A class of the board itself.
+		`classes.ring.layout: cycle
+class: ring; layout.center: bu¦s; bus -> e`,
+		`classes.main.style.fill: red
+class: main; bu¦s; bus -> e`,
+		`class: missing; bu¦s; bus -> e`,
 	} {
 		c := newTestClient(t)
 		pos := openAtCursor(t, c, uri, input)
@@ -32,6 +38,8 @@ net: {class: ring; layout.center: bu¦s; bus -> e}`,
 		`classes.fan.layout: cycle {center: bus}
 a: {class: fan; bu¦s -> A}
 b: {class: fan; bus -> B}`,
+		`classes.fan.layout: cycle {center: bus}
+class: fan; bu¦s -> A`,
 		`vars.hub: bus
 layout: cycle {center: ${hub}}
 bu¦s -> A`,

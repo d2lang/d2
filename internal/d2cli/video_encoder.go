@@ -105,8 +105,9 @@ func videoEncoderArgs(format exportExtension, crf int, path string, steadyTicks 
 	case WEBM:
 		// Screen tuning preserves diagram edges. Encode in one pass without
 		// queuing future UHD frames for lookahead.
+		// Without bitexact, the muxer gives the track a random ID.
 		args = append(args, "-b:v", "0", "-deadline", "realtime", "-cpu-used", "5", "-tune-content", "screen",
-			"-row-mt", "1", "-lag-in-frames", "0", "-f", "webm")
+			"-row-mt", "1", "-lag-in-frames", "0", "-fflags", "+bitexact", "-f", "webm")
 	}
 	return append(args, "file:"+path)
 }

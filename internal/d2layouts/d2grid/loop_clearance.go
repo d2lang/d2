@@ -51,10 +51,13 @@ const (
 // Check for blocked lanes and shared ports at the final cell positions.
 // A nested panel may still stretch. Only adjust a caption on the
 // outside of the grid before Fit measures the space it needs.
-// Grids with outside names handle both jobs together in placeNames.
+// Grids with outside names on linked cells handle both jobs together in
+// placeNames. Any other name moves out of the way of the finished routes.
 func (p *Placement) finishRoutes(container *d2graph.Object) {
 	if len(p.gd.names) > 0 {
-		p.placeNames(container)
+		defer p.placeNames(container)
+	}
+	if p.gd.linkedNames {
 		return
 	}
 	if !p.moveTips {
@@ -195,6 +198,7 @@ func (p *loopPlan) crowdedTip(e *d2graph.Edge, half float64) *geo.Point {
 
 // A terminal can slide along a face if the next segment
 // can follow it. Keep the other bends and the painted label in place.
+// Without an arrowhead, only a loop needs a port away from other calls.
 func (p *loopPlan) separateTips(edges []*d2graph.Edge) bool {
 	moved := false
 	_, height := d2target.DefaultArrowhead.Dimensions(edges[0].StrokeWidth())
@@ -205,7 +209,7 @@ func (p *loopPlan) separateTips(edges []*d2graph.Edge) bool {
 			continue
 		}
 		for _, end := range [...]int{0, last} {
-			if end == 0 && !e.SrcArrow || end == last && !e.DstArrow {
+			if e.Src != e.Dst && (end == 0 && !e.SrcArrow || end == last && !e.DstArrow) {
 				continue
 			}
 			bend, next, n := 1, 2, e.Src

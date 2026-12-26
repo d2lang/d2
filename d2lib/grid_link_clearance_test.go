@@ -5,6 +5,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -37,6 +39,45 @@ func TestGridShortLinks(t *testing.T) {
 	a, b, c := shapeByID(t, d, "a"), shapeByID(t, d, "b"), shapeByID(t, d, "c")
 	if b.Pos.X != a.Pos.X+a.Width || c.Pos.X-b.Pos.X-b.Width < d.Connections[0].LabelWidth {
 		t.Fatalf("unexpected gaps at %v, %v, %v", a.Pos, b.Pos, c.Pos)
+	}
+}
+
+// The side of a 3D cell and the copies behind a stacked one take up part of
+// the gap to the right and above.
+func TestGridShortLinksBesideDepth(t *testing.T) {
+	const span = "layout: grid {gap: 0; map: |\n  a b\n  a c\n|}\na; b; c\na.style.3d: true\na -> c"
+	for _, src := range []string{
+		"layout: grid {columns: 2; gap: 0}\na.style.3d: true; b\na -- b",
+		"layout: grid {columns: 2; gap: 10}\na.style.multiple: true; b\nb -> a",
+		"layout: grid {columns: 1; gap: 0}\na; b.style.3d: true\na -- b",
+		"layout: grid {columns: 1; gap: 10}\na; b.style.multiple: true\na -> b",
+		"layout: grid {columns: 1; gap: 0}\na; b: {shape: hexagon; style.3d: true}\na <-> b",
+		"p: {layout: grid {columns: 2; gap: 0}; a.style.multiple: true; b; a -- b}",
+		"layout: grid {columns: 2; gap: 0}\np: {layout: grid {columns: 1; gap: 0}; a.style.multiple: true}\nb\np.a -> b",
+		"layout: grid {columns: 1; gap: 0}\nb\np: \"\" {layout: grid {columns: 1; gap: 0}; a.style.3d: true}\nb -- p.a",
+		span,
+	} {
+		t.Run(src, func(t *testing.T) {
+			d, g := compileSizedGrid(t, src)
+			c, e := d.Connections[0], g.Edges[0]
+			left, _ := c.SrcArrow.Dimensions(c.StrokeWidth)
+			right, _ := c.DstArrow.Dimensions(c.StrokeWidth)
+			start, end := c.Route[0], c.Route[len(c.Route)-1]
+			if free := geo.EuclideanDistance(start.X, start.Y, end.X, end.Y) - left - right; len(c.Route) != 2 || free < c.StrokeWidth+1 {
+				t.Errorf("%g pixels of shaft from %v to %v", free, *start, *end)
+			}
+			for _, o := range []*d2graph.Object{e.Src, e.Dst} {
+				dx, dy := o.GetModifierElementAdjustments()
+				depth := geo.NewBox(geo.NewPoint(o.TopLeft.X+dx, o.TopLeft.Y-dy), o.Width, o.Height)
+				tip := start
+				if o == e.Src {
+					tip = end
+				}
+				if depth.Contains(tip) {
+					t.Errorf("%s covers the far end %v", o.AbsID(), *tip)
+				}
+			}
+		})
 	}
 }
 
@@ -153,6 +194,38 @@ api -> worker: enqueue work`},
 				if logs.TopLeft.X != api.TopLeft.X || logs.TopLeft.X+logs.Width != db.TopLeft.X+db.Width {
 					t.Fatal("spanning bar no longer covers the widened tracks")
 				}
+			}
+		})
+	}
+}
+
+func TestGridEndLabels(t *testing.T) {
+	const cells = "Customer; Order\nCustomer -> Order: "
+	for _, src := range []string{
+		"layout: grid {columns: 2}\n" + cells + "{source-arrowhead: one; target-arrowhead: many}",
+		"layout: grid {columns: 2; gap: 20}\n" + cells + "{source-arrowhead: 1; target-arrowhead: *}",
+		"layout: grid {rows: 2; gap: 10}\n" + cells + "{source-arrowhead: one; target-arrowhead: many}",
+		"layout: grid {columns: 2; gap: 10}\n" + cells + "{target-arrowhead: zero or more}",
+		"Shop: {layout: grid {rows: 2; gap: 10}; " + cells + "{source-arrowhead: one; target-arrowhead: many}}",
+	} {
+		t.Run(src, func(t *testing.T) {
+			d, g := compileSizedGrid(t, src)
+			var labels []geo.Box
+			c := d.Connections[0]
+			for _, end := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
+				if end == nil {
+					continue
+				}
+				b := geo.Box{TopLeft: c.GetArrowheadLabelPosition(end == c.DstLabel), Width: float64(end.LabelWidth), Height: float64(end.LabelHeight)}
+				for _, o := range []*d2graph.Object{g.Edges[0].Src, g.Edges[0].Dst} {
+					if b.Overlaps(*o.Box) {
+						t.Errorf("%q covers %s", end.Label, o.ID)
+					}
+				}
+				if len(labels) > 0 && b.Overlaps(labels[0]) {
+					t.Errorf("%q covers the other label", end.Label)
+				}
+				labels = append(labels, b)
 			}
 		})
 	}

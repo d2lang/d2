@@ -10,6 +10,7 @@ import (
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2ir"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/internal/d2key"
 )
 
 // A compiled IR deliberately omits deleted and suspended fields. Selective
@@ -187,8 +188,10 @@ func removedFieldConflict(ast *d2ast.Map, key *d2ast.Key, oldName, newName strin
 		}
 		return false
 	}
-	if conflicts(key.Key, nil) {
-		return true
+	for _, shape := range d2key.Shapes(key) {
+		if conflicts(shape.Key, nil) {
+			return true
+		}
 	}
 	for _, e := range key.Edges {
 		if e != nil && (conflicts(e.Src, key.Key) || conflicts(e.Dst, key.Key)) {
@@ -212,6 +215,9 @@ func removalScope(ast *d2ast.Map, key *d2ast.Key, prefix []*d2ast.StringBox, ind
 		var path []*d2ast.StringBox
 		if k == key {
 			path = prefix
+		} else if k.HasKeyArray() {
+			known = false // its block belongs to several containers
+			continue
 		} else if k.Key != nil {
 			path = k.Key.Path
 		}

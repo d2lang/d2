@@ -360,6 +360,27 @@ other: {
 		require.Nil(t, findObject(t, g, "grid").NearKey)
 	})
 
+	t.Run("constant near on a grid cell when implicit", func(t *testing.T) {
+		t.Parallel()
+		g := compileImplicit(t, `
+classes.pinned.near: top-center
+title.class: pinned
+regions: {
+  grid-map: | east west |
+  east.class: pinned
+}
+hosts: {
+  *.near: top-center
+  grid-rows: 1
+  small.width: fit
+  large
+}
+`, nil)
+		require.NotNil(t, findObject(t, g, "title").NearKey)
+		require.Nil(t, findObject(t, g, "regions.east").NearKey)
+		require.True(t, findObject(t, g, "hosts.small").GridSizing.FitWidth)
+	})
+
 	t.Run("top and left inside grid, hierarchy, and sequence diagram when implicit", func(t *testing.T) {
 		t.Parallel()
 		g := compileImplicit(t, `
@@ -580,6 +601,25 @@ cls: { shape: class; field: string }
 		compileImplicitErr(t, "a: { child }\nscenarios.s1: { a.shape: image; a.icon: https://example.com/a.png }", "image shapes cannot have children")
 		compileImplicitErr(t, `t: { shape: sql_table; col: { sub } }`, "sql-table columns cannot have children")
 		compileImplicitErr(t, `c: { shape: class; f: { sub } }`, "class fields cannot have children")
+	})
+
+	t.Run("inherited connections skipped below class and table members", func(t *testing.T) {
+		t.Parallel()
+		g := compileImplicit(t, `
+Backend: { API: { auth -> billing } }
+Web -> Backend
+scenarios: {
+  class: { Backend.shape: class }
+  table: { Backend.shape: sql_table }
+}
+`, nil)
+		for _, board := range g.Scenarios {
+			require.Len(t, board.Objects, 2)
+			require.Len(t, board.Edges, 1)
+		}
+		require.Len(t, findObject(t, g.Scenarios[0], "Backend").Class.Fields, 1)
+		require.Len(t, findObject(t, g.Scenarios[1], "Backend").SQLTable.Columns, 1)
+		compileImplicitErr(t, `c: { shape: class; f: { a -> b } }`, "class fields cannot have children")
 	})
 
 	t.Run("sequence diagram v2 applicability via globs and classes", func(t *testing.T) {

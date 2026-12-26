@@ -137,6 +137,7 @@ func separateGridLinks(g *layoutgraph.Graph, edges, fixed []*layoutgraph.Edge, l
 	// The parallel pass appends temporary strips to keep its own sets
 	// apart. For final spacing, check against the current routes.
 	bodies, blocks := len(p.obstacles), len(p.blocks)
+	p.routes = g.Edges
 	for _, k := range order {
 		if !p.check(len(sets[k])) {
 			return p.err
@@ -239,7 +240,7 @@ func (p *panelPlan) separate(a, b *layoutgraph.Node, edges layoutgraph.Edges, pi
 			}
 		}
 		paths[j] = gridStraight(u, v, pos, h, e.From == b)
-		if !gridEndsFit(e, paths[j]) || !p.clearLanes(e, paths[j], pitch) {
+		if !gridEndsFit(e, paths[j]) || !p.clearLanes(e, paths[j], pitch) || p.joinsRoute(edges, e, paths[j]) {
 			return false
 		}
 	}
@@ -633,7 +634,7 @@ func (p *panelPlan) applyGridTurns(edges layoutgraph.Edges, paths [][]*geo.Point
 		return false
 	}
 	for i, e := range edges {
-		if !gridEndsFit(e, paths[i]) || !p.clear(e, paths[i]) {
+		if !gridEndsFit(e, paths[i]) || !p.clear(e, paths[i]) || p.joinsRoute(edges, e, paths[i]) {
 			return false
 		}
 	}
@@ -644,6 +645,26 @@ func (p *panelPlan) applyGridTurns(edges layoutgraph.Edges, paths [][]*geo.Point
 		}
 	}
 	return true
+}
+
+// The connections outside the set already have their routes. The set may
+// cross them, but not share a run with one that its old path kept clear of.
+func (p *panelPlan) joinsRoute(set layoutgraph.Edges, e *layoutgraph.Edge, path []*geo.Point) bool {
+next:
+	for _, o := range p.routes {
+		for _, s := range set {
+			if o == s {
+				continue next
+			}
+		}
+		if o.IsInvisible || len(o.Points) < 2 {
+			continue
+		}
+		if p.gridContacts(path, o.Points) == math.MaxInt && p.gridContacts(e.Points, o.Points) != math.MaxInt {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *panelPlan) retainGridTurns(edges layoutgraph.Edges, paths [][]*geo.Point) bool {

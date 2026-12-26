@@ -622,7 +622,8 @@ func (p *parser) parseComment() *d2ast.Comment {
 
 	var sb strings.Builder
 	defer func() {
-		c.Value = sb.String()
+		// The \r of a Windows line ending is not content.
+		c.Value = strings.TrimSuffix(strings.ReplaceAll(sb.String(), "\r\n", "\n"), "\r")
 	}()
 	p.parseCommentLine(c, &sb)
 
@@ -739,6 +740,9 @@ func (p *parser) readBlockBody(indent, delimiter string) (string, bool) {
 	if closed {
 		text = text[:len(text)-len(delimiter)]
 	}
+	// Line endings are not content. A lone \r left at the end would be
+	// measured as a space.
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	return trimCommonIndent(trimSpaceAfterLastNewline(text)), closed
 }
 
@@ -788,11 +792,8 @@ func (p *parser) parseMapKey() (mk *d2ast.Key) {
 	markerEnd := p.pos
 	errorsBefore := len(p.err.Errors)
 	defer func() {
-		if mk.Key != nil && mk.Key.Array != nil {
-			if len(p.err.Errors) == errorsBefore {
-				p.errorf(mk.Key.Range.Start, mk.Key.Range.End, "an endpoint array must be part of a connection")
-			}
-			mk.Key = nil
+		if mk.HasKeyArray() && !p.checkKeyArray(mk) {
+			mk.Key, mk.EdgeKey = nil, nil
 		}
 		if mk.Key == nil && len(mk.Edges) == 0 {
 			if (mk.Ampersand || mk.NotAmpersand) && len(p.err.Errors) == errorsBefore {
@@ -819,6 +820,15 @@ func (p *parser) parseMapKey() (mk *d2ast.Key) {
 	}
 
 	r, newlines, eof := p.peekNotSpace()
+	if r == '.' && !eof && newlines == 0 && mk.HasKeyArray() {
+		p.commit()
+		dotEnd := p.pos
+		mk.EdgeKey = p.parseKey(stringContext{beforeEdge: true})
+		if mk.EdgeKey == nil {
+			p.errorAfterDot(dotEnd)
+		}
+		r, newlines, eof = p.peekNotSpace()
+	}
 	if eof {
 		return mk
 	}
@@ -836,7 +846,10 @@ func (p *parser) parseMapKey() (mk *d2ast.Key) {
 		return mk
 	case '<', '>', '-':
 		p.rewind()
-		mk.Key = nil
+		if path := mk.EdgeKey; path != nil {
+			p.errorf(path.Range.Start, path.Range.End, "a path cannot follow an array in a connection")
+		}
+		mk.Key, mk.EdgeKey = nil, nil
 		p.parseEdges(mk, k)
 		p.parseMapKeyValue(mk)
 		return mk
@@ -845,6 +858,43 @@ func (p *parser) parseMapKey() (mk *d2ast.Key) {
 		p.parseMapKeyValue(mk)
 		return mk
 	}
+}
+
+// An array of keys stands for whole shape declarations. Arrays of
+// properties, variables, classes, boards and connections are errors.
+func (p *parser) checkKeyArray(mk *d2ast.Key) bool {
+	errorsBefore := len(p.err.Errors)
+	found, r := "", mk.Key.Range
+	if mk.Ampersand || mk.NotAmpersand {
+		found = "filters"
+	} else if p.keyScope != d2key.BoardFields && p.keyScope != d2key.ShapeFields {
+		found = "variables, classes or boards"
+	}
+	for _, item := range mk.Key.Array.Nodes {
+		if found != "" || item.KeyPath == nil {
+			continue
+		}
+		if item.KeyPath.Edge != nil {
+			found, r = "connections", item.KeyPath.Range
+		}
+		for _, part := range item.KeyPath.Path {
+			if keyword := d2ast.Keyword(part.Unbox()); keyword != "" {
+				found, r = "the keyword "+keyword, part.Unbox().GetRange()
+				break
+			}
+		}
+	}
+	if found != "" {
+		p.errorf(r.Start, r.End, "an array of keys can only declare shapes, not %s", found)
+	}
+	if mk.EdgeKey != nil {
+		for _, part := range mk.EdgeKey.Path {
+			if s := part.UnquotedString; s != nil && strings.HasPrefix(s.ScalarString(), "[") && !strings.Contains(s.ScalarString(), "]") {
+				p.errorf(s.Range.Start, s.Range.End, "only the start of a key can be an array")
+			}
+		}
+	}
+	return len(p.err.Errors) == errorsBefore
 }
 
 func (p *parser) parseMapKeyValue(mk *d2ast.Key) {
@@ -910,7 +960,11 @@ func (p *parser) parseEdgeBody(mk *d2ast.Key) bool {
 	r, newlines, eof := p.peekNotSpace()
 	if eof || newlines > 0 || r != ')' {
 		p.rewind()
-		p.errorf(groupStart, p.pos, "edge groups must be terminated with )")
+		if missesEdgeIndex(mk.Edges) {
+			p.errorf(groupStart, p.pos, "a connection endpoint requires a numeric index, e.g. (a -> b)[0]")
+		} else {
+			p.errorf(groupStart, p.pos, "edge groups must be terminated with )")
+		}
 		return false
 	}
 	p.commit()
@@ -927,6 +981,26 @@ func (p *parser) parseEdgeBody(mk *d2ast.Key) bool {
 	}
 
 	return true
+}
+
+// In (a -> b) -> c the parenthesis is read as text of the second endpoint,
+// see endsEdgeGroup. It has no opening one there, unlike that of get().
+func missesEdgeIndex(edges []*d2ast.Edge) bool {
+	for i, e := range edges {
+		if i == 0 || e.Src == nil {
+			continue
+		}
+		open := 0
+		for _, part := range e.Src.Path {
+			if s := part.UnquotedString; s != nil {
+				open += strings.Count(s.ScalarString(), "(") - strings.Count(s.ScalarString(), ")")
+			}
+		}
+		if n := len(e.Src.Path); open < 0 && strings.HasSuffix(e.Src.Path[n-1].Unbox().ScalarString(), ")") {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *parser) parseEdgeGroup(mk *d2ast.Key) {
@@ -1329,9 +1403,9 @@ func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString
 	defer func() {
 		if brackets > 0 {
 			if strings.HasPrefix(sb.String(), "[") {
-				p.errorf(s.Range.Start, p.pos, "connection arrays cannot be nested")
+				p.errorf(s.Range.Start, p.pos, "arrays cannot be nested")
 			} else {
-				p.errorf(s.Range.Start, p.pos, "unbalanced [ in connection array, quote the shape name")
+				p.errorf(s.Range.Start, p.pos, "unbalanced [ in array, quote the shape name")
 			}
 		}
 		sv := strings.TrimRightFunc(sb.String(), unicode.IsSpace)
@@ -1930,7 +2004,7 @@ func (p *parser) parseArray(endpoints bool) *d2ast.Array {
 						return a
 					}
 				}
-				p.errorf(a.Range.Start, p.pos, "connection arrays need at least one endpoint")
+				p.errorf(a.Range.Start, p.pos, "arrays need at least one key")
 			}
 			return a
 		}

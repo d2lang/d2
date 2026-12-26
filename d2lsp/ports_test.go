@@ -23,6 +23,7 @@ func TestPortCompletions(t *testing.T) {
 		{"svc.api.shape: port {marker: |}", nil},
 		{"svc: {shape: rectangle {icon: |}}", nil},
 		{"svc.api.shape: port\nsvc.| -> worker", []string{"api"}},
+		{"svc.api.shape: port\n[;]; svc.| -> worker", []string{"api"}},
 		{"😀 -> SVC.|\nsvc: {api: HTTP {shape: port {icon: tab}}; queue; out.shape: port}", []string{"api", "out"}},
 		{"svc: {db.read.shape: port; worker: {x -> _.db.|}}", []string{"read"}},
 		{"svc.\"api.v2\".shape: port\nsvc.'shape'.shape: port\na -> b -> svc.|", []string{`"api.v2"`, "'shape'"}},

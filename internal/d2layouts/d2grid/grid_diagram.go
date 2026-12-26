@@ -2,7 +2,6 @@ package d2grid
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 
 	"github.com/d2lang/d2/d2graph"
@@ -14,6 +13,7 @@ import (
 type gridDiagram struct {
 	fitted          bool
 	hasInsetCells   bool // At least one cell can leave part of its slot unoccupied.
+	linkedNames     bool // At least one of the names belongs to a cell with a link.
 	titleGap        float64
 	slots           []slotBounds
 	frame           *gridFrame
@@ -79,22 +79,7 @@ func newGridDiagram(root *d2graph.Object) (*gridDiagram, error) {
 	// Explicit grids use a regular matrix even when only one axis is
 	// given. Count actual cells here, after extracting ports and near shapes.
 	// Legacy single-axis grids retain their dynamic track sizing.
-	if root.GridMap == nil && root.Layout != nil && root.Layout.Value == d2target.LayoutGrid {
-		n := max(len(gd.objects), 1)
-		if gd.rows == 0 && gd.columns == 0 {
-			side := int(math.Ceil(math.Sqrt(float64(n))))
-			if root.GridRowsFirst != nil && !*root.GridRowsFirst {
-				gd.rows = side
-			} else {
-				gd.columns = side
-			}
-		}
-		if gd.rows == 0 {
-			gd.rows = divideRoundUp(n, gd.columns)
-		} else if gd.columns == 0 {
-			gd.columns = divideRoundUp(n, gd.rows)
-		}
-	}
+	gd.rows, gd.columns = root.GridDimensions(gd.rows, gd.columns, len(gd.objects))
 
 	if root.GridMap != nil {
 		m, err := gd.readMap(root.GridMap)

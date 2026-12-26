@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2exporter"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
 
@@ -46,6 +48,35 @@ API.s -> App: Done`)
 	checkCaptionClearance(t, g, "API.s")
 }
 
+func TestPinnedMiddleCaptionClearsEndpointLabel(t *testing.T) {
+	for _, pin := range []string{"center-left", "center-center"} {
+		g := compile(t, `App; Bank
+App.job: Write order {label.near: `+pin+`}
+Bank -> App.job.write: Pay {target-arrowhead: 1}
+App.job.write -> Bank: Done {source-arrowhead: 2}
+Bank -> App: Next`)
+		box := checkActivationCaption(t, g, "App.job", label.FromString(*obj(t, g, "App.job").LabelPosition))
+		c := d2exporter.ToConnection(messages(g)[1], nil)
+		tag := geo.NewBox(c.GetArrowheadLabelPosition(false), float64(c.SrcLabel.LabelWidth), float64(c.SrcLabel.LabelHeight))
+		if box.Overlaps(*tag) || box.Overlaps(*obj(t, g, "App.job.write").Box) {
+			t.Errorf("%s: caption %v is covered by the endpoint label %v or the nested bar", pin, box, tag)
+		}
+	}
+}
+
+func TestPinnedEndCaptionClearsSelfMessage(t *testing.T) {
+	for _, tc := range []struct{ pin, rows string }{
+		{"top-left", "App -> App.job: Start\nApp.job -> Bank: Pay"},
+		{"top-center", "App -> App.job: Start"},
+		{"bottom-right", "Bank -> App.job: Start\nApp.job -> App: Done"},
+	} {
+		t.Run(tc.pin, func(t *testing.T) {
+			g := compile(t, "App; Bank\n"+tc.rows+"\nApp.job: Write order {label.near: "+tc.pin+"}")
+			checkCaptionClearance(t, g, "App.job")
+		})
+	}
+}
+
 func TestPinnedCaptionRespectsSharedRow(t *testing.T) {
 	g := compile(t, `App; API; Cache; Log; Metrics
 App -> API.job: Begin {vertical-gap: 60}
@@ -84,6 +115,31 @@ func TestWaitIconClearance(t *testing.T) {
 					t.Fatalf("wait %v..%v must clear bar %v and endpoints %v", left, right, bar.Box, c.Route)
 				}
 			})
+		}
+	}
+}
+
+func TestWaitCaptionClearsItsEndpointLabels(t *testing.T) {
+	for _, wait := range []string{
+		"App -- Support: Fetch the latest profile {target-arrowhead: valid}",
+		"Support -- App: Fetch the latest profile {source-arrowhead: from cache; target-arrowhead: valid}",
+		"App -- Support: Hold {icon.shape: diamond; target-arrowhead: until tomorrow}",
+		"App -- Support: {icon.shape: diamond; source-arrowhead: until tomorrow or so}",
+		"App -- Support: {icon.shape: diamond; target-arrowhead: after the nightly settlement run}",
+	} {
+		g := compile(t, "App; Bank; Support: Customer service\nBank.job -> App: Start\n"+wait+"\nBank.job -> App: End")
+		c := d2exporter.ToConnection(messages(g)[1], nil)
+		caption := geo.NewBox(c.GetIconPosition(), float64(c.IconSize()), float64(c.IconSize()))
+		if c.HasLabel() {
+			caption = geo.NewBox(c.GetLabelTopLeft(), float64(c.LabelWidth), float64(c.LabelHeight))
+		}
+		if caption.Overlaps(*obj(t, g, "Bank.job").Box) {
+			t.Errorf("%s: caption %v covers the bar", wait, caption)
+		}
+		for i, end := range []*d2target.Text{c.SrcLabel, c.DstLabel} {
+			if end != nil && caption.Overlaps(*geo.NewBox(c.GetArrowheadLabelPosition(i == 1), float64(end.LabelWidth), float64(end.LabelHeight))) {
+				t.Errorf("%s: caption %v touches %q", wait, caption, end.Label)
+			}
 		}
 	}
 }

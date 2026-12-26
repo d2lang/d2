@@ -114,7 +114,10 @@ func idOptionField(m *d2ir.Map, attribute, kind, option string) (_ *d2ir.Field, 
 	if class == nil {
 		return nil, false
 	}
-	board := d2ir.ParentBoard(m)
+	var board d2ir.Node = m
+	if d2ir.NodeBoardKind(m) == "" {
+		board = d2ir.ParentBoard(m)
+	}
 	if board == nil {
 		return nil, false
 	}

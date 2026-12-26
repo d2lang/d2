@@ -11,37 +11,13 @@ import (
 )
 
 func GetBoardGraph(g *d2graph.Graph, boardPath []string) *d2graph.Graph {
-	if len(boardPath) == 0 {
-		return g
-	}
-	for i, b := range g.Layers {
-		if b.Name == boardPath[0] {
-			g2 := GetBoardGraph(g.Layers[i], boardPath[1:])
-			if g2 != nil {
-				g2.FS = g.FS
-			}
-			return g2
+	for _, name := range boardPath {
+		g = g.GetBoard(name)
+		if g == nil {
+			return nil
 		}
 	}
-	for i, b := range g.Scenarios {
-		if b.Name == boardPath[0] {
-			g2 := GetBoardGraph(g.Scenarios[i], boardPath[1:])
-			if g2 != nil {
-				g2.FS = g.FS
-			}
-			return g2
-		}
-	}
-	for i, b := range g.Steps {
-		if b.Name == boardPath[0] {
-			g2 := GetBoardGraph(g.Steps[i], boardPath[1:])
-			if g2 != nil {
-				g2.FS = g.FS
-			}
-			return g2
-		}
-	}
-	return nil
+	return g
 }
 
 func ReplaceBoardNode(ast, ast2 *d2ast.Map, boardPath []string) bool {
@@ -54,7 +30,7 @@ func replaceBoardNodeInMap(ast, body *d2ast.Map, boardPath []string, holder bool
 nodes:
 	for _, n := range ast.Nodes {
 		k := n.MapKey
-		if k == nil || k.Key == nil || len(k.Edges) != 0 || k.Value.Map == nil {
+		if k == nil || k.Key == nil || k.HasKeyArray() || len(k.Edges) != 0 || k.Value.Map == nil {
 			continue
 		}
 		path, wantHolder := boardPath, holder
@@ -223,7 +199,7 @@ func IsLabelKeyID(key, label string) bool {
 	if len(mk.Edges) > 0 {
 		return false
 	}
-	if mk.Key == nil {
+	if mk.Key == nil || mk.HasKeyArray() {
 		return false
 	}
 
@@ -238,7 +214,7 @@ func GetID(key string) string {
 	if len(mk.Edges) > 0 {
 		return ""
 	}
-	if mk.Key == nil {
+	if mk.Key == nil || mk.HasKeyArray() {
 		return ""
 	}
 

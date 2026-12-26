@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/d2lang/d2/d2ast"
+	"github.com/d2lang/d2/d2format"
 	"github.com/d2lang/d2/d2parser"
 )
 
@@ -176,7 +177,7 @@ func (c *compiler) selectImport(ir *Map, imp *d2ast.Import) (Node, bool) {
 	if ida := imp.IDA(); len(ida) > 0 {
 		f := ir.getFieldIndexedMode(ida, true)
 		if f == nil {
-			c.errorf(imp, "import key %q doesn't exist inside import", ida)
+			c.errorf(imp, "import key %q doesn't exist inside import", d2format.Format(d2ast.MakeKeyPathString(ida)))
 			return nil, false
 		}
 		return f, true
@@ -208,7 +209,7 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 			if ida := imp.IDA(); fieldImport && !imp.Spread && len(ida) > 0 && template.canSelect() {
 				selected := template.ir.getFieldIndexedMode(ida, true)
 				if selected == nil {
-					c.errorf(imp, "import key %q doesn't exist inside import", ida)
+					c.errorf(imp, "import key %q doesn't exist inside import", d2format.Format(d2ast.MakeKeyPathString(ida)))
 					return nil, false
 				}
 				if !c.reserveImportCopy(imp, selected) {
@@ -373,27 +374,49 @@ func (ctx *RefContext) clearImportScope() {
 }
 
 func nilScopeMap(n Node) {
+	keepGlobScopes(n.Map())
+	clearScopeMaps(n)
+}
+
+// keepGlobScopes gives every glob its own context. What a glob created shares it
+// and is about to lose its scope, but the glob can still be applied.
+func keepGlobScopes(m *Map) {
+	if m == nil {
+		return
+	}
+	for _, g := range m.globs {
+		g.refctx = g.refctx.Copy()
+	}
+	for _, f := range m.Fields {
+		keepGlobScopes(f.Map())
+	}
+	for _, e := range m.Edges {
+		keepGlobScopes(e.Map())
+	}
+}
+
+func clearScopeMaps(n Node) {
 	switch n := n.(type) {
 	case *Map:
 		for _, f := range n.Fields {
-			nilScopeMap(f)
+			clearScopeMaps(f)
 		}
 		for _, e := range n.Edges {
-			nilScopeMap(e)
+			clearScopeMaps(e)
 		}
 	case *Edge:
 		for _, r := range n.References {
 			r.context.clearImportScope()
 		}
 		if n.Map() != nil {
-			nilScopeMap(n.Map())
+			clearScopeMaps(n.Map())
 		}
 	case *Field:
 		for _, r := range n.References {
 			r.context.clearImportScope()
 		}
 		if n.Map() != nil {
-			nilScopeMap(n.Map())
+			clearScopeMaps(n.Map())
 		}
 	}
 }

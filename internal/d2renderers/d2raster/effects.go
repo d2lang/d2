@@ -26,8 +26,7 @@ type renderResources struct {
 }
 
 type rasterizerResourcePlanner struct {
-	counter       *scanline.Rasterizer
-	regionFilters bool
+	counter *scanline.Rasterizer
 }
 
 type offscreenPixelKind uint8
@@ -255,13 +254,8 @@ func addScanlineWork(resources *renderResources, work int64) error {
 }
 
 func planRenderResources(ctx context.Context, node *preparedNode, dst image.Rectangle, patterns []*preparedPatternTile, maxOffscreenBytes int64) (renderResources, error) {
-	return planRenderResourcesRegion(ctx, node, dst, patterns, maxOffscreenBytes, false)
-}
-
-func planRenderResourcesRegion(ctx context.Context, node *preparedNode, dst image.Rectangle, patterns []*preparedPatternTile, maxOffscreenBytes int64, regionFilters bool) (renderResources, error) {
 	planner := &rasterizerResourcePlanner{
-		counter:       scanline.NewCounter(0, 0, scanline.MaxEdgesForBytes(maxOffscreenBytes)),
-		regionFilters: regionFilters,
+		counter: scanline.NewCounter(0, 0, scanline.MaxEdgesForBytes(maxOffscreenBytes)),
 	}
 	resources, err := planNodeResources(ctx, node, dst, planner)
 	if err != nil {
@@ -335,7 +329,7 @@ func planNodeResources(ctx context.Context, node *preparedNode, dst image.Rectan
 
 	usesFilters := len(node.filters) != 0
 	usesEffectLayer := node.isolated || node.opacity < 1 || node.blend != d2scene.BlendNormal || usesFilters || node.clip != nil || node.mask != nil
-	if planner.regionFilters && usesEffectLayer && !usesFilters {
+	if usesEffectLayer && !usesFilters {
 		var err error
 		visibleBounds, err = effectRenderBounds(ctx, node, dst)
 		if err != nil {
@@ -349,13 +343,9 @@ func planNodeResources(ctx context.Context, node *preparedNode, dst image.Rectan
 	finalLayerBytes := int64(0)
 	paintBounds := dst
 	if usesFilters {
-		filters, inputBounds := node.filters, node.contentBounds
-		var err error
-		if planner.regionFilters {
-			filters, inputBounds, err = regionalFilters(filters, inputBounds, visibleBounds)
-			if err != nil {
-				return resources, err
-			}
+		filters, inputBounds, err := regionalFilters(node.filters, node.contentBounds, visibleBounds)
+		if err != nil {
+			return resources, err
 		}
 		baseBytes, err = pixelStorageBytes(inputBounds, 4)
 		if err != nil {
@@ -439,10 +429,7 @@ func planNodeResources(ctx context.Context, node *preparedNode, dst image.Rectan
 				return resources, err
 			}
 		} else if !node.clip.bounds.Intersect(visibleBounds).Empty() {
-			origin := visibleBounds.Min
-			if planner.regionFilters {
-				origin = node.clip.referenceBounds.Min
-			}
+			origin := node.clip.referenceBounds.Min
 			shifted := d2scene.Translate(-float64(origin.X), -float64(origin.Y))
 			if err := planner.recordFill(ctx, &resources, visibleBounds, node.clip.subpaths, shifted, "clip", origin); err != nil {
 				return resources, err
@@ -451,7 +438,7 @@ func planNodeResources(ctx context.Context, node *preparedNode, dst image.Rectan
 	}
 
 	if node.mask != nil {
-		maskBounds, err := maskRenderBounds(ctx, node.mask, visibleBounds, planner.regionFilters)
+		maskBounds, err := maskRenderBounds(ctx, node.mask, visibleBounds, true)
 		if err != nil {
 			return resources, err
 		}
@@ -553,20 +540,14 @@ func planPrimitiveResources(ctx context.Context, primitive *preparedPrimitive, d
 				return resources, err
 			}
 		} else if primitive.fill.kind == preparedSolidPaint {
-			origin := dst.Min
-			if planner.regionFilters {
-				origin = primitive.referenceBounds.Min
-			}
+			origin := primitive.referenceBounds.Min
 			shifted := d2scene.Translate(-float64(origin.X), -float64(origin.Y)).Mul(primitive.transform)
 			if err := planner.recordFill(ctx, &resources, dst, primitive.subpaths, shifted, "solid fill", origin); err != nil {
 				return resources, err
 			}
 		} else {
 			if !bounds.Empty() {
-				origin := bounds.Min
-				if planner.regionFilters {
-					origin = subpathPixelBounds(primitive.subpaths, primitive.transform, 0, primitive.referenceBounds).Min
-				}
+				origin := subpathPixelBounds(primitive.subpaths, primitive.transform, 0, primitive.referenceBounds).Min
 				shifted := d2scene.Translate(-float64(origin.X), -float64(origin.Y)).Mul(primitive.transform)
 				if err := planner.recordFill(ctx, &resources, bounds, primitive.subpaths, shifted, "gradient fill", origin); err != nil {
 					return resources, err
@@ -576,10 +557,7 @@ func planPrimitiveResources(ctx context.Context, primitive *preparedPrimitive, d
 	}
 	if primitive.stroke != nil {
 		if primitive.stroke.paint.kind == preparedSolidPaint {
-			origin := dst.Min
-			if planner.regionFilters {
-				origin = primitive.stroke.referenceBounds.Min
-			}
+			origin := primitive.stroke.referenceBounds.Min
 			shifted := d2scene.Translate(-float64(origin.X), -float64(origin.Y)).Mul(primitive.transform)
 			if err := planner.recordStroke(ctx, &resources, dst, primitive.strokeRuns, shifted, primitive.stroke, "solid stroke", origin); err != nil {
 				return resources, err
@@ -587,10 +565,7 @@ func planPrimitiveResources(ctx context.Context, primitive *preparedPrimitive, d
 		} else {
 			bounds := paintedStrokePixelBounds(primitive.strokeRuns, primitive.transform, primitive.stroke, dst)
 			if !bounds.Empty() {
-				origin := bounds.Min
-				if planner.regionFilters {
-					origin = paintedStrokePixelBounds(primitive.strokeRuns, primitive.transform, primitive.stroke, primitive.stroke.referenceBounds).Min
-				}
+				origin := paintedStrokePixelBounds(primitive.strokeRuns, primitive.transform, primitive.stroke, primitive.stroke.referenceBounds).Min
 				shifted := d2scene.Translate(-float64(origin.X), -float64(origin.Y)).Mul(primitive.transform)
 				if err := planner.recordStroke(ctx, &resources, bounds, primitive.strokeRuns, shifted, primitive.stroke, "gradient stroke", origin); err != nil {
 					return resources, err
@@ -634,7 +609,7 @@ func updateRasterizerBytes(resources *renderResources) {
 func (p *rasterizerResourcePlanner) recordFill(ctx context.Context, resources *renderResources, target image.Rectangle, paths []subpath, transform d2scene.Matrix, purpose string, referenceOrigin image.Point) error {
 	recordRasterizerRequirement(resources, target)
 	p.counter.Reset(target.Dx(), target.Dy())
-	setRasterizerReference(p.counter, target.Min, referenceOrigin, p.regionFilters)
+	setRasterizerReference(p.counter, target.Min, referenceOrigin, true)
 	for index, path := range paths {
 		if index&255 == 0 {
 			if err := ctx.Err(); err != nil {
@@ -658,7 +633,7 @@ func (p *rasterizerResourcePlanner) recordFill(ctx context.Context, resources *r
 func (p *rasterizerResourcePlanner) recordStroke(ctx context.Context, resources *renderResources, target image.Rectangle, runs []strokeRun, transform d2scene.Matrix, stroke *preparedStroke, purpose string, referenceOrigin image.Point) error {
 	recordRasterizerRequirement(resources, target)
 	p.counter.Reset(target.Dx(), target.Dy())
-	setRasterizerReference(p.counter, target.Min, referenceOrigin, p.regionFilters)
+	setRasterizerReference(p.counter, target.Min, referenceOrigin, true)
 	for _, run := range runs {
 		if err := addStrokeRun(ctx, p.counter, run, transform, stroke); err != nil {
 			return err

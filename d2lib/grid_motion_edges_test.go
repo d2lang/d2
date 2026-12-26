@@ -3,6 +3,7 @@ package d2lib
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2graph"
@@ -269,6 +270,80 @@ func TestGridMotionEdgeLifecycle(t *testing.T) {
 	}
 	if got := m.sample(after.Connections, after.Shapes, 1, 1, 0, nil); len(got) != 1 || got[0].ID != "new" {
 		t.Fatalf("unexpected edges at end: %+v", got)
+	}
+}
+
+// A connection that joins a wire rides along with it, whether the wire, the
+// connection's other end or both move, and it comes and goes with the wire.
+func TestGridMotionBranches(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		still        bool // The wire stays, and so does the place where it is joined.
+	}{
+		{"wire moves", "grid-columns: 3; c; a; b; a -> b; (a -> b)[0] -> c; steps.x.grid-columns: 1", false},
+		{"cell moves", "grid-columns: 3; a; b; c; a -> b; c -> (a -> b)[0]; steps.x.grid-columns: 2", false},
+		{"between wires", "grid-columns: 2; a; b; c; d; (a -> b)[0] -> (c -> d)[0]; a -> b; c -> d; steps.x.grid-columns: 1", false},
+		{"outside the grid", "o; g: {grid-columns: 3; a; b; c; d; c -> d}; (g.c -> g.d)[0] -> o; steps.x.g.grid-columns: 1", false},
+		{"arrives", "grid-columns: 3; a; b; c; d; a -> b; steps.x: {grid-columns: 2; (a -> b)[0] -> d}", true},
+		{"arrives with a cell", "grid-columns: 2; a; c; steps.x: {b; b -> a; (b -> a)[0] -> c}", false},
+		{"arrives in an opening cell", `grid-columns: 1; a: {width: 300; height: 50}; b: {width: 300; height: 50}
+			steps.x: {a: {height: 150; grid-rows: 1; c; d; e; c -> d; (c -> d)[0] -> e}; (a.c -> a.d)[0] -> b}`, false},
+		{"leaves", "grid-columns: 3; a; b; c; d; a -> b; d -> (a -> b)[0]; steps.x: {grid-columns: 2; (d -> (a -> b)[0])[0]: null}", true},
+		{"leaves for another wire", "grid-columns: 3; a; b; c; d; scenarios: {x: {a -> b; d -> (a -> b)[0]; (a -> b)[0] -> c}; y: {grid-columns: 1; a -> b}}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			board, _ := compileGridMotionTest(t, "vars.d2-config: {animate-interval: 1s; animate-duration: 600ms}\n"+tc.source)
+			boards := append(append([]*d2target.Diagram{board}, board.Steps...), board.Scenarios...)
+			prev, next := boards[len(boards)-2], boards[len(boards)-1]
+			if !next.GridMotion || len(next.TweenFrames) < 3 {
+				t.Fatal("missing grid motion")
+			}
+			for _, e := range prev.Connections {
+				if !slices.ContainsFunc(next.TweenFrames[0].Connections, func(c d2target.Connection) bool {
+					return slices.EqualFunc(c.Route, e.Route, (*geo.Point).Equals)
+				}) {
+					t.Errorf("%s does not start where it was", e.ID)
+				}
+			}
+			for i, frame := range next.TweenFrames {
+				branches := 0
+				for _, e := range frame.Connections {
+					last := len(e.Route) - 1
+					for end, joins := range []bool{e.SrcIsConnection, e.DstIsConnection} {
+						if !joins {
+							continue
+						}
+						branches++
+						id, p := []string{e.Src, e.Dst}[end], e.Route[end*last]
+						if e.CenteredJunction(end == 1) {
+							verifyBranchContact(t, frame, id, p, 0, .6)
+						} else {
+							verifyBranchContact(t, frame, id, p, 1, 10)
+						}
+						j := slices.IndexFunc(frame.Connections, func(c d2target.Connection) bool { return c.ID == id })
+						wire := &frame.Connections[j]
+						if wire.Opacity < 1 && math.Abs(e.Opacity-wire.Opacity) > 1e-9 {
+							t.Errorf("sample %d: %s has opacity %.2f, its wire %.2f", i, e.ID, e.Opacity, wire.Opacity)
+						}
+						if strings.HasPrefix(e.ID, "a.") && (e.MotionClip == nil) != (wire.MotionClip == nil) {
+							t.Errorf("sample %d: %s leaves the viewport of its wire", i, e.ID)
+						}
+						if tc.still && !slices.ContainsFunc(append(prev.Connections, next.Connections...), func(c d2target.Connection) bool {
+							return c.ID == e.ID && c.Route[end*(len(c.Route)-1)].Equals(p)
+						}) {
+							t.Errorf("sample %d: %s slides along its wire", i, e.ID)
+						}
+					}
+				}
+				if len(frame.Connections) == len(next.Connections) && len(prev.Connections) == len(next.Connections) &&
+					!slices.EqualFunc(frame.Connections, next.Connections, func(a, b d2target.Connection) bool { return a.ID == b.ID }) {
+					t.Errorf("sample %d: changed the paint order", i)
+				}
+				if branches == 0 && i > 0 && len(frame.Connections) != 0 {
+					t.Errorf("sample %d: lost the branch", i)
+				}
+			}
+		})
 	}
 }
 

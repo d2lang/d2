@@ -479,10 +479,12 @@ func (d *diagram) clearEndCaption(s *d2graph.Object, obstacles []captionObstacle
 	var top bool
 	switch pos {
 	case label.OutsideTopLeft, label.OutsideTopCenter, label.OutsideTopRight,
+		label.InsideTopLeft, label.InsideTopCenter, label.InsideTopRight,
 		label.OutsideLeftTop, label.OutsideRightTop, label.BorderTopLeft, label.BorderTopCenter, label.BorderTopRight,
 		label.BorderLeftTop, label.BorderRightTop:
 		top = true
 	case label.OutsideBottomLeft, label.OutsideBottomCenter, label.OutsideBottomRight,
+		label.InsideBottomLeft, label.InsideBottomCenter, label.InsideBottomRight,
 		label.OutsideLeftBottom, label.OutsideRightBottom, label.BorderBottomLeft, label.BorderBottomCenter, label.BorderBottomRight,
 		label.BorderLeftBottom, label.BorderRightBottom:
 	default:
@@ -599,7 +601,12 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 	// A single-row activation has no internal gap. Grow the bar
 	// below the wire, including a self-call's return or a nested
 	// activation's only message. Its midpoint moves half as far.
-	if end, ok := d.spanEnd[s]; ok && d.spanStart[s] == end && s.HeightAttr == nil {
+	// A bar already grown past its nested activations can likewise
+	// have its midpoint below its last row, beside that row's labels.
+	end, ok := d.spanEnd[s]
+	single := ok && d.spanStart[s] == end
+	i := d.middleGap(s)
+	if s.HeightAttr == nil && (single || ok && i == 0 && s.Center().Y > d.timeline[end].y) {
 		// Several messages may share this instant. An adjacent diagonal
 		// can pass through the label even though it uses a different bar.
 		first, last := end, end
@@ -614,7 +621,7 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 			if clip := o.at(box); box.overlaps(clip) {
 				if first <= o.row && o.row <= last {
 					extra = max(extra, clip.maxY+label.PADDING-box.minY)
-				} else if o.row == last+1 && o.row < len(d.timeline) && d.timeline[o.row].fixedGap && !d.timeline[first].fixedGap {
+				} else if single && o.row == last+1 && o.row < len(d.timeline) && d.timeline[o.row].fixedGap && !d.timeline[first].fixedGap {
 					above = max(above, box.maxY-clip.minY+label.PADDING)
 				}
 			}
@@ -629,7 +636,6 @@ func (d *diagram) openCaptionGap(s *d2graph.Object, box bounds, obstacles []capt
 		}
 		return false
 	}
-	i := d.middleGap(s)
 	if i == 0 || s.HeightAttr != nil {
 		return false
 	}
@@ -883,6 +889,20 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 	if len(bars) == 0 {
 		return position(mid, preferred)
 	}
+	nearLeft, nearRight := left+label.LEFT_LABEL_POSITION*(right-left), left+label.RIGHT_LABEL_POSITION*(right-left)
+	if wait {
+		// The caption shares its line with the labels at either end.
+		for i, head := range []*d2graph.Attributes{e.SrcArrowhead, e.DstArrowhead} {
+			if head == nil || head.Label.Value == "" {
+				continue
+			}
+			if (i == 0) == (a.X < b.X) {
+				left += float64(head.LabelDimensions.Width)
+			} else {
+				right -= float64(head.LabelDimensions.Width)
+			}
+		}
+	}
 	clear := func(x float64) bool {
 		if x-half < left || x+half > right {
 			return false
@@ -898,11 +918,11 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 		return position(mid, preferred)
 	}
 	if wait {
-		if x := left + label.RIGHT_LABEL_POSITION*(right-left); clear(x) {
-			return position(x, label.InsideMiddleRight)
+		if clear(nearRight) {
+			return position(nearRight, label.InsideMiddleRight)
 		}
-		if x := left + label.LEFT_LABEL_POSITION*(right-left); clear(x) {
-			return position(x, label.InsideMiddleLeft)
+		if clear(nearLeft) {
+			return position(nearLeft, label.InsideMiddleLeft)
 		}
 	}
 	// Use the nearest opening wide enough for a message. For a wait,
@@ -912,6 +932,8 @@ func (d *diagram) automaticMessagePosition(it *item, preferred label.Position) l
 	before, after := start, start
 	nearest := math.Inf(1)
 	for _, next := range append(bars, bar{right, right, hi}) {
+		// A bar can reach into the part taken by an endpoint label.
+		next.left = max(left, min(next.left, right))
 		room := next.left - start.right
 		if wait && room >= after.left-before.right {
 			before, after = start, next

@@ -150,6 +150,11 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		}
 		group.Children = append(group.Children, icon)
 	}
+	srcArrow, dstArrow := connection.SrcArrow, connection.DstArrow
+	junctions, err := b.takeJunctions(&connection, strokePaint)
+	if err != nil {
+		return nil, err
+	}
 	var srcArrowNode, dstArrowNode *d2scene.Node
 	if connection.SrcArrow != d2target.NoArrowhead {
 		arrow, err := b.arrowhead(connection, connection.SrcArrow, false, start, connection.Route[0].VectorTo(connection.Route[1]), strokePaint)
@@ -168,7 +173,7 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 	}
 
 	var geometryChildren []*d2scene.Node
-	splitDirections := connection.Animated && (connection.SrcArrow == d2target.NoArrowhead) == (connection.DstArrow == d2target.NoArrowhead)
+	splitDirections := connection.Animated && (srcArrow == d2target.NoArrowhead) == (dstArrow == d2target.NoArrowhead)
 	if splitDirections {
 		reversePath, forwardPath, err := b.splitAnimatedConnectionPath(path, segments)
 		if err != nil {
@@ -220,7 +225,7 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 	case d2scene.LinearGradient, d2scene.RadialGradient:
 		box := connection.GradientBounds()
 		transform := d2scene.Translate(box.TopLeft.X, box.TopLeft.Y).Mul(d2scene.Scale(box.Width, box.Height))
-		for _, node := range geometryChildren {
+		for _, node := range append(geometryChildren, junctions) {
 			if err := applyConnectionGradient(node, transform); err != nil {
 				return nil, fmt.Errorf("scene: connection %q gradient: %w", connection.ID, err)
 			}
@@ -238,6 +243,7 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		masked.Children = geometryChildren
 		geometryChildren = []*d2scene.Node{masked}
 	}
+	connection.SrcArrow, connection.DstArrow = srcArrow, dstArrow
 	geometry := group
 	if b.connectionMask != nil && sharedCommands == nil {
 		geometry = d2scene.NewNode(nil)
@@ -246,7 +252,17 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 		group.Children = append(group.Children, geometry)
 	}
 	geometry.Children = append(geometry.Children, geometryChildren...)
+	if junctions != nil {
+		group.Children = append(group.Children, junctions)
+	}
 	if connection.IconAnimation != nil {
+		if junctions != nil && geometry != group {
+			// Moving icons pass over the junctions but stay behind labels.
+			geometry = d2scene.NewNode(nil)
+			geometry.ID = connection.ID + ":moving-icons"
+			geometry.Mask = b.connectionMask
+			group.Children = append(group.Children, geometry)
+		}
 		if err := b.addMovingConnectionIcons(geometry, connection, strokePaint); err != nil {
 			return nil, err
 		}
@@ -259,10 +275,52 @@ func (b *builder) buildConnection(connection d2target.Connection, crossingMask *
 	return group, nil
 }
 
+// takeJunctions replaces the arrowheads of connection that are round junctions
+// with dots or circles which straddle the host, as in the SVG renderer. That
+// holds for sketch strokes and dashed lines too.
+func (b *builder) takeJunctions(connection *d2target.Connection, strokePaint d2scene.Paint) (*d2scene.Node, error) {
+	var junctions *d2scene.Node
+	for _, target := range [...]bool{false, true} {
+		if !connection.CenteredJunction(target) {
+			continue
+		}
+		end, at := &connection.SrcArrow, connection.Route[0]
+		if target {
+			end, at = &connection.DstArrow, connection.Route[len(connection.Route)-1]
+		}
+		arrow := *end
+		*end = d2target.NoArrowhead
+		if connection.StrokeWidth <= 0 {
+			continue
+		}
+		radius := arrow.JunctionRadius(connection.StrokeWidth)
+		dot := d2scene.Ellipse{Center: d2scene.Point{X: at.X, Y: at.Y}, Fill: strokePaint}
+		if arrow == d2target.CircleArrowhead {
+			background, err := b.paint(d2target.BG_COLOR, connection.ID)
+			if err != nil {
+				return nil, err
+			}
+			dot.Fill = background
+			dot.Stroke = &d2scene.Stroke{Paint: strokePaint, Width: connection.StrokeWidth}
+			radius -= connection.StrokeWidth / 2
+		}
+		dot.RadiusX, dot.RadiusY = radius, radius
+		if junctions == nil {
+			junctions = d2scene.NewNode(nil)
+			junctions.ID = connection.ID + ":junctions"
+		}
+		junctions.Children = append(junctions.Children, d2scene.NewNode(dot))
+	}
+	return junctions, nil
+}
+
 // The shaft and markers all sample the same gradient in connection space.
 // Express it in each primitive's local coordinates, including rotated markers
 // and the extra transforms inside multipart arrowheads.
 func applyConnectionGradient(node *d2scene.Node, transform d2scene.Matrix) error {
+	if node == nil {
+		return nil
+	}
 	inverse, err := node.Transform.Inverse()
 	if err != nil {
 		return err

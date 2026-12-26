@@ -162,8 +162,18 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	}
 	edgeIdentities := make([]d2EntityIdentity[*d2graph.Edge], len(g.Edges))
 	edgeAbsIDs := make(map[*d2graph.Edge]string, len(g.Edges))
+	loops := make(map[string]struct{})
+	for _, edge := range g.Edges {
+		if edge.Src == edge.Dst {
+			loops[edge.AbsID()] = struct{}{}
+		}
+	}
 	for i, edge := range g.Edges {
 		absID := d2TALAEdgeAbsID(edge)
+		if _, taken := loops[absID]; taken && edge.Src != edge.Dst {
+			// A wait written as a -- a has the ID that the lifeline of a would get.
+			absID += " lifeline"
+		}
 		edgeAbsIDs[edge] = absID
 		edgeIdentities[i] = d2EntityIdentity[*d2graph.Edge]{entity: edge, absID: absID}
 	}
