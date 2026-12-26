@@ -466,6 +466,21 @@ container.child -> outside
     await d2.dispose();
   }, 20000);
 
+  test("ELK checks the selected board, including when the root uses pins", async () => {
+    const d2 = new D2();
+    try {
+      const source = "pin.top: 40\nlayers: {ok: {x -> y}; bad: {a.left: 20}}";
+      const svg = await d2.renderSVG(source, { layout: "elk", target: "layers.ok" });
+      expect(svg).toContain(">x</text>");
+      await rejects(
+        d2.renderSVG(source, { layout: "elk", target: "layers.bad" }),
+        /does not support locked positions/
+      );
+    } finally {
+      await d2.dispose();
+    }
+  });
+
   test("default layout matches explicit TALA and rejects retired Dagre for SVG and text", async () => {
     const d2 = new D2();
     try {
@@ -497,6 +512,10 @@ container.child -> outside
       await rejects(
         d2.compile("vars.d2-config.layout-engine: custom\na -> b"),
         /layout option 'custom' not recognized/i
+      );
+      await rejects(
+        d2.compile('vars.d2-config.layout-engine: "custom;layout"\na -> b'),
+        /layout option 'custom;layout' not recognized/
       );
     } finally {
       await d2.dispose();

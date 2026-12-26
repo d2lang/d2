@@ -71,7 +71,7 @@ func runMotionReview(ctx context.Context, ms *xmain.State, command, inputPath, o
 	if !isBuiltinLayout(*diagram.Config.LayoutEngine) {
 		return layoutNotFound(*diagram.Config.LayoutEngine)
 	}
-	if err := d2layoutfeatures.Check(*diagram.Config.LayoutEngine, graph); err != nil {
+	if err := d2layoutfeatures.CheckAll(*diagram.Config.LayoutEngine, graph); err != nil {
 		return err
 	}
 	interval, err := motionReviewInterval(diagram.Config, intervalFlag)

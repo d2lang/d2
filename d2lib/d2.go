@@ -52,6 +52,7 @@ type CompileOptions struct {
 	// SequenceTarget names one board being exported alone. When that board is
 	// a v2 sequence, it gets standalone padding and width fitting. An empty
 	// slice selects the root. Nil keeps the shared policy for board sets.
+	// Built-in layout feature checks apply to the selected board only.
 	// Compile still returns the whole document for Diagram.GetBoard.
 	SequenceTarget []string
 	// AnimateDuration overrides the root animate-duration, in milliseconds.
@@ -226,20 +227,17 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 	if config == nil {
 		config = &d2target.Config{}
 	}
-	// One engine handles the entire board set. Honor forced modes even
-	// when the only declaration is inside a container or a later board.
-	if mode := forcedTALAMode(g); mode != "" {
-		engine := compileOpts.Layout
-		if engine == nil {
-			engine = config.LayoutEngine
-		}
-		if engine == nil {
-			compileOpts.Layout = go2.Pointer("tala")
-		} else if strings.EqualFold(*engine, "dagre") || strings.EqualFold(*engine, "elk") {
-			return nil, nil, fmt.Errorf("layout: %s requires TALA, but %q was selected. Remove the engine setting or use tala", mode, *engine)
+	applyCompileConfig(config, compileOpts)
+	// One engine handles the entire board set. Only ELK needs a check for
+	// TALA-only modes in nested containers and other boards.
+	switch strings.ToLower(*compileOpts.Layout) {
+	case "dagre":
+		return nil, nil, errors.New(d2layoutfeatures.RemovedDagreMessage)
+	case "elk":
+		if mode := forcedTALAMode(g); mode != "" {
+			return nil, nil, fmt.Errorf("layout: %s requires TALA, but %q was selected. Remove the engine setting or use tala", mode, *compileOpts.Layout)
 		}
 	}
-	applyCompileConfig(config, compileOpts)
 	if inferred {
 		inferredLayoutMu.Lock()
 		caller.Layout, caller.inferredLayout, caller.inferredEngine = local.Layout, local.Layout, *local.Layout
@@ -254,7 +252,8 @@ func compileInput(ctx context.Context, input string, compileOpts *CompileOptions
 		// The library owns feature validation only when it selects the engine.
 		// A custom resolver may implement additional placement constraints.
 		if strings.EqualFold(*compileOpts.Layout, "elk") {
-			if err := checkELKBoards(g); err != nil {
+			target := compileOpts.SequenceTarget
+			if err := d2layoutfeatures.CheckTarget("elk", g, target, target != nil); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -772,30 +771,14 @@ func (boards *boardCompiler) compileBoard(ctx context.Context, g *d2graph.Graph,
 	return d, geometry, nil
 }
 
-func checkELKBoards(g *d2graph.Graph) error {
-	if err := d2layoutfeatures.Check("elk", g); err != nil {
-		return err
-	}
-	for _, children := range [][]*d2graph.Graph{g.Layers, g.Scenarios, g.Steps} {
-		for _, child := range children {
-			if err := checkELKBoards(child); err != nil {
-				return fmt.Errorf("board %q: %w", child.Name, err)
-			}
-		}
-	}
-	return nil
-}
-
 func builtinLayout(name string) (d2graph.LayoutGraph, error) {
 	switch strings.ToLower(name) {
 	case "tala":
 		return d2talalayout.DefaultLayout, nil
 	case "elk":
 		return builtinELKLayout()
-	case "dagre":
-		return nil, errors.New(d2layoutfeatures.RemovedDagreMessage)
 	default:
-		return nil, fmt.Errorf("unknown layout engine %q; use tala or elk, or supply CompileOptions.LayoutResolver", name)
+		return nil, &d2layoutfeatures.UnknownLayoutError{Name: name}
 	}
 }
 

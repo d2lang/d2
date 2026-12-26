@@ -33,9 +33,12 @@ func TestLayoutKeywordEngine(t *testing.T) {
 			}
 		})
 	}
-	for _, engine := range []string{"dagre", "elk"} {
+	for engine, want := range map[string]string{
+		"DaGrE": "dagre is deprecated, use tala instead",
+		"elk":   "requires TALA",
+	} {
 		_, _, err := Compile(t.Context(), "layout: orthogonal; a -> b", &CompileOptions{Layout: &engine})
-		if err == nil || !strings.Contains(err.Error(), "requires TALA") {
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("expected engine conflict for %s, got %v", engine, err)
 		}
 	}

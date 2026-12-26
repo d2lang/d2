@@ -493,10 +493,8 @@ func (api *D2API) compile(input *CompileRequest, animateTweens *bool) (*CompileR
 			errs, _ := json.Marshal(pe.Errors)
 			return nil, &WASMError{Message: string(errs), Code: 400}
 		}
-		if msg, ok := strings.CutPrefix(err.Error(), "unknown layout engine "); ok {
-			if name, _, found := strings.Cut(msg, ";"); found {
-				return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", strings.Trim(name, `"`)), Code: 400}
-			}
+		if unknown, ok := err.(*d2layoutfeatures.UnknownLayoutError); ok {
+			return nil, &WASMError{Message: fmt.Sprintf("layout option '%s' not recognized", unknown.Name), Code: 400}
 		}
 		return nil, &WASMError{Message: err.Error(), Code: 500}
 	}

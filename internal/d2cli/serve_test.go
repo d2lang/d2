@@ -348,6 +348,12 @@ func TestServeHandlerErrorsAndSecurity(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	elkError := func(reason string) string {
+		if !elkEnabled {
+			return `unsupported layout engine "elk"`
+		}
+		return reason
+	}
 	for _, tc := range []struct {
 		name       string
 		method     string
@@ -371,19 +377,19 @@ func TestServeHandlerErrorsAndSecurity(t *testing.T) {
 		{"invalid dark-theme name", http.MethodPost, "/render/svg?dark-theme=bogus", "a", http.StatusBadRequest, "invalid dark-theme parameter:"},
 		{"empty dark-theme", http.MethodPost, "/render/svg?dark-theme=", "a", http.StatusBadRequest, "invalid dark-theme parameter:"},
 		{"invalid sketch bool", http.MethodPost, "/render/svg?sketch=maybe", "a", http.StatusBadRequest, ""},
-		{"near an object", http.MethodPost, "/render/svg?layout=elk", "a; b.near: a", http.StatusBadRequest, "only supports constant values"},
-		{"locked position", http.MethodPost, "/render/svg?layout=elk", "a: {top: 5; left: 5}", http.StatusBadRequest, "does not support locked positions"},
+		{"near an object", http.MethodPost, "/render/svg?layout=elk", "a; b.near: a", http.StatusBadRequest, elkError("only supports constant values")},
+		{"locked position", http.MethodPost, "/render/svg?layout=elk", "a: {top: 5; left: 5}", http.StatusBadRequest, elkError("does not support locked positions")},
 		{"removed dagre", http.MethodPost, "/render/svg?layout=dagre", "a", http.StatusBadRequest, "dagre is deprecated"},
-		{"cycle without TALA", http.MethodPost, "/render/svg?layout=elk", "layout: cycle; a; b; c", http.StatusBadRequest, "requires TALA"},
-		{"too many objects", http.MethodPost, "/render/svg?layout=elk", "x: {" + strings.Repeat("a -> b;", 1025) + "}", http.StatusBadRequest, "edge count 1025 exceeds"},
-		{"PNG width", http.MethodPost, "/render/png?layout=elk", "a.width: 100000", http.StatusBadRequest, "frame width"},
+		{"cycle without TALA", http.MethodPost, "/render/svg?layout=elk", "layout: cycle; a; b; c", http.StatusBadRequest, elkError("requires TALA")},
+		{"too many objects", http.MethodPost, "/render/svg?layout=elk", "x: {" + strings.Repeat("a -> b;", 1025) + "}", http.StatusBadRequest, elkError("edge count 1025 exceeds")},
+		{"PNG width", http.MethodPost, "/render/png?scale=10", "a.width: 10000", http.StatusBadRequest, "frame width"},
 		{"PNG scale", http.MethodPost, "/render/png?scale=1000", "a", http.StatusBadRequest, "frame width"},
 		{"PNG area", http.MethodPost, "/render/png", "a: {width: 16000; height: 16000}", http.StatusBadRequest, "scanline work"},
-		{"PDF height", http.MethodPost, "/render/pdf?layout=elk", "a.height: 100000", http.StatusBadRequest, "frame height"},
+		{"PDF height", http.MethodPost, "/render/pdf?scale=10", "a.height: 10000", http.StatusBadRequest, "frame height"},
 		{"PPTX area", http.MethodPost, "/render/pptx", "a: {width: 16000; height: 16000}", http.StatusBadRequest, "frame pixels"},
-		{"GIF width", http.MethodPost, "/render/gif?animate-interval=500&layout=elk", "a.width: 100000; steps: {b: {c}}", http.StatusBadRequest, "scene dimensions"},
+		{"GIF width", http.MethodPost, "/render/gif?animate-interval=500&scale=10", "a.width: 10000; steps: {b: {c}}", http.StatusBadRequest, "scene dimensions"},
 		{"GIF area", http.MethodPost, "/render/gif?animate-interval=500", "a: {width: 9000; height: 9000}; steps: {b: {c}}", http.StatusBadRequest, "GIF frame pixels"},
-		{"APNG width", http.MethodPost, "/render/apng?animate-interval=500&layout=elk", "a.width: 100000; steps: {b: {c}}", http.StatusBadRequest, "video canvas"},
+		{"APNG width", http.MethodPost, "/render/apng?animate-interval=500&scale=10", "a.width: 10000; steps: {b: {c}}", http.StatusBadRequest, "video canvas"},
 		{"GIF frames", http.MethodPost, "/render/gif?target=*&animate-interval=600000", "a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "1800-frame limit"},
 		{"GIF total pixels", http.MethodPost, "/render/gif?target=*&animate-interval=20000", "a: {width: 1000; height: 1000}; a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "cumulative-pixel limit"},
 		{"APNG total pixels", http.MethodPost, "/render/apng?target=*&animate-interval=1500000", "a: {width: 1300; height: 700}; a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "cumulative-pixel limit"},

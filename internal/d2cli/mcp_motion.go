@@ -50,7 +50,7 @@ func (s *mcpServer) compileMotion(ctx context.Context, in *motionInput) (*mcpMot
 	if err != nil {
 		return nil, err
 	}
-	if err := d2layoutfeatures.Check(layout, graph); err != nil {
+	if err := d2layoutfeatures.CheckAll(layout, graph); err != nil {
 		return nil, err
 	}
 	interval, err := motionReviewInterval(diagram.Config, in.AnimateInterval)

@@ -169,3 +169,55 @@ func renderELKPaths(t *testing.T, dir, source string, wantEdges int, flags ...st
 	}
 	return paths
 }
+
+func TestLayoutFeaturesFollowRenderTarget(t *testing.T) {
+	directory := t.TempDir()
+	const source = `root -> other
+layers: {
+  pinned: {a.top: 40}
+  plain: {x -> y}
+  nested: {
+    x -> y
+    layers.detail: {a; b.near: a}
+  }
+}
+scenarios.alternate: {b.left: 80}
+steps.first: {c.top: 10}
+`
+	if err := os.WriteFile(filepath.Join(directory, "input.d2"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		target, wantError string
+	}{
+		{"", ""},
+		{"plain", ""},
+		{"layers.pinned", "does not support locked positions"},
+		{"scenarios.alternate", "does not support locked positions"},
+		{"steps.first", "does not support locked positions"},
+		{"layers.nested", ""},
+		{"nested.detail", "only supports constant values"},
+		{"layers.nested.*", `board "detail"`},
+		{"*", `board "pinned"`},
+		{"missing", "not found"},
+	} {
+		t.Run("target="+tc.target, func(t *testing.T) {
+			_, err := runLayoutCLI(t, directory, nil, "--layout=elk", "--target="+tc.target, "input.d2", "output.json")
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("target %q: got %v, want %q", tc.target, err, tc.wantError)
+			}
+		})
+	}
+	if err := os.WriteFile(filepath.Join(directory, "root.d2"), []byte("pin.top: 40\nlayers.plain: {x -> y}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runLayoutCLI(t, directory, nil, "--layout=elk", "--target=plain", "root.d2", "output.svg"); err != nil {
+		t.Fatalf("unselected root must not constrain the selected layer: %v", err)
+	}
+}

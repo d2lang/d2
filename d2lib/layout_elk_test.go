@@ -43,3 +43,20 @@ func TestBuiltinELKChecksUnsupportedFeaturesOnAuthoredBoards(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBuiltinELKSingleBoardFeatures(t *testing.T) {
+	const src = "pin.top: 40\nlayers: {ok: {x -> y}; bad: {a.left: 20}}"
+	for _, tc := range []struct {
+		target []string
+		valid  bool
+	}{
+		{[]string{"layers", "ok"}, true},
+		{[]string{"bad"}, false},
+		{[]string{}, false},
+	} {
+		_, _, err := Compile(t.Context(), src, &CompileOptions{Layout: new("elk"), SequenceTarget: tc.target})
+		if tc.valid && err != nil || !tc.valid && (err == nil || !strings.Contains(err.Error(), "does not support locked positions")) {
+			t.Errorf("target %q: %v", tc.target, err)
+		}
+	}
+}
