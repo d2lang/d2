@@ -191,6 +191,12 @@ func (c *Canvas) DrawCaptionAbove(x, y int, caption Caption) {
 	c.labelsAbove[y] = append(c.labelsAbove[y], edgeLabel{x: x, Caption: caption})
 }
 
+// VerticalGuide reports whether a stroke continues through a row inserted above y.
+func (c *Canvas) VerticalGuide(x, y int, vertical string) bool {
+	cell := c.Get(x, y)
+	return cell == vertical || (cell != " " && c.Get(x, y-1) == vertical)
+}
+
 func (c *Canvas) rowsWithLabels(chars charset.Set) ([][]string, map[int]bool) {
 	if len(c.labelsAbove) == 0 {
 		return c.grid, nil
@@ -202,9 +208,9 @@ func (c *Canvas) rowsWithLabels(chars charset.Set) ([][]string, map[int]bool) {
 		if labels := c.labelsAbove[y]; len(labels) > 0 {
 			// Continue vertical strokes through the extra rows.
 			guides := make([]string, len(row))
-			for x, cell := range row {
+			for x := range row {
 				guides[x] = " "
-				if cell == vertical || (cell != " " && c.Get(x, y-1) == vertical) {
+				if c.VerticalGuide(x, y, vertical) {
 					guides[x] = vertical
 				}
 			}
