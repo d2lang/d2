@@ -241,7 +241,13 @@ title: "Checkout: runtime view" {
 a -> b
 ```
 
-A grid:
+Use `layout: grid` for new grids. Existing diagrams can still use the deprecated
+flat grid keys. To migrate before D2 1.0, move `grid-rows`, `grid-columns`,
+`grid-gap` and `grid-map` into the layout block as `rows`, `columns`, `gap` and
+`map`. Move grid spacing options `horizontal-gap` and `vertical-gap` there too.
+If both dimensions were set with `grid-columns` first, add `flow: column`.
+Check single-axis grids after migration because the new layout aligns cells
+in a regular matrix.
 
 ```d2
 regions: "Regions" {

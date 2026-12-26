@@ -333,6 +333,14 @@ Use
 for rows and columns or
 .Li "layout: sequence"
 for ordered messages.
+Flat grid keys are deprecated and will be removed in D2 1.0.
+Replace
+.Li "grid-columns: 2"
+with
+.Li "layout: grid {columns: 2}" .
+If both dimensions were set and columns came first, add
+.Li "flow: column"
+inside the layout block to preserve the fill order.
 The modes
 .Li hierarchical ,
 .Li orthogonal

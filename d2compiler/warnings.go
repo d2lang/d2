@@ -148,9 +148,13 @@ func (c *compiler) emitWarnings(graphErrors []d2ast.Error) {
 	}
 	out := make([]d2ast.Error, 0, len(c.findings))
 	for loc, msg := range c.findings {
-		if len(graphErrors) > 0 && loc.code != "contradictory-glob-filters" && loc.code != "overwritten-style" && loc.code != "deprecated-sequence-diagram" &&
-			loc.code != "deprecated-layout-shape" && loc.code != "deprecated-shape-name" && loc.code != "deprecated-constraint-name" && loc.code != "deprecated-config-key" {
-			continue
+		if len(graphErrors) > 0 {
+			switch loc.code {
+			case "contradictory-glob-filters", "overwritten-style", "deprecated-sequence-diagram",
+				"deprecated-layout-shape", "deprecated-shape-name", "deprecated-constraint-name", "deprecated-config-key", "deprecated-grid-key":
+			default:
+				continue
+			}
 		}
 		out = append(out, d2ast.Error{Code: loc.code, Range: loc.r, Message: msg})
 	}
