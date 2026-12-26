@@ -3,11 +3,11 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,0:0:0-16:0:125",
+      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,0:0:0-14:0:134",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,0:0:0-15:1:124",
+            "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,0:0:0-13:1:133",
             "key": {
               "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,0:0:0-0:3:3",
               "path": [
@@ -27,75 +27,114 @@
             "primary": {},
             "value": {
               "map": {
-                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,0:5:5-15:1:124",
+                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,0:5:5-13:1:133",
                 "nodes": [
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:1:8-1:15:22",
+                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:1:8-1:39:46",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:1:8-1:10:17",
+                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:1:8-1:7:14",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:1:8-1:10:17",
+                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:1:8-1:7:14",
                               "value": [
                                 {
-                                  "string": "grid-rows",
-                                  "raw_string": "grid-rows"
+                                  "string": "layout",
+                                  "raw_string": "layout"
                                 }
                               ]
                             }
                           }
                         ]
                       },
-                      "primary": {},
-                      "value": {
-                        "number": {
-                          "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:12:19-1:15:22",
-                          "raw": "200",
-                          "value": "200"
-                        }
-                      }
-                    }
-                  },
-                  {
-                    "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,2:1:24-2:18:41",
-                      "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,2:1:24-2:13:36",
-                        "path": [
-                          {
-                            "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,2:1:24-2:13:36",
-                              "value": [
-                                {
-                                  "string": "grid-columns",
-                                  "raw_string": "grid-columns"
-                                }
-                              ]
+                      "primary": {
+                        "unquoted_string": {
+                          "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:9:16-1:13:20",
+                          "value": [
+                            {
+                              "string": "grid",
+                              "raw_string": "grid"
                             }
-                          }
-                        ]
+                          ]
+                        }
                       },
-                      "primary": {},
                       "value": {
-                        "number": {
-                          "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,2:15:38-2:18:41",
-                          "raw": "200",
-                          "value": "200"
+                        "map": {
+                          "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:14:21-1:39:46",
+                          "nodes": [
+                            {
+                              "map_key": {
+                                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:15:22-1:24:31",
+                                "key": {
+                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:15:22-1:19:26",
+                                  "path": [
+                                    {
+                                      "unquoted_string": {
+                                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:15:22-1:19:26",
+                                        "value": [
+                                          {
+                                            "string": "rows",
+                                            "raw_string": "rows"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                },
+                                "primary": {},
+                                "value": {
+                                  "number": {
+                                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:21:28-1:24:31",
+                                    "raw": "200",
+                                    "value": "200"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "map_key": {
+                                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:26:33-1:38:45",
+                                "key": {
+                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:26:33-1:33:40",
+                                  "path": [
+                                    {
+                                      "unquoted_string": {
+                                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:26:33-1:33:40",
+                                        "value": [
+                                          {
+                                            "string": "columns",
+                                            "raw_string": "columns"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                },
+                                "primary": {},
+                                "value": {
+                                  "number": {
+                                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,1:35:42-1:38:45",
+                                    "raw": "200",
+                                    "value": "200"
+                                  }
+                                }
+                              }
+                            }
+                          ]
                         }
                       }
                     }
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:44-4:2:45",
+                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,3:1:49-3:2:50",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:44-4:2:45",
+                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,3:1:49-3:2:50",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:44-4:2:45",
+                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,3:1:49-3:2:50",
                               "value": [
                                 {
                                   "string": "a",
@@ -112,13 +151,13 @@
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:47-5:2:48",
+                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:52-4:2:53",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:47-5:2:48",
+                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:52-4:2:53",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:47-5:2:48",
+                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:52-4:2:53",
                               "value": [
                                 {
                                   "string": "b",
@@ -135,13 +174,13 @@
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:50-6:2:51",
+                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:55-5:2:56",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:50-6:2:51",
+                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:55-5:2:56",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:50-6:2:51",
+                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:55-5:2:56",
                               "value": [
                                 {
                                   "string": "c",
@@ -158,13 +197,13 @@
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:53-7:19:71",
+                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:58-6:19:76",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:53-7:19:71",
+                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:58-6:19:76",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:53-7:2:54",
+                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:58-6:2:59",
                               "value": [
                                 {
                                   "string": "d",
@@ -175,7 +214,7 @@
                           },
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:3:55-7:19:71",
+                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:3:60-6:19:76",
                               "value": [
                                 {
                                   "string": "valid descendant",
@@ -192,13 +231,13 @@
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:1:73-14:2:122",
+                      "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:78-12:2:131",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:1:73-8:2:74",
+                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:78-7:2:79",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:1:73-8:2:74",
+                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:78-7:2:79",
                               "value": [
                                 {
                                   "string": "e",
@@ -212,75 +251,114 @@
                       "primary": {},
                       "value": {
                         "map": {
-                          "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:4:76-14:2:122",
+                          "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:4:81-12:2:131",
                           "nodes": [
                             {
                               "map_key": {
-                                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,9:2:80-9:14:92",
+                                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:2:85-8:36:119",
                                 "key": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,9:2:80-9:11:89",
+                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:2:85-8:8:91",
                                   "path": [
                                     {
                                       "unquoted_string": {
-                                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,9:2:80-9:11:89",
+                                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:2:85-8:8:91",
                                         "value": [
                                           {
-                                            "string": "grid-rows",
-                                            "raw_string": "grid-rows"
+                                            "string": "layout",
+                                            "raw_string": "layout"
                                           }
                                         ]
                                       }
                                     }
                                   ]
                                 },
-                                "primary": {},
-                                "value": {
-                                  "number": {
-                                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,9:13:91-9:14:92",
-                                    "raw": "1",
-                                    "value": "1"
-                                  }
-                                }
-                              }
-                            },
-                            {
-                              "map_key": {
-                                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,10:2:95-10:17:110",
-                                "key": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,10:2:95-10:14:107",
-                                  "path": [
-                                    {
-                                      "unquoted_string": {
-                                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,10:2:95-10:14:107",
-                                        "value": [
-                                          {
-                                            "string": "grid-columns",
-                                            "raw_string": "grid-columns"
-                                          }
-                                        ]
+                                "primary": {
+                                  "unquoted_string": {
+                                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:10:93-8:14:97",
+                                    "value": [
+                                      {
+                                        "string": "grid",
+                                        "raw_string": "grid"
                                       }
-                                    }
-                                  ]
+                                    ]
+                                  }
                                 },
-                                "primary": {},
                                 "value": {
-                                  "number": {
-                                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,10:16:109-10:17:110",
-                                    "raw": "2",
-                                    "value": "2"
+                                  "map": {
+                                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:15:98-8:36:119",
+                                    "nodes": [
+                                      {
+                                        "map_key": {
+                                          "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:16:99-8:23:106",
+                                          "key": {
+                                            "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:16:99-8:20:103",
+                                            "path": [
+                                              {
+                                                "unquoted_string": {
+                                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:16:99-8:20:103",
+                                                  "value": [
+                                                    {
+                                                      "string": "rows",
+                                                      "raw_string": "rows"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            ]
+                                          },
+                                          "primary": {},
+                                          "value": {
+                                            "number": {
+                                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:22:105-8:23:106",
+                                              "raw": "1",
+                                              "value": "1"
+                                            }
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "map_key": {
+                                          "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:25:108-8:35:118",
+                                          "key": {
+                                            "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:25:108-8:32:115",
+                                            "path": [
+                                              {
+                                                "unquoted_string": {
+                                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:25:108-8:32:115",
+                                                  "value": [
+                                                    {
+                                                      "string": "columns",
+                                                      "raw_string": "columns"
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            ]
+                                          },
+                                          "primary": {},
+                                          "value": {
+                                            "number": {
+                                              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:34:117-8:35:118",
+                                              "raw": "2",
+                                              "value": "2"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    ]
                                   }
                                 }
                               }
                             },
                             {
                               "map_key": {
-                                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,12:2:114-12:3:115",
+                                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,10:2:123-10:3:124",
                                 "key": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,12:2:114-12:3:115",
+                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,10:2:123-10:3:124",
                                   "path": [
                                     {
                                       "unquoted_string": {
-                                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,12:2:114-12:3:115",
+                                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,10:2:123-10:3:124",
                                         "value": [
                                           {
                                             "string": "a",
@@ -297,13 +375,13 @@
                             },
                             {
                               "map_key": {
-                                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,13:2:118-13:3:119",
+                                "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,11:2:127-11:3:128",
                                 "key": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,13:2:118-13:3:119",
+                                  "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,11:2:127-11:3:128",
                                   "path": [
                                     {
                                       "unquoted_string": {
-                                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,13:2:118-13:3:119",
+                                        "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,11:2:127-11:3:128",
                                         "value": [
                                           {
                                             "string": "b",
@@ -382,6 +460,9 @@
           }
         ],
         "attributes": {
+          "layout": {
+            "value": "grid"
+          },
           "label": {
             "value": "hey"
           },
@@ -415,11 +496,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:44-4:2:45",
+              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,3:1:49-3:2:50",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:44-4:2:45",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,3:1:49-3:2:50",
                     "value": [
                       {
                         "string": "a",
@@ -461,11 +542,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:47-5:2:48",
+              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:52-4:2:53",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:47-5:2:48",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,4:1:52-4:2:53",
                     "value": [
                       {
                         "string": "b",
@@ -507,11 +588,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:50-6:2:51",
+              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:55-5:2:56",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:50-6:2:51",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,5:1:55-5:2:56",
                     "value": [
                       {
                         "string": "c",
@@ -553,11 +634,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:53-7:19:71",
+              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:58-6:19:76",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:53-7:2:54",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:58-6:2:59",
                     "value": [
                       {
                         "string": "d",
@@ -568,7 +649,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:3:55-7:19:71",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:3:60-6:19:76",
                     "value": [
                       {
                         "string": "valid descendant",
@@ -610,11 +691,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:53-7:19:71",
+              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:58-6:19:76",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:53-7:2:54",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:1:58-6:2:59",
                     "value": [
                       {
                         "string": "d",
@@ -625,7 +706,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:3:55-7:19:71",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,6:3:60-6:19:76",
                     "value": [
                       {
                         "string": "valid descendant",
@@ -667,11 +748,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:1:73-8:2:74",
+              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:78-7:2:79",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,8:1:73-8:2:74",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,7:1:78-7:2:79",
                     "value": [
                       {
                         "string": "e",
@@ -687,6 +768,9 @@
           }
         ],
         "attributes": {
+          "layout": {
+            "value": "grid"
+          },
           "label": {
             "value": "e"
           },
@@ -720,11 +804,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,12:2:114-12:3:115",
+              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,10:2:123-10:3:124",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,12:2:114-12:3:115",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,10:2:123-10:3:124",
                     "value": [
                       {
                         "string": "a",
@@ -766,11 +850,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,13:2:118-13:3:119",
+              "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,11:2:127-11:3:128",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,13:2:118-13:3:119",
+                    "range": "d2/testdata/d2compiler/TestCompile/grid_nested.d2,11:2:127-11:3:128",
                     "value": [
                       {
                         "string": "b",

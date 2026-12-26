@@ -8,7 +8,7 @@ import (
 
 func TestSequenceSpokenParticipants(t *testing.T) {
 	t.Parallel()
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 east: US East {shape: actor-group; db: Database; client: App}
 west: US West {shape: actor-group; db: Database}
 east.client -> east.db: Write
@@ -17,7 +17,7 @@ west.db -> east.db: ACK`
 	d, _, _ := sequenceAtWidth(t, source, CompileOptions{Title: "Sync"})
 	require.Equal(t, "App sends “Write” to Database (US East). Database (US East) sends “Replicate” to Database (US West). Database (US West) sends “ACK” to Database (US East).", d.SequenceDescription)
 
-	d, _, _ = sequenceAtWidth(t, `shape: sequence-diagram
+	d, _, _ = sequenceAtWidth(t, `layout: sequence
 east: East {shape: actor-group; shop: Shop {shape: actor-group; db: DB}}
 west: West {shape: actor-group; shop: Shop {shape: actor-group; db: DB}}
 east.shop.db -- east.shop.db: Waiting for cache
@@ -27,7 +27,7 @@ west.shop.db <- east.shop.db: Update`, CompileOptions{Title: "Sync"})
 
 func TestSequenceSpokenPhrases(t *testing.T) {
 	t.Parallel()
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 result: {
   shape: edge-group {branched: true}
   ok: If approved {Bank -> Shop: Receipt}
@@ -38,7 +38,7 @@ Bank -- Shop: Waiting until noon`
 	d, _, _ := sequenceAtWidth(t, source, CompileOptions{Title: "Checkout"})
 	require.Equal(t, "If approved, Bank sends “Receipt” to Shop. Else if pending, Bank waits for cache. Otherwise, Bank sends “Retry” to Shop. After the decision, wait until noon.", d.SequenceDescription)
 
-	d, _, _ = sequenceAtWidth(t, `shape: sequence-diagram
+	d, _, _ = sequenceAtWidth(t, `layout: sequence
 choice: {
   shape: edge-group {branched: true}
   a: "[if   User == owners[0]]" {A -> B: Read}
@@ -47,7 +47,7 @@ choice: {
 }`, CompileOptions{Title: "Sync"})
 	require.Equal(t, "If User == owners[0], A sends “Read” to B. If IfReady, A sends “Write” to B. When cached, wait 2s.", d.SequenceDescription)
 
-	d, _, _ = sequenceAtWidth(t, `shape: sequence-diagram
+	d, _, _ = sequenceAtWidth(t, `layout: sequence
 App -- API: Waiting 2 seconds.
 API -- API: Waiting for cache
 API -> App: Waiting for cache`, CompileOptions{Title: "Cache"})
@@ -56,7 +56,7 @@ API -> App: Waiting for cache`, CompileOptions{Title: "Cache"})
 
 func TestSequenceSpokenEndpointLabels(t *testing.T) {
 	t.Parallel()
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 result: Signed in? {
   shape: edge-group {branched: true}
   no: No {API -> App: Denied {target-arrowhead: 401}}
@@ -68,10 +68,10 @@ result: Signed in? {
 		"App -> API: Check {source-arrowhead: 10:01; target-arrowhead: 10:02}",
 		"API <- App: Check {source-arrowhead: 10:02; target-arrowhead: 10:01}",
 	} {
-		d, _, _ = sequenceAtWidth(t, "shape: sequence-diagram\n"+msg, CompileOptions{Title: "Auth"})
+		d, _, _ = sequenceAtWidth(t, "layout: sequence\n"+msg, CompileOptions{Title: "Auth"})
 		require.Equal(t, "App sends “Check” to API (sender label “10:01”, receiver label “10:02”).", d.SequenceDescription)
 	}
-	d, _, _ = sequenceAtWidth(t, `shape: sequence-diagram
+	d, _, _ = sequenceAtWidth(t, `layout: sequence
 App -- API: Wait {source-arrowhead: 10:01; target-arrowhead: 10:02}
 API -> App: Done {source-arrowhead: "   "; target-arrowhead: 200}`, CompileOptions{Title: "Progress"})
 	require.Equal(t, "Wait (App label “10:01”, API label “10:02”). API sends “Done” to App (receiver label “200”).", d.SequenceDescription)

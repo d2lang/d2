@@ -92,14 +92,14 @@ b.class: db
 func TestGlobFilterClassOptionsAndLabels(t *testing.T) {
 	t.Parallel()
 	g := compileImplicit(t, `
-classes.tree: {shape: hierarchy; label: tree}
-classes.direct.shape: hierarchy {orthogonal: false}
+classes.tree: {layout: hierarchical; label: tree}
+classes.direct.layout: hierarchical {orthogonal: false}
 a.class: tree
-b: custom {class: tree; shape.orthogonal: false}
+b: custom {class: tree; layout.orthogonal: false}
 c.class: direct
-d: {class: direct; shape: rectangle}
-*: {&shape.orthogonal: true; style.stroke: pink}
-*: {&shape.orthogonal: false; style.fill: red}
+d: {class: direct; layout: auto}
+*: {&layout.orthogonal: true; style.stroke: pink}
+*: {&layout.orthogonal: false; style.fill: red}
 *: {&label: tree; tooltip: named}
 `, nil)
 	require.NotNil(t, findObject(t, g, "a").Style.Stroke)
@@ -146,10 +146,10 @@ prod.*: {&shape: cylinder; tooltip: matched}
 func TestGlobFilterClassPartialOverrides(t *testing.T) {
 	t.Parallel()
 	g := compileImplicit(t, `
-classes.tree: {shape: hierarchy; label: tree}
-classes.position: {shape.orthogonal: false; label.near: outside-top-center}
+classes.tree: {layout: hierarchical; label: tree}
+classes.position: {layout.orthogonal: false; label.near: outside-top-center}
 a.class: [tree; position]
-*: {&shape: hierarchy; &label: tree; &shape.orthogonal: false; tooltip: matched}
+*: {&layout: hierarchical; &label: tree; &layout.orthogonal: false; tooltip: matched}
 classes.pin: {shape: port; label: ""}
 gateway: {
   p: {class: pin; shape.side: left}

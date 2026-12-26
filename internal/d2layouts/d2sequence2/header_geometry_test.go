@@ -27,7 +27,7 @@ func TestOutsideLabelsAcrossRows(t *testing.T) {
 	} {
 		t.Run(positions[0], func(t *testing.T) {
 			shape := "shape: hexagon; width: 44; height: 32; label.near: "
-			g := compile(t, `shape.mirrored: true
+			g := compile(t, `layout.mirrored: true
 Shop: Merchant terminal {`+shape+positions[0]+`}
 Bank: Issuing bank {`+shape+positions[1]+`}
 Shop -> Bank: Pay
@@ -95,7 +95,7 @@ func TestEventLabelAndIconDefaults(t *testing.T) {
 }
 
 func TestHeaderCenterOnEveryRepeat(t *testing.T) {
-	g := compile(t, `shape.mirrored: true
+	g := compile(t, `layout.mirrored: true
 Customer: {shape: person}
 Shop
 Bank: {shape: hexagon; label.near: outside-top-center; width: 58; height: 52}

@@ -149,7 +149,7 @@ func TestRetractingStrikeMeasuresTheDestinationFont(t *testing.T) {
 
 func TestInkComposesWithGridAndMarkdown(t *testing.T) {
 	const source = `vars: {d2-config: {sketch: true; animate-interval: 300ms; animate-duration: 240ms}}
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 a: |md webhook v1 |
 b: Retry queue {style.fill: white}
 steps: {cutover: {a: |md webhook ~~v1~~ |; b.style.fill: green; c: Dead letters}}
@@ -200,7 +200,7 @@ func TestInvisibleInkEdits(t *testing.T) {
 
 func TestPrepareSketchTransitionsPreservesExistingGrid(t *testing.T) {
 	const source = `vars: {d2-config: {animate-interval: 2000ms; animate-duration: 1600ms}}
-grid-columns: 3
+layout: grid {columns: 3; flow: column}
 a: Block {style.fill: white}
 b: Retry
 steps: {ready: {a.style.fill: green; b.style.underline: true; c: Other}}

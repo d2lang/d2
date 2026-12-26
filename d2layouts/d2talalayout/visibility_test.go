@@ -10,7 +10,7 @@ import (
 func TestStraightHierarchyRetainsMeasuredText(t *testing.T) {
 	const nodes = "open: Open\nreview: Review\ncheck: Check\nship: Ship\nreview.style.font-size: 19\n"
 	plain := compileRoutingDiagram(t, t.Context(), nodes, 1, nil)
-	d := compileRoutingDiagram(t, t.Context(), "shape: hierarchy\n"+nodes+"open -> review -> check -> ship\ncheck -> review: retry\n", 1, nil)
+	d := compileRoutingDiagram(t, t.Context(), "layout: hierarchical\n"+nodes+"open -> review -> check -> ship\ncheck -> review: retry\n", 1, nil)
 	for _, n := range d.Shapes {
 		for _, m := range plain.Shapes {
 			if m.ID == n.ID && (n.Width != m.Width || n.Height != m.Height || n.FontSize != m.FontSize || n.LabelWidth != m.LabelWidth || n.LabelHeight != m.LabelHeight) {
@@ -34,7 +34,7 @@ func TestHierarchyUsesAvailableFaceIntervals(t *testing.T) {
 				breadth = "height"
 			}
 			for _, count := range []int{2, 3, 5} {
-				source := fmt.Sprintf("shape: hierarchy\ndirection: %s\nsource: {%s: %d}\nsink: {%s: %d}\n", direction, breadth, count*140, breadth, count*140)
+				source := fmt.Sprintf("layout: hierarchical\ndirection: %s\nsource: {%s: %d}\nsink: {%s: %d}\n", direction, breadth, count*140, breadth, count*140)
 				for i := range count {
 					source += fmt.Sprintf("source -> worker%d -> sink\n", i)
 				}
@@ -70,7 +70,7 @@ Request -> Check: signed
 Check -> Store: accepted
 Check -> Store: skipped
 Request -> Store: cached`
-			d := compileRoutingDiagram(t, t.Context(), "shape: hierarchy\ndirection: "+dir+"\n"+edges, 1, nil)
+			d := compileRoutingDiagram(t, t.Context(), "layout: hierarchical\ndirection: "+dir+"\n"+edges, 1, nil)
 			for _, n := range d.Shapes {
 				if n.FontSize != 16 || n.Height > 75 || n.Width > 110 {
 					t.Errorf("%s inflated to %d×%d at %d px despite available port lanes", n.ID, n.Width, n.Height, n.FontSize)
@@ -99,7 +99,7 @@ Request -> Store: cached`
 }
 
 func TestHierarchyThroughLaneHonorsAuthoredSizes(t *testing.T) {
-	const source = `shape: hierarchy
+	const source = `layout: hierarchical
 Gateway: {width: 148; height: 72}
 Middle.style.font-size: 19
 Release.width: 165

@@ -15,8 +15,7 @@ import (
 // a stationary cell drift by half the added width in the middle of a GIF.
 func TestGridAnimationGIFKeepsStationaryCell(t *testing.T) {
 	const source = `vars: {d2-config: {animate-duration: 240ms; animate-interval: 300ms}}
-grid-columns: 2
-horizontal-gap: 12
+layout: grid {columns: 2; horizontal-gap: 12; flow: column}
 anchor: "" {width: 60; height: 48; style: {fill: red; stroke-width: 0}}
 steps: {expand: {warm: "" {width: 60; height: 48; style: {fill: blue; stroke-width: 0}}}}`
 	for _, tc := range []struct{ name, diagram string }{
@@ -81,7 +80,7 @@ func checkGridGIFStationaryCell(t *testing.T, source string) {
 
 func TestGridPopFadesTooltipAndScalesLatexInSVG(t *testing.T) {
 	const source = `vars: {d2-config: {animate-duration: 220ms; animate-interval: 300ms}}
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 anchor: A
 steps: {add: {
   formula: |latex

@@ -50,14 +50,9 @@ func TestGridRouteEdgesNoSelfCrossingLoop(t *testing.T) {
 	t.Parallel()
 
 	script := `
-grid-columns: 1
-vertical-gap: 80
-horizontal-gap: 50
+layout: grid {columns: 1; vertical-gap: 80; horizontal-gap: 50}
 UI: "Interaction Layer" {
-  grid-rows: 2
-  grid-columns: 6
-  horizontal-gap: 15
-  vertical-gap: 20
+  layout: grid {rows: 2; columns: 6; horizontal-gap: 15; vertical-gap: 20}
   blank: "" { height: 75 }
   awrusa
   ohs
@@ -72,9 +67,7 @@ UI: "Interaction Layer" {
   My Account
 }
 API: "API Layer" {
-  grid-rows: 1
-  vertical-gap: 20
-  horizontal-gap: 15
+  layout: grid {rows: 1; vertical-gap: 20; horizontal-gap: 15}
   Customer
   Enrollments
   Products
@@ -85,10 +78,7 @@ API: "API Layer" {
   Others 5+
 }
 services: "OHS Services" {
-  grid-rows: 2
-  grid-columns: 6
-  vertical-gap: 18
-  horizontal-gap: 15
+  layout: grid {rows: 2; columns: 6; vertical-gap: 18; horizontal-gap: 15}
   Store Front
   My Account
   CMS
@@ -100,9 +90,7 @@ services: "OHS Services" {
   Email
 }
 DB: "Data Layer" {
-  grid-columns: 4
-  vertical-gap: 20
-  horizontal-gap: 10
+  layout: grid {columns: 4; vertical-gap: 20; horizontal-gap: 10; flow: column}
   db1: "Oracle DB" { width: 70; height: 70 }
   Otables
   db2: "SFMC DB" { width: 70; height: 70 }

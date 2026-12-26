@@ -9,7 +9,7 @@ import (
 // n3's outgoing links can leave together and then fork. Replacing that shared
 // lane with a transverse crossing used to pass the compact-layout veto.
 func TestCompactHierarchyKeepsSharedRouteDeparture(t *testing.T) {
-	const source = `shape: hierarchy
+	const source = `layout: hierarchical
 direction: up
 vars: {d2-config: {data: {tala-seeds: [1;2;3]}}}
 n0 -> n2

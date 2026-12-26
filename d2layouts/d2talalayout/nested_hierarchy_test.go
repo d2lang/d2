@@ -21,7 +21,7 @@ func TestNestedHierarchyRanksItsPipelines(t *testing.T) {
 		for _, count := range []int{3, 5} {
 			t.Run(fmt.Sprintf("%s/%d", direction, count), func(t *testing.T) {
 				var source strings.Builder
-				fmt.Fprintf(&source, "shape: hierarchy\ndirection: %s\n", direction)
+				fmt.Fprintf(&source, "layout: hierarchical\ndirection: %s\n", direction)
 				for i := 0; i < count; i++ {
 					fmt.Fprintf(&source, "region%d: {build -> audit -> publish}\nregion%d.build <- entry\n", i, i)
 				}
@@ -102,7 +102,7 @@ func TestNestedHierarchySeparatesUnconnectedGroups(t *testing.T) {
 		name, source string
 		directions   []string
 	}{
-		{"frames", `shape: hierarchy
+		{"frames", `layout: hierarchical
 a: {x -> y -> z}
 a.z -> b
 c: {x -> y -> z}
@@ -113,7 +113,7 @@ e -> f
 		// the incumbent, so with other shapes a wrong placement would reach the
 		// drawing. Not down: there the ordinary drawing is as good and smaller,
 		// so the nested route is not under test.
-		{"round", `shape: hierarchy
+		{"round", `layout: hierarchical
 a -> b
 a.shape: circle
 b.shape: circle
@@ -125,7 +125,7 @@ e.z -> f
 `, []string{"right", "left", "up"}},
 		// Each group must also clear the outside labels of the one before.
 		// Not down, for the same reason as above.
-		{"labels", `shape: hierarchy
+		{"labels", `layout: hierarchical
 a -> b
 a.label: a long label beside a
 a.label.near: ACROSS
@@ -169,7 +169,7 @@ e.z -> f
 }
 
 func TestNestedHierarchyPacksUnconnectedSiblings(t *testing.T) {
-	const source = `shape: hierarchy
+	const source = `layout: hierarchical
 direction: right
 input.api.public
 input.api.private
@@ -245,7 +245,7 @@ func TestNestedHierarchyKeepsRanksBesideLooseShapes(t *testing.T) {
 		// leave the frame on the far side.
 		{"fan", "a: {l; m; n; x -> y; x -> z; x -> w}\na.y -> g\na.z -> g\na.w -> g\n"},
 	} {
-		source := "shape: hierarchy\nn\ne -> a.x\ne -> b.x\n" + frame.source + "b: {p; q; x -> y -> z}\nb.p -> c\nb.q -> d\n"
+		source := "layout: hierarchical\nn\ne -> a.x\ne -> b.x\n" + frame.source + "b: {p; q; x -> y -> z}\nb.p -> c\nb.q -> d\n"
 		for _, d := range []string{"right", "left", "down", "up"} {
 			t.Run(frame.name+"/"+d, func(t *testing.T) {
 				diagram := compileRoutingDiagram(t, t.Context(), source+"direction: "+d+"\n", 1, &d2svg.RenderOpts{})
@@ -288,7 +288,7 @@ func TestNestedHierarchyKeepsRanksBesideLooseShapes(t *testing.T) {
 // A loose shape keeps clear of the outside labels of the ranked shapes. The
 // comparison with the ordinary layout would not notice a round one on a label.
 func TestNestedHierarchyKeepsLooseShapesOffLabels(t *testing.T) {
-	const source = `shape: hierarchy
+	const source = `layout: hierarchical
 x: {
   a -> b
   a.label: a rather long label for a
@@ -332,7 +332,7 @@ func TestNestedHierarchyKeepsIconsClear(t *testing.T) {
 		directions   []string
 	}{
 		// Icons on leaves, which the labels pass puts inside them.
-		{"leaves", `shape: hierarchy
+		{"leaves", `layout: hierarchical
 svc: Services {
   gw: Gateway {icon: status.svg}
   a: Accounts {icon: status.svg}
@@ -355,7 +355,7 @@ svc.d -> store.s3
 `, [][2]string{{"svc", "store"}, {"svc.gw", "svc.a"}, {"svc.gw", "svc.d"}}, nil},
 		// Icons on frames, one inside the other, which the labels pass
 		// puts in their padding.
-		{"frames", `shape: hierarchy
+		{"frames", `layout: hierarchical
 cloud: Cloud {
   icon: status.svg
   vpc: VPC {
@@ -378,7 +378,7 @@ user -> cloud.vpc.gw
 		// Icons the source puts outside frames, one of them between two
 		// ranks when the flow runs right. Not left or up: there the candidate
 		// covers an icon, so the ordinary layout is kept.
-		{"outside", `shape: hierarchy
+		{"outside", `layout: hierarchical
 web: Web tier {
   icon: status.svg
   icon.near: outside-top-left
@@ -532,7 +532,7 @@ zidi.neko -> zidi.neko
   }
 }
 tiga: {
-  shape: hierarchy
+  layout: hierarchical
   vunen: {
     palel: {shape: circle}
   }
@@ -561,7 +561,7 @@ tiga.vunen.fefe -> tiga.vunen.fefe
 }
 
 func TestNestedHierarchyRoundedTerminalClearance(t *testing.T) {
-	const source = `shape: hierarchy
+	const source = `layout: hierarchical
 direction: right
 ingest: {api; job}
 transform: {clean; merge}
@@ -605,7 +605,7 @@ ingest.job.style.border-radius: 32
 // unconnected cache puts web and api off the middle of their frame. Before the
 // fix, these connections ran straight too, but over 20 off the middles.
 func TestNestedHierarchyLinesUpPorts(t *testing.T) {
-	const source = `shape: hierarchy
+	const source = `layout: hierarchical
 user -> app.web
 app: {
   web -> api
@@ -661,7 +661,7 @@ app.api -> db
 // so the connection from dumar to maba could not run straight between their
 // middles. Lining maba up with dumar would only send it around zofil.
 func TestNestedHierarchyLeavesBlockedPorts(t *testing.T) {
-	const source = `shape: hierarchy
+	const source = `layout: hierarchical
 lodin: {
   maba -> rega
 }
@@ -744,7 +744,7 @@ app.api -> cache
 // a crossing (posk) or cover text (kesto), so that candidate is refused. The
 // ranked placement as it is, tried next, wins: every connection advances.
 func TestNestedHierarchyRetriesRankedPlacement(t *testing.T) {
-	const posk = `shape: hierarchy
+	const posk = `layout: hierarchical
 tavi -> mirol
 mirol -> posk.elun
 tavi -> posk.barit
@@ -756,7 +756,7 @@ posk: {
 posk.barit -> quso
 mirol -> posk.fendo
 `
-	const kesto = `shape: hierarchy
+	const kesto = `layout: hierarchical
 kesto: {
   vamir: a wide label of vamir
   vamir.width: 60
@@ -792,7 +792,7 @@ kesto: {
 // more and a long way around the top for pemba's connection to kalv.orla, or a
 // crossing of odrena's connections to yaro. The ranked placement is kept.
 func TestNestedHierarchyKeepsRankedPlacementWhenLiningUpCosts(t *testing.T) {
-	const pemba = `shape: hierarchy
+	const pemba = `layout: hierarchical
 direction: left
 pemba -> suro
 suro -> kalv.meti
@@ -805,7 +805,7 @@ kalv: {
 kalv.orla -> vasko
 suro -> lirr
 `
-	const odrena = `shape: hierarchy
+	const odrena = `layout: hierarchical
 direction: down
 odrena -> rulas
 rulas -> yaro.dove
@@ -856,7 +856,7 @@ odrena -> yaro.dove
 // routes so that the candidate loses the comparison.
 func TestNestedHierarchyReplacesDerivedNearsAndClusters(t *testing.T) {
 	for _, tc := range []struct{ name, source string }{
-		{"clusters", `shape: hierarchy
+		{"clusters", `layout: hierarchical
 a -> x.c
 b -> x.c
 x: {
@@ -866,7 +866,7 @@ x: {
 }
 x.d -> g
 `},
-		{"nears", `shape: hierarchy
+		{"nears", `layout: hierarchical
 a -> x.b
 a -> x.c
 x: {
@@ -879,7 +879,7 @@ x.d -> f
 		{"cluster outside", `a -> b
 a -> c
 x: {
-  shape: hierarchy
+  layout: hierarchical
   y: {d -> e}
   z: {f -> g}
   w: {h -> i}

@@ -14,7 +14,7 @@ import (
 const scenarioTiming = "vars: {d2-config: {animate-interval: 250ms; animate-duration: 200ms}}\n"
 
 func TestScenarioGridAndOpacityCompareSiblingEndpoints(t *testing.T) {
-	source := scenarioTiming + `grid-columns: 2
+	source := scenarioTiming + `layout: grid {columns: 2; flow: column}
 gateway; worker
 scenarios: {
   overflow: {spare; gateway.style.opacity: 0.2}
@@ -93,7 +93,7 @@ scenarios: {
 }
 
 func TestScenarioDoesNotRevisitGridAcrossInterveningBoards(t *testing.T) {
-	const source = `grid-columns: 2
+	const source = `layout: grid {columns: 2; flow: column}
 a; b
 layers: {separate: {unrelated}}
 scenarios: {
@@ -114,7 +114,7 @@ scenarios: {
 
 func TestScenarioReturnsFromAnimatedEmptyBoard(t *testing.T) {
 	source := scenarioTiming + `vars.load: 150%
-grid-columns: 1
+layout: grid {columns: 1; flow: column}
 n: "Load ${load}"
 scenarios: {
   wide: {vars.load: 250%}
@@ -177,12 +177,12 @@ scenarios: {third: {a.style.fill: blue; b -> c}}`
 }
 
 func TestScenarioGridParallelEdgeDeparture(t *testing.T) {
-	root, _ := compileGridMotionTest(t, scenarioTiming+`grid-columns: 2
+	root, _ := compileGridMotionTest(t, scenarioTiming+`layout: grid {columns: 2; flow: column}
 a -> b: standard
 a -> b: priority
 scenarios: {
   both: {}
-  priority: {grid-columns: 1; (a -> b)[0]: null}
+  priority: {layout: grid {columns: 1; flow: column}; (a -> b)[0]: null}
   restore: {}
 }`)
 	for i, next := range root.Scenarios[1:] {
@@ -215,12 +215,12 @@ scenarios: {
 
 func TestScenarioGridReplacedEdgeUsesSeparateRouteAndIconStream(t *testing.T) {
 	for _, base := range []string{"", "a -> b: shared"} {
-		root, _ := compileGridMotionTest(t, scenarioTiming+`grid-columns: 2
+		root, _ := compileGridMotionTest(t, scenarioTiming+`layout: grid {columns: 2; flow: column}
 a; b
 `+base+`
 scenarios: {
   normal: {a -> b: normal {icon.style.animated: 1/s}}
-  priority: {grid-columns: 1; a -> b: priority {icon.style.animated: 2/s}}
+  priority: {layout: grid {columns: 1; flow: column}; a -> b: priority {icon.style.animated: 2/s}}
 }`)
 		to := root.Scenarios[1]
 		incoming := to.Connections[len(to.Connections)-1]

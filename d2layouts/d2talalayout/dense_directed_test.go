@@ -266,7 +266,7 @@ a.z -> b.q
 	})
 
 	t.Run("hierarchy_orthogonal_false_forces_direct_curved_on_regular_tree", func(t *testing.T) {
-		// No direction specified: should default to down just like shape: hierarchy.
+		// No direction specified: should default to down just like layout: hierarchical.
 		tree := `
 a -> b
 a -> c
@@ -275,14 +275,14 @@ b -> e
 c -> f
 c -> g
 `
-		dDirect := compileRoutingDiagram(t, t.Context(), "shape: hierarchy {orthogonal: false}\n"+tree, 1, nil)
+		dDirect := compileRoutingDiagram(t, t.Context(), "layout: hierarchical {orthogonal: false}\n"+tree, 1, nil)
 		for _, c := range dDirect.Connections {
 			if !c.IsCurve || (len(c.Route)-1)%3 != 0 {
 				t.Fatalf("expected non-orthogonal hierarchy route on %s->%s, got isCurve=%v pts=%d", c.Src, c.Dst, c.IsCurve, len(c.Route))
 			}
 		}
-		// Plain shape: hierarchy and explicit orthogonal: true must stay strictly orthogonal.
-		for _, prefix := range []string{"shape: hierarchy\n", "shape: hierarchy {orthogonal: true}\n"} {
+		// Plain layout: hierarchical and explicit orthogonal: true must stay strictly orthogonal.
+		for _, prefix := range []string{"layout: hierarchical\n", "layout: hierarchical {orthogonal: true}\n"} {
 			dOrtho := compileRoutingDiagram(t, t.Context(), prefix+tree, 1, nil)
 			for _, c := range dOrtho.Connections {
 				if c.IsCurve {
@@ -293,11 +293,11 @@ c -> g
 	})
 
 	t.Run("hierarchy_orthogonal_false_supports_persons_containers_and_right_dir", func(t *testing.T) {
-		src := `shape: hierarchy {orthogonal: false}
+		src := `layout: hierarchical {orthogonal: false}
 direction: right
 u: User {shape: person}
 svc: Service {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   direction: right
   api -> worker: Enqueue
   worker -> db: Write
@@ -320,7 +320,7 @@ u -> svc.api: Request
 		src := `direction: down
 client -> sub
 sub: {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   a -> b
   a -> c
   b -> d

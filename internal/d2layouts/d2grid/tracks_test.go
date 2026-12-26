@@ -92,7 +92,9 @@ func TestGridSizingRejectsInvalidGraph(t *testing.T) {
 			t.Fatalf("invalid grid sizing accepted: %+v", bad)
 		}
 	}
-	g := mapGraph(t, "grid-columns: 2; a; b")
+	g := mapGraph(t, "layout: grid {columns: 2; flow: column}; a; b")
+	// Older serialized dynamic grids have no explicit layout mode.
+	g.Root.Layout = nil
 	g.Root.GridSizing = &d2graph.GridSizing{Widths: d2graph.GridTracks{1, 2}}
 	if _, err := layoutGrid(g, nil, nil); err == nil {
 		t.Fatal("cannot size a serialized dynamic grid as a fixed grid")

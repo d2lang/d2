@@ -11,7 +11,7 @@ func TestSequenceLongRouteKeepsEndpoint(t *testing.T) {
 	// Exceed the generic route walk limit in both directions. The
 	// terminal can still represent the entire connection on its grid.
 	payload := strings.Repeat("W", 240)
-	d := compileSequence(t, "shape: sequence-diagram\nA -> B: "+payload+" {target-arrowhead: Received}\nB -> A: ACK {target-arrowhead: Confirmed}")
+	d := compileSequence(t, "layout: sequence\nA -> B: "+payload+" {target-arrowhead: Received}\nB -> A: ACK {target-arrowhead: Confirmed}")
 	for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
 		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
 		if err != nil {
@@ -30,7 +30,7 @@ func TestSequenceLongRouteKeepsEndpoint(t *testing.T) {
 }
 
 func TestSequenceSeparatesEndpointWords(t *testing.T) {
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
 L; M; R
 M.run: Commit transaction {label.near: bottom-right}
 L -> R: Before

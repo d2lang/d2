@@ -46,10 +46,10 @@ func TestNestedHierarchyFollowsDeclaredDirection(t *testing.T) {
 	}
 }
 
-// shape: hierarchy asks for layers that run one way, down when no direction is
+// layout: hierarchical asks for layers that run one way, down when no direction is
 // written, so it declares a direction too and takes the layering.
 func TestNestedHierarchyFollowsHierarchyKeyword(t *testing.T) {
-	diagram := compileDefaultMode(t, "shape: hierarchy\n"+nestedScoreSource)
+	diagram := compileDefaultMode(t, "layout: hierarchical\n"+nestedScoreSource)
 	for _, connection := range diagram.Connections {
 		first, last := connection.Route[0], connection.Route[len(connection.Route)-1]
 		if last.Y <= first.Y {

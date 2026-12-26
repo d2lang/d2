@@ -8,17 +8,14 @@ import (
 func TestConnectedGridTracks(t *testing.T) {
 	// The first row in #3277 has no link. Its height determines the positions
 	// of both subsequent links, including the one with a caption.
-	const explicit = `grid-rows: 1
-grid-columns: 2
-grid-gap: 120
-a: Group A {grid-rows: 3; grid-columns: 1; grid-gap: 40; a1: A1 (taller) {height: 160}; a2; a3}
-b: Group B {grid-rows: 3; grid-columns: 1; grid-gap: 40; b1; b2; b3}
+	const explicit = `layout: grid {rows: 1; columns: 2; gap: 120}
+a: Group A {layout: grid {rows: 3; columns: 1; gap: 40}; a1: A1 (taller) {height: 160}; a2; a3}
+b: Group B {layout: grid {rows: 3; columns: 1; gap: 40}; b1; b2; b3}
 a.a2 -> b.b2: meant to be level
 a.a3 -> b.b3`
-	const panels = `grid-rows: 1
-horizontal-gap: 36
-*.grid-columns: 1
-*.grid-gap: 12
+	const panels = `layout: grid {rows: 1; horizontal-gap: 36}
+*.layout: grid {columns: 1; flow: column}
+*.layout.gap: 12
 events: Events {a: New order; b: Payment; c: Refund; d: Return}
 rules: Workers {a: Verify stock; b: Settle; c: Reverse; d: Restock}
 outputs: Outputs {a: Warehouse; b: Ledger; c: Card issuer; d: Inventory}
@@ -27,15 +24,15 @@ events.b -> rules.b -> outputs.b
 events.c -> rules.c -> outputs.c
 events.d -> rules.d -> outputs.d
 `
-	const mapped = `a: {x; y; grid-map: |
+	const mapped = `a: {x; y; layout: grid; layout.map: |
   y
   x
 |}
-b: {x; y; grid-map: |
+b: {x; y; layout: grid; layout.map: |
   x
   y
 |}
-grid-map: |
+layout: grid; layout.map: |
   b a
 |
 a.y.height: 160
@@ -48,7 +45,7 @@ b.y -> a.x`
 			columns      bool
 		}{
 			{"explicit", explicit, 2, false},
-			{"transposed", strings.NewReplacer("grid-rows", "grid-columns", "grid-columns", "grid-rows", "height", "width").Replace(explicit), 2, true},
+			{"transposed", strings.NewReplacer("rows", "columns", "columns", "rows", "height", "width").Replace(explicit), 2, true},
 			{"long first row", panels + `rules.a: Verify stock\nCheck price\nReserve\nDispatch`, 8, false},
 			{"uneven rows", panels + `events.a: Order\nconfirmed
 rules.b: Check tax\nApply fees\nPost credit`, 8, false},
@@ -82,8 +79,8 @@ rules.b: Check tax\nApply fees\nPost credit`, 8, false},
 }
 
 func TestIndependentGridTracks(t *testing.T) {
-	const grid = `grid-rows: 1
-*.grid-columns: 1
+	const grid = `layout: grid {rows: 1}
+*.layout: grid {columns: 1; flow: column; heights: fit}
 a: {x.height: 160; y; z}
 b: {x; y; z}
 `
@@ -93,7 +90,7 @@ b: {x; y; z}
 		"one row":           "a.y -> b.y",
 		"reciprocal":        "a.y -> b.y\nb.y -> a.y",
 		"crossed":           matching + "a.x -> b.y",
-		"different gaps":    matching + "b.vertical-gap: 5",
+		"different gaps":    matching + "b.layout.vertical-gap: 5",
 		"unequal counts":    matching + "b.w",
 		"different headers": matching + `b: Group\nB`,
 		"internal route":    matching + "a.y -> a.y",
@@ -106,8 +103,8 @@ b: {x; y; z}
 		})
 	}
 	t.Run("overhanging title", func(t *testing.T) {
-		g := compileGridRoutes(t, "tala", `grid-columns: 1
-*.grid-rows: 1
+		g := compileGridRoutes(t, "tala", `layout: grid {columns: 1; flow: column}
+*.layout: grid {rows: 1; widths: fit}
 a: Extremely long title that exceeds the width of this panel {x.width: 160; y; z}
 b: {x; y; z}
 `+matching)

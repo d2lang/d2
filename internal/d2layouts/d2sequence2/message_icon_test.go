@@ -21,7 +21,7 @@ func TestStandaloneMessageIcon(t *testing.T) {
 		"App <- App: {icon: ./logo.svg; icon.near: outside-bottom-left}",
 	} {
 		t.Run(msg, func(t *testing.T) {
-			const actors = "shape.numbered: false\nApp; Vault\n"
+			const actors = "layout.numbered: false\nApp; Vault\n"
 			g := compile(t, actors+msg+"\nVault -> App: Signed")
 			finiteBounds(t, g)
 			es := messages(g)

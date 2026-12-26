@@ -12,7 +12,7 @@ import (
 
 func TestSequenceLifetimeEndpoints(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram {numbered: true}
+	g := compileSequence(t, `layout: sequence {numbered: true}
 team: {shape: actor-group; Worker}
 begin: {
   shape: edge-group
@@ -38,13 +38,13 @@ begin.(team.Worker.create <- Queue)[0].style.stroke: blue
 		"a; b; c; d\na -> b.create {vertical-gap: 0}\nc -> d.create",
 		"a -> b.create\nf: {shape: edge-group {branched: true}; yes: {a -> b}; no: {b -> a}}\na -> b.delete",
 	} {
-		compileSequence(t, "shape: sequence-diagram\n"+source)
+		compileSequence(t, "layout: sequence\n"+source)
 	}
 }
 
 func TestSequenceBranchLifetimes(t *testing.T) {
 	t.Parallel()
-	const decision = "shape: sequence-diagram\ndecision: {shape: edge-group {branched: true}\n"
+	const decision = "layout: sequence\ndecision: {shape: edge-group {branched: true}\n"
 	for _, tc := range []struct{ name, branches string }{
 		{"forward and self-delete", `found: {a -> b.create; a -> b.job; b.job -> a; b -> b.delete}
 none: {a -> c}`},
@@ -92,7 +92,7 @@ func TestSequenceLifetimeDeclarationSpelling(t *testing.T) {
 		{`a -> b.create; c -> b."create"`, "b.create", ""},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			g := compileSequence(t, "shape: sequence-diagram\n"+tc.source)
+			g := compileSequence(t, "layout: sequence\n"+tc.source)
 			require.Equal(t, tc.want, sequenceObject(t, g, tc.id).SequenceLifetimeEvent())
 		})
 	}
@@ -118,13 +118,13 @@ func TestSequenceLifetimeOrdinaryNames(t *testing.T) {
 		"a -> delete",
 	} {
 		t.Run(source, func(t *testing.T) {
-			g := compileSequence(t, "shape: sequence-diagram\n"+source)
+			g := compileSequence(t, "layout: sequence\n"+source)
 			for _, o := range g.Objects {
 				require.Empty(t, o.SequenceLifetimeEvent(), o.AbsID())
 			}
 		})
 	}
-	for _, shape := range []string{"sequence_diagram", "rectangle"} {
+	for _, shape := range []string{"square", "rectangle"} {
 		g := compileSequence(t, "shape: "+shape+"\na -> b.create\na -> b.delete")
 		for _, o := range g.Objects {
 			require.Empty(t, o.SequenceLifetimeEvent(), o.AbsID())
@@ -163,7 +163,7 @@ func TestSequenceLifetimeDiagnostics(t *testing.T) {
 		{"share cross", "a; b; c\na -> b {vertical-gap: 0}\nb.delete <- c", "overlap on a shared row", 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := d2compiler.Compile("lifetime.d2", strings.NewReader("shape: sequence-diagram\n"+tc.source), nil)
+			_, _, err := d2compiler.Compile("lifetime.d2", strings.NewReader("layout: sequence\n"+tc.source), nil)
 			var parseErr *d2parser.ParseError
 			require.ErrorAs(t, err, &parseErr)
 			require.Len(t, parseErr.Errors, 1)

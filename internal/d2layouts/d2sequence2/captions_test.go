@@ -112,7 +112,7 @@ api.work -> db: Done`)
 }
 
 func TestNestedActivationCaptionsReserveOppositeSides(t *testing.T) {
-	g := compile(t, `shape.numbered: true
+	g := compile(t, `layout.numbered: true
 client; api; db
 api.work: Loading account
 api.work.io: Reading storage
@@ -291,7 +291,7 @@ func TestActivationWithOnlyOneNestedEvent(t *testing.T) {
 }
 
 func TestSingleRowActivationClearsSimultaneousFlight(t *testing.T) {
-	g := compile(t, `shape.numbered: false
+	g := compile(t, `layout.numbered: false
 Client; API; Worker
 API.read -> Client: Found {vertical-gap: 0}
 API -> Worker: Refresh {height: 64}
@@ -384,7 +384,7 @@ API.work -> Client: Reply {height: 14; label.near: outside-top-center}`)
 }
 
 func TestMovedWaitClearsMirror(t *testing.T) {
-	g := compile(t, `shape.mirrored: true
+	g := compile(t, `layout.mirrored: true
 A; B; C; D; E
 D.y -> C: A {vertical-gap: 24}
 A.job -- E: line 1\nline 2`)

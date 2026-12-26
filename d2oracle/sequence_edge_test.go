@@ -17,7 +17,7 @@ import (
 )
 
 func TestEditScopedSequenceMessage(t *testing.T) {
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 f: {shape: edge-group {branched: true}
   one: {a -> b: One}
   two: {
@@ -105,10 +105,10 @@ func TestEditMaterializedSequenceMessages(t *testing.T) {
 		board        []string
 	}{
 		{"layout", "layout: sequence\nf: @frame.d2\nh: @frame.d2", nil},
-		{"import", "shape: sequence-diagram\nf: @frame.d2\nh: @frame.d2", nil},
-		{"variable", "vars: {frame: {" + frame + "}}\nshape: sequence-diagram\nf: ${frame}\nh: ${frame}", nil},
-		{"spread", "vars: {frame: {" + frame + "}}\nshape: sequence-diagram\nf: {...${frame}}\nh: {...${frame}}", nil},
-		{"scenario", "shape: sequence-diagram\nf: {" + frame + "}\nh: {" + frame + "}\nscenarios: {demo: {}}", []string{"demo"}},
+		{"import", "layout: sequence\nf: @frame.d2\nh: @frame.d2", nil},
+		{"variable", "vars: {frame: {" + frame + "}}\nlayout: sequence\nf: ${frame}\nh: ${frame}", nil},
+		{"spread", "vars: {frame: {" + frame + "}}\nlayout: sequence\nf: {...${frame}}\nh: {...${frame}}", nil},
+		{"scenario", "layout: sequence\nf: {" + frame + "}\nh: {" + frame + "}\nscenarios: {demo: {}}", []string{"demo"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fs := fstest.MapFS{"frame.d2": {Data: []byte(frame)}}
@@ -177,7 +177,7 @@ func TestEditMaterializedSequenceMessages(t *testing.T) {
 }
 
 func TestScopedSequenceEditingEntryPoints(t *testing.T) {
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 f: {shape: edge-group; a -> b: First}
 h: {shape: edge-group; a -> b: Second}
 c
@@ -231,7 +231,7 @@ c
 }
 
 func TestReconnectScopedSequenceIndexes(t *testing.T) {
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 f: {shape: edge-group; a -> c: Existing; a -> b: First; a -> b: Second; (b <- a)[1].style.stroke: gold; a -> c: Tail; (a -> c)[1].style.stroke: purple; (* -> *)[*].style.bold: true}
 `
 	for _, id := range []string{"f.(a -> b)[0]", "f.(b <- a)[1]"} {
@@ -272,7 +272,7 @@ f: {shape: edge-group; a -> c: Existing; a -> b: First; a -> b: Second; (b <- a)
 }
 
 func TestReconnectAcrossSequenceFrames(t *testing.T) {
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 f: {shape: edge-group; a -> c: Earlier}
 a -> b: Moving
 h: {shape: edge-group; a -> c: Latest}
@@ -306,7 +306,7 @@ func TestSequenceFrameObjectEdits(t *testing.T) {
 		return g
 	}
 	t.Run("move participant in nested diagram", func(t *testing.T) {
-		g := compile(t, "seq: {shape: sequence-diagram; svc: {shape: actor-group}; g: {shape: edge-group; a.s -> b: Hi}; g.(a.s -> b)[0].style.stroke: red}")
+		g := compile(t, "seq: {layout: sequence; svc: {shape: actor-group}; g: {shape: edge-group; a.s -> b: Hi}; g.(a.s -> b)[0].style.stroke: red}")
 		for _, move := range []struct{ from, to, want string }{
 			{"seq.a", "seq.svc.worker", "seq.g.(svc.worker.s -> b)[0]"},
 			{"seq.svc.worker", "seq.a", "seq.g.(a.s -> b)[0]"},
@@ -323,7 +323,7 @@ func TestSequenceFrameObjectEdits(t *testing.T) {
 		}
 	})
 	t.Run("unwrap frame with indexed messages", func(t *testing.T) {
-		g := compile(t, "shape: sequence-diagram\na -> b: root\ng: {shape: edge-group; a -> b: frame; (a -> b)[0].style.stroke: red}\n(a -> b)[0].style.stroke: blue\ng.(a -> b)[0].style.stroke-dash: 3")
+		g := compile(t, "layout: sequence\na -> b: root\ng: {shape: edge-group; a -> b: frame; (a -> b)[0].style.stroke: red}\n(a -> b)[0].style.stroke: blue\ng.(a -> b)[0].style.stroke-dash: 3")
 		g, err := d2oracle.Delete(g, nil, "g")
 		if err != nil {
 			t.Fatal(err)
@@ -339,7 +339,7 @@ func TestSequenceFrameObjectEdits(t *testing.T) {
 		}
 	})
 	t.Run("delete branch", func(t *testing.T) {
-		g := compile(t, "shape: sequence-diagram\nf: {shape: edge-group {branched: true}; yes: {a -> b: Yes}; no: {a -> b: No}}")
+		g := compile(t, "layout: sequence\nf: {shape: edge-group {branched: true}; yes: {a -> b: Yes}; no: {a -> b: No}}")
 		deltas, err := d2oracle.DeleteIDDeltas(g, nil, "f.yes")
 		if err != nil || len(deltas) != 0 {
 			t.Fatalf("delete branch deltas: %v, %v", deltas, err)
@@ -350,7 +350,7 @@ func TestSequenceFrameObjectEdits(t *testing.T) {
 		}
 	})
 	t.Run("delete actor and owned timeline items", func(t *testing.T) {
-		g := compile(t, "shape: sequence-diagram\ng: {shape: edge-group; a.s -> b: Gone; a.n: Hi {shape: page}}\nb -> c: Kept")
+		g := compile(t, "layout: sequence\ng: {shape: edge-group; a.s -> b: Gone; a.n: Hi {shape: page}}\nb -> c: Kept")
 		g, err := d2oracle.Delete(g, nil, "a")
 		if err != nil {
 			t.Fatal(err)
@@ -360,7 +360,7 @@ func TestSequenceFrameObjectEdits(t *testing.T) {
 		}
 	})
 	t.Run("created actor gets shared graph ID", func(t *testing.T) {
-		g := compile(t, "seq: {shape: sequence-diagram; f: {shape: edge-group; a -> b}; c}")
+		g := compile(t, "seq: {layout: sequence; f: {shape: edge-group; a -> b}; c}")
 		for _, tt := range []struct{ requested, want string }{{"seq.f.x", "seq.x"}, {"seq.f.a", "seq.a 2"}} {
 			var got string
 			var err error
@@ -387,9 +387,9 @@ func TestSequenceFrameObjectEdits(t *testing.T) {
 	})
 	t.Run("clear incompatible shape options", func(t *testing.T) {
 		for _, source := range []string{
-			"x: {shape: sequence-diagram {numbered: true}; shape.mirrored: true}",
-			"x.shape: sequence-diagram\nx.shape.numbered: true",
-			"shape: sequence-diagram\nx: {shape: edge-group {branched: true}}",
+			"layout: sequence\nx: {shape: edge-group {branched: true}; shape.numbered: true}",
+			"layout: sequence\nx.shape: edge-group\nx.shape.branched: true",
+			"layout: sequence\nx: {shape: edge-group {branched: true}}",
 		} {
 			g := compile(t, source)
 			value := "rectangle"
@@ -397,7 +397,7 @@ func TestSequenceFrameObjectEdits(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := d2format.Format(g.AST); strings.Contains(got, "true") || !strings.Contains(got, "rectangle") {
+			if got := d2format.Format(g.AST); strings.Contains(got, "branched") || strings.Contains(got, "numbered") || !strings.Contains(got, "rectangle") {
 				t.Fatal(got)
 			}
 		}
@@ -406,8 +406,8 @@ func TestSequenceFrameObjectEdits(t *testing.T) {
 
 func TestSequenceLabelAfterStyleReset(t *testing.T) {
 	for _, tc := range []struct{ source, edge string }{
-		{"shape: sequence-diagram\na -> b: Old {style.stroke: red}", "(a -> b)[0]"},
-		{"shape: sequence-diagram\ng: @frame", "g.(a -> b)[0]"},
+		{"layout: sequence\na -> b: Old {style.stroke: red}", "(a -> b)[0]"},
+		{"layout: sequence\ng: @frame", "g.(a -> b)[0]"},
 	} {
 		fs := fstest.MapFS{"frame.d2": {Data: []byte("shape: edge-group\na -> b: Old {style.stroke: red}")}}
 		g, _, err := d2compiler.Compile("main.d2", strings.NewReader(tc.source), &d2compiler.CompileOptions{FS: fs})
@@ -433,7 +433,7 @@ func TestSequenceLabelAfterStyleReset(t *testing.T) {
 // as before. This exercises frame reparenting as well as participant renames.
 func TestScopedSequenceIDChanges(t *testing.T) {
 	const source = `seq: {
-	shape: sequence-diagram
+	layout: sequence
 	svc: {shape: actor-group; x}
 	a -> b: Before
 	f: {shape: edge-group; a.s -> b: Active; a -> b: Framed; nested: {shape: edge-group; b -> a: Nested}}
@@ -486,20 +486,25 @@ func TestScopedSequenceIDChanges(t *testing.T) {
 }
 
 func TestSequenceIDDeltas(t *testing.T) {
-	const legacy = `c: {
-  shape: sequence_diagram
+	const nested = `c: {
+  layout: sequence
   alice -> bob: one
   alice.s -> alice.t: two
-  g: {alice -> bob: three}
+  g: {shape: edge-group; alice -> bob: three}
 }
+c.alice -> k: four
+k.x`
+	// Only the diagram itself can move when its children are ordinary
+	// graph objects after the move. An edge group needs its timeline.
+	const plain = `c: {layout: sequence; alice -> bob: one; alice.s -> alice.t: two}
 c.alice -> k: four
 k.x`
 	// Blocks that hold a participant of their own.
 	const blocks = `c: {
-  shape: sequence_diagram
+  layout: sequence
   alice -> bob: one
-  retry: {alice -> cache: two; cache.s -> alice: three; alice -> bob: four}
-  outer: {inner: {alice -> disk: five}}
+  retry: {shape: edge-group; alice -> cache: two; cache.s -> alice: three; alice -> bob: four}
+  outer: {shape: edge-group; inner: {shape: edge-group; alice -> disk: five}}
 }`
 	const chat = `chat: {layout: sequence; alice -> bob: one; alice.s -> alice.t: two}
 other.alice`
@@ -513,24 +518,30 @@ hold: {
   inner: {shape: edge-group; shop.stock <- shop.orders: three; a -> b: four}
 }
 shop.orders -> shop.stock: five`
+	t.Run("participant cannot leave timeline", func(t *testing.T) {
+		g, _, err := d2compiler.Compile("test.d2", strings.NewReader(nested), nil)
+		require.NoError(t, err)
+		_, err = d2oracle.Move(g, nil, "c.bob", "k.bob", true)
+		require.ErrorContains(t, err, "cannot move a connected sequence participant outside its diagram")
+	})
 	for _, tc := range []struct {
 		src, from, to string // Delete from if to is empty.
 		descendants   bool
 	}{
-		{legacy, "c", "calls", true},
-		{legacy, "c.g", "c.group", true},
-		{legacy, "c.alice", "c.carol", true},
-		{legacy, "c.alice.s", "c.alice.span", true},
-		{legacy, "k", "phone", true},
-		{legacy, "c", "k.c", true},
-		{legacy, "c", "k.c", false},
-		{legacy, "c", "", false},
-		{legacy, "c.alice", "", false},
-		{legacy, "c.bob", "k.bob", true},
-		{legacy, "c.bob", "c.alice.bob", true},
-		{"p: {" + legacy + "}", "p.c", "", false},
-		{"p: {" + legacy + "}", "p", "", false},
-		{"p: {" + legacy + "}; q.z", "p.c", "q.c", false},
+		{nested, "c", "calls", true},
+		{nested, "c.g", "c.group", true},
+		{nested, "c.alice", "c.carol", true},
+		{nested, "c.alice.s", "c.alice.span", true},
+		{nested, "k", "phone", true},
+		{nested, "c", "k.c", true},
+		{plain, "c", "k.c", false},
+		{plain, "c", "", false},
+		{nested, "c.alice", "", false},
+		{nested, "c.bob", "c.worker", true},
+		{nested, "c.bob", "c.alice.bob", true},
+		{"p: {" + plain + "}", "p.c", "", false},
+		{"p: {" + nested + "}", "p", "", false},
+		{"p: {" + plain + "}; q.z", "p.c", "q.c", false},
 		{blocks, "c.retry", "c.again", true},
 		{blocks, "c.outer", "c.again", true},
 		{blocks, "c.outer.inner", "c.outer.again", true},
@@ -583,7 +594,7 @@ shop.orders -> shop.stock: five`
 }
 
 func TestFrameInsertionPreservesRootMessageID(t *testing.T) {
-	g, _, err := d2compiler.Compile("test.d2", strings.NewReader("shape: sequence-diagram\ng: {shape: edge-group; a -> b: Framed}\na -> b: Root"), nil)
+	g, _, err := d2compiler.Compile("test.d2", strings.NewReader("layout: sequence\ng: {shape: edge-group; a -> b: Framed}\na -> b: Root"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

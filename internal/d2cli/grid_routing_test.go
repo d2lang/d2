@@ -34,7 +34,7 @@ func TestGridEdgeRouting(t *testing.T) {
 	for _, engine := range builtinLayoutNames() {
 		t.Run(engine, func(t *testing.T) {
 			t.Run("obstacle", func(t *testing.T) {
-				g := compileGridRoutes(t, engine, "grid-rows: 1\na; b; c\na -> c")
+				g := compileGridRoutes(t, engine, "layout: grid {rows: 1}\na; b; c\na -> c")
 				route, middle := g.Edges[0].Route, g.Root.Children["b"].Box
 				crosses := false
 				for i, p := range route[1:] {
@@ -50,8 +50,8 @@ func TestGridEdgeRouting(t *testing.T) {
 				const users = "users: {shape: sql-table; id: int; email: text; name: text}"
 				const orders = "orders: {shape: sql-table; id: int; total: int; user_id: int}"
 				for _, source := range []string{
-					"grid-rows: 1\n" + users + "\n" + orders + "\nusers.id -> orders.user_id",
-					"grid-rows: 1\na: {grid-rows: 1; grid-gap: 0; " + users + "}\nb: {grid-rows: 1; grid-gap: 0; " + orders + "}\na.users.id -> b.orders.user_id",
+					"layout: grid {rows: 1}\n" + users + "\n" + orders + "\nusers.id -> orders.user_id",
+					"layout: grid {rows: 1}\na: {layout: grid {rows: 1; gap: 0}; " + users + "}\nb: {layout: grid {rows: 1; gap: 0}; " + orders + "}\na.users.id -> b.orders.user_id",
 				} {
 					e := compileGridRoutes(t, engine, source).Edges[0]
 					start, end := e.Route[0], e.Route[len(e.Route)-1]
@@ -62,7 +62,7 @@ func TestGridEdgeRouting(t *testing.T) {
 				}
 			})
 			t.Run("SQL row to circle", func(t *testing.T) {
-				const source = "grid-rows: 1\na: {shape: sql-table; id: int; email: text; name: text}\nb: {shape: circle; width: 144; height: 144}\na.id -> b"
+				const source = "layout: grid {rows: 1}\na: {shape: sql-table; id: int; email: text; name: text}\nb: {shape: circle; width: 144; height: 144}\na.id -> b"
 				e := compileGridRoutes(t, engine, source).Edges[0]
 				first, last := e.Route[0], e.Route[len(e.Route)-1]
 				if want := e.Src.TopLeft.Y + 1.5*e.Src.Height/4; math.Abs(first.Y-want) > 1 {
@@ -74,7 +74,7 @@ func TestGridEdgeRouting(t *testing.T) {
 				}
 			})
 			t.Run("reciprocal SQL ports", func(t *testing.T) {
-				const source = "grid-rows: 1\na: {shape: sql-table; id: int; more: int}\nb: {shape: sql-table; more: int; fk: int}\na.id -> b.fk\nb.fk -> a.id"
+				const source = "layout: grid {rows: 1}\na: {shape: sql-table; id: int; more: int}\nb: {shape: sql-table; more: int; fk: int}\na.id -> b.fk\nb.fk -> a.id"
 				g := compileGridRoutes(t, engine, source)
 				a, b := g.Edges[0], g.Edges[1]
 				wantA, wantB := a.Src.TopLeft.Y+a.Src.Height/2, a.Dst.TopLeft.Y+2.5*a.Dst.Height/3
@@ -98,8 +98,8 @@ func TestGridEdgeRouting(t *testing.T) {
 			})
 
 			t.Run("touching cells", func(t *testing.T) {
-				for _, axis := range []string{"grid-rows", "grid-columns"} {
-					g := compileGridRoutes(t, engine, axis+": 1\ngrid-gap: 0\na -> b: start\nb -> a: done")
+				for _, axis := range []string{"rows", "columns"} {
+					g := compileGridRoutes(t, engine, "layout: grid {"+axis+": 1}\nlayout.gap: 0\na -> b: start\nb -> a: done")
 					for _, e := range g.Edges {
 						if len(e.Route) < 2 || geo.Route(e.Route).Length() < 10 {
 							t.Fatalf("%s touching cells collapse connection %v", axis, e.Route)
@@ -109,7 +109,7 @@ func TestGridEdgeRouting(t *testing.T) {
 			})
 
 			t.Run("reciprocal", func(t *testing.T) {
-				g := compileGridRoutes(t, engine, "grid-rows: 1\na -> b: start\nb -> a: done")
+				g := compileGridRoutes(t, engine, "layout: grid {rows: 1}\na -> b: start\nb -> a: done")
 				forward, back := g.Edges[0].Route, g.Edges[1].Route
 				if forward[0].Equals(back[len(back)-1]) && forward[len(forward)-1].Equals(back[0]) {
 					t.Fatalf("reciprocal edges share attachments: %v and %v", forward, back)
@@ -117,8 +117,8 @@ func TestGridEdgeRouting(t *testing.T) {
 			})
 			t.Run("container loops", func(t *testing.T) {
 				for _, source := range []string{
-					"worker: {grid-rows: 1; job}\nworker -> worker",
-					"grid-rows: 1\nworker: {job}\nworker -> worker",
+					"worker: {layout: grid {rows: 1}; job}\nworker -> worker",
+					"layout: grid {rows: 1}\nworker: {job}\nworker -> worker",
 				} {
 					e := compileGridRoutes(t, engine, source).Edges[0]
 					if len(e.Route) < 3 || e.Route[0].Equals(e.Route[len(e.Route)-1]) {
@@ -127,7 +127,7 @@ func TestGridEdgeRouting(t *testing.T) {
 				}
 			})
 			t.Run("loop", func(t *testing.T) {
-				g := compileGridRoutes(t, engine, "grid-rows: 1\na -> a: retry")
+				g := compileGridRoutes(t, engine, "layout: grid {rows: 1}\na -> a: retry")
 				e := g.Edges[0]
 				if len(e.Route) < 3 || e.Route[0].Equals(e.Route[len(e.Route)-1]) {
 					t.Fatalf("loop did not leave and return to a distinct port: %v", e.Route)
@@ -144,9 +144,8 @@ func TestGridEdgeRouting(t *testing.T) {
 }
 
 func TestNestedGridContainsRoutedDetour(t *testing.T) {
-	g := compileGridRoutes(t, "tala", `grid-columns: 1
-grid-gap: 0
-inner: "" {grid-gap: 0; grid-rows: 1; a; b; c; a -> c}
+	g := compileGridRoutes(t, "tala", `layout: grid {columns: 1; gap: 0}
+inner: "" {layout: grid {gap: 0; rows: 1}; a; b; c; a -> c}
 next`)
 	inner := g.Root.Children["inner"]
 	for _, p := range g.Edges[0].Route {
@@ -157,7 +156,7 @@ next`)
 }
 
 func TestGridRoutesAroundFrozenLoop(t *testing.T) {
-	const source = "grid-rows: 1\na -> a: an existing long caption"
+	const source = "layout: grid {rows: 1}\na -> a: an existing long caption"
 	original := compileGridRoutes(t, "tala", source).Edges[0].Route
 	g := compileGridRoutes(t, "tala", source+"\na -> a: x")
 	frozen, added := g.Edges[0], g.Edges[1]
@@ -191,14 +190,12 @@ func TestGridRoutesAroundFrozenLoop(t *testing.T) {
 }
 
 func TestNestedGridContainsCrossCellRoute(t *testing.T) {
-	const source = `grid-columns: 1
-grid-gap: 0
+	const source = `layout: grid {columns: 1; gap: 0}
 inner: "" {
-  grid-rows: 1
-  grid-gap: 0
-  alpha: "" {grid-rows: 1; grid-gap: 0; a}
+  layout: grid {rows: 1; gap: 0}
+  alpha: "" {layout: grid {rows: 1; gap: 0}; a}
   middle: M
-  omega: "" {grid-rows: 1; grid-gap: 0; b}
+  omega: "" {layout: grid {rows: 1; gap: 0}; b}
   alpha.a -> omega.b: data flow
 }
 next`
@@ -219,11 +216,9 @@ next`
 func TestGridContainsEdgeDecorations(t *testing.T) {
 	for _, engine := range builtinLayoutNames() {
 		t.Run(engine, func(t *testing.T) {
-			const source = `grid-columns: 1
-grid-gap: 0
+			const source = `layout: grid {columns: 1; gap: 0}
 inner: "" {
-  grid-rows: 1
-  grid-gap: 0
+  layout: grid {rows: 1; gap: 0}
   a: "" {width: 25; height: 20}
   b: "" {width: 25; height: 20}
   a -> b: note {
@@ -252,9 +247,9 @@ next`
 
 func TestGridLoopsClearOtherCells(t *testing.T) {
 	for _, engine := range builtinLayoutNames() {
-		for _, axes := range []string{"grid-rows: 3\ngrid-columns: 3", "grid-rows: 3", "grid-columns: 3"} {
+		for _, axes := range []string{"layout: grid {rows: 3; columns: 3}", "layout: grid {rows: 3}", "layout: grid {columns: 3; flow: column}"} {
 			t.Run(engine+"/"+axes, func(t *testing.T) {
-				g := compileGridRoutes(t, engine, axes+"\ngrid-gap: 0\na; b; c; d; e; f; g; h; i\ne -> e: retry\nd -> f")
+				g := compileGridRoutes(t, engine, axes+"\nlayout.gap: 0\na; b; c; d; e; f; g; h; i\ne -> e: retry\nd -> f")
 				loop := d2exporter.ToConnection(g.Edges[0], g.Theme)
 				lb := geo.NewBox(loop.GetLabelTopLeft(), float64(loop.LabelWidth), float64(loop.LabelHeight))
 				for _, o := range g.Objects {
@@ -288,8 +283,7 @@ func TestGridLoopsClearOtherCells(t *testing.T) {
 }
 
 func TestGridConnectionIconFitsCanvas(t *testing.T) {
-	const source = `grid-rows: 1
-grid-gap: 0
+	const source = `layout: grid {rows: 1; gap: 0}
 a: "" {width: 25; height: 20}
 b: "" {width: 25; height: 20}
 a -> b: note {icon: https://example.com/icon.svg}`
@@ -312,10 +306,10 @@ a -> b: note {icon: https://example.com/icon.svg}`
 func TestGridParallelCaptionsRemainDistinct(t *testing.T) {
 	for _, engine := range builtinLayoutNames() {
 		for _, src := range []string{
-			"grid-columns: 1\na -> b: start request\nb -> a: receive response",
-			"grid-columns: 1\ngrid-gap: 0\na -> b: start request\nb -> a: receive response",
-			"grid-rows: 1\na -> b: start\nb -> a: done\na -> b: again\nb -> a: stops",
-			`grid-rows: 1
+			"layout: grid {columns: 1; flow: column}\na -> b: start request\nb -> a: receive response",
+			"layout: grid {columns: 1; gap: 0}\na -> b: start request\nb -> a: receive response",
+			"layout: grid {rows: 1}\na -> b: start\nb -> a: done\na -> b: again\nb -> a: stops",
+			`layout: grid {rows: 1}
 a: {shape: sql-table; id: int; more: int}
 b: {shape: sql-table; more: int; fk: int}
 a.id -> b.fk: start
@@ -357,21 +351,29 @@ pos -> api -> billing -> stream -> alerts`
 			horizontal   bool
 			links        int
 		}{
-			{"mapped rows", `grid-map: |
+			{"mapped rows", `layout: grid; layout.map: |
   web     app       pos     sdk
   api     api       api     api
   orders  inventory billing tax
   stream  stream    stream  stream
   metrics audit     alerts  reports
 |` + four, false, 16},
-			{"mapped columns", `grid-map: |
+			{"mapped columns", `layout: grid; layout.map: |
   web api orders    stream metrics
   app api inventory stream audit
   pos api billing   stream alerts
   sdk api tax       stream reports
 |` + four, true, 16},
-			{"automatic rows", `grid-rows: 5
-horizontal-gap: 16
+			{"three-way rows", `layout: grid {
+  horizontal-gap: 16
+  map: |
+    web     app       pos
+    api     api       api
+    orders  inventory billing
+    stream  stream    stream
+    metrics audit     alerts
+  |
+}
 *.width: 116
 web; app; pos
 api.width: 380
@@ -412,7 +414,7 @@ metrics; audit; alerts` + three, false, 12},
 }
 
 func TestGridSharedBarReciprocalLinks(t *testing.T) {
-	const source = "grid-map: |\n a b c\n hub hub hub\n|\na -> hub\nb -> hub\nhub -> b: ack\nc -> hub"
+	const source = "layout: grid; layout.map: |\n a b c\n hub hub hub\n|\na -> hub\nb -> hub\nhub -> b: ack\nc -> hub"
 	for _, engine := range builtinLayoutNames() {
 		t.Run(engine, func(t *testing.T) {
 			g := compileGridRoutes(t, engine, source)

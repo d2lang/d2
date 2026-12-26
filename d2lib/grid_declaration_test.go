@@ -4,10 +4,9 @@ import "testing"
 
 func TestRepeatedGridDimensionKeepsStepStationary(t *testing.T) {
 	board, _ := compileGridMotionTest(t, `vars: {d2-config: {animate-interval: 600ms; animate-duration: 300ms}}
-grid-rows: 2
-grid-columns: 2
+layout: grid {rows: 2; columns: 2}
 a; b; c; d
-steps: {repeat: {grid-rows: 2}}`)
+steps: {repeat: {layout: grid {rows: 2}}}`)
 	next := board.Steps[0]
 	if next.GridMotion {
 		t.Fatal("repeating a dimension moved grid cells")

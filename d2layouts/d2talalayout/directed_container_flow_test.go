@@ -74,7 +74,7 @@ func TestDirectedContainerFlowEliminatesCrossingInHorizontalNetwork(t *testing.T
 	g := compileWithDefaultTALA(t, `direction: right
 network: {
   cell tower: {
-    satellites: {shape: stored_data}
+    satellites: {shape: stored-data}
     transmitter
     satellites -> transmitter: send
     satellites -> transmitter: send

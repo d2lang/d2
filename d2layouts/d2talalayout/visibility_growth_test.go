@@ -16,7 +16,7 @@ func TestHierarchyFitsAutomaticFacesToStraightBranches(t *testing.T) {
 		{"right", "Gateway", "A", "B"},
 	} {
 		t.Run(tc.direction, func(t *testing.T) {
-			source := "shape: hierarchy\ndirection: " + tc.direction + "\nh: " + tc.gateway + "\na: " + tc.a + "\nb: " + tc.b + "\nq: Complete\n"
+			source := "layout: hierarchical\ndirection: " + tc.direction + "\nh: " + tc.gateway + "\na: " + tc.a + "\nb: " + tc.b + "\nq: Complete\n"
 			diagram := compileRoutingDiagram(t, t.Context(), source+"h -> a -> q\nh -> b -> q", 1, nil)
 			before := compileRoutingDiagram(t, t.Context(), source, 1, nil)
 			changed := 0
@@ -73,7 +73,7 @@ func TestHierarchyFitsAutomaticFacesToStraightBranches(t *testing.T) {
 }
 
 func TestHierarchyKeepsAuthoredFaceWhenBranchesNeedMoreRoom(t *testing.T) {
-	source := `shape: hierarchy
+	source := `layout: hierarchical
 direction: right
 Gateway.height: 66
 Complete.height: 66

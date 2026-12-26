@@ -13,7 +13,7 @@ import (
 func TestGridSpreadKeepsEarliestChildPosition(t *testing.T) {
 	const source = `vars: {first: {a; b}; second: {b; c}}
 g: {
-  grid-rows: 1
+  layout: grid {rows: 1}
   start
   ...${first}
   middle
@@ -40,7 +40,7 @@ g.a -> out
 
 func TestNestedGridSpreadOrder(t *testing.T) {
 	const vars = `vars: {
-  first: {g: {grid-rows: 2; a; "grid-rows"; b}}
+  first: {g: {layout: grid {rows: 2}; a; "grid-rows"; b}}
   second: {g: {b; c}}
 }
 `
@@ -55,17 +55,17 @@ g.a -> out`
 	}{
 		{
 			"grid supplied by spread",
-			"...${first}\ng.grid-columns: 2\n" + links,
+			"...${first}\ng.layout: grid {columns: 2}\n" + links,
 			[]string{"a", "grid-rows", "b", "c"}, true, false,
 		},
 		{
 			"overlapping templates and explicit cells",
-			"g.grid-columns: 2\ng.before\n...${first}\ng.middle\n...${second}\ng.after\n" + links,
+			"g.layout: grid {columns: 2; flow: column}\ng.before\n...${first}\ng.middle\n...${second}\ng.after\n" + links,
 			[]string{"before", "a", "grid-rows", "b", "middle", "c", "after"}, false, false,
 		},
 		{
 			"nested spread after outer spread",
-			"g.before\n...${first}\ng: {...${second.g}}\ng.grid-columns: 2\n" + links,
+			"g.before\n...${first}\ng: {...${second.g}}\ng.layout: grid {columns: 2}\n" + links,
 			[]string{"before", "a", "grid-rows", "b", "c"}, true, false,
 		},
 		{
@@ -75,12 +75,12 @@ g.a -> out`
 		},
 		{
 			"inherited step",
-			"g.before\nsteps: {update: {\n...${first}\ng.after\ng.grid-columns: 2\n" + links + "\n}}",
+			"g.before\nsteps: {update: {\n...${first}\ng.after\ng.layout: grid {columns: 2}\n" + links + "\n}}",
 			[]string{"before", "a", "grid-rows", "b", "after", "c"}, true, true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			opts := &d2compiler.CompileOptions{FS: fstest.MapFS{"cells.d2": {Data: []byte("g: {b; x; c; a; grid-columns: 2}")}}}
+			opts := &d2compiler.CompileOptions{FS: fstest.MapFS{"cells.d2": {Data: []byte("g: {b; x; c; a; layout: grid {columns: 2}}")}}}
 			g, _, err := d2compiler.Compile("main.d2", strings.NewReader(vars+tc.source), opts)
 			if err != nil {
 				t.Fatal(err)
@@ -109,7 +109,7 @@ func TestGridSpreadUpdatesOnlyItsAlias(t *testing.T) {
 	const grid = `g: ${defaults}
 h: ${defaults}
 ...${changes}
-vars: {defaults: {grid-rows: 1; b; a}}`
+vars: {defaults: {layout: grid {rows: 1}; b; a}}`
 	const changes = `vars: {changes: {g: {a; b; c}}}`
 	for _, tc := range []struct {
 		name, source string
@@ -148,7 +148,7 @@ vars: {defaults: {grid-rows: 1; b; a}}`
 }
 
 func TestGridImportSpreadsCallerVariable(t *testing.T) {
-	const source = `vars: {cells: {g: {grid-rows: 1; a; b}}}
+	const source = `vars: {cells: {g: {layout: grid {rows: 1}; a; b}}}
 copy: @library
 ...@library`
 	const library = `g.early
@@ -172,7 +172,7 @@ g.b -> out`
 }
 
 func TestNearGridContainerAndCells(t *testing.T) {
-	const base = "grid: {grid-rows: 1; inner: {grid-rows: 1; a}}\nnote.near: "
+	const base = "grid: {layout: grid {rows: 1}; inner: {layout: grid {rows: 1}; a}}\nnote.near: "
 	for _, target := range []string{"grid", "grid.inner", "grid.inner.a"} {
 		_, _, err := d2compiler.Compile("main.d2", strings.NewReader(base+target), nil)
 		if target == "grid" {

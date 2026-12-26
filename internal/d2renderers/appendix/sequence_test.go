@@ -22,7 +22,7 @@ func compileSequence(t *testing.T, source string) (*d2target.Diagram, *textmeasu
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, _, err := d2lib.Compile(t.Context(), "shape: sequence-diagram\n"+source, &d2lib.CompileOptions{Ruler: ruler, LayoutFunc: d2talalayout.DefaultLayout})
+	d, _, err := d2lib.Compile(t.Context(), "layout: sequence\n"+source, &d2lib.CompileOptions{Ruler: ruler, LayoutFunc: d2talalayout.DefaultLayout})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func compileSequence(t *testing.T, source string) (*d2target.Diagram, *textmeasu
 
 func TestRepeatedSequenceFootnotes(t *testing.T) {
 	t.Parallel()
-	d, ruler := compileSequence(t, `shape.mirrored: true
+	d, ruler := compileSequence(t, `layout.mirrored: true
 App: Website {tooltip: Checkout; link: https://example.org}
 API: Orders {tooltip: Checkout; link: https://example.org}
 App -> API: Create order
@@ -141,7 +141,7 @@ func TestSequenceActivationBadges(t *testing.T) {
 }
 
 func TestActivationBadgesClearLargeArrowheads(t *testing.T) {
-	d, _ := compileSequence(t, `shape.numbered: false
+	d, _ := compileSequence(t, `layout.numbered: false
 App; API; Queue
 App -> API.work: {vertical-gap: 0; style.stroke-width: 8}
 Queue -> API.work: {style.stroke-width: 8}

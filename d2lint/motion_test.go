@@ -116,7 +116,7 @@ steps: {
 }
 
 func TestSampledOnsetsAndCaptionHold(t *testing.T) {
-	d, g := compile(t, `grid-columns: 6
+	d, g := compile(t, `layout: grid {columns: 6; flow: column}
 a; b; c; d; e; f
 steps: {
   changes: {
@@ -239,7 +239,7 @@ func TestCrowdedStyleTweens(t *testing.T) {
 	} {
 		t.Run(tc.style, func(t *testing.T) {
 			source := fmt.Sprintf(`vars.d2-config: {animate-interval: 2s; animate-duration: 400ms}
-grid-columns: 6
+layout: grid {columns: 6; flow: column}
 a; b; c; d; e; f
 *.width: 100
 *.height: 80
@@ -343,7 +343,7 @@ func TestStationaryMotionOffsetAndSubpixelStagger(t *testing.T) {
 	}
 
 	t.Run("zero motion offset on stationary shapes", func(t *testing.T) {
-		d, g := compile(t, `grid-columns: 6
+		d, g := compile(t, `layout: grid {columns: 6; flow: column}
 a; b; c; d; e; f
 steps: {
   hold: {}
@@ -363,7 +363,7 @@ steps: {
 	})
 
 	t.Run("five moving plus one stationary with zero motion offset", func(t *testing.T) {
-		d, g := compile(t, `grid-columns: 6
+		d, g := compile(t, `layout: grid {columns: 6; flow: column}
 a; b; c; d; e; f
 steps: {
   five: {}
@@ -387,7 +387,7 @@ steps: {
 	})
 
 	t.Run("five moving plus one stationary with equivalent rendered position", func(t *testing.T) {
-		d, g := compile(t, `grid-columns: 6
+		d, g := compile(t, `layout: grid {columns: 6; flow: column}
 a; b; c; d; e; f
 steps: {
   nudge: {}
@@ -417,7 +417,7 @@ steps: {
 	})
 
 	t.Run("staggered subpixel starts stay uncrowded", func(t *testing.T) {
-		d, g := compile(t, `grid-columns: 6
+		d, g := compile(t, `layout: grid {columns: 6; flow: column}
 a; b; c; d; e; f
 steps: {
   stagger: {}

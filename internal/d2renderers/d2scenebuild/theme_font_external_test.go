@@ -25,8 +25,8 @@ a: |md iiiii iiii iiiii iiii | {style.font: default}
 b: |md mono |
 a -> b: |md edge | {style.font: default}
 annotation: |md Caption |
-inventory: {shape: sql_table; style.font: default; iiiiiiiii: integer}
-ledger: {shape: sql_table; iiiiiiii: decimal}
+inventory: {shape: sql-table; style.font: default; iiiiiiiii: integer}
+ledger: {shape: sql-table; iiiiiiii: decimal}
 `
 	// Choose two non-default families so hardcoding either bundled
 	// default during export cannot accidentally pass.

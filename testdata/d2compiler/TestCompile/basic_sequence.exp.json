@@ -3,11 +3,11 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,0:0:0-3:0:33",
+      "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,0:0:0-3:0:26",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,0:0:0-2:1:32",
+            "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,0:0:0-2:1:25",
             "key": {
               "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,0:0:0-0:1:1",
               "path": [
@@ -27,21 +27,21 @@
             "primary": {},
             "value": {
               "map": {
-                "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,0:3:3-2:1:32",
+                "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,0:3:3-2:1:25",
                 "nodes": [
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,1:2:7-1:25:30",
+                      "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,1:2:7-1:18:23",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,1:2:7-1:7:12",
+                        "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,1:2:7-1:8:13",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,1:2:7-1:7:12",
+                              "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,1:2:7-1:8:13",
                               "value": [
                                 {
-                                  "string": "shape",
-                                  "raw_string": "shape"
+                                  "string": "layout",
+                                  "raw_string": "layout"
                                 }
                               ]
                             }
@@ -51,11 +51,11 @@
                       "primary": {},
                       "value": {
                         "unquoted_string": {
-                          "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,1:9:14-1:25:30",
+                          "range": "d2/testdata/d2compiler/TestCompile/basic_sequence.d2,1:10:15-1:18:23",
                           "value": [
                             {
-                              "string": "sequence-diagram",
-                              "raw_string": "sequence-diagram"
+                              "string": "sequence",
+                              "raw_string": "sequence"
                             }
                           ]
                         }
@@ -121,6 +121,9 @@
           }
         ],
         "attributes": {
+          "layout": {
+            "value": "sequence"
+          },
           "sequence": {
             "numbered": true,
             "numberStyle": "paired"
@@ -136,7 +139,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "sequence-diagram"
+            "value": "rectangle"
           },
           "direction": {
             "value": ""

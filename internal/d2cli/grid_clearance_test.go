@@ -8,8 +8,7 @@ import (
 )
 
 func TestGridEdgeClearance(t *testing.T) {
-	const cells = `grid-rows: 2
-grid-columns: 3
+	const cells = `layout: grid {rows: 2; columns: 3}
 Build; Test; Deploy
 Logs; Metrics; Alerts
 `
@@ -34,19 +33,17 @@ Logs -> Alerts: errors {style.stroke: "#E85438"; style.font-color: "#E85438"}`
 			edges, labels int
 		}{
 			{"captions", captions, 7, 7},
-			{"interior bypass", `grid-rows: 3
-grid-columns: 3
+			{"interior bypass", `layout: grid {rows: 3; columns: 3}
 a; b; c; d; e; f; g; h; i
 a -> d: output
 d -> f: bypass
 b -> e: middle
 c -> f: end`, 4, 4},
-			{"long adjacent captions", `grid-rows: 2
-grid-columns: 2
+			{"long adjacent captions", `layout: grid {rows: 2; columns: 2}
 a; b; c; d
 a -> c: validation result
 b -> d: validation result`, 2, 2},
-			{"reversed map", `grid-map: |
+			{"reversed map", `layout: grid; layout.map: |
   a b c
   d e f
   g h i
@@ -56,7 +53,7 @@ i -> g: lower
 a <- g: left side
 i -> c: right side`, 4, 4},
 			{"bypasses", bypasses, 7, 2},
-			{"vertical bypass", "grid-rows: 3\ngrid-columns: 2\na; b; c; d; e; f\na -> e: skip", 1, 1},
+			{"vertical bypass", "layout: grid {rows: 3; columns: 2}\na; b; c; d; e; f\na -> e: skip", 1, 1},
 		} {
 			t.Run(engine+"/"+tc.name, func(t *testing.T) {
 				g := compileGridRoutes(t, engine, tc.source)
@@ -104,9 +101,7 @@ i -> c: right side`, 4, 4},
 }
 
 func TestGridClearancePreservesCompactGaps(t *testing.T) {
-	const source = `grid-rows: 2
-grid-columns: 2
-grid-gap: 16
+	const source = `layout: grid {rows: 2; columns: 2; gap: 16}
 a; b; c; d
 a -> b -> d
 a -> c -> d`

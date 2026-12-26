@@ -162,7 +162,7 @@ func TestInvalidEdgeEndpoints(t *testing.T) {
 		{"a -> b; * -> (a -> b)[0]", "require explicit paths"},
 		{"a -> b; (* -> (a -> b)[0])[*].style.stroke: red", "require explicit paths"},
 		{"a -> b; layers.x:{(a -> b)[0] -> c}", "does not exist on this board"},
-		{"shape: sequence-diagram; a -> b; c -> (a -> b)[0]", "not supported in sequence diagrams"},
+		{"layout: sequence; a -> b; c -> (a -> b)[0]", "not supported in sequence diagrams"},
 		{"seq: {shape: sequence_diagram; a -> b}; seq.(a -> b)[0] -> c", "not supported in sequence diagrams"},
 		{"seq: {layout: sequence; a -> b}; seq.(a -> b)[0] -> c", "not supported in sequence diagrams"},
 		{"seq: {layout: sequence; a -> b}; c -> (seq.a -> seq.b)[0]", "not supported in sequence diagrams"},
@@ -234,7 +234,7 @@ a -> b
 
 func TestEdgeEndpointUnrelatedMemberIDs(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{"sql_table", "class"} {
+	for _, kind := range []string{"sql-table", "class"} {
 		t.Run(kind, func(t *testing.T) {
 			body := "A: {shape: " + kind + "; x: int; y: int}\n" + `A.x -> b: first
 A -> b: whole

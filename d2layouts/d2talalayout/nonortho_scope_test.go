@@ -12,9 +12,9 @@ import (
 	"github.com/d2lang/d2/lib/label"
 )
 
-// shape: hierarchy {orthogonal: false} curves only the connections of the
+// layout: hierarchical {orthogonal: false} curves only the connections of the
 // scope it is written on. Where the ordinary layout runs, it otherwise lays
-// the drawing out as plain shape: hierarchy does.
+// the drawing out as plain layout: hierarchical does.
 
 func scopeDrawing(t *testing.T, src string) (map[string]d2target.Shape, []d2target.Connection) {
 	t.Helper()
@@ -66,7 +66,7 @@ func requireSameShapes(t *testing.T, got, want map[string]d2target.Shape) {
 	for id, w := range want {
 		g := got[id]
 		if g.Pos != w.Pos || g.Width != w.Width || g.Height != w.Height {
-			t.Errorf("%s at %v %dx%d, want %v %dx%d as drawn with plain shape: hierarchy", id, g.Pos, g.Width, g.Height, w.Pos, w.Width, w.Height)
+			t.Errorf("%s at %v %dx%d, want %v %dx%d as drawn with plain layout: hierarchical", id, g.Pos, g.Width, g.Height, w.Pos, w.Width, w.Height)
 		}
 	}
 }
@@ -96,8 +96,8 @@ svc: Service {
 svc.db -> audit
 client -> report
 `
-	shapes, conns := scopeDrawing(t, "shape: hierarchy {orthogonal: false}\n"+body)
-	plain, _ := scopeDrawing(t, "shape: hierarchy\n"+body)
+	shapes, conns := scopeDrawing(t, "layout: hierarchical {orthogonal: false}\n"+body)
+	plain, _ := scopeDrawing(t, "layout: hierarchical\n"+body)
 	// Service writes no keyword, so it is laid out as under the plain keyword
 	// and its wires stay orthogonal.
 	requireSameShapes(t, shapes, plain)
@@ -110,7 +110,7 @@ func TestNonOrthogonalDiagramKeepsKeywordedContainers(t *testing.T) {
 	const body = `direction: right
 a -> box.x
 box: {
-  shape: hierarchy
+  layout: hierarchical
   x -> y
   y -> z
   x -> w
@@ -118,8 +118,8 @@ box: {
 box.z -> b
 box.w -> b
 `
-	shapes, conns := scopeDrawing(t, "shape: hierarchy {orthogonal: false}\n"+body)
-	plain, _ := scopeDrawing(t, "shape: hierarchy\n"+body)
+	shapes, conns := scopeDrawing(t, "layout: hierarchical {orthogonal: false}\n"+body)
+	plain, _ := scopeDrawing(t, "layout: hierarchical\n"+body)
 	requireSameShapes(t, shapes, plain)
 	requireCurvedIn(t, conns, "")
 }
@@ -128,7 +128,7 @@ func TestNonOrthogonalDiagramRanksKeywordedContainerItsOwnWay(t *testing.T) {
 	const body = `direction: right
 a -> box.x
 box: {
-  shape: hierarchy
+  layout: hierarchical
   direction: down
   x -> y
   y -> z
@@ -137,8 +137,8 @@ box: {
 box.z -> b
 box.w -> b
 `
-	shapes, conns := scopeDrawing(t, "shape: hierarchy {orthogonal: false}\n"+body)
-	plain, _ := scopeDrawing(t, "shape: hierarchy\n"+body)
+	shapes, conns := scopeDrawing(t, "layout: hierarchical {orthogonal: false}\n"+body)
+	plain, _ := scopeDrawing(t, "layout: hierarchical\n"+body)
 	requireSameShapes(t, shapes, plain)
 	below := func(lo, hi string) bool {
 		return shapes[lo].Pos.Y >= shapes[hi].Pos.Y+shapes[hi].Height
@@ -163,7 +163,7 @@ box.w -> b
 func TestNonOrthogonalScopeCurvesOnlyItsOwnConnections(t *testing.T) {
 	const body = `direction: down
 outer: {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   a -> b
   a -> plain.x
   a -> kw.x
@@ -173,11 +173,11 @@ outer: {
     x -> z
   }
   kw: {
-    shape: hierarchy
+    layout: hierarchical
     x -> y
   }
   kwo: {
-    shape: hierarchy {}
+    layout: hierarchical {}
     x -> y
   }
 }
@@ -188,7 +188,7 @@ outer.b -> after
 	// their wires stay orthogonal, as do the diagram's, which writes nothing.
 	requireCurvedIn(t, conns, "outer")
 	// Nor does the option change how the rest of the drawing is spaced.
-	plain, _ := scopeDrawing(t, strings.Replace(body, "shape: hierarchy {orthogonal: false}", "shape: hierarchy", 1))
+	plain, _ := scopeDrawing(t, strings.Replace(body, "layout: hierarchical {orthogonal: false}", "layout: hierarchical", 1))
 	requireSameShapes(t, shapes, plain)
 }
 
@@ -196,7 +196,7 @@ func TestNonOrthogonalScopeCurvesRunItsOwnWay(t *testing.T) {
 	shapes, conns := scopeDrawing(t, `direction: right
 start -> flow.a
 flow: {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   direction: down
   a -> b
   b -> c
@@ -227,7 +227,7 @@ flow.c -> end
 func TestNonOrthogonalScopeCurvesRunTheWayItsContainerRuns(t *testing.T) {
 	shapes, conns := scopeDrawing(t, `direction: right
 outer: {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   a -> b
   a -> c
   b -> d
@@ -260,7 +260,7 @@ func TestNonOrthogonalScopeCurvesRunTheWayItIsRanked(t *testing.T) {
 	shapes, conns := scopeDrawing(t, `direction: right
 p -> q
 outer: {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   a -> b
   a -> c
   b -> d
@@ -290,7 +290,7 @@ outer: {
 // the facing one of the other.
 func TestNonOrthogonalTwoWayHubCurvesRunTheWayItIsRanked(t *testing.T) {
 	shapes, conns := scopeDrawing(t, `svc: {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   api
   b: billing service API
   o: orders service API
@@ -343,18 +343,18 @@ func TestDenseLayoutOnlyWhenItKeepsEveryScope(t *testing.T) {
 		name, src string
 		want      bool
 	}{
-		{"flat", "shape: hierarchy {orthogonal: false}\na -> b\na -> c\n", true},
-		{"every container writes the option", "shape: hierarchy {orthogonal: false}\na -> g.x\ng: {\n  shape: hierarchy {orthogonal: false}\n  x -> y\n}\ng.y -> b\n", true},
-		{"a plain container", "shape: hierarchy {orthogonal: false}\na -> g.x\ng: {\n  x -> y\n}\ng.y -> b\n", false},
-		{"an orthogonal keyworded container", "shape: hierarchy {orthogonal: false}\na -> g.x\ng: {\n  shape: hierarchy\n  x -> y\n}\ng.y -> b\n", false},
-		{"a container ranked another way", "shape: hierarchy {orthogonal: false}\ndirection: right\na -> g.x\ng: {\n  shape: hierarchy {orthogonal: false}\n  x -> y\n}\ng.y -> b\n", false},
-		{"an icon", "shape: hierarchy {orthogonal: false}\na.icon: https://icons.terrastruct.com/essentials%2F112-server.svg\na -> b\na -> c\n", true},
-		{"an icon on a container", "shape: hierarchy {orthogonal: false}\na -> g.x\ng: {\n  shape: hierarchy {orthogonal: false}\n  icon: https://icons.terrastruct.com/essentials%2F112-server.svg\n  x -> y\n}\n", true},
+		{"flat", "layout: hierarchical {orthogonal: false}\na -> b\na -> c\n", true},
+		{"every container writes the option", "layout: hierarchical {orthogonal: false}\na -> g.x\ng: {\n  layout: hierarchical {orthogonal: false}\n  x -> y\n}\ng.y -> b\n", true},
+		{"a plain container", "layout: hierarchical {orthogonal: false}\na -> g.x\ng: {\n  x -> y\n}\ng.y -> b\n", false},
+		{"an orthogonal keyworded container", "layout: hierarchical {orthogonal: false}\na -> g.x\ng: {\n  layout: hierarchical\n  x -> y\n}\ng.y -> b\n", false},
+		{"a container ranked another way", "layout: hierarchical {orthogonal: false}\ndirection: right\na -> g.x\ng: {\n  layout: hierarchical {orthogonal: false}\n  x -> y\n}\ng.y -> b\n", false},
+		{"an icon", "layout: hierarchical {orthogonal: false}\na.icon: https://icons.terrastruct.com/essentials%2F112-server.svg\na -> b\na -> c\n", true},
+		{"an icon on a container", "layout: hierarchical {orthogonal: false}\na -> g.x\ng: {\n  layout: hierarchical {orthogonal: false}\n  icon: https://icons.terrastruct.com/essentials%2F112-server.svg\n  x -> y\n}\n", true},
 		{"a dense mesh in a plain container", mesh("down", ""), true},
 		// Without the option the choice is TALA's own, as it was.
-		{"a dense mesh in a keyworded container", mesh("down", "  shape: hierarchy\n"), true},
-		{"a dense mesh in a container with the option", mesh("down", "  shape: hierarchy {orthogonal: false}\n"), true},
-		{"a dense mesh in a container with the option ranked another way", mesh("right", "  shape: hierarchy {orthogonal: false}\n"), false},
+		{"a dense mesh in a keyworded container", mesh("down", "  layout: hierarchical\n"), true},
+		{"a dense mesh in a container with the option", mesh("down", "  layout: hierarchical {orthogonal: false}\n"), true},
+		{"a dense mesh in a container with the option ranked another way", mesh("right", "  layout: hierarchical {orthogonal: false}\n"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dg := compileAuditD2Graph(t, tc.src)
@@ -394,7 +394,7 @@ func TestDenseLayoutOnlyWhenItKeepsEveryScope(t *testing.T) {
 func TestNonOrthogonalCurvesLeaveRoomForOtherConnectionEnds(t *testing.T) {
 	skipSlowUnderRace(t, 3)
 	for _, src := range []string{
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 direction: down
 client: Client
 svc: Service {
@@ -407,19 +407,19 @@ client -> svc.db
 `,
 		`start -> outer.in
 outer: {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   direction: right
   in -> plain.a
   plain: {a -> b; b -> c; a -> c}
   in -> kw.x
-  kw: {shape: hierarchy; x -> y; x -> z}
+  kw: {layout: hierarchical; x -> y; x -> z}
   plain.c -> out
   kw.y -> out
 }
 `,
 		// A connection that follows its route leaves its ends to the curves
 		// drawn after it.
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 direction: left
 chisel {
   direction: left
@@ -436,7 +436,7 @@ chisel.burr -> hasp
 chisel.burr -- yoke: reads from
 chisel.burr -> ingot
 `,
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 direction: right
 mallet {
   direction: right
@@ -453,10 +453,10 @@ mallet.kiln -> plane
 mallet.kiln <- wedge
 `,
 		// Ends on a slanted outline count too.
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 direction: down
 yard {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   direction: right
   gem: {shape: diamond; width: 90; height: 125}
   lamp
@@ -485,12 +485,12 @@ dome -- yard.gem
 
 func TestNonOrthogonalCurvesGoAroundNames(t *testing.T) {
 	for _, src := range []string{
-		`shape: hierarchy {orthogonal: false}
-factory: Manufacturing facility {shape: hierarchy {orthogonal: false}}
+		`layout: hierarchical {orthogonal: false}
+factory: Manufacturing facility {layout: hierarchical {orthogonal: false}}
 Dock -> factory.pack
 factory.pack -> factory.done
 `,
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 client -> svc.api
 svc: Service {
   api -> worker
@@ -500,7 +500,7 @@ svc: Service {
 svc.db -> audit
 client -> report
 `,
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 direction: down
 client: Client
 svc: Service {
@@ -512,7 +512,7 @@ client -> svc.api
 client -> svc.db
 `,
 		// The title of a container that a connection leaves through its top.
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 Services: {
   API
   Auth
@@ -523,7 +523,7 @@ Services -> Admin
 Logs -> Metrics
 `,
 		// Names outside their shapes, next to an icon.
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 Customer.shape: person
 Server.icon: https://icons.terrastruct.com/essentials%2F112-server.svg
 Photo: {shape: image; icon: https://icons.terrastruct.com/essentials%2F112-server.svg}
@@ -532,9 +532,9 @@ Server -> Shop: ok
 Shop -> Photo -> Disk
 `,
 		// A name inside a container, which has room for it beside its shape.
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 Support: {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   Engineer.shape: person
   Intake: Customer support intake form
   Intake -> Engineer -> Fix
@@ -582,10 +582,10 @@ func TestDenseNamesStayOffIconsAndShapes(t *testing.T) {
 		service + "height: 40; label.near: center-center}",
 		service + "shape: circle; label.near: center-center}",
 		// Wide names and titles in narrow containers.
-		"Team: {\n  shape: hierarchy {orthogonal: false}\n  Author: Document author {shape: person}\n  Author -> Draft: writes\n}\nTeam.Author -> Editor\nTeam.Draft -> Editor\n",
-		"Web -> Team.Draft -> Mail\nTeam: Document team {\n  shape: hierarchy {orthogonal: false}\n  " + icon + "\n  Draft\n}\n",
+		"Team: {\n  layout: hierarchical {orthogonal: false}\n  Author: Document author {shape: person}\n  Author -> Draft: writes\n}\nTeam.Author -> Editor\nTeam.Draft -> Editor\n",
+		"Web -> Team.Draft -> Mail\nTeam: Document team {\n  layout: hierarchical {orthogonal: false}\n  " + icon + "\n  Draft\n}\n",
 	} {
-		dg := compileAuditD2Graph(t, "shape: hierarchy {orthogonal: false}\n"+body)
+		dg := compileAuditD2Graph(t, "layout: hierarchical {orthogonal: false}\n"+body)
 		input, err := newSeedInput(t.Context(), dg)
 		if err != nil {
 			t.Fatal(err)
@@ -629,7 +629,7 @@ func TestDenseNamesStayOffIconsAndShapes(t *testing.T) {
 // A curve's label lies inside a container or outside it, not across its
 // border.
 func TestNonOrthogonalCurveLabelsStayOffContainerBorders(t *testing.T) {
-	shapes, conns := scopeDrawing(t, `shape: hierarchy {orthogonal: false}
+	shapes, conns := scopeDrawing(t, `layout: hierarchical {orthogonal: false}
 direction: right
 u: User {shape: person}
 svc: Service {
@@ -673,7 +673,7 @@ u -> svc.api: Request
 // keywordDrawing draws src with the option written as the plain keyword.
 func keywordDrawing(t *testing.T, src string) []d2target.Connection {
 	t.Helper()
-	_, conns := scopeDrawing(t, strings.ReplaceAll(src, "shape: hierarchy {orthogonal: false}", "shape: hierarchy"))
+	_, conns := scopeDrawing(t, strings.ReplaceAll(src, "layout: hierarchical {orthogonal: false}", "layout: hierarchical"))
 	return conns
 }
 
@@ -751,10 +751,10 @@ func crossingsOf(conns []d2target.Connection) int {
 // than with the plain keyword.
 func TestNonOrthogonalCurvesCrossNoMoreThanTheirRoutes(t *testing.T) {
 	for _, src := range []string{
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 direction: down
 yard {
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
   direction: right
   gem: {shape: diamond; width: 90; height: 60}
   lamp
@@ -765,7 +765,7 @@ yard {
 tower
 tower -- yard.gem
 `,
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 direction: left
 chisel {
   direction: left
@@ -793,7 +793,7 @@ chisel.burr -> ingot
 // A curve that would meet a shape almost along its side follows its
 // connection's route instead, where the route crosses no more connections.
 func TestNonOrthogonalCurvesMeetShapesSquare(t *testing.T) {
-	shapes, conns := scopeDrawing(t, `shape: hierarchy {orthogonal: false}
+	shapes, conns := scopeDrawing(t, `layout: hierarchical {orthogonal: false}
 direction: down
 dock {
   crane
@@ -845,7 +845,7 @@ s0 -> keep.lever
 // puts it.
 func TestNonOrthogonalFollowedRoutesKeepTheirLabels(t *testing.T) {
 	for _, src := range []string{
-		`shape: hierarchy {orthogonal: false}
+		`layout: hierarchical {orthogonal: false}
 direction: left
 chisel {
   direction: left
@@ -889,13 +889,13 @@ chisel.burr -> ingot
 // keep or follow their routes included.
 func TestNonOrthogonalCurveLabelsKeepOffOtherLines(t *testing.T) {
 	skipSlowUnderRace(t, 3)
-	_, conns := scopeDrawing(t, `shape: hierarchy {orthogonal: false}
+	_, conns := scopeDrawing(t, `layout: hierarchical {orthogonal: false}
 direction: right
 yarrow
 flint: {label: "Flint grove acorn lumen amber"}
 vale
 zephyr {
-  shape: hierarchy
+  layout: hierarchical
   direction: down
   eddy: {shape: queue}
   acorn
@@ -953,7 +953,7 @@ zephyr.ember.brook <-> vale: calls the service
 // An arrow ends at the raised edge of a 3D or stacked shape, not on top of it.
 func TestNonOrthogonalCurvesEndAtRaisedEdges(t *testing.T) {
 	for _, dir := range []string{"down", "left"} {
-		shapes, conns := scopeDrawing(t, "shape: hierarchy {orthogonal: false}\ndirection: "+dir+`
+		shapes, conns := scopeDrawing(t, "layout: hierarchical {orthogonal: false}\ndirection: "+dir+`
 Cache.style.3d: true
 Queue.style.multiple: true
 App -> Cache

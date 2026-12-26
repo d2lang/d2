@@ -154,8 +154,8 @@ knowledge_layer: "Knowledge layer" {
 }
 value_layer: "Value layer" {
   download_cache: "Download cache" {shape: document}
-  parsed_data: "Parsed data cache" {shape: stored_data}
-  mapped_data: "Mapped data storage" {shape: stored_data}
+  parsed_data: "Parsed data cache" {shape: stored-data}
+  mapped_data: "Mapped data storage" {shape: stored-data}
 }
 communication_layer: "Communication layer" {
   api: "Quart API" {shape: package}

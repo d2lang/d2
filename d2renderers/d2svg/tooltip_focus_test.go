@@ -237,8 +237,7 @@ func TestTooltipFocusBoxPaintsAboveLaterIcons(t *testing.T) {
 
 	pad := int64(8)
 	_, doc := renderTooltipSVGWithPad(t, `layout: grid
-grid-columns: 2
-grid-gap: 10
+layout: grid {columns: 2; gap: 10; flow: column}
 a.tooltip: "Registry issue in the region"
 b.tooltip: Fetch
 c.tooltip: Fail

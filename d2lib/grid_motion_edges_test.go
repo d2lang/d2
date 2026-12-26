@@ -60,7 +60,7 @@ func TestGridMotionAttachedRouting(t *testing.T) {
 }
 
 func TestGridMotionKeepsCenteredSQLPorts(t *testing.T) {
-	board, graph := compileGridMotionTest(t, `grid-rows: 1
+	board, graph := compileGridMotionTest(t, `layout: grid {rows: 1}
 a: {shape: sql-table; id: int; value: int}
 b: {shape: sql-table; fk: int; value: int}
 a.id -> b.fk`)
@@ -80,7 +80,7 @@ a.id -> b.fk`)
 }
 
 func TestGridMotionPreservesOutsideCaptionPort(t *testing.T) {
-	board, graph := compileGridMotionTest(t, `grid-rows: 1
+	board, graph := compileGridMotionTest(t, `layout: grid {rows: 1}
 a: Caption {width: 80; height: 60; label.near: outside-right-center}
 b: "" {width: 80; height: 60}
 a -> b`)
@@ -109,7 +109,7 @@ func TestGridMotionSQLRowSwitchesFaces(t *testing.T) {
 				peer = "shape: sql-table; id: int; name: string"
 			}
 			source := `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
-grid-rows: 1
+layout: grid {rows: 1}
 a: {shape: sql-table; id: int; name: string; value: text}
 b: {` + peer + `}
 ` + link + `
@@ -189,8 +189,7 @@ func TestGridMotionSQLAcrossSeparatedRows(t *testing.T) {
 	for _, engine := range []string{"tala"} {
 		t.Run(engine, func(t *testing.T) {
 			const source = `vars: {d2-config: {animate-interval: 1s; animate-duration: 600ms}}
-grid-rows: 2
-grid-columns: 2
+layout: grid {rows: 2; columns: 2}
 a: {shape: sql-table; id: int; name: text}
 x
 y
@@ -279,16 +278,16 @@ func TestGridMotionBranches(t *testing.T) {
 		name, source string
 		still        bool // The wire stays, and so does the place where it is joined.
 	}{
-		{"wire moves", "grid-columns: 3; c; a; b; a -> b; (a -> b)[0] -> c; steps.x.grid-columns: 1", false},
-		{"cell moves", "grid-columns: 3; a; b; c; a -> b; c -> (a -> b)[0]; steps.x.grid-columns: 2", false},
-		{"between wires", "grid-columns: 2; a; b; c; d; (a -> b)[0] -> (c -> d)[0]; a -> b; c -> d; steps.x.grid-columns: 1", false},
-		{"outside the grid", "o; g: {grid-columns: 3; a; b; c; d; c -> d}; (g.c -> g.d)[0] -> o; steps.x.g.grid-columns: 1", false},
-		{"arrives", "grid-columns: 3; a; b; c; d; a -> b; steps.x: {grid-columns: 2; (a -> b)[0] -> d}", true},
-		{"arrives with a cell", "grid-columns: 2; a; c; steps.x: {b; b -> a; (b -> a)[0] -> c}", false},
-		{"arrives in an opening cell", `grid-columns: 1; a: {width: 300; height: 50}; b: {width: 300; height: 50}
-			steps.x: {a: {height: 150; grid-rows: 1; c; d; e; c -> d; (c -> d)[0] -> e}; (a.c -> a.d)[0] -> b}`, false},
-		{"leaves", "grid-columns: 3; a; b; c; d; a -> b; d -> (a -> b)[0]; steps.x: {grid-columns: 2; (d -> (a -> b)[0])[0]: null}", true},
-		{"leaves for another wire", "grid-columns: 3; a; b; c; d; scenarios: {x: {a -> b; d -> (a -> b)[0]; (a -> b)[0] -> c}; y: {grid-columns: 1; a -> b}}", false},
+		{"wire moves", "layout: grid {columns: 3; flow: column}; c; a; b; a -> b; (a -> b)[0] -> c; steps.x.layout: grid {columns: 1; flow: column}", false},
+		{"cell moves", "layout: grid {columns: 3; flow: column}; a; b; c; a -> b; c -> (a -> b)[0]; steps.x.layout: grid {columns: 2; flow: column}", false},
+		{"between wires", "layout: grid {columns: 2; flow: column}; a; b; c; d; (a -> b)[0] -> (c -> d)[0]; a -> b; c -> d; steps.x.layout: grid {columns: 1; flow: column}", false},
+		{"outside the grid", "o; g: {layout: grid {columns: 3; flow: column}; a; b; c; d; c -> d}; (g.c -> g.d)[0] -> o; steps.x.g.layout: grid {columns: 1; flow: column}", false},
+		{"arrives", "layout: grid {columns: 3}; a; b; c; d; a -> b; steps.x: {layout.columns: 2; (a -> b)[0] -> d}", true},
+		{"arrives with a cell", "layout: grid {columns: 2; flow: column}; a; c; steps.x: {b; b -> a; (b -> a)[0] -> c}", false},
+		{"arrives in an opening cell", `layout: grid {columns: 1; flow: column}; a: {width: 300; height: 50}; b: {width: 300; height: 50}
+			steps.x: {a: {height: 150; layout: grid {rows: 1}; c; d; e; c -> d; (c -> d)[0] -> e}; (a.c -> a.d)[0] -> b}`, false},
+		{"leaves", "layout: grid {columns: 3}; a; b; c; d; a -> b; d -> (a -> b)[0]; steps.x: {layout.columns: 2; (d -> (a -> b)[0])[0]: null}", true},
+		{"leaves for another wire", "layout: grid {columns: 3; flow: column}; a; b; c; d; scenarios: {x: {a -> b; d -> (a -> b)[0]; (a -> b)[0] -> c}; y: {layout: grid {columns: 1; flow: column}; a -> b}}", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			board, _ := compileGridMotionTest(t, "vars.d2-config: {animate-interval: 1s; animate-duration: 600ms}\n"+tc.source)
@@ -373,13 +372,13 @@ func TestGridMotionRouteTopology(t *testing.T) {
 func TestGridSequenceLifelinesFollowActors(t *testing.T) {
 	board, _ := compileGridMotionTest(t, `
 vars: {d2-config: {animate-interval: 1s; animate-duration: 900ms}}
-grid-columns: 2
-read: {shape: sequence-diagram; client -> server: request; server -> client: reply}
-write: {shape: sequence-diagram; client -> server: append; server -> client: ack}
+layout: grid {columns: 2; flow: column}
+read: {layout: sequence; client -> server: request; server -> client: reply}
+write: {layout: sequence; client -> server: append; server -> client: ack}
 steps: {
- swap: {read: null; read: {shape: sequence-diagram; client -> server: request; server -> client: reply}}
+ swap: {read: null; read: {layout: sequence; client -> server: request; server -> client: reply}}
  remove: {read: null}
- restore: {read: {shape: sequence-diagram; client -> server: request; server -> client: reply}}
+ restore: {read: {layout: sequence; client -> server: request; server -> client: reply}}
 }
 `)
 	// Both panels use the same actor names and synthetic destination IDs.

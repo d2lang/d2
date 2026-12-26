@@ -16,8 +16,8 @@ func TestHierarchyScopePreservesDirectedRanks(t *testing.T) {
 	}{
 		{"automatic split and rejoin", "direction: right; Start -> A -> Finish; Start -> B -> Finish; Start -> C -> Finish; Start -> D -> Finish", true},
 		{"nested automatic split and rejoin", "group: {direction: up; Start -> A -> Finish; Start -> B -> Finish; Start -> C -> Finish; Start -> D -> Finish}", false},
-		{"nested endpoints", "group: {shape: hierarchy; direction: up; A.a -> B.b -> C.c}", false},
-		{"branch attached to a diamond", "shape: hierarchy; direction: right; a -> b -> d; a -> c -> d; b -> e; e -> f; e -> g", true},
+		{"nested endpoints", "group: {layout: hierarchical; direction: up; A.a -> B.b -> C.c}", false},
+		{"branch attached to a diamond", "layout: hierarchical; direction: right; a -> b -> d; a -> c -> d; b -> e; e -> f; e -> g", true},
 		{"container and child as branch sources", "direction: up; src.child; src -> a -> dst; src.child -> b -> dst", false},
 		{"container and child as branch sinks", "direction: up; dst.child; src -> a -> dst; src -> b -> dst.child", false},
 	} {
@@ -76,7 +76,7 @@ func TestDirectedSplitJoinExtentFallback(t *testing.T) {
 					source = "outer: {\n" + source + "}"
 				}
 				if tc.forced {
-					source = "shape: hierarchy\n" + source
+					source = "layout: hierarchical\n" + source
 				}
 				g, _, err := d2compiler.Compile("test.d2", strings.NewReader(source), nil)
 				if err != nil {

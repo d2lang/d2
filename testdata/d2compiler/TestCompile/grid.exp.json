@@ -3,11 +3,11 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2compiler/TestCompile/grid.d2,0:0:0-4:0:44",
+      "range": "d2/testdata/d2compiler/TestCompile/grid.d2,0:0:0-3:0:49",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/grid.d2,0:0:0-3:1:43",
+            "range": "d2/testdata/d2compiler/TestCompile/grid.d2,0:0:0-2:1:48",
             "key": {
               "range": "d2/testdata/d2compiler/TestCompile/grid.d2,0:0:0-0:3:3",
               "path": [
@@ -27,62 +27,101 @@
             "primary": {},
             "value": {
               "map": {
-                "range": "d2/testdata/d2compiler/TestCompile/grid.d2,0:5:5-3:1:43",
+                "range": "d2/testdata/d2compiler/TestCompile/grid.d2,0:5:5-2:1:48",
                 "nodes": [
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:1:8-1:15:22",
+                      "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:1:8-1:39:46",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:1:8-1:10:17",
+                        "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:1:8-1:7:14",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:1:8-1:10:17",
+                              "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:1:8-1:7:14",
                               "value": [
                                 {
-                                  "string": "grid-rows",
-                                  "raw_string": "grid-rows"
+                                  "string": "layout",
+                                  "raw_string": "layout"
                                 }
                               ]
                             }
                           }
                         ]
                       },
-                      "primary": {},
-                      "value": {
-                        "number": {
-                          "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:12:19-1:15:22",
-                          "raw": "200",
-                          "value": "200"
+                      "primary": {
+                        "unquoted_string": {
+                          "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:9:16-1:13:20",
+                          "value": [
+                            {
+                              "string": "grid",
+                              "raw_string": "grid"
+                            }
+                          ]
                         }
-                      }
-                    }
-                  },
-                  {
-                    "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/grid.d2,2:1:24-2:18:41",
-                      "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/grid.d2,2:1:24-2:13:36",
-                        "path": [
-                          {
-                            "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/grid.d2,2:1:24-2:13:36",
-                              "value": [
-                                {
-                                  "string": "grid-columns",
-                                  "raw_string": "grid-columns"
-                                }
-                              ]
-                            }
-                          }
-                        ]
                       },
-                      "primary": {},
                       "value": {
-                        "number": {
-                          "range": "d2/testdata/d2compiler/TestCompile/grid.d2,2:15:38-2:18:41",
-                          "raw": "230",
-                          "value": "230"
+                        "map": {
+                          "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:14:21-1:39:46",
+                          "nodes": [
+                            {
+                              "map_key": {
+                                "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:15:22-1:24:31",
+                                "key": {
+                                  "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:15:22-1:19:26",
+                                  "path": [
+                                    {
+                                      "unquoted_string": {
+                                        "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:15:22-1:19:26",
+                                        "value": [
+                                          {
+                                            "string": "rows",
+                                            "raw_string": "rows"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                },
+                                "primary": {},
+                                "value": {
+                                  "number": {
+                                    "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:21:28-1:24:31",
+                                    "raw": "200",
+                                    "value": "200"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "map_key": {
+                                "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:26:33-1:38:45",
+                                "key": {
+                                  "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:26:33-1:33:40",
+                                  "path": [
+                                    {
+                                      "unquoted_string": {
+                                        "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:26:33-1:33:40",
+                                        "value": [
+                                          {
+                                            "string": "columns",
+                                            "raw_string": "columns"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                },
+                                "primary": {},
+                                "value": {
+                                  "number": {
+                                    "range": "d2/testdata/d2compiler/TestCompile/grid.d2,1:35:42-1:38:45",
+                                    "raw": "230",
+                                    "value": "230"
+                                  }
+                                }
+                              }
+                            }
+                          ]
                         }
                       }
                     }
@@ -146,6 +185,9 @@
           }
         ],
         "attributes": {
+          "layout": {
+            "value": "grid"
+          },
           "label": {
             "value": "hey"
           },

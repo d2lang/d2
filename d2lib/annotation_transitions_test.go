@@ -526,7 +526,7 @@ func TestMarksKeepPaceWithShortTransitions(t *testing.T) {
 	// A cell that pops into a grid takes less than the step's duration. The
 	// marks finish with its frames, and are whole on the board that follows.
 	d := compileAnnotated(t, `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
-grid-rows: 1
+layout: grid {rows: 1}
 a; b
 steps: {
   1: {

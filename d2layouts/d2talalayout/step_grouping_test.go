@@ -349,7 +349,7 @@ func TestThemePaperPreservesOtherwiseTransparentWedge(t *testing.T) {
 B: Middle {shape: step; style.fill: transparent; style.stroke-width: 0}
 C: {shape: step}
 A -> B -> C`
-	for _, board := range []string{source, "Box: {grid-columns: 1; Cell: {\n" + source + "\n}}"} {
+	for _, board := range []string{source, "Box: {layout: grid {columns: 1; flow: column}; Cell: {\n" + source + "\n}}"} {
 		d := compileRoutingDiagram(t, t.Context(), board, 1, &d2svg.RenderOpts{ThemeID: new(int64(302))})
 		if len(d.Connections) != 0 {
 			t.Fatalf("the theme paints the middle wedge with paper on %s", board)

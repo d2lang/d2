@@ -38,7 +38,7 @@ x -> y
 		},
 		{
 			name: "diagram_wider_than_tooltip",
-			script: `shape: sequence-diagram
+			script: `layout: sequence
 
 customer
 issuer

@@ -13,7 +13,7 @@ import (
 
 func TestSequenceAccessibleDescription(t *testing.T) {
 	const src = `vars.d2-config.title: Card check
-shape: sequence-diagram
+layout: sequence
 shop: Shop
 bank: Bank
 shop -> bank: Authorize $40
@@ -55,7 +55,7 @@ result: Result {
 }
 
 func TestSequenceReadingOrder(t *testing.T) {
-	const prefix = "shape: sequence-diagram\n"
+	const prefix = "layout: sequence\n"
 	for _, tc := range []struct{ name, src, want string }{
 		{"self", "A -> A: Check", "A sends “Check” to itself."},
 		{"local wait", "A -- A: Wait 2 seconds.", "A waits 2 seconds."},
@@ -96,7 +96,7 @@ g: {shape: edge-group {branched: true}; retry: HTTP429 {B -> A: Retry}}`, "If ap
 }
 
 func TestSequenceSpokenChoices(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 vars.d2-config.title: Owner check
 check: Owner {
   shape: edge-group {branched: true; numbered: true}
@@ -115,7 +115,7 @@ API -> Vault: Close`
 	require.Empty(t, d.SequenceDescription)
 	require.Equal(t, "Check ownership", d.Config.Description)
 
-	d, _, _ = sequenceAtWidth(t, `shape: sequence-diagram
+	d, _, _ = sequenceAtWidth(t, `layout: sequence
 result: {
   shape: edge-group {branched: true}
   ok: API {A -> B: Done}
@@ -127,7 +127,7 @@ A -- B: Wait 5s`, CompileOptions{Title: "Status"})
 }
 
 func TestSequenceDecisionTitles(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 Shop -> Bank: Verify
 result: Card valid? {
   shape: edge-group {branched: true}

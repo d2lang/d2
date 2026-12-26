@@ -215,7 +215,7 @@ func TestTimedActivationsKeepMasksClear(t *testing.T) {
 	// Enough rows to use the indexes for both the activation bars and
 	// the moving captions. Consecutive activations overlap by eight pixels.
 	var src strings.Builder
-	src.WriteString("shape.numbered: paired\n")
+	src.WriteString("layout.numbered: paired\n")
 	for i := 0; i < 64; i++ {
 		fmt.Fprintf(&src, "App -> API.job%d: Read step %d {height: 8; vertical-gap: 16}\n", i, i)
 	}
@@ -244,7 +244,7 @@ func TestTimedActivationsKeepMasksClear(t *testing.T) {
 }
 
 func TestShortLegClearsPinnedReply(t *testing.T) {
-	g := compile(t, `shape.numbered: tinted
+	g := compile(t, `layout.numbered: tinted
 App; Relay; Store
 App -> Store: Send new request {height: 32; vertical-gap: 12}
 App -> Store: x {height: 5; vertical-gap: 41; style.stroke-dash: 3}
@@ -262,7 +262,7 @@ App.in -> Store: x {height: 25}`)
 }
 
 func TestEndpointBetweenCloseStrokes(t *testing.T) {
-	g := compile(t, `shape.numbered: filled
+	g := compile(t, `layout.numbered: filled
 App; Relay; Store
 App -> Store: Send new request {height: 17; vertical-gap: 21; style.stroke-width: 6; style.stroke-dash: 3}
 App -> Store: Send new request {height: 12; vertical-gap: 23; target-arrowhead: ID}
@@ -278,7 +278,7 @@ App -> Store.out: Reply {height: 16}`)
 }
 
 func TestPackedReplyClearsActor(t *testing.T) {
-	g := compile(t, `shape.numbered: false
+	g := compile(t, `layout.numbered: false
 App; Relay; Store
 Store -> App: {height: 12; vertical-gap: 7; style.stroke-dash: 3}
 Store -> App: A short note {height: 30; vertical-gap: 11; target-arrowhead: ID}

@@ -105,8 +105,8 @@ func TestHandoffsPlaceMatchedPortsAtCenter(t *testing.T) {
 
 func TestHandoffFallbacks(t *testing.T) {
 	for _, tc := range []struct{ name, extra string }{
-		{"root-hierarchy", "shape: hierarchy"},
-		{"inner-hierarchy", "workers.shape: hierarchy"},
+		{"root-hierarchy", "layout: hierarchical"},
+		{"inner-hierarchy", "workers.layout: hierarchical"},
 		{"inner-direction", "events.direction: down"},
 		{"explicit-frame", "events.width: 550"},
 		{"fixed-origin", "workers.top: 110\nworkers.left: 260"},

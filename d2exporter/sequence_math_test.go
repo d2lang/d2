@@ -9,14 +9,14 @@ import (
 )
 
 func TestSequenceFormulaBackdrop(t *testing.T) {
-	const start = "shape: sequence-diagram\n"
+	const start = "layout: sequence\n"
 	const span = "App; Cache; Bank\nCache.sync: {style.fill: slategray; width: 70}\nApp -> Cache.sync: Start\n"
 	const caption = "App -> Bank: |latex x^2 + y^2 = z^2 |"
 	const end = "\nCache.sync -> App: Done"
 	for _, tc := range []struct{ name, source, expected string }{
 		{"over activation", start + span + caption + end, "edge-label-wash"},
 		{"explicit", start + caption + " {style.fill: lightgreen}", `fill="lightgreen"`},
-		{"inline", start + "shape.numbered: inline\n" + caption + " {style.fill: lightgreen}", `fill="lightgreen"`},
+		{"inline", start + "layout.numbered: inline\n" + caption + " {style.fill: lightgreen}", `fill="lightgreen"`},
 		{"transparent", start + span + caption + " {style.fill: transparent}" + end, ""},
 		{"unobstructed", start + caption, ""},
 	} {

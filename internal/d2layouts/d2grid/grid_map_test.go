@@ -26,14 +26,14 @@ func mapGraph(t *testing.T, source string) *d2graph.Graph {
 }
 
 func TestGridMapTracks(t *testing.T) {
-	g := mapGraph(t, `grid-map: |
+	g := mapGraph(t, `layout: grid; layout.map: |
   header header _ nav
   a      b      _ nav
   _      _      _ _
   footer footer _ _
 |
-grid-gap: 11
-horizontal-gap: 10
+layout.gap: 11
+layout.horizontal-gap: 10
 b; nav; a; footer; Header
 `)
 	cells := g.Root.Children
@@ -63,11 +63,11 @@ b; nav; a; footer; Header
 func TestGridMapEqualSpansIgnoreDeclarationOrder(t *testing.T) {
 	for _, order := range []string{"a; b", "b; a"} {
 		g := mapGraph(t, order+`
-grid-map: |
+layout: grid; layout.map: |
   a a _
   _ b b
 |
-grid-gap: 0
+layout.gap: 0
 `)
 		gd, err := layoutGrid(g, nil, nil)
 		if err != nil {
@@ -82,7 +82,7 @@ grid-gap: 0
 
 func TestGridMapTwoAxisSpan(t *testing.T) {
 	g := mapGraph(t, `"Core box"
-grid-map: |
+layout: grid; layout.map: |
   a b          c          d
   e "Core box" "Core box" f
   g "Core box" "Core box" h
@@ -100,11 +100,11 @@ a; b; c; d; e; f; g; h; i; j; k; l
 }
 
 func TestGridMapAspectAndOutsideLabel(t *testing.T) {
-	g := mapGraph(t, `grid-map: |
+	g := mapGraph(t, `layout: grid; layout.map: |
   c c
   a b
 |
-grid-gap: 0
+layout.gap: 0
 c: Circle {shape: circle}
 a; b
 `)
@@ -124,7 +124,7 @@ a; b
 }
 
 func TestGridMapBarConnections(t *testing.T) {
-	g := mapGraph(t, `grid-map: |
+	g := mapGraph(t, `layout: grid; layout.map: |
   bar bar rail
   a   b   rail
 |
@@ -150,11 +150,11 @@ bar -> rail
 }
 
 func TestGridMapLoopsWidenOnlyTheirGutter(t *testing.T) {
-	g := mapGraph(t, `grid-map: |
+	g := mapGraph(t, `layout: grid; layout.map: |
   bar bar bar
   a   b   c
 |
-grid-gap: 0
+layout.gap: 0
 c; b; bar; a
 a -> a
 bar -> bar

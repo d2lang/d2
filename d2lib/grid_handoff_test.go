@@ -9,7 +9,7 @@ import (
 )
 
 const gridHandoffSource = `
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 classes: {cell: {width: 160; height: 48; style: {font: mono; fill: "#DEEEEF"}}}
 anchor: writer {class: cell}
 pg03: pg-03 {class: cell}
@@ -98,7 +98,7 @@ func TestGridHandoffFallbacks(t *testing.T) {
 }
 
 func TestGridHandoffEdgeEndpoints(t *testing.T) {
-	const src = `grid-columns: 2
+	const src = `layout: grid {columns: 2; flow: column}
 classes: {cell: {width: 100; height: 45; style: {stroke-width: 7; font: mono}}}
 service: Writer {class: cell}
 a: pg-03 {class: cell}

@@ -91,7 +91,7 @@ scenarios: {
   two: {B -> E; B -> F}
   replacement: {C: null; B -> E}
   pinned: {E: {left: 17; top: 40}; B -> E}
-  grid: {panel: {grid-columns: 2; E; F}}
+  grid: {panel: {layout: grid {columns: 2; flow: column}; E; F}}
   wider: {B.width: 250; B -> E}
   new-caption: {B -> E: Notify}
   changed-caption: {B.label: Z; B -> E}

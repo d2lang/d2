@@ -13,7 +13,7 @@ import (
 
 func TestSequenceInheritSharedNote(t *testing.T) {
 	t.Parallel()
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 Client; Gateway; Bank; Ledger
 Client -> Bank: Reserve
 Gateway.hold: Expires at noon {shape: page; style: {fill: "#FFF3C1"; font-color: "#453717"}}
@@ -61,7 +61,7 @@ scenarios: {
 
 func TestSequenceSharedNoteSteps(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 a; b; c; d
 frame: {
   shape: edge-group
@@ -96,7 +96,7 @@ func TestSequenceSharedNoteFrameInstances(t *testing.T) {
 a.n: Original {shape: page}
 b.n: {shape: page}
 c.n: {shape: page}`)}}
-	g := compileSequenceImports(t, `shape: sequence-diagram
+	g := compileSequenceImports(t, `layout: sequence
 a; b; c
 one: @note
 two: @note
@@ -112,7 +112,7 @@ scenarios: {test: {a: suspend}}`, files)
 
 func TestSequenceRemoveOnlyCreate(t *testing.T) {
 	t.Parallel()
-	const base = "shape: sequence-diagram {mirrored: true}\nClient -> API: Upload\n"
+	const base = "layout: sequence {mirrored: true}\nClient -> API: Upload\n"
 	for _, arrow := range []string{"API -> Worker.create", "Worker.create <- API"} {
 		for _, action := range []string{"suspend", "null"} {
 			g := compileSequence(t, base+arrow+": Start\n("+arrow+")[0]: "+action+"\nAPI -> Client: Saved")
@@ -136,7 +136,7 @@ func TestSequenceRemoveOnlyCreate(t *testing.T) {
 
 func TestSequenceRemoveOnlyCreateBoards(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 phase: {shape: edge-group; API -> Worker.create: Start}
 scenarios: {
   off: {phase.(API -> Worker.create)[0]: suspend}
@@ -151,7 +151,7 @@ scenarios: {
 
 func TestSequenceSharedNoteActions(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 Gateway; Shop; Bank
 Gateway.hold: Expires at noon {shape: page; link: https://example.org/confirm; tooltip: Pay now}
 Shop.hold: {shape: page}
@@ -203,7 +203,7 @@ steps: {
 func TestSequenceSharedNoteLinkValidation(t *testing.T) {
 	t.Parallel()
 	for _, field := range []string{"tooltip", "label"} {
-		_, _, err := d2compiler.Compile("test.d2", strings.NewReader(`shape: sequence-diagram
+		_, _, err := d2compiler.Compile("test.d2", strings.NewReader(`layout: sequence
 a; b
 a.n: Deadline {shape: page; link: https://example.org}
 b.n: {shape: page}
@@ -214,7 +214,7 @@ scenarios: {direct: {a: suspend; b.n.`+field+`: https://different.org}}`), nil)
 
 func TestSequenceSharedNoteTooltipBreaks(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 a; b
 a.n: Deadline {shape: page; tooltip: "foo\nbar"}
 b.n: {shape: page}
@@ -227,7 +227,7 @@ scenarios: {direct: {a: suspend; b.n.tooltip.near: top-left}}`)
 
 func TestSequenceSharedNoteBoardLink(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 a; b
 a.n: Deadline {shape: page; link: root.scenarios.direct; tooltip.near: top-left}
 b.n: {shape: page}
@@ -247,7 +247,7 @@ scenarios: {
 func TestSequenceSharedNoteRemovePage(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"null", "suspend"} {
-		g := compileSequence(t, `shape: sequence-diagram
+		g := compileSequence(t, `layout: sequence
 Client; Shop; Bank
 Client -> Shop: Pay
 Client.hold: Expires at noon {
@@ -291,7 +291,7 @@ steps: {
 
 func TestSequenceSharedNoteRestorePage(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 Client; Shop; Bank
 Client.hold: Noon {shape: page; style.fill: green}
 Shop.hold: {shape: page}
@@ -309,7 +309,7 @@ steps: {
 
 func TestSequenceSharedNoteIcon(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 Shop; Bank; Ledger
 Shop.hold: Expires at noon {
 	shape: page

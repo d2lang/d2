@@ -17,10 +17,10 @@ func TestGridAspectConstrainedShapes(t *testing.T) {
 		layout     string
 		horizontal bool
 	}{
-		{"grid-rows: 1", true},
-		{"grid-columns: 1", false},
-		{"grid-rows: 1; grid-columns: 5", true},
-		{"grid-columns: 1; grid-rows: 5", false},
+		{"layout: grid {rows: 1}", true},
+		{"layout: grid {columns: 1; flow: column}", false},
+		{"layout: grid {rows: 1; columns: 5}", true},
+		{"layout: grid {columns: 1; rows: 5}", false},
 	} {
 		t.Run(tc.layout, func(t *testing.T) {
 			d, _ := compileGridMotionTest(t, tc.layout+`
@@ -51,13 +51,12 @@ peer: "" {width: 400; height: 400}
 }
 
 func TestGridStretchedDiamondKeepsChildrenAndRouteInside(t *testing.T) {
-	for _, axis := range []string{"grid-rows: 1", "grid-columns: 1"} {
+	for _, axis := range []string{"layout: grid {rows: 1}", "layout: grid {columns: 1; flow: column}"} {
 		t.Run(axis, func(t *testing.T) {
 			d, _ := compileGridMotionTest(t, axis+`
 pod: "" {
   shape: diamond
-  grid-rows: 1
-  grid-gap: 10
+  layout: grid {rows: 1; gap: 10}
   a: "" {width: 30; height: 40}
   b: "" {width: 30; height: 40}
   a -> b
@@ -89,15 +88,15 @@ peer: "" {width: 400; height: 400}
 }
 
 func TestGridContainerDimensionsEncloseChildren(t *testing.T) {
-	for _, tc := range []struct{ axis, dim string }{{"grid-rows", "width"}, {"grid-columns", "height"}} {
+	for _, tc := range []struct{ axis, dim string }{{"rows", "width"}, {"columns", "height"}} {
 		for _, requested := range []int{100, 200, 320} {
 			name := fmt.Sprintf("%s_%d", tc.dim, requested)
 			t.Run(name, func(t *testing.T) {
 				d, _ := compileGridMotionTest(t, fmt.Sprintf(`
-%[1]s: 1
+layout: grid {%[1]s: 1}
 panel: "" {
-  %[1]s: 1
-  grid-gap: 0
+  layout: grid {%[1]s: 1}
+  layout.gap: 0
   %[2]s: %[3]d
   a: "" {width: 100; height: 100}
   b: "" {width: 100; height: 100}
@@ -119,14 +118,14 @@ next: "" {width: 100; height: 100}
 
 func TestGridBorderLabelsRetainGap(t *testing.T) {
 	for _, tc := range []struct{ axis, first, second string }{
-		{"grid-rows", "border-right-center", "border-left-center"},
-		{"grid-columns", "border-bottom-center", "border-top-center"},
+		{"rows", "border-right-center", "border-left-center"},
+		{"columns", "border-bottom-center", "border-top-center"},
 	} {
 		for _, gap := range []int{0, 40} {
 			t.Run(fmt.Sprintf("%s_%d", tc.axis, gap), func(t *testing.T) {
 				d, _ := compileGridMotionTest(t, fmt.Sprintf(`
-%s: 1
-grid-gap: %d
+layout: grid {%s: 1}
+layout.gap: %d
 a: Primary Region {width: 140; height: 60; label.near: %s}
 b: Backup Region {width: 140; height: 60; label.near: %s}
 `, tc.axis, gap, tc.first, tc.second))
@@ -138,7 +137,7 @@ b: Backup Region {width: 140; height: 60; label.near: %s}
 				}
 				a, b := bounds("a"), bounds("b")
 				clearance := b.TopLeft.X - (a.TopLeft.X + a.Width)
-				if tc.axis == "grid-columns" {
+				if tc.axis == "columns" {
 					clearance = b.TopLeft.Y - (a.TopLeft.Y + a.Height)
 				}
 				if clearance < float64(gap) {
@@ -150,7 +149,7 @@ b: Backup Region {width: 140; height: 60; label.near: %s}
 }
 
 func TestGridC4PersonContainsChild(t *testing.T) {
-	for _, axis := range []string{"grid-rows", "grid-columns"} {
+	for _, axis := range []string{"rows", "columns"} {
 		for _, tc := range []struct {
 			name, attr string
 			w, h       int
@@ -161,11 +160,10 @@ func TestGridC4PersonContainsChild(t *testing.T) {
 		} {
 			t.Run(axis+"/"+tc.name, func(t *testing.T) {
 				_, g := compileGridMotionTest(t, fmt.Sprintf(`
-%s: 1
+layout: grid {%s: 1}
 pod: "" {
   shape: c4-person
-  grid-rows: 1
-  grid-gap: 0
+  layout: grid {rows: 1; gap: 0}
   %s
   child: "" {width: %d; height: %d}
 }
@@ -183,8 +181,8 @@ peer: "" {width: 500; height: 500}`, axis, tc.attr, tc.w, tc.h))
 }
 
 func TestGridEmptyPersonKeepsLeafDimensions(t *testing.T) {
-	d, _ := compileGridMotionTest(t, `grid-rows: 1
-person: Foo {shape: person; style.font-size: 16; grid-columns: 1}
+	d, _ := compileGridMotionTest(t, `layout: grid {rows: 1}
+person: Foo {shape: person; style.font-size: 16; layout: grid {columns: 1; flow: column}}
 plain: Foo {shape: person; style.font-size: 16}`)
 	person, plain := shapeByID(t, d, "person"), shapeByID(t, d, "plain")
 	if person.Width != plain.Width || person.Height != plain.Height {
@@ -194,19 +192,19 @@ plain: Foo {shape: person; style.font-size: 16}`)
 
 func TestGridBorderIconSpacing(t *testing.T) {
 	for _, tc := range []struct{ axis, first, second string }{
-		{"grid-rows", "border-right-center", "border-left-center"},
-		{"grid-columns", "border-bottom-center", "border-top-center"},
+		{"rows", "border-right-center", "border-left-center"},
+		{"columns", "border-bottom-center", "border-top-center"},
 	} {
 		for _, size := range []int{100, 200} {
 			t.Run(fmt.Sprintf("%s_%d", tc.axis, size), func(t *testing.T) {
 				// The first icon grows when its track stretches to the second shape.
 				w, h := size, 40
-				if tc.axis == "grid-columns" {
+				if tc.axis == "columns" {
 					w, h = h, w
 				}
 				d, _ := compileGridMotionTest(t, fmt.Sprintf(`
-%[1]s: 1
-grid-gap: 0
+layout: grid {%[1]s: 1}
+layout.gap: 0
 a: "" {width: %[5]d; height: %[6]d; icon: https://example.com/icon.svg; icon.near: %[2]s}
 b: "" {width: %[4]d; height: %[4]d; icon: https://example.com/icon.svg; icon.near: %[3]s}`, tc.axis, tc.first, tc.second, size, w, h))
 				bounds := func(id string) *geo.Box {
@@ -275,8 +273,7 @@ a -> b -> c -> d -> e -> f -> a`, tc.opts)
 func TestGridContainerBorderDecorationsClearChildren(t *testing.T) {
 	d, _ := compileGridMotionTest(t, `
 g: Title {
-  grid-rows: 1
-  grid-gap: 0
+  layout: grid {rows: 1; gap: 0}
   label.near: border-top-center
   icon: https://example.com/icon.svg
   icon.near: border-right-center
@@ -292,12 +289,12 @@ g: Title {
 }
 
 func TestZeroGapGridStaysInsidePaintedShape(t *testing.T) {
-	for _, axis := range []string{"grid-rows", "grid-columns"} {
+	for _, axis := range []string{"rows", "columns"} {
 		for _, kind := range []string{"person", "page", "cloud"} {
 			t.Run(axis+"/"+kind, func(t *testing.T) {
 				d, _ := compileGridMotionTest(t, fmt.Sprintf(`
-%s: 1
-panel: "" {shape: %s; grid-rows: 1; grid-gap: 0; child: "" {width: 40; height: 180}}
+layout: grid {%s: 1}
+panel: "" {shape: %s; layout: grid {rows: 1; gap: 0}; child: "" {width: 40; height: 180}}
 peer: "" {width: 400; height: 500}`, axis, kind))
 				panel, child := shapeByID(t, d, "panel"), shapeByID(t, d, "panel.child")
 				box := geo.NewBox(geo.NewPoint(float64(panel.Pos.X), float64(panel.Pos.Y)), float64(panel.Width), float64(panel.Height))

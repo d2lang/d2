@@ -38,7 +38,7 @@ func TestGridPopStrokeScaleSubpixelRebound(t *testing.T) {
 }
 
 func TestGridPopsSettleWithinLongStep(t *testing.T) {
-	board, graph := compileGridMotionTest(t, `grid-columns: 1
+	board, graph := compileGridMotionTest(t, `layout: grid {columns: 1; flow: column}
 worker: Worker {width: 140; height: 60}
 steps: {
   up: { spare: Spare {width: 140; height: 60; style.opacity: 0.8} }

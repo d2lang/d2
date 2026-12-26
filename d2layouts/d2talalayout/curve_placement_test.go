@@ -13,7 +13,7 @@ import (
 func TestNonOrthogonalParallelLabelLanes(t *testing.T) {
 	for _, dir := range []string{"down", "right"} {
 		t.Run(dir, func(t *testing.T) {
-			_, edges := scopeDrawing(t, "shape: hierarchy {orthogonal: false}\ndirection: "+dir+`
+			_, edges := scopeDrawing(t, "layout: hierarchical {orthogonal: false}\ndirection: "+dir+`
 Client -> Server: sessions issued
 Client -> Server: refresh token
 Client -> Server: request
@@ -105,13 +105,13 @@ func TestCurvePlacementFrameBoundary(t *testing.T) {
 }
 
 func TestCurvePlacementNestedRanks(t *testing.T) {
-	_, edges := scopeDrawing(t, `shape: hierarchy {orthogonal: false}
+	_, edges := scopeDrawing(t, `layout: hierarchical {orthogonal: false}
 a -> g.b -> d.h.c
 d -> g.e -> f -> g -> d.h
 ***: {
   &leaf: false
   &shape: rectangle
-  shape: hierarchy {orthogonal: false}
+  layout: hierarchical {orthogonal: false}
 }
 `)
 	if len(edges) != 6 || crossingsOf(edges) != 0 {

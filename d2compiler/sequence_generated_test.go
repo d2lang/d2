@@ -14,7 +14,7 @@ import (
 // A programmatically authored AST has no line ranges to distinguish two
 // different branches. Membership still follows the authored scope.
 func TestSequenceBranchMembershipWithoutRanges(t *testing.T) {
-	ast, err := d2parser.Parse("generated.d2", strings.NewReader(`shape: sequence-diagram
+	ast, err := d2parser.Parse("generated.d2", strings.NewReader(`layout: sequence
 alt: {shape: edge-group {branched: true}; yes: {_.a -> _.b: Yes}; no: {_.a -> _.b: No}}`), nil)
 	require.NoError(t, err)
 	d2ast.Walk(ast, func(node d2ast.Node) bool {

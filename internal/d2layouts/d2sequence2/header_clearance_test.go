@@ -27,7 +27,7 @@ func TestSequenceActorGroupMiddleClearance(t *testing.T) {
 		{"Store -> Log: Collect", "pool.Job"},
 		{"Client -> pool.Job.run: Start\npool.Job.run -> Client: Complete {height: 110}", "pool.Job.run"},
 	} {
-		for _, mirror := range []string{"", "shape.mirrored: true\n"} {
+		for _, mirror := range []string{"", "layout.mirrored: true\n"} {
 			g := compile(t, mirror+"Client; pool: Workers {shape: actor-group; label.near: center-center; Job}; Store; Log\n"+tc.input)
 			finiteBounds(t, g)
 			title := outsideText(obj(t, g, "pool"))
@@ -66,7 +66,7 @@ func TestSequenceShapedHeaderClearance(t *testing.T) {
 		"shape: person; label.near: top-left",
 	} {
 		t.Run(attrs, func(t *testing.T) {
-			g := compile(t, `shape.mirrored: true
+			g := compile(t, `layout.mirrored: true
 A: Customer support {`+attrs+`}
 B: Order fulfillment {`+attrs+`}
 A -> B: Order

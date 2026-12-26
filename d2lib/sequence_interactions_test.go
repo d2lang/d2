@@ -11,7 +11,7 @@ import (
 )
 
 func TestSequenceInvisiblePageHitArea(t *testing.T) {
-	d, _, _ := sequenceAtWidth(t, `shape: sequence-diagram
+	d, _, _ := sequenceAtWidth(t, `layout: sequence
 User -> API: Submit
 API.hold: Manual review {
   shape: page
@@ -46,7 +46,7 @@ API -> User: Receipt {link: https://example.org/receipt}`, CompileOptions{})
 
 func TestSequenceLinkedCaptionColor(t *testing.T) {
 	theme := int64(200)
-	d, _, _ := sequenceAtWidth(t, `shape: sequence-diagram
+	d, _, _ := sequenceAtWidth(t, `layout: sequence
 User -> API: Request
 User -- API: Wait {link: https://example.org/wait}
 API -> User: Download {link: https://example.org/report}
@@ -78,7 +78,7 @@ func TestSequenceInvisibleLinks(t *testing.T) {
 			if strings.HasSuffix(item, "}") {
 				m = strings.TrimSuffix(item, "}") + "; " + props + "}"
 			}
-			d, _, _ := sequenceAtWidth(t, "shape: sequence-diagram\nClient -> API: Submit\n"+m+"\nAPI -> Client: Receipt {link: https://example.org/receipt}", CompileOptions{})
+			d, _, _ := sequenceAtWidth(t, "layout: sequence\nClient -> API: Submit\n"+m+"\nAPI -> Client: Receipt {link: https://example.org/receipt}", CompileOptions{})
 			svg, err := d2svg.Render(d, nil)
 			require.NoError(t, err)
 			require.Contains(t, string(svg), "https://example.org/receipt")
@@ -88,7 +88,7 @@ func TestSequenceInvisibleLinks(t *testing.T) {
 }
 
 func TestSequenceClickableLinkBadges(t *testing.T) {
-	d, _, _ := sequenceAtWidth(t, `shape: sequence-diagram
+	d, _, _ := sequenceAtWidth(t, `layout: sequence
 Client
 API: Billing {link: https://example.org/api}
 order: Order {shape: edge-group
@@ -111,8 +111,8 @@ API -> Client: Receipt`, CompileOptions{})
 }
 
 func TestSequenceUncaptionedSVGLinks(t *testing.T) {
-	d, _, _ := sequenceAtWidth(t, `shape: sequence-diagram
-shape.numbered: false
+	d, _, _ := sequenceAtWidth(t, `layout: sequence
+layout.numbered: false
 Shop -> Bank: Pay
 Shop -- Bank: "" {icon.shape: diamond; link: https://example.org/status}
 Bank -> Shop: "" {link: https://example.org/receipt}`, CompileOptions{})

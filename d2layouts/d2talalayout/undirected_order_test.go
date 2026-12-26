@@ -94,7 +94,7 @@ func TestKeywordKeepsUndirectedWrittenOrder(t *testing.T) {
 		for _, direction := range []string{"", "down", "right", "up", "left"} {
 			for _, naming := range undirectedOrderNamings {
 				t.Run(tc.name+"/"+direction+"/"+naming[0], func(t *testing.T) {
-					head := "shape: hierarchy\n"
+					head := "layout: hierarchical\n"
 					if direction != "" {
 						head += "direction: " + direction + "\n"
 					}
@@ -143,7 +143,7 @@ func TestKeywordArrowsOutrankUndirected(t *testing.T) {
 		for _, direction := range []string{"", "right", "up"} {
 			for _, naming := range undirectedOrderNamings {
 				t.Run(tc.name+"/"+direction+"/"+naming[0], func(t *testing.T) {
-					head := "shape: hierarchy\n"
+					head := "layout: hierarchical\n"
 					along := "down"
 					if direction != "" {
 						head += "direction: " + direction + "\n"
@@ -170,7 +170,7 @@ func TestKeywordUndirectedCycleTurnsTheLastLine(t *testing.T) {
 	} {
 		for _, naming := range undirectedOrderNamings {
 			t.Run(tc.name+"/"+naming[0], func(t *testing.T) {
-				g, source := placeUndirectedCase(t, "shape: hierarchy\n"+tc.source, naming)
+				g, source := placeUndirectedCase(t, "layout: hierarchical\n"+tc.source, naming)
 				checkWrittenOrder(t, g, source, "down", fmt.Sprintf(tc.turned, toArgs(naming)...))
 			})
 		}
@@ -183,7 +183,7 @@ func TestKeywordUndirectedCycleTurnsTheLastLine(t *testing.T) {
 func TestKeywordUndirectedOrderInContainer(t *testing.T) {
 	const source = `
 outer: {
-  shape: hierarchy
+  layout: hierarchical
   %[1]s -- %[2]s
   %[2]s -- %[3]s
   %[1]s -- %[4]s
@@ -205,7 +205,7 @@ outer: {
 // stacks the children in it beside the hub, so it is tried although the
 // layout is already forward, and kept for being much tighter.
 func TestKeywordUndirectedHubKeepsTheTighterPlacement(t *testing.T) {
-	const source = `shape: hierarchy
+	const source = `layout: hierarchical
 direction: right
 hub: Central hub {style.stroke-width: 2}
 parts: Parts {
@@ -225,7 +225,7 @@ hub -- parts.%[5]s
 hub -- parts.%[6]s
 hub -- parts.%[7]s
 users: Users {
-  grid-columns: 1
+  layout: grid {columns: 1; flow: column}
   u1: Web
   u2: Mobile
 }

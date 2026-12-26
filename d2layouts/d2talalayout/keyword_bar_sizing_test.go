@@ -10,7 +10,7 @@ import (
 )
 
 func TestContextPrescaleCapsPropagateThroughEngineLayout(t *testing.T) {
-	const src = `shape: hierarchy
+	const src = `layout: hierarchical
 direction: down
 hub -> a
 hub -> b
@@ -22,7 +22,7 @@ hub -> f
 	_, input := directionTestInput(t, src)
 	caps := placement.KeywordFlowAxisCaps(input.graph)
 	if len(caps) == 0 {
-		t.Fatal("expected flow-axis caps for 6-edge hub in shape: hierarchy scope")
+		t.Fatal("expected flow-axis caps for 6-edge hub in layout: hierarchical scope")
 	}
 
 	// Pass caps exclusively via context (LayoutOptions.PrescaleCaps left nil)
@@ -50,9 +50,9 @@ hub -> f
 }
 
 func TestKeywordHierarchyHubBarsAndLeafSpacing(t *testing.T) {
-	// Layered service DAG in a shape: hierarchy scope with multi-edge hubs
+	// Layered service DAG in a layout: hierarchical scope with multi-edge hubs
 	// (hub, bus, sink) and narrow multi-outgoing leaves (n1, n2).
-	const src = `shape: hierarchy
+	const src = `layout: hierarchical
 direction: down
 entry -> hub
 hub -> n1

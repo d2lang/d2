@@ -19,7 +19,7 @@ func TestSequenceCrossAtActor(t *testing.T) {
 		{"Client <-> API: Rejected {source-arrowhead.shape: cross}", "X", "▶"},
 		{"Client <-> API: Rejected {target-arrowhead.shape: cross}", "◀", "X"},
 	} {
-		board := compileSequence(t, "shape: sequence-diagram\nClient; API\n"+tc.edge)
+		board := compileSequence(t, "layout: sequence\nClient; API\n"+tc.edge)
 		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
 			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
 			if err != nil {
@@ -37,7 +37,7 @@ func TestSequenceCrossAtActor(t *testing.T) {
 // An explicit cross on a stop request and the worker's deletion marker
 // occupy adjacent cells. A normal stop request still ends with an arrow.
 func TestSequenceCrossBeforeDelete(t *testing.T) {
-	const start = "shape: sequence-diagram\nAPI -> Worker.create: Launch\n"
+	const start = "layout: sequence\nAPI -> Worker.create: Launch\n"
 	for _, tc := range []struct{ stop, marks string }{
 		{"API -> Worker.delete: Stop", "▶X"},
 		{"API -> Worker.delete: Stop {target-arrowhead.shape: cross}", "XX"},

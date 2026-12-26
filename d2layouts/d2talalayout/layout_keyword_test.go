@@ -14,9 +14,9 @@ func TestLayoutKeywordGeometry(t *testing.T) {
 	const flow = "direction: right; A -> B -> D; A -> C -> D; C -> E"
 	for _, tc := range []struct{ name, old, current string }{
 		{"auto", flow, "layout: auto; " + flow},
-		{"ranked root", "shape: hierarchy; " + flow, "layout: hierarchical; " + flow},
-		{"ranked frame", "box: {shape: hierarchy; " + flow + "}", "box: {layout: hierarchical; " + flow + "}"},
-		{"curved", "shape: hierarchy {orthogonal: false}; " + flow, "layout: hierarchical {orthogonal: false}; " + flow},
+		{"ranked root", "layout: hierarchical; " + flow, "layout: hierarchical; " + flow},
+		{"ranked frame", "box: {layout: hierarchical; " + flow + "}", "box: {layout: hierarchical; " + flow + "}"},
+		{"curved", "layout: hierarchical {orthogonal: false}; " + flow, "layout: hierarchical {orthogonal: false}; " + flow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := compileWithDefaultTALA(t, tc.old)

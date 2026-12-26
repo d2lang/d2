@@ -28,7 +28,7 @@ func textFlightSteps(text string) (turns string, departures, arrivals []int) {
 func TestOvertakingTextRoutes(t *testing.T) {
 	for _, order := range []string{"App; Store", "Store; App"} {
 		for _, fast := range []string{"App -> Store", "Store <- App"} {
-			board := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+			board := compileSequence(t, fmt.Sprintf(`layout: sequence
 %s
 App -> Store: First {height: 170; vertical-gap: -120}
 %s: Second {height: 50; vertical-gap: 2}
@@ -65,7 +65,7 @@ func TestOvertakingTextClearance(t *testing.T) {
 		{"App -> Store: First {height: 160; vertical-gap: -100}\nStore <- App: Second {height: 40; source-arrowhead: early}", "early", 2, 1},
 		{"App -> Store: First {height: 360; vertical-gap: -280}\nApp -> Store: Second {height: 160; vertical-gap: -90}\nStore.limit: Timeout {shape: diamond}", "Timeout", 3, 0},
 	} {
-		board := compileSequence(t, "shape: sequence-diagram\nApp; Store\n"+input.src)
+		board := compileSequence(t, "layout: sequence\nApp; Store\n"+input.src)
 		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
 			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
 			if err != nil {
@@ -91,7 +91,7 @@ func TestOvertakingTextClearance(t *testing.T) {
 func TestOvertakingTextCrossings(t *testing.T) {
 	// One of the three vertical steps lines up with a header edge.
 	// The horizontal leg crossing it must not appear to join it.
-	board := compileSequence(t, `shape: sequence-diagram
+	board := compileSequence(t, `layout: sequence
 App -> Store: Part A {height: 240; vertical-gap: -200}
 App -> Store: Part B {height: 160; vertical-gap: -120}
 App -> Store: Part C {height: 80}
@@ -112,7 +112,7 @@ func TestOvertakingTextSimultaneousSteps(t *testing.T) {
 	// D reuses A's column while B is still in flight. C arrives at
 	// the instant D leaves. Their horizontal legs must remain distinct.
 	for _, order := range []string{"App; Store", "Store; App"} {
-		board := compileSequence(t, "shape: sequence-diagram\n"+order+`
+		board := compileSequence(t, "layout: sequence\n"+order+`
 App -> Store: PartA {height: 130; vertical-gap: -90}
 App -> Store: PartB {height: 260; vertical-gap: -220}
 Store <- App: PartC {height: 110; vertical-gap: 0}
@@ -135,7 +135,7 @@ App -> Store: PartD {height: 60}`)
 
 func TestOvertakingTextReusesColumns(t *testing.T) {
 	const n = 24
-	src := "shape: sequence-diagram\nshape.numbered: false\nApp -> Store {height: 1600; vertical-gap: -1550}\n" +
+	src := "layout: sequence\nlayout.numbered: false\nApp -> Store {height: 1600; vertical-gap: -1550}\n" +
 		strings.Repeat("App -> Store {height: 24; vertical-gap: 22}\n", n-1) + "App -> Store {height: 24}"
 	board := compileSequence(t, src)
 	out, err := d2ascii.Render(t.Context(), board, nil)

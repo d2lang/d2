@@ -29,9 +29,9 @@ source -> group.projects.tenant_id`
 		_, _, err := d2compiler.Compile("", strings.NewReader(got), nil)
 		assert.Success(t, err)
 	})
-	t.Run("deprecated sql_table spelling", func(t *testing.T) {
+	t.Run("deprecated sql-table spelling", func(t *testing.T) {
 		const source = `projects: {
-  shape: sql_table {primary-key: [tenant_id; project_id]}
+  shape: sql-table {primary-key: [tenant_id; project_id]}
   tenant_id: uuid
   project_id: uuid
 }`

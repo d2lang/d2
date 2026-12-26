@@ -3,13 +3,13 @@ package d2lib
 import "testing"
 
 func TestGridMapContentSizing(t *testing.T) {
-	const src = `grid-map: |
+	const src = `layout: grid; layout.map: |
   Web     Mobile   Kiosk   Logs
   API     API      API     Logs
   Orders  Billing  Search  Logs
   SQL     SQL      Cache   Logs
 |
-grid-gap: 10
+layout.gap: 10
 steps: {
   rename: {Web: Merchant dashboard}
 }
@@ -44,11 +44,13 @@ steps: {
 
 func TestGridMapNestedPlacement(t *testing.T) {
 	d, _ := compileGridMotionTest(t, `
-panel.grid-map: |
+panel.layout: grid
+panel.layout.map: |
   inner  inner  rail
   inner  inner  _
 |
-panel.inner.grid-map: | src dst |
+panel.inner.layout: grid
+panel.inner.layout.map: | src dst |
 panel.inner.src -> panel.inner.dst
 panel.rail -> outside
 `)

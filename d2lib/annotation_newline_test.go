@@ -55,7 +55,7 @@ b{annotation: "foo\nbar" { shape:circle; }}
 }
 
 func TestAnnotationNewlineKeepsQuoteAndReferenceLink(t *testing.T) {
-	const src = `grid-columns: 1
+	const src = `layout: grid {columns: 1; flow: column}
 a.annotation: "> foo\n> bar"
 b.annotation: "[load\nbalancer]\n\n[load balancer]: https://example.org"
 `

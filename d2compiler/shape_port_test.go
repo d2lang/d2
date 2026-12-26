@@ -263,7 +263,7 @@ func TestPortIgnoresSharedDimensions(t *testing.T) {
 	t.Parallel()
 	g, _, err := d2compiler.Compile("shared.d2", strings.NewReader(`
 svc: {
-  *: {width: 150; height: 90; icon: ./pin.svg; label.near: outside-top-center; grid-rows: 1}
+  *: {width: 150; height: 90; icon: ./pin.svg; label.near: outside-top-center; layout: grid {rows: 1}}
   p.shape: port {icon: tab}
   worker
 }
@@ -294,7 +294,7 @@ func TestInvalidPorts(t *testing.T) {
 		{"svc.p.shape: port; client -> svc.p.nested", "ports cannot have children"},
 		{"svc: {shape: sql-table; p.shape: port}", "cannot have ports"},
 		{"svc: {shape: circle; p.shape: port}", "cannot have ports"},
-		{"svc.p: {shape: port; grid-rows: 1}", "a port cannot be a grid"},
+		{"svc.p: {shape: port; layout: grid {rows: 1}}", "layout cannot be set on shape \"port\""},
 		{"svc.p: {shape: port; left: 35}", "Use shape.side"},
 		{"svc.p: {shape: port; width: 24}", "a port cannot use width"},
 		{"svc.p: {shape: port; height: 24}", "a port cannot use height"},
@@ -303,7 +303,7 @@ func TestInvalidPorts(t *testing.T) {
 		{"svc.p: {shape: port; label.near: outside-top-center}", "a port cannot use label.near"},
 		{"svc.p: {shape: port; near: top-center}", "Use shape.side"},
 		{"svc.p.shape: port; note.near: svc.p", "near cannot target a port"},
-		{"svc: {shape: sequence-diagram; api.p.shape: port}", "ports are not supported inside sequence diagrams"},
+		{"svc: {layout: sequence; api.p.shape: port}", "ports are not supported inside sequence diagrams"},
 		{"svc.p.shape: port {side: middle}", "port shape.side must be"},
 		{"svc.p.shape: port {icon: dot}", "port shape.icon must be square, tab or none"},
 		{"svc.p.shape: port {icon: ./pin.svg}", "port shape.icon must be"},

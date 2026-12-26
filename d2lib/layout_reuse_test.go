@@ -190,17 +190,17 @@ scenarios: {
 		t.Fatalf("style-only layout calls = %d, want 1", calls)
 	}
 
-	hierarchyToggle := `shape: hierarchy
+	hierarchyToggle := `layout: hierarchical
 a -> b
 a.style.fill: white
 scenarios: {
   explicit_default: {
-    shape.orthogonal: true
+    layout.orthogonal: true
   }
 }
 steps: {
   non_ortho: {
-    shape.orthogonal: false
+    layout.orthogonal: false
   }
   non_ortho_recolor: {
     a.style.fill: red

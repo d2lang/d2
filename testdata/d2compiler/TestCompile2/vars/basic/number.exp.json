@@ -3,7 +3,7 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,0:0:0-8:0:60",
+      "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,0:0:0-8:0:84",
       "nodes": [
         {
           "map_key": {
@@ -65,7 +65,7 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,4:0:23-7:1:59",
+            "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,4:0:23-7:1:83",
             "key": {
               "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,4:0:23-4:2:25",
               "path": [
@@ -85,49 +85,121 @@
             "primary": {},
             "value": {
               "map": {
-                "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,4:4:27-7:1:59",
+                "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,4:4:27-7:1:83",
                 "nodes": [
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:1:30-5:25:54",
+                      "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:1:30-5:49:78",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:1:30-5:13:42",
+                        "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:1:30-5:7:36",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:1:30-5:13:42",
+                              "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:1:30-5:7:36",
                               "value": [
                                 {
-                                  "string": "grid-columns",
-                                  "raw_string": "grid-columns"
+                                  "string": "layout",
+                                  "raw_string": "layout"
                                 }
                               ]
                             }
                           }
                         ]
                       },
-                      "primary": {},
-                      "value": {
+                      "primary": {
                         "unquoted_string": {
-                          "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:15:44-5:16:45",
+                          "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:9:38-5:13:42",
                           "value": [
                             {
-                              "substitution": {
-                                "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:15:44-5:25:54",
-                                "spread": false,
-                                "path": [
-                                  {
-                                    "unquoted_string": {
-                                      "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:17:46-5:24:53",
-                                      "value": [
-                                        {
-                                          "string": "columns",
-                                          "raw_string": "columns"
-                                        }
-                                      ]
+                              "string": "grid",
+                              "raw_string": "grid"
+                            }
+                          ]
+                        }
+                      },
+                      "value": {
+                        "map": {
+                          "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:14:43-5:49:78",
+                          "nodes": [
+                            {
+                              "map_key": {
+                                "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:15:44-5:34:63",
+                                "key": {
+                                  "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:15:44-5:22:51",
+                                  "path": [
+                                    {
+                                      "unquoted_string": {
+                                        "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:15:44-5:22:51",
+                                        "value": [
+                                          {
+                                            "string": "columns",
+                                            "raw_string": "columns"
+                                          }
+                                        ]
+                                      }
                                     }
+                                  ]
+                                },
+                                "primary": {},
+                                "value": {
+                                  "unquoted_string": {
+                                    "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:24:53-5:25:54",
+                                    "value": [
+                                      {
+                                        "substitution": {
+                                          "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:24:53-5:34:63",
+                                          "spread": false,
+                                          "path": [
+                                            {
+                                              "unquoted_string": {
+                                                "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:26:55-5:33:62",
+                                                "value": [
+                                                  {
+                                                    "string": "columns",
+                                                    "raw_string": "columns"
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    ]
                                   }
-                                ]
+                                }
+                              }
+                            },
+                            {
+                              "map_key": {
+                                "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:36:65-5:48:77",
+                                "key": {
+                                  "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:36:65-5:40:69",
+                                  "path": [
+                                    {
+                                      "unquoted_string": {
+                                        "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:36:65-5:40:69",
+                                        "value": [
+                                          {
+                                            "string": "flow",
+                                            "raw_string": "flow"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                },
+                                "primary": {},
+                                "value": {
+                                  "unquoted_string": {
+                                    "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,5:42:71-5:48:77",
+                                    "value": [
+                                      {
+                                        "string": "column",
+                                        "raw_string": "column"
+                                      }
+                                    ]
+                                  }
+                                }
                               }
                             }
                           ]
@@ -137,13 +209,13 @@
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:56-6:2:57",
+                      "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:80-6:2:81",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:56-6:2:57",
+                        "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:80-6:2:81",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:56-6:2:57",
+                              "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:80-6:2:81",
                               "value": [
                                 {
                                   "string": "x",
@@ -217,6 +289,9 @@
           }
         ],
         "attributes": {
+          "layout": {
+            "value": "grid"
+          },
           "label": {
             "value": "hi"
           },
@@ -236,7 +311,8 @@
           "constraint": null,
           "gridColumns": {
             "value": "2"
-          }
+          },
+          "gridRowsFirst": false
         },
         "zIndex": 0
       },
@@ -246,11 +322,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:56-6:2:57",
+              "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:80-6:2:81",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:56-6:2:57",
+                    "range": "d2/testdata/d2compiler/TestCompile2/vars/basic/number.d2,6:1:80-6:2:81",
                     "value": [
                       {
                         "string": "x",

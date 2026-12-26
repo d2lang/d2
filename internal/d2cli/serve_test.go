@@ -386,7 +386,7 @@ func TestServeHandlerErrorsAndSecurity(t *testing.T) {
 		{"APNG total pixels", http.MethodPost, "/render/apng?target=*&animate-interval=1500000", "a: {width: 1300; height: 700}; a -> b: {style.animated: true}; steps: {b: {c}}", http.StatusBadRequest, "cumulative-pixel limit"},
 		{"APNG duration", http.MethodPost, "/render/apng?target=*&animate-interval=3000000", "a; steps: {b: {c}}", http.StatusBadRequest, "duration limit"},
 		{"grid gap", http.MethodPost, "/render/svg", "layout: grid {gap: 2000000000}; a; b; c; d", http.StatusBadRequest, "grid exceeds"},
-		{"nested sequence diagram", http.MethodPost, "/render/svg", "shape: sequence_diagram; a: {shape: sequence_diagram; b}; a -> c", http.StatusBadRequest, "cannot themselves be sequence diagrams"},
+		{"nested sequence diagram", http.MethodPost, "/render/svg", "layout: sequence; a: {layout: sequence; b}; a -> c", http.StatusBadRequest, "cannot themselves be sequence diagrams"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.target, strings.NewReader(tc.body))

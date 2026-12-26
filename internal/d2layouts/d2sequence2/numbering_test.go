@@ -24,12 +24,12 @@ b -> a: "One\ntwo" {style.font-size: 23}
 a -> b: Check
 b -> a: Done
 a -> b: Request`
-	plain := messages(compile(t, "shape.numbered: false\n"+source))
+	plain := messages(compile(t, "layout.numbered: false\n"+source))
 	for _, style := range []string{"default", "paired", "filled", "tinted"} {
 		t.Run(style, func(t *testing.T) {
 			script := source
 			if style != "default" {
-				script = "shape.numbered: " + style + "\n" + source
+				script = "layout.numbered: " + style + "\n" + source
 			}
 			g := compile(t, script)
 			finiteBounds(t, g)
@@ -56,7 +56,7 @@ a -> b: Request`
 
 func TestSequenceBadgePremeasurementAndWrapping(t *testing.T) {
 	const prose = "Review the account details before confirming this order"
-	source := "shape: sequence-diagram\n" + strings.Repeat("a -> b\n", 9) + "b -- a: " + prose + "\na -> b: " + prose
+	source := "layout: sequence\n" + strings.Repeat("a -> b\n", 9) + "b -- a: " + prose + "\na -> b: " + prose
 	g, _, err := d2compiler.Compile("", strings.NewReader(source), nil)
 	if err != nil {
 		t.Fatal(err)

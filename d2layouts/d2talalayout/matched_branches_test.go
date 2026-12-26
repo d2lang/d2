@@ -40,8 +40,8 @@ Build.review -> Publish.log: notes
 func TestMatchedBranchesAcrossScopes(t *testing.T) {
 	for _, tc := range []struct{ name, directive string }{
 		{"default", ""},
-		{"root", "shape: hierarchy"},
-		{"recursive", "shape: hierarchy\nBuild.shape: hierarchy\nPublish.shape: hierarchy"},
+		{"root", "layout: hierarchical"},
+		{"recursive", "layout: hierarchical\nBuild.layout: hierarchical\nPublish.layout: hierarchical"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := handoffGraph(t, matchedBranchDiagram+tc.directive)

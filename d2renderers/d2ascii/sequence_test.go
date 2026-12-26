@@ -87,7 +87,7 @@ func TestSequenceCreationAndSelfDeletion(t *testing.T) {
 		{"queue -> worker.create: Spawn", ">|", "▶│"},
 		{"worker.create <- queue: Spawn", "|<", "│◀"},
 	} {
-		board := compileSequence(t, "shape: sequence-diagram\n"+tc.source+"\nworker.delete <- worker: Exit")
+		board := compileSequence(t, "layout: sequence\n"+tc.source+"\nworker.delete <- worker: Exit")
 		for _, v := range []struct {
 			charset      d2ascii.Charset
 			create, exit string
@@ -113,7 +113,7 @@ func TestSequenceCreationAndSelfDeletion(t *testing.T) {
 }
 
 func TestSequenceBranchCaptionsAndRoutes(t *testing.T) {
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 client
 service
 result: Outcome {
@@ -160,7 +160,7 @@ result: Outcome {
 }
 
 func TestSequenceSlantedMessages(t *testing.T) {
-	board := compileSequence(t, `shape: sequence-diagram {numbered: true}
+	board := compileSequence(t, `layout: sequence {numbered: true}
 Client
 Shop
 Bank
@@ -204,7 +204,7 @@ Bank.auth <- Shop.order: Done {height: 1}`)
 }
 
 func TestSequenceDottedSeparators(t *testing.T) {
-	const source = `shape: sequence-diagram {numbered: true}
+	const source = `layout: sequence {numbered: true}
 shop
 api
 bank
@@ -245,7 +245,7 @@ shop -- bank`
 
 func TestSequenceNarrowSeparator(t *testing.T) {
 	// The proportional caption fits, but the terminal needs more cells.
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
 Client -- Server: 30 seconds later`)
 	for _, cs := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
 		out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: cs})
@@ -262,7 +262,7 @@ Client -- Server: 30 seconds later`)
 }
 
 func TestSequenceSeparatorOverrides(t *testing.T) {
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
 client -- api: custom {style.stroke-dash: 0}
 client -> api: ordinary {target-arrowhead.shape: none; style.stroke-dash: 2}
 client -- api: hidden {style.stroke: transparent}
@@ -277,7 +277,7 @@ client -- api: {style.opacity: 0}`)
 }
 
 func TestCreationKeepsLastReplyAboveMirroredHeaders(t *testing.T) {
-	board := compileSequence(t, `shape: sequence-diagram {mirrored: true}
+	board := compileSequence(t, `layout: sequence {mirrored: true}
 Bob -> Alice: hello
 Alice -> Other.create: new
 Alice -> Other: Work
@@ -301,7 +301,7 @@ Alice -> Bob: ok {style.stroke-dash: 3}`)
 }
 
 func TestSequenceSharedNote(t *testing.T) {
-	board := compileSequence(t, `shape: sequence-diagram
+	board := compileSequence(t, `layout: sequence
 App; Shop; Bank
 App -> Shop: Place order
 Shop -> Bank: Reserve $84
@@ -322,7 +322,7 @@ Shop -> App: Order reserved {style.stroke-dash: 3}`)
 }
 
 func TestSequenceSharedNoteCoversBars(t *testing.T) {
-	board := compileSequence(t, `shape: sequence-diagram
+	board := compileSequence(t, `layout: sequence
 a.work -> b.work: Begin
 a.n: Hold {shape: page}
 b.n: {shape: page}
@@ -343,7 +343,7 @@ b.work -> a.work: Done`)
 }
 
 func TestSequenceBranchNumbers(t *testing.T) {
-	board := compileSequence(t, `shape: sequence-diagram
+	board := compileSequence(t, `layout: sequence
 client; service
 result: {
  shape: edge-group {branched: true; numbered: true}
@@ -369,7 +369,7 @@ func TestSequenceLostReply(t *testing.T) {
 		"Server -> Client: 201 {target-arrowhead.shape: cross; width: 90}",
 		"Client <- Server: 201 {source-arrowhead.shape: cross; width: 90}",
 	} {
-		board := compileSequence(t, "shape: sequence-diagram\nClient; Server\n"+reply)
+		board := compileSequence(t, "layout: sequence\nClient; Server\n"+reply)
 		for _, mode := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
 			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
 			if err != nil {
@@ -386,7 +386,7 @@ func TestSequenceSlantedTurnCells(t *testing.T) {
 	for _, height := range []string{"1", "14", "80"} {
 		for _, reply := range []string{"A <- B", "B -> A"} {
 			for _, drop := range []string{"0", height} {
-				board := compileSequence(t, "shape: sequence-diagram\nA; B\nA -> B: Ping {height: "+height+"; vertical-gap: 0}\n"+reply+": Pong {height: "+drop+"}")
+				board := compileSequence(t, "layout: sequence\nA; B\nA -> B: Ping {height: "+height+"; vertical-gap: 0}\n"+reply+": Pong {height: "+drop+"}")
 				for _, mode := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
 					out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
 					if err != nil {
@@ -416,7 +416,7 @@ func TestSequenceSlantedTurnCells(t *testing.T) {
 
 func TestSequenceSimultaneousReceipts(t *testing.T) {
 	for _, reply := range []string{"B -> A", "C <- B"} {
-		board := compileSequence(t, "shape: sequence-diagram\nA; B; C\nA -> B: Left {height: 120; vertical-gap: -60}\nC -> B: Right {height: 60; vertical-gap: 0}\n"+reply+": ACK")
+		board := compileSequence(t, "layout: sequence\nA; B; C\nA -> B: Left {height: 120; vertical-gap: -60}\nC -> B: Right {height: 60; vertical-gap: 0}\n"+reply+": ACK")
 		for _, mode := range []d2ascii.Charset{d2ascii.ASCII, d2ascii.Unicode} {
 			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
 			if err != nil {

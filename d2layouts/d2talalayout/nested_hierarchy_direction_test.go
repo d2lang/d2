@@ -13,7 +13,7 @@ import (
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
-// A direction or shape: hierarchy written on the diagram or on a container
+// A direction or layout: hierarchical written on the diagram or on a container
 // declares a direction: the keyword asks for layers that run one way. On a
 // shape with nothing inside, neither orders any connection, and a hierarchy
 // that TALA picks on its own is not asked for, so none of those declares one.
@@ -27,9 +27,9 @@ func TestDeclaresDirection(t *testing.T) {
 		{"direction on the diagram", "direction: right\n" + body, true},
 		{"direction on a container", strings.Replace(body, "c: {\n", "c: {\n  direction: right\n", 1), true},
 		{"direction on a shape", "a.direction: right\n" + body, false},
-		{"keyword on the diagram", "shape: hierarchy\n" + body, true},
-		{"keyword on a container", strings.Replace(body, "c: {\n", "c: {\n  shape: hierarchy\n", 1), true},
-		{"keyword on a shape", "a.shape: hierarchy\n" + body, false},
+		{"keyword on the diagram", "layout: hierarchical\n" + body, true},
+		{"keyword on a container", strings.Replace(body, "c: {\n", "c: {\n  layout: hierarchical\n", 1), true},
+		{"keyword on a shape", "a.layout: hierarchical\n" + body, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, input := directionTestInput(t, tc.source)
@@ -74,18 +74,18 @@ users -> clouds.gcloud.auth
 ci.deploys -> clouds
 `
 
-// Under shape: hierarchy, seed 3 draws judgeScoreSource with a better score
+// Under layout: hierarchical, seed 3 draws judgeScoreSource with a better score
 // than its nested candidate, which is not smaller without more wire either.
 // The candidate runs more connections forward and separates the ends of more
 // of them along the flow in a smaller drawing, and only those two gains can
 // admit it. A candidate that scores worse may win by them only when the
 // source declares a direction, so the judge takes this one under the keyword
 // and keeps the ordinary drawing once nothing is declared. Of the end-to-end
-// tests, only the shape: hierarchy one fails when the keyword no longer
+// tests, only the layout: hierarchical one fails when the keyword no longer
 // declares a direction, and only while seed 3 wins the seed choice: drawn
 // from seed 1 or 2, its candidate is smaller without more wire as well.
 func TestNestedJudgeTradesScoreOnlyForDeclaredDirection(t *testing.T) {
-	source, input := directionTestInput(t, "shape: hierarchy\n"+judgeScoreSource)
+	source, input := directionTestInput(t, "layout: hierarchical\n"+judgeScoreSource)
 	incumbent, err := runLocalSeeds(t.Context(), input, []int64{3}, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestNestedJudgeTradesScoreOnlyForDeclaredDirection(t *testing.T) {
 	}
 	// The candidate is a clone of the incumbent, so both carry what the source
 	// declares. Change it on both.
-	judge("shape: hierarchy", true)
+	judge("layout: hierarchical", true)
 	for _, g := range []*layoutgraph.Graph{incumbent.graph, candidate.graph} {
 		g.IsRootHierarchy = false
 	}
@@ -133,7 +133,7 @@ func TestNestedJudgeTradesScoreOnlyForDeclaredDirection(t *testing.T) {
 }
 
 func TestNestedJudgeRejectsUndeclaredWireBlowup(t *testing.T) {
-	source, input := directionTestInput(t, "shape: hierarchy\n"+judgeScoreSource)
+	source, input := directionTestInput(t, "layout: hierarchical\n"+judgeScoreSource)
 	incumbent, err := runLocalSeeds(t.Context(), input, []int64{3}, 1)
 	if err != nil {
 		t.Fatal(err)

@@ -321,8 +321,8 @@ tablea.row1 -> tableb.row2
 }
 
 func TestNonOrthogonalHierarchyKeepsSQLRowPorts(t *testing.T) {
-	const tables = "orders: {shape: sql_table; id: int; status: text; user_id: int}\nusers: {shape: sql_table; id: int; name: text; email: text}\n"
-	const hierarchy = "shape: hierarchy {orthogonal: false}\n"
+	const tables = "orders: {shape: sql-table; id: int; status: text; user_id: int}\nusers: {shape: sql-table; id: int; name: text; email: text}\n"
+	const hierarchy = "layout: hierarchical {orthogonal: false}\n"
 	for _, tc := range []struct{ name, source string }{
 		{"right", hierarchy + "direction: right\n" + tables + "orders.user_id -> users.id: FK\nusers -> client: read"},
 		{"down", hierarchy + tables + "users.id <- orders.user_id\nclient -> orders.id\nusers -> client2"},

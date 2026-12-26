@@ -200,8 +200,8 @@ g -> b
 `
 	for _, tc := range []struct{ name, source string }{
 		{"plain", nodes},
-		{"grid-cell", "grid: {grid-columns: 1\ncell: {\n" + nodes + "}\n}\n"},
-		{"batched-grids", "grid1: {grid-columns: 1\ncell: {\n" + nodes + "}\n}\ngrid2: {grid-columns: 1\ncell: {\n" + nodes + "}\n}\n"},
+		{"grid-cell", "grid: {layout: grid {columns: 1; flow: column}\ncell: {\n" + nodes + "}\n}\n"},
+		{"batched-grids", "grid1: {layout: grid {columns: 1; flow: column}\ncell: {\n" + nodes + "}\n}\ngrid2: {layout: grid {columns: 1; flow: column}\ncell: {\n" + nodes + "}\n}\n"},
 		{"constant-near", "main\nlegend: {near: top-left\n" + nodes + "}\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

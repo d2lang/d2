@@ -450,7 +450,7 @@ func TestCycleNestedScopes(t *testing.T) {
 	const src = `system: {
   layout: cycle {center: queue}
   East: {layout: cycle; a -> b -> c -> a}
-  West: {grid-columns: 2; x; y; z}
+  West: {layout: grid {columns: 2; flow: column}; x; y; z}
   Core: {ingress -> processor}
   queue: {broker -> log}
   East -> West -> Core -> East

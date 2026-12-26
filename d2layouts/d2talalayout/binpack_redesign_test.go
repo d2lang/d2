@@ -89,7 +89,7 @@ queue: {shape: "queue"}
 package: {shape: "package"}
 step: {shape: "step"}
 callout: {shape: "callout"}
-stored_data: {shape: "stored_data"}
+stored-data: {shape: "stored-data"}
 person: {shape: "person"}
 diamond: {shape: "diamond"}
 oval: {shape: "oval"}
@@ -100,7 +100,7 @@ cloud: {shape: "cloud"}
 rectangle -> square -> page
 parallelogram -> document -> cylinder
 queue -> package -> step
-callout -> stored_data -> person
+callout -> stored-data -> person
 diamond -> oval -> circle
 hexagon -> cloud
 `
@@ -197,7 +197,7 @@ func TestCrossContainerAbductedFlowOrientsTopToBottom(t *testing.T) {
     investment: {shape: cylinder}
     phxaOrder: {shape: cylinder}
     position: {shape: cylinder}
-    investmentConfirmed: {shape: stored_data}
+    investmentConfirmed: {shape: stored-data}
   }
   PHXA: {
     exportPosition
@@ -294,10 +294,9 @@ func TestGridLabelPositionsOrderAlignmentAndNoOverlap(t *testing.T) {
 	const source = `
 vars: {
   grid: {
-    grid-rows: 2
-    grid-columns: 5
+    layout: grid {rows: 2; columns: 5}
     a; b; c; d; e; f; g; h; i; j
-    grid-gap: 0
+    layout.gap: 0
   }
 }
 direction: down

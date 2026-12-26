@@ -119,7 +119,7 @@ func TestArrayConnectionLimits(t *testing.T) {
 }
 
 func TestArrayConnectionMessageOrder(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 vars: {verb: notify}
 Client -> [API; Cache] -> Store: ${verb}
 (Client -> Cache)[0].style.stroke: blue`

@@ -10,7 +10,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-// In a diagram ranked by shape: hierarchy, a container whose contents have
+// In a diagram ranked by layout: hierarchical, a container whose contents have
 // no connections keeps them in a row: alignment must not spread them over
 // the span its connections give it.
 func TestRankedRootKeepsUnconnectedContentsTogether(t *testing.T) {
@@ -101,7 +101,7 @@ func TestRankedRootKeepsUnconnectedContentsTogether(t *testing.T) {
 							lines = append(lines, d.edges[i])
 						}
 					}
-					source := "shape: hierarchy\ndirection: " + direction + "\n" + strings.Join(lines, "\n") + "\n"
+					source := "layout: hierarchical\ndirection: " + direction + "\n" + strings.Join(lines, "\n") + "\n"
 					diagram := compileRoutingDiagram(t, testLogCtx(t), source, 1, nil)
 					for _, id := range d.free {
 						if gap := widestChildGap(diagram, id, direction == "right"); gap > 61 {
@@ -176,7 +176,7 @@ func TestRankedRootCompactionKeepsConnectionsOnFlowFaces(t *testing.T) {
 					if order == "reversed" {
 						slices.Reverse(written)
 					}
-					source := "shape: hierarchy\ndirection: " + direction + "\n" + strings.Join(written, "\n") + "\n"
+					source := "layout: hierarchical\ndirection: " + direction + "\n" + strings.Join(written, "\n") + "\n"
 					diagram := compileRoutingDiagram(t, testLogCtx(t), source, 1, nil)
 					hub, ok := shapeMap(diagram)[n.hub]
 					if !ok {
@@ -255,8 +255,8 @@ func TestRankedRootCompactionKeepsNestedScopesForward(t *testing.T) {
 		for order, lines := range orders {
 			t.Run(name+"/"+order, func(t *testing.T) {
 				t.Parallel()
-				source := rename.Replace("shape: hierarchy\ndirection: down\n" + strings.Join(lines, "\n") + "\n" +
-					"***: {\n  &leaf: false\n  &shape: rectangle\n  shape: hierarchy\n}\n" +
+				source := rename.Replace("layout: hierarchical\ndirection: down\n" + strings.Join(lines, "\n") + "\n" +
+					"***: {\n  &leaf: false\n  &shape: rectangle\n  layout: hierarchical\n}\n" +
 					"***: {\n  &leaf: false\n  direction: down\n}\n")
 				shapes := shapeMap(compileRoutingDiagram(t, testLogCtx(t), source, 1, nil))
 				from, to := shapes[rename.Replace("logs4")], shapes[rename.Replace("host")]

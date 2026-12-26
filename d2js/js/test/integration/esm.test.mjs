@@ -99,7 +99,7 @@ test("renderSVG preserves imports, source configuration, and option precedence",
   t.after(() => d2.dispose());
   const input = {
     fs: {
-      "diagrams/main.d2": "vars: {d2-config: {theme-id: 4}}\nservice: @../shared",
+      "diagrams/main.d2": "vars: {d2-config: {theme: 4}}\nservice: @../shared",
       "shared.d2": "label: café",
     },
     inputPath: "diagrams/main.d2",

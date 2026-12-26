@@ -43,7 +43,7 @@ func TestEndpointLabelClearance(t *testing.T) {
 			t.Errorf("lost horizontal clearance with %s", extra)
 		}
 	}
-	for _, call := range []string{"API -> API: Refresh", "API <- API: Refresh", "shape.numbered: false\nAPI -> API:"} {
+	for _, call := range []string{"API -> API: Refresh", "API <- API: Refresh", "layout.numbered: false\nAPI -> API:"} {
 		g := compile(t, call+" {source-arrowhead: Expired session token; target-arrowhead: New token}")
 		c := d2exporter.ToConnection(messages(g)[0], nil)
 		if width, want := c.Route[1].X-c.Route[0].X, float64(c.SrcLabel.LabelWidth)+48; width != want {

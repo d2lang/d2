@@ -724,7 +724,7 @@ edge_tier: Edge {
   api: API Gateway
 }
 core_tier: Core {
-  ledger: Ledger DB { shape: sql_table; id: uuid; amount: int }
+  ledger: Ledger DB { shape: sql-table; id: uuid; amount: int }
   outbox: Outbox { shape: queue }
 }
 psp: Stripe

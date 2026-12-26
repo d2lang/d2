@@ -89,7 +89,7 @@ y: {shape: square}
 			name: "sequence_group_position",
 
 			dsl: `hey {
-  shape: sequence-diagram
+  layout: sequence
 	a
 	b
   group: {shape: edge-group
@@ -381,7 +381,7 @@ rounded_cls: {
 	tassert.Equal(t, 4, byID["rounded_cls"].BorderRadius)
 }
 
-// shape: hierarchy only switches on layered layout, so a container or shape
+// layout: hierarchical only switches on layered layout, so a container or shape
 // with it exports exactly as the same one written as a rectangle.
 func TestHierarchyExportsAsRectangle(t *testing.T) {
 	ctx := context.Background()
@@ -394,23 +394,23 @@ func TestHierarchyExportsAsRectangle(t *testing.T) {
 			name = "plain"
 		}
 		t.Run(name, func(t *testing.T) {
-			export := func(shape string) []d2target.Shape {
+			export := func(decl string) []d2target.Shape {
 				diagram, err := compile(ctx, `
 group: {
-  shape: `+shape+`
+  `+decl+`
   `+style+`
   x -> y
 }
 single: {
-  shape: `+shape+`
+  `+decl+`
   `+style+`
 }
 `)
 				assert.Success(t, err)
 				return diagram.Shapes
 			}
-			want := export(d2target.ShapeRectangle)
-			got := export(d2target.ShapeHierarchy)
+			want := export("shape: rectangle")
+			got := export("layout: hierarchical")
 			tassert.Equal(t, want, got)
 			for _, s := range got {
 				tassert.Equal(t, d2target.ShapeRectangle, s.Type, s.ID)

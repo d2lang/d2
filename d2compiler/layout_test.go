@@ -128,7 +128,7 @@ grid: {class: roomy; layout: grid; a; b}
 ranks: {class: roomy; layout: hierarchical; a -> b}
 calls: {layout: sequence; a -> b}
 plain: {class: roomy; a}
-old: {class: roomy; shape: hierarchy; a -> b}
+boxed: {class: roomy; shape: rectangle; a -> b}
 leaf
 `), nil)
 	if err != nil {
@@ -138,7 +138,7 @@ leaf
 	if grid.GridGap.Value != "40" || *grid.GridRowsFirst || calls.Sequence.Numbered {
 		t.Fatal("options must apply to the containers with their mode")
 	}
-	for _, name := range []string{"plain", "old", "leaf"} {
+	for _, name := range []string{"plain", "boxed", "leaf"} {
 		if obj := g.Root.Children[name]; obj.Layout != nil || obj.GridGap != nil {
 			t.Fatalf("an option must not choose a layout for %s", name)
 		}
@@ -148,10 +148,10 @@ leaf
 func TestLayoutOverridesFlatGrid(t *testing.T) {
 	t.Parallel()
 	for _, src := range []string{
-		"classes.row.grid-rows: 1; x: {class: row; layout: auto}",
-		"*.grid-columns: 2; x.layout: hierarchical",
-		"*.grid-rows: 1; classes.calls.layout: sequence; x.class: calls",
-		"classes: {row.grid-rows: 1; ranks.layout: hierarchical}; x: {class: row; layout: auto; a.class: ranks}",
+		"classes.row.layout: grid {rows: 1}; x: {class: row; layout: auto}",
+		"*.layout: grid {columns: 2; flow: column}; x.layout: hierarchical",
+		"*.layout: grid {rows: 1}; classes.calls.layout: sequence; x.class: calls",
+		"classes: {row.layout: grid {rows: 1}; ranks.layout: hierarchical}; x: {class: row; layout: auto; a.class: ranks}",
 	} {
 		g, _, err := d2compiler.Compile("", strings.NewReader(src+"; x.a -> x.b"), nil)
 		if err != nil {
@@ -195,15 +195,15 @@ func TestLayoutDiagnostics(t *testing.T) {
 		{"layout: sequence {columns: 2}", "unknown sequence layout option"},
 		{"layout: sequence; direction: right; A -> B", "direction must be down"},
 		{"layout: sequence; A.layout: grid; A -> B", "layout cannot be set"},
-		{"layout: sequence; A: {grid-columns: 2; api -> db}; B -> A", "1:23: layout cannot be set"},
-		{"layout: sequence; team: {shape: actor-group; grid-rows: 1; A -> B}", "layout cannot be set"},
+		{"layout: sequence; A: {layout: grid {columns: 2; flow: column}; api -> db}; B -> A", "1:23: layout cannot be set"},
+		{"layout: sequence; team: {shape: actor-group; layout: grid {rows: 1}; A -> B}", "layout cannot be set"},
 		{"shape: sequence-diagram; layout: sequence", "cannot be set alongside"},
 		{"layout: orthogonal {orthogonal: false}", "unknown orthogonal layout option"},
 		{"layout: orthogonal; grid-rows: 1", "conflicts"},
 		{"shape: hierarchy; layout: grid", "conflicts"},
 		{"layout: grid; a.left: 1", "position keywords"},
 		{"layout: hierarchical; a.top: 0", "position keywords"},
-		{"x: {shape: sql_table; layout: grid}", "layout cannot be set"},
+		{"x: {shape: sql-table; layout: grid}", "layout cannot be set"},
 		{"shape: sequence_diagram; A.layout: grid; A -> B", "layout cannot be set"},
 		{"a -> b: {layout: grid}", "cannot declare a layout"},
 	} {

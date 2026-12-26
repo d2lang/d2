@@ -13,7 +13,7 @@ import (
 )
 
 func TestConnectionEndpointMemberAddress(t *testing.T) {
-	g, _, err := d2compiler.Compile("test.d2", strings.NewReader(`A: {shape: sql_table; x: int}
+	g, _, err := d2compiler.Compile("test.d2", strings.NewReader(`A: {shape: sql-table; x: int}
 A.x -> b: first
 A -> b: second
 (A.x -> b)[0] -> c: one

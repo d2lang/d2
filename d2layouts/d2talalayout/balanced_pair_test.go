@@ -7,7 +7,9 @@ import (
 
 func TestBalanceNestedPanels(t *testing.T) {
 	// All three seeds used to stack these two upright sequence diagrams.
-	const exchanges = `shape: sequence_diagram
+	// Keep the tall panels around 274 x 715 and 274 x 802 so the
+	// comparison exercises both axes with the new message spacing.
+	const exchanges = `layout: sequence {numbered: false; horizontal-gap: 144; vertical-gap: 58}
   a -> b: hello
   b -> a: hello!
   a -> b: question

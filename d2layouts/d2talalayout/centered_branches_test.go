@@ -43,7 +43,7 @@ func TestCenteredWorkflowBranches(t *testing.T) {
 func TestCenteredBranchesKeepAuthoredRanksAndLabels(t *testing.T) {
 	const source = "direction: down\nA -> short -> Z\nA -> one -> two -> three -> Z"
 	for _, tc := range []struct{ name, code string }{
-		{"explicit hierarchy", "shape: hierarchy\n" + source},
+		{"explicit hierarchy", "layout: hierarchical\n" + source},
 		{"edge caption", strings.Replace(source, "A -> one", "A -> one: build\none", 1)},
 		{"authored canvas", "width: 1450\n" + source},
 		{"edge badge", source + "\n(A -> one)[0].tooltip: documentation"},

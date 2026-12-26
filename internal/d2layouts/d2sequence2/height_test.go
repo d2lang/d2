@@ -54,7 +54,7 @@ a -> a: self`)
 }
 
 func TestMessageHeightIndependentOfLaneWidth(t *testing.T) {
-	const source = `shape.numbered: true
+	const source = `layout.numbered: true
 classes.flight: {height: 36}
 a -> b: Request {class: flight}
 b -> a: Reply {height: 24; style.stroke-dash: 3}
@@ -165,7 +165,7 @@ b.work -> c: {icon: ./logo.svg}
 }
 
 func TestSlantedMessageClearsStaticIcon(t *testing.T) {
-	g := compile(t, `shape.numbered: paired
+	g := compile(t, `layout.numbered: paired
 a; b
 frame: Transfer {shape: edge-group
   a -> b.work: Handshake {height: 240; icon.shape: square}

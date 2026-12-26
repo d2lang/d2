@@ -10,7 +10,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 )
 
-// In a scope written with shape: hierarchy, every one-way connection outside
+// In a scope written with layout: hierarchical, every one-way connection outside
 // a cycle runs forward. Spacing passes after ranking slide shapes along the
 // flow, and in each of these two acyclic sources one of them used to leave a
 // target beside its source, at the root and inside a ranked frame alike.
@@ -43,7 +43,7 @@ func TestRankedDrawingKeepsArrowsForward(t *testing.T) {
 						if naming != "" {
 							body = regexp.MustCompile(`(?m)(^|-> |<- )(\w+)`).ReplaceAllString(body, "$1"+naming+"$2")
 						}
-						header := "shape: hierarchy\ndirection: " + tc.direction + "\n"
+						header := "layout: hierarchical\ndirection: " + tc.direction + "\n"
 						source := header + body
 						if framed {
 							// Only the frame is ranked, not the diagram around it.

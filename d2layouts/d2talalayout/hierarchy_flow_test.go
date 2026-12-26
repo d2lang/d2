@@ -22,7 +22,7 @@ Commit -> Build -> Package -> Deploy
 Commit -> Lint -> Audit
 Rules -> Verify -> Audit
 Build -> Verify`
-			diagram := compileRoutingDiagram(t, t.Context(), "shape: hierarchy\ndirection: "+axis.direction+input, 1, nil)
+			diagram := compileRoutingDiagram(t, t.Context(), "layout: hierarchical\ndirection: "+axis.direction+input, 1, nil)
 			if crossings := fanRouteCrossings(diagram.Connections); crossings != 0 {
 				t.Errorf("got %d interior crossings on a planar workflow", crossings)
 			}
@@ -51,7 +51,7 @@ Code -> Review
 Schema -> Review
 Policy -> Review`
 	for _, direction := range []string{"down", "right"} {
-		diagram := compileRoutingDiagram(t, t.Context(), "shape: hierarchy\ndirection: "+direction+edges, 1, nil)
+		diagram := compileRoutingDiagram(t, t.Context(), "layout: hierarchical\ndirection: "+direction+edges, 1, nil)
 		if got := fanRouteCrossings(diagram.Connections); got != 0 {
 			t.Errorf("%s: got %d crossings", direction, got)
 		}

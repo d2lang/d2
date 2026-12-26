@@ -107,7 +107,7 @@ func TestAppendixCompiledCorpusMatchesSVGGeometry(t *testing.T) {
 	tests := []testCase{
 		{
 			name: "wrapped sequence tooltip",
-			script: `shape: sequence-diagram
+			script: `layout: sequence
 Client: {tooltip: Receives a signed payment receipt.}
 Client -> API: Pay
 API -> Client: Paid`,
@@ -117,7 +117,7 @@ API -> Client: Paid`,
 		},
 		{
 			name: "invisible shared sequence note",
-			script: `shape: sequence-diagram
+			script: `layout: sequence
 User -> API: Save
 User.hold: Wait for approval {shape: page; style.opacity: 0; tooltip: Pending review; link: https://example.org/audit}
 API.hold: {shape: page}
@@ -128,8 +128,8 @@ API -> User: Accepted`,
 		},
 		{
 			name: "repeat one reference per actor",
-			script: `shape: sequence-diagram
-shape.mirrored: true
+			script: `layout: sequence
+layout.mirrored: true
 App: Website {tooltip: Customer checkout}
 API: Orders {tooltip: Order service}
 App -> API: Create order
@@ -140,7 +140,7 @@ API -> App: Confirmed`,
 		},
 		{
 			name: "activation badges",
-			script: `shape: sequence-diagram
+			script: `layout: sequence
 App -> API.work: Request
 API.work: Handling {link: https://example.org/work; tooltip: Executor}
 API.work -> App: Reply`,
@@ -177,7 +177,7 @@ style.fill: PaleVioletRed
 	for _, pad := range []int64{0, 8, 16, 24} {
 		tests = append(tests, testCase{
 			name: fmt.Sprintf("sequence padding %d", pad),
-			script: `shape: sequence-diagram
+			script: `layout: sequence
 Shop: Store {tooltip: Internal team}
 Bank: Billing {tooltip: Payment processor}
 Shop -> Bank: Charge`,
@@ -461,7 +461,7 @@ func TestSequenceMarkdownAppendix(t *testing.T) {
 		"Client -> API\nAPI.reminder: " + linked + " {shape: page; style.opacity: %d}",
 	} {
 		for _, opacity := range []int{0, 1} {
-			script := "shape: sequence-diagram\n" + fmt.Sprintf(message, opacity)
+			script := "layout: sequence\n" + fmt.Sprintf(message, opacity)
 			diagram, _, err := d2lib.Compile(t.Context(), script, &d2lib.CompileOptions{
 				SequenceWidth: &width, LayoutFunc: d2talalayout.DefaultLayout,
 			})

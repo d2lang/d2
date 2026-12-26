@@ -102,8 +102,8 @@ outer: {
       style.font-color: transparent
     }
     table_node: {
-      shape: sql_table
-      id: int {constraint: primary_key}
+      shape: sql-table
+      id: int {constraint: primary-key}
       style.fill: transparent
       style.stroke: transparent
       style.font-color: transparent
@@ -241,32 +241,24 @@ classes: {
 
 Domain 1: {
   label: ""
-  grid-columns: 5
-  grid-gap: 30
+  layout: grid {columns: 5; gap: 30; flow: column}
   "Application - Inbound": {
-    grid-rows: 3
-    grid-columns: 1
-    grid-gap: 4
+    layout: grid {rows: 3; columns: 1; gap: 4}
     "App Type 1": {
       label: "Budgeting System"
-      grid-rows: 1
-      grid-gap: 3
+      layout: grid {rows: 1; gap: 3}
       "External Budget Application": { label: "External Budget\nApplication" }
     }
     "App Type 1".class: sub-group
     "App Type 2": {
       label: "External System"
-      grid-rows: 3
-      grid-columns: 1
-      grid-gap: 1
+      layout: grid {rows: 3; columns: 1; gap: 1}
       "External Application": { label: "External Application" }
     }
     "App Type 2".class: sub-group
     "App Type 3": {
       label: "Risk and Compliance"
-      grid-rows: 3
-      grid-columns: 1
-      grid-gap: 4
+      layout: grid {rows: 3; columns: 1; gap: 4}
       "ISNetWorld": { label: "ISNetWorld" }
     }
     "App Type 3".class: sub-group
@@ -275,8 +267,7 @@ Domain 1: {
   blank_grid1.width: 10
   blank_grid1.class: blank_grid
   ERP: {
-    grid-columns: 1
-    grid-gap: 10
+    layout: grid {columns: 1; gap: 10}
     "General Ledger": { label: "General Ledger" }
     "Purchasing": { label: "Purchasing" }
   }
@@ -286,11 +277,9 @@ Domain 1.class: outline
 
 Domain 2: {
   label: ""
-  grid-columns: 5
-  grid-gap: 30
+  layout: grid {columns: 5; gap: 30; flow: column}
   HCM: {
-    grid-columns: 1
-    grid-gap: 10
+    layout: grid {columns: 1; gap: 10}
     "Benefits": { label: "Benefits" }
   }
   HCM.class: group
@@ -298,13 +287,10 @@ Domain 2: {
   blank_grid1.class: blank_grid
   "Application - Outbound": {
     direction: down
-    grid-rows: 3
-    grid-columns: 1
-    grid-gap: 4
+    layout: grid {rows: 3; columns: 1; gap: 4}
     "App Type 4": {
       label: "Benefit Provider"
-      grid-columns: 1
-      grid-gap: 3
+      layout: grid {columns: 1; gap: 3}
       "401K Provider": { label: "401K Provider" }
       "Benefit Provider": { label: "Benefit Provider" }
     }
@@ -388,7 +374,7 @@ func TestGoThroughInvisibleGridAvoidsContainerTitle(t *testing.T) {
 			dsl: `
 grid: {
   *.style.opacity: 0
-  grid-columns: 2
+  layout: grid {columns: 2; flow: column}
   a; b; c; d; e; f; g; h
   d.style.opacity: 1
 }
@@ -400,7 +386,7 @@ out -> grid.d
 			dsl: `
 grid: {
   *.style.opacity: 0
-  grid-columns: 3
+  layout: grid {columns: 3; flow: column}
   a; b; c; d; e; f; g; h
   d.style.opacity: 1
 }
@@ -413,7 +399,7 @@ out -> grid.d
 direction: down
 grid: {
   *.style.opacity: 0
-  grid-columns: 3
+  layout: grid {columns: 3; flow: column}
   a; b; c; d; e; f; g; h
   d.style.opacity: 1
 }
@@ -427,7 +413,7 @@ grid: {
   *.style.fill: transparent
   *.style.stroke-width: 0
   *.label: ""
-  grid-columns: 2
+  layout: grid {columns: 2; flow: column}
   a; b; c; d; e; f; g; h
   d: "d" {
     style.fill: "#FFFFFF"

@@ -12,15 +12,15 @@ import (
 // only, and with every frame ranked as well.
 func frameLabelModes(frames ...string) []struct{ name, header string } {
 	keyword := func(direction string) string {
-		header := "shape: hierarchy\ndirection: " + direction + "\n"
+		header := "layout: hierarchical\ndirection: " + direction + "\n"
 		for _, frame := range frames {
-			header += frame + ": {shape: hierarchy; direction: " + direction + "}\n"
+			header += frame + ": {layout: hierarchical; direction: " + direction + "}\n"
 		}
 		return header
 	}
 	return []struct{ name, header string }{
 		{"default", ""},
-		{"root keyword", "shape: hierarchy\n"},
+		{"root keyword", "layout: hierarchical\n"},
 		{"keyword", keyword("down")},
 		{"keyword up", keyword("up")},
 	}

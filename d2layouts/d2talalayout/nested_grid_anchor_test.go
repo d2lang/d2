@@ -90,16 +90,14 @@ func TestNestedGridChildAnchorPlacementZeroCrossings(t *testing.T) {
 owner: Owner {shape: person}
 
 browser: Browser {
-  grid-columns: 2
-  grid-gap: 100
+  layout: grid {columns: 2; gap: 100; flow: column}
   page: Artifact page
   store: State store
   page -> store: answers
 }
 
 worker: Worker {
-  grid-columns: 2
-  grid-gap: 60
+  layout: grid {columns: 2; gap: 60; flow: column}
   api: State API
   db: D1 {shape: cylinder}
   api -> db
@@ -117,8 +115,7 @@ browser.store -> worker.api: saves
 			name: "state_sync_reversed_declaration_order",
 			dsl: `
 worker: Worker {
-  grid-columns: 2
-  grid-gap: 60
+  layout: grid {columns: 2; gap: 60; flow: column}
   api: State API
   db: D1 {shape: cylinder}
   api -> db
@@ -127,8 +124,7 @@ worker: Worker {
 owner: Owner {shape: person}
 
 browser: Browser {
-  grid-columns: 2
-  grid-gap: 100
+  layout: grid {columns: 2; gap: 100; flow: column}
   page: Artifact page
   store: State store
   page -> store: answers
@@ -146,16 +142,14 @@ owner -> browser.page: studies
 			name: "state_sync_source_only_reversed_arrow",
 			dsl: `
 worker: Worker {
-  grid-columns: 2
-  grid-gap: 60
+  layout: grid {columns: 2; gap: 60; flow: column}
   api: State API
   db: D1 {shape: cylinder}
   api -> db
 }
 
 browser: Browser {
-  grid-columns: 2
-  grid-gap: 100
+  layout: grid {columns: 2; gap: 100; flow: column}
   page: Artifact page
   store: State store
   page -> store: answers
@@ -176,16 +170,14 @@ worker.api <- browser.store: saves
 			dsl: `
 app: App {
   worker: Worker {
-    grid-columns: 2
-    grid-gap: 60
+    layout: grid {columns: 2; gap: 60; flow: column}
     api: State API
     db: D1 {shape: cylinder}
     api -> db
   }
   owner: Owner {shape: person}
   browser: Browser {
-    grid-columns: 2
-    grid-gap: 100
+    layout: grid {columns: 2; gap: 100; flow: column}
     page: Artifact page
     store: State store
     page -> store: answers
@@ -221,15 +213,13 @@ func TestNestedGridChildAnchorDeterministic(t *testing.T) {
 	dsl := `
 owner: Owner {shape: person}
 browser: Browser {
-  grid-columns: 2
-  grid-gap: 100
+  layout: grid {columns: 2; gap: 100; flow: column}
   page: Artifact page
   store: State store
   page -> store: answers
 }
 worker: Worker {
-  grid-columns: 2
-  grid-gap: 60
+  layout: grid {columns: 2; gap: 60; flow: column}
   api: State API
   db: D1 {shape: cylinder}
   api -> db

@@ -11,7 +11,7 @@ import (
 
 func TestBranchLocalWorkerLifetime(t *testing.T) {
 	// Put the worker in the middle alternative to check both boundaries.
-	g := compile(t, `shape.mirrored: true
+	g := compile(t, `layout.mirrored: true
 Camera; Pipeline; Worker
 Camera -> Pipeline: Send frame
 decision: Inspect frame {

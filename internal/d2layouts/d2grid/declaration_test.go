@@ -10,18 +10,18 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-func TestGridDeclarationOrder(t *testing.T) {
+func TestGridFlowAcrossDeclarations(t *testing.T) {
 	for _, tc := range []struct {
 		name, source, imported string
 		rowsFirst              bool
 	}{
-		{"rows redefined", "grid-rows: 1\ngrid-columns: 2\ngrid-rows: 2", "", true},
-		{"columns redefined", "grid-columns: 1\ngrid-rows: 2\ngrid-columns: 2", "", false},
-		{"removed and reintroduced", "grid-rows: 2\ngrid-columns: 2\ngrid-rows: null\ngrid-rows: 2", "", false},
-		{"import before local", "...@axis\ngrid-columns: 2", "# Changing this comment cannot move the declaration.\ngrid-rows: 2", true},
-		{"local before import", "grid-columns: 2\n...@axis", "grid-rows: 2", false},
-		{"spread before local", "vars: {axis: {grid-rows: 1}}\n...${axis}\ngrid-columns: 2\ngrid-rows: 2", "", true},
-		{"local before spread", "vars: {axis: {grid-rows: 2}}\ngrid-columns: 2\ngrid-rows: 1\n...${axis}", "", false},
+		{"rows redefined", "layout: grid {rows: 1; columns: 2; rows: 2}", "", true},
+		{"columns redefined", "layout: grid {columns: 1; rows: 2; columns: 2; flow: column}", "", false},
+		{"removed and reintroduced", "layout: grid {rows: 2; columns: 2; flow: column}\nlayout.rows: null\nlayout.rows: 2", "", false},
+		{"import before local", "...@axis\nlayout.columns: 2", "# Changing this comment cannot move the declaration.\nlayout: grid {rows: 2}", true},
+		{"local before import", "layout: grid {columns: 2; flow: column}\n...@axis", "layout: grid {rows: 2}", false},
+		{"spread before local", "vars: {axis: {layout: grid {rows: 1}}}\n...${axis}\nlayout.columns: 2\nlayout.rows: 2", "", true},
+		{"local before spread", "vars: {axis: {layout: grid {rows: 2}}}\nlayout: grid {columns: 2; rows: 1; flow: column}\n...${axis}", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := &d2compiler.CompileOptions{FS: fstest.MapFS{"axis.d2": {Data: []byte(tc.imported)}}}

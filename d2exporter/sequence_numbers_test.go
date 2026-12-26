@@ -13,7 +13,7 @@ import (
 )
 
 func TestSequenceSharedRowKeepsIndividualInlineNumbers(t *testing.T) {
-	const input = `shape: sequence-diagram {numbered: inline}
+	const input = `layout: sequence {numbered: inline}
 Stock; Checkout; Risk
 Checkout -> Stock: Check stock {vertical-gap: 0}
 Checkout -> Risk: Check risk
@@ -58,7 +58,7 @@ api -> client
 		{"inline", 0, 0, 0}, {"false", 0, 0, 0},
 	} {
 		t.Run(tc.option, func(t *testing.T) {
-			src := "shape: sequence-diagram"
+			src := "layout: sequence"
 			if tc.option != "" {
 				src += " {numbered: " + tc.option + "}"
 			}
@@ -112,10 +112,10 @@ Shop -> Bank: Disconnect
 		require.Len(t, out, 7)
 		return d, out
 	}
-	_, linear := messages("shape: sequence-diagram" + strings.Replace(source, "; numbered: true", "", 1))
+	_, linear := messages("layout: sequence" + strings.Replace(source, "; numbered: true", "", 1))
 	for _, style := range []string{"paired", "inline", "filled", "tinted", "false"} {
 		t.Run(style, func(t *testing.T) {
-			d, edges := messages("shape: sequence-diagram {numbered: " + style + "}" + source)
+			d, edges := messages("layout: sequence {numbered: " + style + "}" + source)
 			svg, err := d2svg.Render(d, nil)
 			require.NoError(t, err)
 			if style == "paired" {

@@ -36,7 +36,7 @@ func TestDeprecatedShapeAndConstraintCompileWarns(t *testing.T) {
 	warnings := captureWASMWarnings(t)
 	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
-	input := `{"fs":{"main.d2":"t: {shape: sql_table; id: int {constraint: primary_key}}\nb.shape: stored_data"},"inputPath":"main.d2"}`
+	input := `{"fs":{"main.d2":"t: {shape: sql-table; id: int {constraint: primary-key}}\nb.shape: stored-data"},"inputPath":"main.d2"}`
 	var response struct {
 		Error *WASMError
 		Data  struct {
@@ -65,7 +65,7 @@ func TestDeprecatedThemeConfigKeyCompileWarns(t *testing.T) {
 	warnings := captureWASMWarnings(t)
 	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
-	input := `{"fs":{"main.d2":"vars: {d2-config: {theme-id: Terminal; dark-theme-id: 200}}\na -> b"},"inputPath":"main.d2"}`
+	input := `{"fs":{"main.d2":"vars: {d2-config: {theme: Terminal; dark-theme: 200}}\na -> b"},"inputPath":"main.d2"}`
 	var response struct {
 		Error *WASMError
 		Data  struct {
@@ -87,7 +87,7 @@ func TestDeprecatedThemeConfigKeyCompileWarns(t *testing.T) {
 func TestValidateReturnsDiagnosticsAsData(t *testing.T) {
 	call := wrapWASMCall(Validate)
 	defer call.Release()
-	input := `{"fs":{"main.d2":"api: @shared\n🚀; api.grid-gap: 5","shared.d2":"label: API"},"inputPath":"main.d2"}`
+	input := `{"fs":{"main.d2":"api: @shared\n🚀; api.layout.gap: 5","shared.d2":"label: API"},"inputPath":"main.d2"}`
 	var response struct {
 		Error *WASMError
 		Data  struct {

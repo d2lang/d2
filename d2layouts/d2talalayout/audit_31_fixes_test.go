@@ -176,7 +176,7 @@ note: { near: c }
 func TestTALA05_TranslateGraphLoadExistingPreservesIsCurve(t *testing.T) {
 	src := `
 h: {
-  shape: hierarchy { orthogonal: false }
+  layout: hierarchical { orthogonal: false }
   a -> b
   b -> c
   a -> c: "skip"
@@ -257,7 +257,7 @@ c -> sink
 func TestTALA07_PlaceNestedClearsOutsideLabelsAcrossRanks(t *testing.T) {
 	src := `
 direction: right
-shape: hierarchy
+layout: hierarchical
 
 team: "Team" {
   actor: "Very Long Outside Right Label Text" {
@@ -360,9 +360,9 @@ stage.c -> end
 
 func TestTALA09_CompoundNonOrthoInvisibleLabeledEdgeRenders(t *testing.T) {
 	src := `
-shape: hierarchy { orthogonal: false }
+layout: hierarchical { orthogonal: false }
 c: {
-  shape: hierarchy { orthogonal: false }
+  layout: hierarchical { orthogonal: false }
   a -> b: "visible"
   b -> d: "floating note" {
     style.stroke: transparent
@@ -381,7 +381,7 @@ func TestTALA10_NestedNonOrthoAncestorDescendantEdgeRenders(t *testing.T) {
 	src := `
 direction: right
 outer: {
-  shape: hierarchy { orthogonal: false }
+  layout: hierarchical { orthogonal: false }
   inner: "" {
     direction: down
     a: X
@@ -402,7 +402,7 @@ outer: {
 
 func TestTALA11_DenseEdgeLabelDeconflictionUsesUnlockedMiddle(t *testing.T) {
 	src := `
-shape: hierarchy { orthogonal: false }
+layout: hierarchical { orthogonal: false }
 direction: down
 a -> c
 b -> d
@@ -436,7 +436,7 @@ b -> c: "Beta Flow"
 
 func TestTALA12_ClipToNodeShapeTracesPackageInward(t *testing.T) {
 	src := `
-shape: hierarchy { orthogonal: false }
+layout: hierarchical { orthogonal: false }
 direction: right
 pkg: Package {
   shape: package
@@ -461,17 +461,17 @@ pkg -> c
 
 func TestTALA13_NonOrthoSQLTableFKUsesRowSidePorts(t *testing.T) {
 	src := `
-shape: hierarchy { orthogonal: false }
+layout: hierarchical { orthogonal: false }
 direction: down
 orders: {
-  shape: sql_table
-  id: int { constraint: primary_key }
-  user_id: int { constraint: foreign_key }
+  shape: sql-table
+  id: int { constraint: primary-key }
+  user_id: int { constraint: foreign-key }
   total: int
 }
 users: {
-  shape: sql_table
-  id: int { constraint: primary_key }
+  shape: sql-table
+  id: int { constraint: primary-key }
   name: text
   email: text
 }
@@ -495,7 +495,7 @@ orders.user_id -> users.id
 
 func TestTALA14_CompoundDenseUnifiesIntraAndCrossFacePorts(t *testing.T) {
 	src := `
-shape: hierarchy { orthogonal: false }
+layout: hierarchical { orthogonal: false }
 direction: down
 client: Client
 svc: Service {
@@ -667,7 +667,7 @@ func TestTALA18_PackingTreatsContainerWithFixedDescendantAsFixed(t *testing.T) {
 func TestTALA19_PrescaleTrimMovesContainerChildrenWithRank(t *testing.T) {
 	ctx := t.Context()
 	src := `
-shape: hierarchy
+layout: hierarchical
 direction: down
 hub -> c1: "1"
 hub -> c1: "2"
@@ -812,8 +812,8 @@ c -> a
 func TestTALA22_BuildTunnelsSkipsAdjTableAndPreservesRowPorts(t *testing.T) {
 	src := `
 tbl: {
-  shape: sql_table
-  id: int {constraint: primary_key}
+  shape: sql-table
+  id: int {constraint: primary-key}
   name: varchar
   left: 250; top: 100
 }
@@ -1028,7 +1028,7 @@ func TestTALA27_NodeLabelTopLeftMatchesOuterBoxForBorderLabels(t *testing.T) {
 
 func TestTALA28_MeasureLabelsExemptsBorderSelfOverlap(t *testing.T) {
 	srcWithout := `
-shape: hierarchy
+layout: hierarchical
 direction: down
 source: { width: 420 }
 sink: { width: 420 }
@@ -1037,7 +1037,7 @@ source -> worker1 -> sink
 source -> worker2 -> sink
 `
 	srcWith := `
-shape: hierarchy
+layout: hierarchical
 direction: down
 source: {
   width: 420
@@ -1097,7 +1097,7 @@ func TestTALA29_EvaluateScoresArrowheadAndSelfLoopLabelCollisions(t *testing.T) 
 func TestTALA30_FinishSelectedLayoutRefreshesScore(t *testing.T) {
 	ctx := t.Context()
 	src := `
-shape: hierarchy
+layout: hierarchical
 direction: down
 r -> a; r -> b; r -> c; r -> d; r -> e
 a -> x; b -> x; c -> x; d -> x; e -> x
@@ -1215,8 +1215,8 @@ a -> c
 b -> c
 c -> d
 d -> a
-a: { shape: sql_table; id: int }
-b.shape: sql_table
+a: { shape: sql-table; id: int }
+b.shape: sql-table
 `
 	d, _ := compileAuditDiagram(t, src)
 	bends := 0

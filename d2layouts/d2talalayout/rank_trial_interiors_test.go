@@ -9,7 +9,7 @@ import (
 )
 
 // A layout trial can rank the root of a diagram that does not write
-// shape: hierarchy. Keeping unconnected container contents in a row is for
+// layout: hierarchical. Keeping unconnected container contents in a row is for
 // diagrams that write it, so the trial leaves the contents of such a
 // container where alignment puts them: spread over the span its connections
 // give it. The same trial with the keyword marked keeps them in a row, which

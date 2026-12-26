@@ -88,7 +88,7 @@ func TestLayoutCacheMiss(t *testing.T) {
 		{"text", "b: another label"},
 		{"edge", "a -> c"},
 		{"direction", "direction: right"},
-		{"hierarchy", "shape: hierarchy"},
+		{"hierarchy", "layout: hierarchical"},
 		{"seed", "vars: {d2-config: {data: {tala-seeds: [7]}}}"},
 		{"arrowhead", "(a -> b)[0].target-arrowhead.label: endpoint"},
 		{"board", "layers: {next: {x -> y}}"},
@@ -197,8 +197,8 @@ func TestLayoutCacheInvisibleSpacer(t *testing.T) {
 
 func TestLayoutCacheLeavesStructuralLayoutsAlone(t *testing.T) {
 	for _, source := range []string{
-		"shape: sequence_diagram\na -> b\n",
-		"grid-columns: 2\na\nb\n",
+		"layout: sequence {numbered: false}\na -> b\n",
+		"layout: grid {columns: 2; flow: column}\na\nb\n",
 	} {
 		var c LayoutCache
 		calls := 0

@@ -10,7 +10,7 @@ func TestCreationArrowClearsHeaderBadges(t *testing.T) {
 		for _, edge := range []string{"Queue -> Worker.create", "Worker.create <- Queue"} {
 			for _, attr := range []string{"link: https://example.org", "tooltip: More", "link: https://example.org; tooltip: More"} {
 				for _, height := range []int{0, 120} {
-					source := fmt.Sprintf(`shape.mirrored: true
+					source := fmt.Sprintf(`layout.mirrored: true
 %s
 Worker: {%s}
 %s: Start {height: %d}
