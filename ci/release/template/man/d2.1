@@ -11,7 +11,7 @@
 .Op Fl -salt Ar string
 .Op Fl -sequence-width Ar pixels
 .Ar file.d2
-.Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt
+.Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt | file.json
 .Nm d2
 .Ar layout Op Ar name
 .Nm d2
@@ -68,6 +68,8 @@ to
 .Ar file.webm
 |
 .Ar file.txt
+|
+.Ar file.json
 .Ns .
 .Pp
 It defaults to
@@ -84,6 +86,19 @@ regardless of case.
 Pass - to have
 .Nm
 read from stdin or write to stdout.
+.Pp
+JSON exports contain the laid-out diagram, including shape positions,
+styling and connection routes.
+By default, one document contains all boards.
+Use
+.Fl -target
+to select a board or subtree.
+For example,
+.Li "d2 input.d2 --stdout-format=json -"
+writes the layout to standard output.
+Use
+.Li "d2 validate --json input.d2"
+for diagnostics.
 .Pp
 PNG exports support up to 32768 pixels per dimension, subject to rendering resource limits.
 .Pp
@@ -435,8 +450,12 @@ Print usage information and exit
 Print version information and exit
 .Ns .
 .It Fl -stdout-format Ar string
-Set the output format when writing to stdout. Supported formats are: png, svg, ascii, txt, pdf, pptx, gif, apng, mp4, webm. Only used when output is set to stdout (-)
-.Ns .
+Set the output format to png, svg, ascii, txt, pdf, pptx, gif,
+apng, mp4, webm or json.
+An explicit flag also overrides a named file's extension.
+The environment variable
+.Ev D2_STDOUT_FORMAT
+applies only to standard output.
 .It Fl -no-xml-tag Ar false
 Omit XML tag (<?xml ...?>) from output SVG files. Useful when generating SVGs for direct HTML embedding
 .Ns .

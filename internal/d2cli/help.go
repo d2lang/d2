@@ -15,7 +15,7 @@ import (
 func help(ms *xmain.State) {
 	fmt.Fprintf(ms.Stdout, `%[1]s %[2]s
 Usage:
-  %[1]s [--watch=false] [--theme=0] file.d2 [file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt]
+  %[1]s [--watch=false] [--theme=0] file.d2 [file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt | file.json]
   %[1]s layout [name]
   %[1]s fmt [--check] [--diff] file.d2|file.md|- ...
   %[1]s play [--theme=0] [--sketch] file.d2
@@ -26,11 +26,12 @@ Usage:
   %[1]s mcp [--root dir]
   %[1]s serve [--host=localhost] [--port=0]
 
-%[1]s compiles and renders file.d2 to file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt
+%[1]s compiles and renders file.d2 to file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt | file.json
 It defaults to file.svg if an output path is not provided.
 The second path is the output, even with --watch. D2 rejects output paths ending in .d2.
 
 Use - to have d2 read from stdin or write to stdout.
+Use file.json or --stdout-format=json - to export shape positions and connection routes.
 
 Video exports require FFmpeg 5.1 or newer on PATH with libx264 for MP4 or libvpx-vp9 for WebM. APNG needs no FFmpeg.
 PNG exports support up to 32768 pixels per dimension, subject to rendering resource limits.
