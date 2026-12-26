@@ -2054,6 +2054,9 @@ func (m *Map) ensureField(i int, kp *d2ast.KeyPath, refctx *RefContext, createFr
 		if !c.reserveGlobField(globSource) {
 			return nil
 		}
+	} else if c != nil && isBoardGroup(m) {
+		// Count the declaration once, even if a wildcard opens its map.
+		c.allowBoardGlobWork()
 	}
 	if c != nil {
 		f.declaration = c.nextFieldOrder()
