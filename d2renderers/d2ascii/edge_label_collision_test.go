@@ -27,12 +27,13 @@ a -> b: `+label+` {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
-		name string
-		mode d2ascii.Charset
-		wall string
+		name   string
+		mode   d2ascii.Charset
+		wall   string
+		bottom string
 	}{
-		{"extended", d2ascii.Unicode, "│"},
-		{"standard", d2ascii.ASCII, "|"},
+		{"extended", d2ascii.Unicode, "│", "└──────────┘"},
+		{"standard", d2ascii.ASCII, "|", "+----------+"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: tt.mode})
@@ -46,13 +47,12 @@ a -> b: `+label+` {
 			rows := strings.Split(text, "\n")
 			for i, row := range rows {
 				if before, _, ok := strings.Cut(row, tt.wall+"replica 2 "+tt.wall); ok {
-					want := tt.wall + strings.Repeat(" ", len("replica 2 ")) + tt.wall
 					left := len([]rune(before))
 					if i+1 >= len(rows) {
 						t.Fatalf("missing neighboring box row:\n%s", out)
 					}
 					next := []rune(rows[i+1])
-					if len(next) < left || !strings.HasPrefix(string(next[left:]), want) {
+					if len(next) < left || !strings.HasPrefix(string(next[left:]), tt.bottom) {
 						t.Fatalf("edge label overwrote the neighboring box:\n%s", out)
 					}
 					return
