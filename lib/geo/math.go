@@ -16,6 +16,19 @@ func EuclideanDistance(x1, y1, x2, y2 float64) float64 {
 	}
 }
 
+// Hypot is math.Hypot with the square rounded before the addition. The
+// standard library fuses the two on arm64 but not on amd64, which moves
+// the last bit of a route or a label position between machines.
+func Hypot(x, y float64) float64 {
+	x, y = math.Abs(x), math.Abs(y)
+	lo, hi := min(x, y), max(x, y)
+	if hi == 0 || math.IsInf(hi, 1) {
+		return hi
+	}
+	lo /= hi
+	return hi * math.Sqrt(1+float64(lo*lo))
+}
+
 // compare a and b and consider them equal if
 // difference is less than precision e (e.g. e=0.001)
 func PrecisionCompare(a, b, e float64) int {
