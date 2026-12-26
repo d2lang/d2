@@ -99,23 +99,11 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 				if canvas.Get(arrow.X, arrow.Y) == rd.GetChars().ArrowUp() {
 					arrow.Y++
 				}
-				canvas.DrawLabelAbove(max(0, labelPos.X), arrow.Y, label)
+				rd.QueueWireLabel(x, arrow.Y, label, true)
 				return
 			}
 		}
-		// Vertical segment - clear current position and draw label horizontally
-		if isInBounds(rd, x, y) {
-			canvas.Set(x, y, " ")
-		}
-		for lineIdx, line := range lines {
-			col := 0
-			for _, ch := range line {
-				if isInBounds(rd, labelPos.X+col, y+lineIdx) {
-					canvas.Set(labelPos.X+col, y+lineIdx, string(ch))
-				}
-				col++
-			}
-		}
+		rd.QueueWireLabel(x, y, label, false)
 	} else if sx != 0 {
 		// Horizontal segment - draw label above or below
 
@@ -141,12 +129,19 @@ func drawConnectionLabel(rd RouteDrawer, labelPos *RouteLabelPosition, label, la
 				return
 			}
 		}
-		if near && !(fits && labelY == y) {
+		if labelY != y || near && !fits {
 			for lineIdx, line := range lines {
 				for col := range utf8.RuneCountInString(line) {
 					if canvas.Get(xPos+col, labelY+lineIdx) != " " {
-						// Something else is there, such as the border of a box.
-						canvas.DrawLabelAbove(max(0, xPos), y, label)
+						// Insert beyond the obstructed row so the label
+						// cannot cut through the box at either end.
+						row := y
+						if labelY < y {
+							row = max(0, y-1)
+						} else if labelY > y {
+							row = min(canvas.Height()-1, y+2)
+						}
+						rd.QueueWireLabel(xPos+width/2, row, label, true)
 						return
 					}
 				}
