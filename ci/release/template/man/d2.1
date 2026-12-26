@@ -13,6 +13,10 @@
 .Ar file.d2
 .Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt | file.json
 .Nm d2
+.Fl -out-dir Ar dir
+.Op Fl -out-format Ar svg
+.Ar file.d2 ...
+.Nm d2
 .Ar layout Op Ar name
 .Nm d2
 .Cm fmt
@@ -369,6 +373,21 @@ Ordinary PNG exports include an appendix by default.
 Set this preference in the diagram with
 .Li "vars: {d2-config: {force-appendix: true}}" .
 An explicit flag or D2_FORCE_APPENDIX environment variable overrides the diagram.
+.Ns .
+.It Fl -out-dir Ar dir
+Compile every input file into
+.Ar dir
+instead of next to the input, naming each output after its input file, or after the directory for a directory input.
+Accepts one or more input files, e.g. d2 --out-dir=out a.d2 b.d2 writes out/a.svg and out/b.svg.
+A directory input keeps its full name, so site.v1/ writes site.v1.svg.
+The directory is created if it does not exist.
+Before writing anything, D2 rejects the whole batch if an output would overwrite an input or another output,
+including through symlinks or names that differ only in case or Unicode normalization.
+Every file is compiled even if an earlier one fails, and --timeout applies to each file
+.Ns .
+.It Fl -out-format Ar svg
+With --out-dir, the output format of every file: png, svg, ascii, txt, pdf, pptx, gif,
+apng, mp4, webm or json
 .Ns .
 .It Fl -target
 Target board to render. Pass '' for the root board alone or '*' for all boards.
