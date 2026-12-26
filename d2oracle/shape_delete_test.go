@@ -758,3 +758,27 @@ func TestDeleteRenamesConflictingChildren(t *testing.T) {
 		})
 	}
 }
+
+func TestDeleteShapeInChain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ source, key, want string }{
+		{"a -> b -> c -> b -> a", "b", "c\na\n"},
+		{"a -> b -> a -> a", "b", "a -> a\n"},
+		{"x -> a -> b -> c -> a -> x: hi", "b", "x -> a: hi\nc -> a -> x: hi\n"},
+		{"a -> b -> b -> c -> a", "b", "c -> a\n"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			g, _, err := d2compiler.Compile("", strings.NewReader(tc.source), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g, err = d2oracle.Delete(g, nil, tc.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := d2format.Format(g.AST); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
