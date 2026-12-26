@@ -47,7 +47,7 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - run: npm install --global npm@12.2.3 bun@1.4.5
+      - run: npm install --global npm@12.2.3 bun@1.5.0
       - run: ./ci/install-wasm-tools.sh
       - name: Build, test, and pack the nightly
         working-directory: d2js/js

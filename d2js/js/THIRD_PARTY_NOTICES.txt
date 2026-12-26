@@ -1075,11 +1075,11 @@ Adaptations above, and the full MIT License appears under Dagro above.
 
 The following SDK dependencies also use the MIT License reproduced under Dagro:
 
-  JSON Schema Go v0.4.3
+  JSON Schema Go v0.4.4
   https://github.com/google/jsonschema-go
   Copyright (c) 2025 JSON Schema Go Project Authors
 
-  Segment asm v1.1.3
+  Segment asm v1.2.1
   https://github.com/segmentio/asm
   Copyright (c) 2021 Segment
 
@@ -1092,9 +1092,9 @@ include code from the Go standard library under its BSD 3-Clause license.
 Copyright 2009 The Go Authors. All rights reserved. The full license terms
 appear under Go image above.
 
-Go OAuth2 v0.35.0 and Go time v0.15.0
-https://pkg.go.dev/golang.org/x/oauth2@v0.35.0
-https://pkg.go.dev/golang.org/x/time@v0.15.0
+Go OAuth2 v0.38.0 and Go time v0.16.0
+https://pkg.go.dev/golang.org/x/oauth2@v0.38.0
+https://pkg.go.dev/golang.org/x/time@v0.16.0
 
 Copyright 2009 The Go Authors.
 Both modules use the BSD 3-Clause license reproduced under Go image above.
