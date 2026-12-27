@@ -11,7 +11,7 @@ import (
 
 func TestSequenceSuspendParticipant(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 App; Disk; Cloud
 App -> Cloud: Connect
 write: Save {
@@ -50,7 +50,7 @@ App -> Service.Cloud.op: Backup
 Service.Cloud.op -> App: Done
 App -> Service.Disk: Save`)}}
 	g := compileSequenceImports(t, `classes: {
-  seq: {shape: sequence-diagram}
+  seq: {layout: sequence}
   team: {shape: actor-group}
 }
 class: seq
@@ -75,7 +75,7 @@ steps: {
 
 func TestSequenceSuspendFrameOnlyActor(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 f: {shape: edge-group; a -> b; a -> c}
 scenarios: {offline: {b: suspend}}`)
 	require.Len(t, g.Scenarios[0].Edges, 1)
@@ -84,7 +84,7 @@ scenarios: {offline: {b: suspend}}`)
 
 func TestSequenceRecursiveReplyStyles(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 App; API
 (** -> App)[*].style.stroke-dash: 4
 App -> API.work: Request
@@ -114,7 +114,7 @@ refresh: Refresh {
 
 func TestSequenceRecursiveReplyPaths(t *testing.T) {
 	t.Parallel()
-	g := compileSequenceImports(t, `shape: sequence-diagram
+	g := compileSequenceImports(t, `layout: sequence
 App
 Provider: {shape: actor-group; API}
 (Provider.** -> App)[*].style.stroke: green
@@ -152,7 +152,7 @@ App -> Provider.API: OK`)}})
 
 func TestSequenceRecursiveReplyScope(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 root: {
  shape: edge-group
  (** -> App)[*].style.stroke: orange
@@ -202,7 +202,7 @@ a.x: suspend`},
 service.Cloud: suspend`},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
-			g := compileSequence(t, "shape: sequence-diagram\n"+tc.source)
+			g := compileSequence(t, "layout: sequence\n"+tc.source)
 			require.Len(t, g.Edges, 1)
 			require.Equal(t, "Saved", g.Edges[0].Label.Value)
 		})
@@ -218,7 +218,7 @@ func TestSequenceRecursiveParticipantPaths(t *testing.T) {
 		"API.***":    {"activation", "nested"},
 		"***.API":    nil,
 	} {
-		g := compileSequence(t, `shape: sequence-diagram
+		g := compileSequence(t, `layout: sequence
 (`+path+` -> App)[*].style.stroke: green
 f: {shape: edge-group
   API -> App: direct
@@ -237,7 +237,7 @@ f: {shape: edge-group
 
 func TestSequenceRecursiveActivationFilter(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 (**.load -> API.**)[*]: {&label: Save; style.stroke: green}
 f: {shape: edge-group
  API.job.load -> API.job.store: Save
@@ -253,7 +253,7 @@ f: {shape: edge-group
 
 func TestSequenceRemoveParentRelativeFrame(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 Shop; Bank
 f: {
   shape: edge-group
@@ -288,7 +288,7 @@ scenarios: {
 func TestSequenceRemoveParentRelativeBranch(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"null", "suspend"} {
-		g := compileSequence(t, `shape: sequence-diagram
+		g := compileSequence(t, `layout: sequence
 Shop; Bank
 f: {
   shape: edge-group {branched:true; numbered:true}
@@ -313,7 +313,7 @@ B -> A: Done`)},
 yes: {_.A -> B: First}
 no: {B -> A: Retry}`)},
 	}
-	g := compileSequenceImports(t, `shape: sequence-diagram
+	g := compileSequenceImports(t, `layout: sequence
 one: @sub
 two: @sub
 one.inner: suspend
@@ -328,7 +328,7 @@ f.yes: null`, files)
 
 func TestSequenceParentReferencesInTemplate(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 vars: {item: {shape: edge-group; inner: {shape: edge-group; _.A -> _.B: First}; B -> A: Last}}
 one: ${item}
 two: ${item}
@@ -342,7 +342,7 @@ one.inner: suspend`)
 
 func TestSequenceReferencesEscapingVariables(t *testing.T) {
 	t.Parallel()
-	const prefix = `shape: sequence-diagram
+	const prefix = `layout: sequence
 vars: {act: {shape: edge-group
   _._.a.note: First {shape: page}
   _._.a -> _._.b: Start

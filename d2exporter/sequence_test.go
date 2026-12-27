@@ -24,7 +24,7 @@ import (
 )
 
 func TestSequenceV2ExportedRoles(t *testing.T) {
-	const timeline = `shape: sequence-diagram {mirrored: true}
+	const timeline = `layout: sequence {mirrored: true}
 system: {shape: actor-group; api}
 "client.app"
 request: {shape: edge-group; "client.app" -> system.api.work: Start}
@@ -80,7 +80,7 @@ system.api.work -> "client.app": Done
 
 func TestCompactSequenceTypeAndInk(t *testing.T) {
 	source := `flow: {
-  shape: sequence-diagram
+  layout: sequence
   a: Client
   b: Service {style: {font-size: 22; bold: false; fill: yellow; stroke: green; stroke-width: 3; border-radius: 0}}
   a -> b.work: Read
@@ -139,7 +139,7 @@ flow.a -> outside: External
 }
 
 func TestCompactSequenceStructuredHeaderFaces(t *testing.T) {
-	d, err := compile(t.Context(), `shape: sequence-diagram
+	d, err := compile(t.Context(), `layout: sequence
 db: Records {shape: sql-table; style: {italic: true; font-size: 21}; id: int}
 event: Event {shape: class; style: {bold: true; font-size: 20}; id: int}
 db -> event
@@ -180,7 +180,7 @@ func TestSequenceV2RepeatedActorAppearance(t *testing.T) {
 	for _, theme := range []int64{0, 303} {
 		ruler, err := textmeasure.NewRuler()
 		require.NoError(t, err)
-		source := `shape: sequence-diagram {mirrored: true}
+		source := `layout: sequence {mirrored: true}
 a: Person {shape: person}
 group: {shape: actor-group; b: Service}
 a -> group.b
@@ -227,7 +227,7 @@ group.b -> a
 }
 
 func TestNestedFrameUsesDarkerShadeInBothThemes(t *testing.T) {
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 outer: {shape: edge-group; inner: {shape: edge-group; a -> b}}`
 	d, err := compile(t.Context(), source)
 	require.NoError(t, err)
@@ -269,7 +269,7 @@ outer: {shape: edge-group; inner: {shape: edge-group; a -> b}}`
 
 func TestSequenceV2FrameCaptionFill(t *testing.T) {
 	t.Parallel()
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 vars: {caption: "linear-gradient(red, blue)"}
 classes.frame: {shape: edge-group; style.fill: green; label.style.fill: ${caption}}
 one: First {class: frame; a -> b}
@@ -303,10 +303,10 @@ three: Third {shape: edge-group; style.fill: orange; a -> b}
 	require.Contains(t, html.UnescapeString(string(svg)), `url('#`+gradient.ID+`')`)
 
 	for _, src := range []string{
-		"shape: sequence-diagram\na.label.style.fill: red",
-		"shape: sequence-diagram\na -> b: {label.style.fill: red}",
-		"shape: sequence-diagram\na: {shape: edge-group; label.style.stroke: red}",
-		"shape: sequence-diagram\na: {shape: edge-group; label.style.fill: nonsense}",
+		"layout: sequence\na.label.style.fill: red",
+		"layout: sequence\na -> b: {label.style.fill: red}",
+		"layout: sequence\na: {shape: edge-group; label.style.stroke: red}",
+		"layout: sequence\na: {shape: edge-group; label.style.fill: nonsense}",
 	} {
 		_, err := compile(context.Background(), src)
 		require.Error(t, err, src)
@@ -314,7 +314,7 @@ three: Third {shape: edge-group; style.fill: orange; a -> b}
 }
 
 func TestSequenceFrameTitleGap(t *testing.T) {
-	d, err := compile(t.Context(), `shape: sequence-diagram
+	d, err := compile(t.Context(), `layout: sequence
 style.fill: transparent
 a; b; c
 pay: Payment {shape: edge-group; style.fill: transparent; a -> c: Request}
@@ -363,7 +363,7 @@ func TestSequenceV2BranchedFrames(t *testing.T) {
 	const config = `vars: {enable: true}
 classes: {alternatives: {shape: edge-group; shape.branched: ${enable}}}
 `
-	const timeline = `shape: sequence-diagram {numbered: true}
+	const timeline = `layout: sequence {numbered: true}
 outcome: Payment outcome {
   class: alternatives
   success: Approved {api -> client: Receipt {vertical-gap: 0}}
@@ -436,7 +436,7 @@ after: {shape: edge-group; api -> client: Done}`
 }
 
 func TestSequenceV2BranchOverlay(t *testing.T) {
-	const base = `shape: sequence-diagram
+	const base = `layout: sequence
 decision: {shape: edge-group {branched: true}
   yes: {api -> client: Yes}
   no: {api -> client: No}
@@ -449,7 +449,7 @@ decision: {shape: edge-group {branched: true}
 }
 
 func TestNumberedSequencePreservesRichLabels(t *testing.T) {
-	d, err := compile(context.Background(), `shape: sequence-diagram {numbered: inline}
+	d, err := compile(context.Background(), `layout: sequence {numbered: inline}
 a -> b: |md **bold** message|
 b -> a: |md
   - item one
@@ -489,8 +489,8 @@ func TestSequenceConstantNearRoles(t *testing.T) {
 		source string
 		roles  map[string]string
 	}{
-		{"shape: sequence-diagram\ntitle: Flow {near: top-center; extra}\na -> b", map[string]string{"title": "", "title.extra": "", "a": "actor", "b": "actor"}},
-		{"main\ntrace: {near: top-center; shape: sequence-diagram; a -> b.work; b.n: Note {shape: page}; b.work -> a}", map[string]string{"main": "", "trace": "container", "trace.a": "actor", "trace.b.work": "span", "trace.b.n": "note"}},
+		{"layout: sequence\ntitle: Flow {near: top-center; extra}\na -> b", map[string]string{"title": "", "title.extra": "", "a": "actor", "b": "actor"}},
+		{"main\ntrace: {near: top-center; layout: sequence; a -> b.work; b.n: Note {shape: page}; b.work -> a}", map[string]string{"main": "", "trace": "container", "trace.a": "actor", "trace.b.work": "span", "trace.b.n": "note"}},
 	} {
 		d, err := compile(context.Background(), tc.source)
 		require.NoError(t, err)
@@ -509,7 +509,7 @@ func TestSequenceConstantNearRoles(t *testing.T) {
 }
 
 func TestSequenceFrameAndGuardPaintAboveActivation(t *testing.T) {
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 a; b; c
 c -> a.work: start
 check: Retry on failure {
@@ -575,7 +575,7 @@ a.work -> c: done`
 
 func TestSequenceMessageIDsAddressRenderedConnections(t *testing.T) {
 	const source = `seq: {
-	shape: sequence-diagram
+	layout: sequence
 	f: {shape: edge-group {branched: true}; ok: {a -> b: One; a -> b: Two}}
 	a -> b: Root
 	f.ok.(a -> b)[1].style.stroke: green
@@ -605,10 +605,10 @@ func TestExportIntoReusesOnlyOutputStorage(t *testing.T) {
 	require.NoError(t, err)
 	var dst d2target.Diagram
 	for i, source := range []string{
-		"shape: sequence-diagram {mirrored: true}\nA -> B.job: Start\nB.job -> A: Done",
-		"shape: sequence-diagram\nA -> B: Retry",
-		"shape: sequence-diagram\nA",
-		"shape: sequence-diagram {numbered: inline}\nA -> B: 1\nB -> A: 2",
+		"layout: sequence {mirrored: true}\nA -> B.job: Start\nB.job -> A: Done",
+		"layout: sequence\nA -> B: Retry",
+		"layout: sequence\nA",
+		"layout: sequence {numbered: inline}\nA -> B: 1\nB -> A: 2",
 	} {
 		_, g, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{Ruler: r, LayoutFunc: d2talalayout.DefaultLayout})
 		require.NoError(t, err)
@@ -632,7 +632,7 @@ func TestExportIntoReusesOnlyOutputStorage(t *testing.T) {
 func TestSequenceLayoutConnectionMatchesExport(t *testing.T) {
 	r, err := textmeasure.NewRuler()
 	require.NoError(t, err)
-	const source = `shape: sequence-diagram {numbered: paired}
+	const source = `layout: sequence {numbered: paired}
 A -> B.job: Start {height: 24; target-arrowhead: id}
 B.job -> A: Done`
 	_, g, err := d2lib.Compile(t.Context(), source, &d2lib.CompileOptions{Ruler: r, LayoutFunc: d2talalayout.DefaultLayout})

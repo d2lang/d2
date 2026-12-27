@@ -3,21 +3,21 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:0:0-10:0:186",
+      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:0:0-10:0:179",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:0:0-0:23:23",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:0:0-0:16:16",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:0:0-0:5:5",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:0:0-0:6:6",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:0:0-0:5:5",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:0:0-0:6:6",
                     "value": [
                       {
-                        "string": "shape",
-                        "raw_string": "shape"
+                        "string": "layout",
+                        "raw_string": "layout"
                       }
                     ]
                   }
@@ -27,11 +27,11 @@
             "primary": {},
             "value": {
               "unquoted_string": {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:7:7-0:23:23",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,0:8:8-0:16:16",
                 "value": [
                   {
-                    "string": "sequence-diagram",
-                    "raw_string": "sequence-diagram"
+                    "string": "sequence",
+                    "raw_string": "sequence"
                   }
                 ]
               }
@@ -40,13 +40,13 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:24-1:1:25",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:17-1:1:18",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:24-1:1:25",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:17-1:1:18",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:24-1:1:25",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:17-1:1:18",
                     "value": [
                       {
                         "string": "a",
@@ -63,13 +63,13 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:26-2:1:27",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:19-2:1:20",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:26-2:1:27",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:19-2:1:20",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:26-2:1:27",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:19-2:1:20",
                     "value": [
                       {
                         "string": "b",
@@ -86,13 +86,13 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:29-9:1:185",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:22-9:1:178",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:29-4:13:42",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:22-4:13:35",
               "path": [
                 {
                   "double_quoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:29-4:13:42",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:22-4:13:35",
                     "value": [
                       {
                         "string": "04:20,11:20",
@@ -106,17 +106,17 @@
             "primary": {},
             "value": {
               "map": {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:15:44-9:1:185",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:15:37-9:1:178",
                 "nodes": [
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:16:45-4:33:62",
+                      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:16:38-4:33:55",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:16:45-4:21:50",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:16:38-4:21:43",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:16:45-4:21:50",
+                              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:16:38-4:21:43",
                               "value": [
                                 {
                                   "string": "shape",
@@ -130,7 +130,7 @@
                       "primary": {},
                       "value": {
                         "unquoted_string": {
-                          "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:23:52-4:33:62",
+                          "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:23:45-4:33:55",
                           "value": [
                             {
                               "string": "edge-group",
@@ -143,13 +143,13 @@
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:65-8:3:183",
+                      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:58-8:3:176",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:65-5:27:90",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:58-5:27:83",
                         "path": [
                           {
                             "double_quoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:65-5:27:90",
+                              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:58-5:27:83",
                               "value": [
                                 {
                                   "string": "loop through each table",
@@ -163,17 +163,17 @@
                       "primary": {},
                       "value": {
                         "map": {
-                          "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:29:92-8:3:183",
+                          "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:29:85-8:3:176",
                           "nodes": [
                             {
                               "map_key": {
-                                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:30:93-5:47:110",
+                                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:30:86-5:47:103",
                                 "key": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:30:93-5:35:98",
+                                  "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:30:86-5:35:91",
                                   "path": [
                                     {
                                       "unquoted_string": {
-                                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:30:93-5:35:98",
+                                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:30:86-5:35:91",
                                         "value": [
                                           {
                                             "string": "shape",
@@ -187,7 +187,7 @@
                                 "primary": {},
                                 "value": {
                                   "unquoted_string": {
-                                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:37:100-5:47:110",
+                                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:37:93-5:47:103",
                                     "value": [
                                       {
                                         "string": "edge-group",
@@ -200,13 +200,13 @@
                             },
                             {
                               "map_key": {
-                                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:115-6:57:168",
+                                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:108-6:57:161",
                                 "key": {
-                                  "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:115-6:42:153",
+                                  "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:108-6:42:146",
                                   "path": [
                                     {
                                       "unquoted_string": {
-                                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:115-6:5:116",
+                                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:108-6:5:109",
                                         "value": [
                                           {
                                             "string": "a",
@@ -217,7 +217,7 @@
                                     },
                                     {
                                       "double_quoted_string": {
-                                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:6:117-6:42:153",
+                                        "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:6:110-6:42:146",
                                         "value": [
                                           {
                                             "string": "start_time = datetime.datetime.now",
@@ -231,17 +231,17 @@
                                 "primary": {},
                                 "value": {
                                   "map": {
-                                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:44:155-6:57:168",
+                                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:44:148-6:57:161",
                                     "nodes": [
                                       {
                                         "map_key": {
-                                          "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:45:156-6:56:167",
+                                          "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:45:149-6:56:160",
                                           "key": {
-                                            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:45:156-6:50:161",
+                                            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:45:149-6:50:154",
                                             "path": [
                                               {
                                                 "unquoted_string": {
-                                                  "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:45:156-6:50:161",
+                                                  "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:45:149-6:50:154",
                                                   "value": [
                                                     {
                                                       "string": "shape",
@@ -255,7 +255,7 @@
                                           "primary": {},
                                           "value": {
                                             "unquoted_string": {
-                                              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:52:163-6:56:167",
+                                              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:52:156-6:56:160",
                                               "value": [
                                                 {
                                                   "string": "page",
@@ -273,16 +273,16 @@
                             },
                             {
                               "map_key": {
-                                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:173-7:10:179",
+                                "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:166-7:10:172",
                                 "edges": [
                                   {
-                                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:173-7:10:179",
+                                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:166-7:10:172",
                                     "src": {
-                                      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:173-7:5:174",
+                                      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:166-7:5:167",
                                       "path": [
                                         {
                                           "unquoted_string": {
-                                            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:173-7:5:174",
+                                            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:166-7:5:167",
                                             "value": [
                                               {
                                                 "string": "a",
@@ -295,11 +295,11 @@
                                     },
                                     "src_arrow": "",
                                     "dst": {
-                                      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:9:178-7:10:179",
+                                      "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:9:171-7:10:172",
                                       "path": [
                                         {
                                           "unquoted_string": {
-                                            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:9:178-7:10:179",
+                                            "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:9:171-7:10:172",
                                             "value": [
                                               {
                                                 "string": "b",
@@ -333,6 +333,9 @@
       "id": "",
       "id_val": "",
       "attributes": {
+        "layout": {
+          "value": "sequence"
+        },
         "sequence": {
           "numbered": true,
           "numberStyle": "paired"
@@ -348,7 +351,7 @@
         "iconStyle": {},
         "near_key": null,
         "shape": {
-          "value": "sequence-diagram"
+          "value": ""
         },
         "direction": {
           "value": ""
@@ -405,11 +408,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:24-1:1:25",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:17-1:1:18",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:24-1:1:25",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,1:0:17-1:1:18",
                     "value": [
                       {
                         "string": "a",
@@ -425,11 +428,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:115-6:42:153",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:108-6:42:146",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:115-6:5:116",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:108-6:5:109",
                     "value": [
                       {
                         "string": "a",
@@ -440,7 +443,7 @@
                 },
                 {
                   "double_quoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:6:117-6:42:153",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:6:110-6:42:146",
                     "value": [
                       {
                         "string": "start_time = datetime.datetime.now",
@@ -456,11 +459,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:173-7:5:174",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:166-7:5:167",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:173-7:5:174",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:4:166-7:5:167",
                     "value": [
                       {
                         "string": "a",
@@ -508,11 +511,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:26-2:1:27",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:19-2:1:20",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:26-2:1:27",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,2:0:19-2:1:20",
                     "value": [
                       {
                         "string": "b",
@@ -528,11 +531,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:9:178-7:10:179",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:9:171-7:10:172",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:9:178-7:10:179",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,7:9:171-7:10:172",
                     "value": [
                       {
                         "string": "b",
@@ -580,11 +583,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:29-4:13:42",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:22-4:13:35",
               "path": [
                 {
                   "double_quoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:29-4:13:42",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,4:0:22-4:13:35",
                     "value": [
                       {
                         "string": "04:20,11:20",
@@ -632,11 +635,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:65-5:27:90",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:58-5:27:83",
               "path": [
                 {
                   "double_quoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:65-5:27:90",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,5:2:58-5:27:83",
                     "value": [
                       {
                         "string": "loop through each table",
@@ -684,11 +687,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:115-6:42:153",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:108-6:42:146",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:115-6:5:116",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:4:108-6:5:109",
                     "value": [
                       {
                         "string": "a",
@@ -699,7 +702,7 @@
                 },
                 {
                   "double_quoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:6:117-6:42:153",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-timestamp.d2,6:6:110-6:42:146",
                     "value": [
                       {
                         "string": "start_time = datetime.datetime.now",

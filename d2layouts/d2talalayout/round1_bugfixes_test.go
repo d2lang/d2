@@ -43,7 +43,7 @@ func TestRankedStepRunCleanupTransfersHierarchy(t *testing.T) {
 	src := `
 direction: right
 c: {
-  shape: hierarchy
+  layout: hierarchical
   direction: right
   s1: {shape: step}
   s2: {shape: step}
@@ -118,8 +118,8 @@ func TestRootHierarchyCaseInsensitiveAndSquareRadius(t *testing.T) {
 func TestSidewaysTablesPreservesKeepsDirection(t *testing.T) {
 	src := `
 direction: down
-t1: {shape: sql_table; id: int; ref: int}
-t2: {shape: sql_table; id: int}
+t1: {shape: sql-table; id: int; ref: int}
+t2: {shape: sql-table; id: int}
 a -> t1
 t1.ref -> t2.id
 t2 -> b

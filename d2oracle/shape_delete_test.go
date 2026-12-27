@@ -111,7 +111,7 @@ func TestDeleteShape(t *testing.T) {
 		},
 		{
 			name:    "sql_table_shape_and_primary_key",
-			source:  "t: {\n  shape: sql_table {primary-key: [tenant_id; project_id]}\n  tenant_id: uuid\n  project_id: uuid\n}\n",
+			source:  "t: {\n  shape: sql-table {primary-key: [tenant_id; project_id]}\n  tenant_id: uuid\n  project_id: uuid\n}\n",
 			key:     "t.shape",
 			wantAST: "t: {\n  tenant_id: uuid\n  project_id: uuid\n}\n",
 			check: func(t *testing.T, g *d2graph.Graph) {
@@ -123,7 +123,7 @@ func TestDeleteShape(t *testing.T) {
 		},
 		{
 			name:    "root_shape",
-			source:  "shape: sequence-diagram {numbered: true}\na -> b\n",
+			source:  "shape: package\na -> b\n",
 			key:     "shape",
 			wantAST: "a -> b\n",
 			check: func(t *testing.T, g *d2graph.Graph) {
@@ -239,11 +239,11 @@ func TestDeleteShape(t *testing.T) {
 		{
 			name:      "scenario_delete_inherited_root_shape",
 			boardPath: []string{"alt"},
-			source:    "shape: sequence-diagram {numbered: true}\na -> b\nscenarios: {\n  alt: {}\n}\n",
+			source:    "shape: package\na -> b\nscenarios: {\n  alt: {}\n}\n",
 			key:       "shape",
-			wantAST:   "shape: sequence-diagram {numbered: true}\na -> b\n\nscenarios: {\n  alt: {shape: null}\n}\n",
+			wantAST:   "shape: package\na -> b\n\nscenarios: {\n  alt: {shape: null}\n}\n",
 			check: func(t *testing.T, g *d2graph.Graph) {
-				if g.Root.Shape.Value != d2target.ShapeSequenceDiagramV2 {
+				if g.Root.Shape.Value != d2target.ShapePackage {
 					t.Fatalf("root shape changed: %q", g.Root.Shape.Value)
 				}
 				alt := d2oracle.GetBoardGraph(g, []string{"alt"})
@@ -255,7 +255,7 @@ func TestDeleteShape(t *testing.T) {
 		{
 			name:    "imported_root_shape",
 			source:  "...@base\n",
-			fs:      fstest.MapFS{"base.d2": {Data: []byte("shape: sequence-diagram\na -> b\n")}},
+			fs:      fstest.MapFS{"base.d2": {Data: []byte("shape: package\na -> b\n")}},
 			key:     "shape",
 			wantAST: "...@base\nshape: null\n",
 			check: func(t *testing.T, g *d2graph.Graph) {
@@ -435,7 +435,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 		{
 			name: "sql_table_block_primary_key",
 			source: `projects: {
-  shape: sql_table {
+  shape: sql-table {
     primary-key: [tenant_id; project_id]
   }
   tenant_id: uuid
@@ -444,7 +444,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 `,
 			key: "projects.shape.primary-key",
 			wantAST: `projects: {
-  shape: sql_table
+  shape: sql-table
   tenant_id: uuid
   project_id: uuid
 }
@@ -452,14 +452,14 @@ func TestDeleteShapeOptions(t *testing.T) {
 			check: func(t *testing.T, g *d2graph.Graph) {
 				obj := d2oracle.GetObj(g, nil, "projects")
 				if obj == nil || obj.Shape.Value != d2target.ShapeSQLTable || len(obj.SQLTable.PrimaryKey) != 0 {
-					t.Fatalf("unexpected sql_table: %+v", obj)
+					t.Fatalf("unexpected sql-table: %+v", obj)
 				}
 			},
 		},
 		{
 			name: "sql_table_nested_dotted_primary_key",
 			source: `projects: {
-  shape: sql_table
+  shape: sql-table
   shape.primary-key: [tenant_id; project_id]
   tenant_id: uuid
   project_id: uuid
@@ -467,7 +467,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 `,
 			key: "projects.shape.primary-key",
 			wantAST: `projects: {
-  shape: sql_table
+  shape: sql-table
 
   tenant_id: uuid
   project_id: uuid
@@ -476,19 +476,19 @@ func TestDeleteShapeOptions(t *testing.T) {
 			check: func(t *testing.T, g *d2graph.Graph) {
 				obj := d2oracle.GetObj(g, nil, "projects")
 				if obj == nil || obj.Shape.Value != d2target.ShapeSQLTable || len(obj.SQLTable.PrimaryKey) != 0 {
-					t.Fatalf("unexpected sql_table: %+v", obj)
+					t.Fatalf("unexpected sql-table: %+v", obj)
 				}
 			},
 		},
 		{
 			name:    "sql_table_flat_dotted_primary_key",
-			source:  "projects.shape: sql_table\nprojects.shape.primary-key: [tenant_id; project_id]\nprojects.tenant_id: uuid\nprojects.project_id: uuid\n",
+			source:  "projects.shape: sql-table\nprojects.shape.primary-key: [tenant_id; project_id]\nprojects.tenant_id: uuid\nprojects.project_id: uuid\n",
 			key:     "projects.shape.primary-key",
-			wantAST: "projects.shape: sql_table\n\nprojects.tenant_id: uuid\nprojects.project_id: uuid\n",
+			wantAST: "projects.shape: sql-table\n\nprojects.tenant_id: uuid\nprojects.project_id: uuid\n",
 			check: func(t *testing.T, g *d2graph.Graph) {
 				obj := d2oracle.GetObj(g, nil, "projects")
 				if obj == nil || len(obj.SQLTable.PrimaryKey) != 0 {
-					t.Fatalf("unexpected sql_table: %+v", obj)
+					t.Fatalf("unexpected sql-table: %+v", obj)
 				}
 			},
 		},
@@ -508,13 +508,13 @@ func TestDeleteShapeOptions(t *testing.T) {
 		{
 			name:    "imported_sql_table_primary_key_appends_null",
 			source:  "...@base\n",
-			fs:      fstest.MapFS{"base.d2": {Data: []byte("t: {shape: sql_table {primary-key: [a; b]}; a: uuid; b: uuid}\n")}},
+			fs:      fstest.MapFS{"base.d2": {Data: []byte("t: {shape: sql-table {primary-key: [a; b]}; a: uuid; b: uuid}\n")}},
 			key:     "t.shape.primary-key",
 			wantAST: "...@base\nt.shape.primary-key: null\n",
 			check: func(t *testing.T, g *d2graph.Graph) {
 				obj := d2oracle.GetObj(g, nil, "t")
 				if obj == nil || len(obj.SQLTable.PrimaryKey) != 0 {
-					t.Fatalf("unexpected imported sql_table: %+v", obj)
+					t.Fatalf("unexpected imported sql-table: %+v", obj)
 				}
 			},
 		},
@@ -551,7 +551,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 		{
 			name: "sql_table_column_named_primary_key_preserved_when_deleting_option",
 			source: `projects: {
-  shape: sql_table {primary-key: [tenant_id; project_id]}
+  shape: sql-table {primary-key: [tenant_id; project_id]}
   tenant_id: uuid
   project_id: uuid
   primary-key: text
@@ -559,7 +559,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 `,
 			key: "projects.shape.primary-key",
 			wantAST: `projects: {
-  shape: sql_table
+  shape: sql-table
   tenant_id: uuid
   project_id: uuid
   primary-key: text
@@ -568,7 +568,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 			check: func(t *testing.T, g *d2graph.Graph) {
 				obj := d2oracle.GetObj(g, nil, "projects")
 				if obj == nil || len(obj.SQLTable.PrimaryKey) != 0 || len(obj.SQLTable.Columns) != 3 {
-					t.Fatalf("unexpected sql_table: %+v", obj)
+					t.Fatalf("unexpected sql-table: %+v", obj)
 				}
 			},
 		},
@@ -620,7 +620,7 @@ func TestDeleteShapeOptions(t *testing.T) {
 			name:    "imported_circle_mismatched_numbered_is_noop",
 			source:  "...@base\n",
 			fs:      fstest.MapFS{"base.d2": {Data: []byte("a: {shape: circle}\n")}},
-			key:     "a.shape.numbered",
+			key:     "a.layout.numbered",
 			wantAST: "...@base\n",
 		},
 		{
@@ -640,14 +640,14 @@ func TestDeleteShapeOptions(t *testing.T) {
 		{
 			name:    "imported_sql_table_mismatched_fit_is_noop",
 			source:  "...@base\n",
-			fs:      fstest.MapFS{"base.d2": {Data: []byte("t: {shape: sql_table; id: uuid}\n")}},
+			fs:      fstest.MapFS{"base.d2": {Data: []byte("t: {shape: sql-table; id: uuid}\n")}},
 			key:     "t.shape.fit",
 			wantAST: "...@base\n",
 		},
 		{
 			name:    "imported_sql_table_unset_primary_key_is_noop",
 			source:  "...@base\n",
-			fs:      fstest.MapFS{"base.d2": {Data: []byte("t: {shape: sql_table; id: uuid}\n")}},
+			fs:      fstest.MapFS{"base.d2": {Data: []byte("t: {shape: sql-table; id: uuid}\n")}},
 			key:     "t.shape.primary-key",
 			wantAST: "...@base\n",
 		},

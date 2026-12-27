@@ -232,16 +232,16 @@ leaf.out -> b
 }
 
 func TestPortTitleClearsIcon(t *testing.T) {
-	for _, shape := range []string{"rectangle", "square", "hierarchy"} {
+	for _, declaration := range []string{"shape: rectangle", "shape: square", "layout: hierarchical"} {
 		for _, side := range []string{"top", "bottom", "left"} {
-			t.Run(shape+"/"+side, func(t *testing.T) {
+			t.Run(declaration+"/"+side, func(t *testing.T) {
 				testPortLayouts(t, fmt.Sprintf(`api: Orders {
-  shape: %s
+  %s
   icon: https://icons.terrastruct.com/essentials%%2F005-programmer.svg
   in: requests {shape: port {side: %s}}
 }
 web -> api.in
-`, shape, side), func(t *testing.T, d *d2target.Diagram) {
+`, declaration, side), func(t *testing.T, d *d2target.Diagram) {
 					api := shapeByID(t, d, "api")
 					if captionBox(api).Overlaps(*api.IconBounds(api.Geometry())) {
 						t.Error("the title covers the icon")
@@ -314,8 +314,7 @@ func checkMovedTitle(t *testing.T, d *d2target.Diagram) {
 // Grid cells with protruding tabs must stay column-aligned (no asymmetric
 // per-cell reserve shrinkage) and widen unset grid gaps so facing tabs clear.
 func TestPortGridAlignmentAndTabGap(t *testing.T) {
-	d := compileTALAPorts(t, `grid-rows: 2
-grid-columns: 2
+	d := compileTALAPorts(t, `layout: grid {rows: 2; columns: 2}
 a: Alpha {
   out: "export.v1/records" {shape: port {side: right; icon: tab}}
 }
@@ -343,8 +342,7 @@ a.out -> b.in
 	}
 
 	nested := compileTALAPorts(t, `panel: {
-  grid-rows: 2
-  grid-columns: 2
+  layout: grid {rows: 2; columns: 2}
   a: Alpha {out: "export.v1/records" {shape: port {side: right; icon: tab}}}
   b: Beta {in: "ingest.v2/records" {shape: port {side: left; icon: tab}}}
   c: Gamma

@@ -96,7 +96,7 @@ func TestSelfCallEndpointCaptions(t *testing.T) {
 		"API <-> API.auth: Sync {source-arrowhead: raw; target-arrowhead: valid {style.stroke-width: 4}}",
 	} {
 		t.Run(src, func(t *testing.T) {
-			g := compile(t, "shape.numbered: false\n"+src+"\nAPI.auth -> Store: Read profile")
+			g := compile(t, "layout.numbered: false\n"+src+"\nAPI.auth -> Store: Read profile")
 			finiteBounds(t, g)
 			e := messages(g)[0]
 			c := d2exporter.ToConnection(e, nil)

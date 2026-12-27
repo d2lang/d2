@@ -136,7 +136,7 @@ func TestGlobVariablesOnEarlierShapes(t *testing.T) {
 		{"o: {...${t}}; *.*.style: {...${look}}; p: {...${t}}", "o.a p.a"},
 		{"o: {...${t}}; *.*.style.fill: ${fill}; p: {...${t}}", "o.a p.a"},
 		{"o: {...${t}}; *.a.label: ${fill}; p: {...${t}}", "o.a p.a"},
-		{"o: {grid-map: ${cells}}; *.*.style: {...${look}}; p: {grid-map: ${cells}}", "o.a p.a"},
+		{"o: {layout: grid {map: ${cells}}}; *.*.style: {...${look}}; p: {layout: grid {map: ${cells}}}", "o.a p.a"},
 		{"*.*.style: {...${look}}; o.layout: grid {map: ${cells}}; p: {a}", "o.a p.a"},
 		{"o: {...${t}}; *.a: {...${kid}}; *.*.*.style: {...${look}}; p: {...${t}}", "o.a.b p.a.b"},
 		{"o: {layout: sequence; loop: {...${msgs}}; **.style: {...${look}}}", "o.loop o.loop.a o.loop.b"},

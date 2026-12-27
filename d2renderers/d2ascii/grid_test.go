@@ -13,7 +13,7 @@ import (
 
 func TestSequenceShortReturnChain(t *testing.T) {
 	for _, height := range []int{1, 8, 17, 40, 120} {
-		src := fmt.Sprintf(`shape: sequence-diagram
+		src := fmt.Sprintf(`layout: sequence
 App; DB
 App -> DB: Send {height: %[1]d; vertical-gap: 0}
 App <- DB: ACK {height: %[1]d; vertical-gap: 0}
@@ -21,7 +21,7 @@ App -> DB: Retry`, height)
 		orders := [][]string{{"▶", "◀", "▶"}}
 		if height < 40 {
 			// A short leg has room only for a wire in the graphical layout.
-			src = strings.NewReplacer(": Send", "", ": ACK", "", ": Retry", "").Replace(src) + "\nshape.numbered: false"
+			src = strings.NewReplacer(": Send", "", ": ACK", "", ": Retry", "").Replace(src) + "\nlayout.numbered: false"
 		} else {
 			orders = append(orders, []string{"1. Send", "2. ACK", "3. Retry"})
 		}
@@ -73,7 +73,7 @@ A -> B: Request
 B.n: Pending {shape: diamond; label.near: outside-left-center}
 B -> A: Done`, []string{"Pending", "Request", "Done"}},
 	} {
-		d := compileSequence(t, "shape: sequence-diagram\n"+tc.source)
+		d := compileSequence(t, "layout: sequence\n"+tc.source)
 		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
 			out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
 			if err != nil {
@@ -95,7 +95,7 @@ B -> A: Done`, []string{"Pending", "Request", "Done"}},
 }
 
 func TestSequenceMultilineHeadersAndPages(t *testing.T) {
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
 A: "Client\nPhone\nPaid"
 B: "Store\nSales\nBelgium"
 A -> B: Request
@@ -131,7 +131,7 @@ B -> A: Done`)
 }
 
 func TestSequenceTurnEndpointLabels(t *testing.T) {
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
  A -> B: Ping {height: 120; vertical-gap: 0; target-arrowhead.label: destination}
  B -> A: ACK {height: 120; vertical-gap: 0; target-arrowhead.label: response}
  A -> B: Again`)
@@ -158,7 +158,7 @@ func TestSequenceTurnEndpointLabels(t *testing.T) {
 }
 
 func TestSequenceTurnBeforeAdjacentArrival(t *testing.T) {
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
 A; B; C
 Frame: {
  shape: edge-group
@@ -184,7 +184,7 @@ Frame: {
 }
 
 func TestSequenceArrivalCaptionBesideEndpoint(t *testing.T) {
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
 Client; API; Cache
 Client -> API: Receive {height: 110; vertical-gap: -60; source-arrowhead: From; target-arrowhead: To}
 Cache -> API: Arrive {height: 65; vertical-gap: 0; source-arrowhead: From; target-arrowhead: To}
@@ -214,7 +214,7 @@ API -> Client: Confirm {source-arrowhead: From; target-arrowhead: To}`)
 }
 
 func TestSequenceNestedActivationCaptions(t *testing.T) {
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
 App; API; Store
 API.job: Handling upload {label.near: center-center}
 API.job.save: Store profile {label.near: outside-bottom-center}
@@ -247,16 +247,16 @@ Shop -> Bank: Charge {vertical-gap: 8}
 Bank -> Shop: Paid {label.near: outside-bottom-center}`, "> > <"},
 		{`Shop -> Bank: Charge {vertical-gap: 8}
 Shop <- Bank: Paid {label.near: outside-bottom-center}`, "> <"},
-		{`shape.numbered: false
+		{`layout.numbered: false
 A; B; C; D
 A -> D: {vertical-gap: 3}
 C -> B`, "> <"},
-		{`shape.numbered: false
+		{`layout.numbered: false
 A; B; C; D
 A -> B: {vertical-gap: 3}
 D -> C`, "><"},
 	} {
-		d := compileSequence(t, "shape: sequence-diagram\n"+tc.src)
+		d := compileSequence(t, "layout: sequence\n"+tc.src)
 		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
 			for range 2 {
 				out, err := d2ascii.Render(t.Context(), d, &d2ascii.RenderOpts{Charset: mode})
@@ -292,7 +292,7 @@ func TestSequenceGuardCells(t *testing.T) {
 		{"", "Issuer approved the maximum order amount"},
 		{"horizontal-gap: 12", "可用额度能支付这笔订单"},
 	} {
-		d := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+		d := compileSequence(t, fmt.Sprintf(`layout: sequence
 %s
 App; API; Log
 App -> API: Pay
@@ -332,7 +332,7 @@ App -> Log: Record`, tc.gap, tc.guard))
 }
 
 func TestSequenceGuardUsesExistingSpace(t *testing.T) {
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
 Shop -> Bank: Authorize $40
 result: Result {
   shape: edge-group {branched: true}
@@ -361,7 +361,7 @@ result: Result {
 func TestSequenceWaitInsideFrame(t *testing.T) {
 	const wait = "Wait until the next billing cycle starts"
 	for _, ends := range []string{"App -- Bank", "Bank -- App", "App -- App", "Bank -- Bank"} {
-		d := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+		d := compileSequence(t, fmt.Sprintf(`layout: sequence
 App; Bank; Log
 invoice: Billing {
   shape: edge-group
@@ -406,7 +406,7 @@ func TestSequenceFrameTitleCells(t *testing.T) {
 		{"order: %s {shape: actor-group; App; Bank}\norder.Bank -> Log: Done", 2},
 		{"order: %s {shape: actor-group; Bank}\norder.Bank -> Log: Done", 2},
 	} {
-		board := compileSequence(t, "shape: sequence-diagram\n"+fmt.Sprintf(tc.source, title))
+		board := compileSequence(t, "layout: sequence\n"+fmt.Sprintf(tc.source, title))
 		for _, mode := range []d2ascii.Charset{d2ascii.Unicode, d2ascii.ASCII} {
 			out, err := d2ascii.Render(t.Context(), board, &d2ascii.RenderOpts{Charset: mode})
 			if err != nil {
@@ -427,7 +427,7 @@ func TestSequenceFrameTitleCells(t *testing.T) {
 }
 
 func TestSequenceNestedClosingBorders(t *testing.T) {
-	d := compileSequence(t, `shape: sequence-diagram
+	d := compileSequence(t, `layout: sequence
 App; Bank
 invoice: Billing {
   shape: edge-group
@@ -500,7 +500,7 @@ func TestSequenceGuardPreservesLiveActivations(t *testing.T) {
 		{"Shop.sale", ""},
 		{"Shop", "horizontal-gap: 12"},
 	} {
-		d := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+		d := compileSequence(t, fmt.Sprintf(`layout: sequence
 %[1]s
 %[2]s -> API.auth: Pay
 result: Decision {

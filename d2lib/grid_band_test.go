@@ -29,12 +29,12 @@ func TestGridBandRecognition(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cell := func(id string) string { return fmt.Sprintf("%s: cell {width: 80; height: 50}\n", id) }
 			var src strings.Builder
-			src.WriteString("grid-rows: 2; grid-columns: 2\n")
+			src.WriteString("layout: grid {rows: 2; columns: 2}\n")
 			src.WriteString("title: Release matrix {shape: text; near: top-center}\n")
 			for id := range strings.FieldsSeq("a b c d") {
 				src.WriteString(cell(id))
 			}
-			fmt.Fprintf(&src, "steps: {edit: {grid-rows: %d; grid-columns: %d\n", tc.rows, tc.cols)
+			fmt.Fprintf(&src, "steps: {edit: {layout: grid {rows: %d; columns: %d}\n", tc.rows, tc.cols)
 			src.WriteString("a: null; b: null; c: null; d: null\n")
 			for id := range strings.FieldsSeq(tc.order) {
 				src.WriteString(cell(id))
@@ -73,16 +73,16 @@ func TestGridBandRecognition(t *testing.T) {
 func TestGridBandNestedMembership(t *testing.T) {
 	board, g := compileGridMotionTest(t, `
 rack: {
- grid-rows: 2; grid-columns: 2
- a: {grid-columns: 1; primary}
- b; c: {grid-columns: 1; primary}; d
+ layout: grid {rows: 2; columns: 2}
+ a: {layout: grid {columns: 1; flow: column}; primary}
+ b; c: {layout: grid {columns: 1; flow: column}; primary}; d
 }
-side: {grid-columns: 2; service}
+side: {layout: grid {columns: 2; flow: column}; service}
 steps: {edit: {
  rack: {
-  grid-rows: 3; grid-columns: 2
+  layout: grid {rows: 3; columns: 2}
   c: null; d: null
-  x: {grid-columns: 2; audit; metrics}; y; c: {grid-columns: 1; primary; extra}; d
+  x: {layout: grid {columns: 2; flow: column}; audit; metrics}; y; c: {layout: grid {columns: 1; flow: column}; primary; extra}; d
   a.extra
  }
  side.observer
@@ -151,10 +151,10 @@ func TestGridBandCenteredCells(t *testing.T) {
 
 func TestGridBandConnectedCell(t *testing.T) {
 	board, g := compileGridMotionTest(t, `
-grid-rows: 2; grid-columns: 2
+layout: grid {rows: 2; columns: 2}
 a; b; c; d
 steps: {edit: {
- grid-columns: 3
+ layout.columns: 3
  b: null; c: null; d: null
  x; b; c; y; d
  x -> b

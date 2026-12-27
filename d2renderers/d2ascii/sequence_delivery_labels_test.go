@@ -18,7 +18,7 @@ func TestSequencePipelineKeepsDeliveryLabels(t *testing.T) {
 		{"Client -> API", "target", "25% tax", "ID 42"},
 		{"API <- Client", "source", "25% tax", "ID 42"},
 	} {
-		source := fmt.Sprintf(`shape: sequence-diagram
+		source := fmt.Sprintf(`layout: sequence
 Client; API
 %[1]s: Part A {height: 120; vertical-gap: -50; %[2]s-arrowhead: %[3]s}
 %[1]s: Part B {height: 120; %[2]s-arrowhead: %[4]s}`, tc.pair, tc.end, tc.first, tc.second)

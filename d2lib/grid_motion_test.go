@@ -24,7 +24,7 @@ func compileGridMotionTest(t *testing.T, source string) (*d2target.Diagram, *d2g
 
 func TestGridShuffleGeometry(t *testing.T) {
 	board, graph := compileGridMotionTest(t, `
-grid-columns: 3
+layout: grid {columns: 3; flow: column}
 a: slot {width: 180; height: 60}
 b: slot {width: 180; height: 60}
 stay: slot {width: 180; height: 60}
@@ -75,11 +75,11 @@ steps: {shuffle: {
 func TestGridBubbleSubtree(t *testing.T) {
 	board, graph := compileGridMotionTest(t, `
 service: {
- grid-columns: 2
+ layout: grid {columns: 2; flow: column}
  hot: Hot
 }
 steps: {
- add: {service.cold: Cold {grid-columns: 2; stores: Stores; logs: Logs}}
+ add: {service.cold: Cold {layout: grid {columns: 2; flow: column}; stores: Stores; logs: Logs}}
  remove: {service.cold: null}
 }
 `)
@@ -112,7 +112,7 @@ steps: {
 }
 
 func TestGridResizeAndConnectionFade(t *testing.T) {
-	board, graph := compileGridMotionTest(t, `grid-rows: 1
+	board, graph := compileGridMotionTest(t, `layout: grid {rows: 1}
 a: {width: 100}
 b: {width: 100}
 steps: {expand: {a.width: 300; a -> b}}`)
@@ -130,7 +130,7 @@ steps: {expand: {a.width: 300; a -> b}}`)
 }
 
 func TestGridIgnoresChangesOutsideGrid(t *testing.T) {
-	board, graph := compileGridMotionTest(t, `pool: {grid-columns: 2; a; b}
+	board, graph := compileGridMotionTest(t, `pool: {layout: grid {columns: 2; flow: column}; a; b}
 one
 steps: {edit: {one.style.fill: red}}
 `)
@@ -141,7 +141,7 @@ steps: {edit: {one.style.fill: red}}
 
 func TestGridPriorityQueueRotation(t *testing.T) {
 	board, graph := compileGridMotionTest(t, `
-grid-rows: 2; grid-columns: 3; grid-gap: 16
+layout: grid {rows: 2; columns: 3; gap: 16}
 classes: {cell: {width: 168; height: 71}}
 a.class: cell; b.class: cell; c.class: cell
 d.class: cell; e.class: cell; f.class: cell
@@ -177,7 +177,7 @@ func TestGridReflowInsideOrdinaryContainer(t *testing.T) {
 direction: right
 service: Platform {
   pool: Workers {
-    grid-columns: 3
+    layout: grid {columns: 3; flow: column}
     primary: Primary {width: 100; height: 50}
     west: West {width: 100; height: 50}
     east: East {width: 100; height: 50}
@@ -223,14 +223,14 @@ func TestGridSurroundingsFollowBand(t *testing.T) {
 direction: right
 ci: {
  matrix: {
-  grid-rows: 2; grid-columns: 2
+  layout: grid {rows: 2; columns: 2}
   a; b; c; d
  }
 }
 report
 ci -> report
 steps: {expand: {ci.matrix: {
- grid-columns: 3
+ layout.columns: 3
  b: null; c: null; d: null
  x; b; c; y; d
 }}}
@@ -247,9 +247,7 @@ steps: {expand: {ci.matrix: {
 func TestGridStationaryNeighborDuringCounterTween(t *testing.T) {
 	board, _ := compileGridMotionTest(t, `
 vars: {n: -9; d2-config: {animate-interval: 1s; animate-duration: 800ms}}
-grid-rows: 1
-grid-columns: 3
-grid-gap: 10
+layout: grid {rows: 1; columns: 3; gap: 10}
 count: "${n}" {style.font: mono}
 worker: Writer
 steps: {start: {vars: {n: 10}; next: Follower}}

@@ -21,7 +21,7 @@ func TestHierarchySeparatesMultilineEdgeLabels(t *testing.T) {
 		for _, direction := range []string{"down", "up", "left", "right"} {
 			t.Run(tc.name+"/"+direction, func(t *testing.T) {
 				var source strings.Builder
-				fmt.Fprintf(&source, "shape: hierarchy\ndirection: %s\n", direction)
+				fmt.Fprintf(&source, "layout: hierarchical\ndirection: %s\n", direction)
 				for _, edge := range tc.edges {
 					fmt.Fprintln(&source, edge+`: "first label\nsecond line\nthird line\nfourth line"`)
 				}

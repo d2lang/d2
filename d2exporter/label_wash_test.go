@@ -13,8 +13,7 @@ func TestConnectionLabelWash(t *testing.T) {
 	const board = "style.fill: \"#0b1021\"\n"
 	const white = "{style.font-color: white}\n"
 	const navy = "{style.font-color: navy}\n"
-	const v1 = "shape: sequence_diagram\na; b\n"
-	const v2 = "layout: sequence\na; b\n"
+	const seq = "layout: sequence\na; b\n"
 	for _, tc := range []struct{ name, source, fill string }{
 		{"default label on a dark board", board + "a -> b: GET", "N7"},
 		{"white label on the default board", "a -> b: GET " + white, "N7"},
@@ -38,16 +37,13 @@ func TestConnectionLabelWash(t *testing.T) {
 		{"dark theme, light container", "box: {style.fill: white; a -> b: GET " + navy + "}", "white"},
 		{"dark theme, light gradient", "style.fill: \"linear-gradient(white, pink)\"\na -> b: GET " + white, "N7"},
 
-		{"message", board + v1 + "a -> b: GET " + white, "#0b1021"},
-		{"message between spans", v1 + "a.style.fill: navy\na.x -> a.y: retry " + white, "N7"},
-		{"message written outside its diagram", "box: {style.fill: navy; s: {style.fill: transparent; " + v1 + "}}\nbox.s.a -> box.s.b: GET " + white, "navy"},
-		{"message in a group", board + v1 + "g: {a -> b: GET " + white + "}", "#0b1021"},
-		{"white message in a filled group", v1 + "g: {style.fill: navy; a -> b: GET " + white + "}", ""},
-		{"navy message in a light group on a dark board", board + v1 + "g: {style.fill: white; a -> b: GET " + navy + "}", "N7"},
-		{"message in a frame", board + v2 + "g: {shape: edge-group; a -> b: GET " + white + "}", "#0b1021"},
-		{"white message in a filled frame", "style.fill: white\n" + v2 + "g: {shape: edge-group; style.fill: navy; a -> b: GET " + white + "}", ""},
-		{"navy message in a filled frame", "style.fill: white\n" + v2 + "g: {shape: edge-group; style.fill: \"#264653\"; a -> b: GET " + navy + "}", "N7"},
-		{"navy message in a light frame on a dark board", board + v2 + "g: {shape: edge-group; style.fill: white; a -> b: GET " + navy + "}", "N7"},
+		{"message", board + seq + "a -> b: GET " + white, "#0b1021"},
+		{"message between spans", seq + "a.style.fill: navy\na.x -> a.y: retry " + white, ""},
+		{"message written outside its diagram", "box: {style.fill: navy; s: {style.fill: transparent; " + seq + "}}\nbox.s.a -> box.s.b: GET " + white, ""},
+		{"message in a frame", board + seq + "g: {shape: edge-group; a -> b: GET " + white + "}", "#0b1021"},
+		{"white message in a filled frame", "style.fill: white\n" + seq + "g: {shape: edge-group; style.fill: navy; a -> b: GET " + white + "}", ""},
+		{"navy message in a filled frame", "style.fill: white\n" + seq + "g: {shape: edge-group; style.fill: \"#264653\"; a -> b: GET " + navy + "}", "N7"},
+		{"navy message in a light frame on a dark board", board + seq + "g: {shape: edge-group; style.fill: white; a -> b: GET " + navy + "}", "N7"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var theme int64

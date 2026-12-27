@@ -136,14 +136,14 @@ func TestGridSizingOverflow(t *testing.T) {
 func TestGridOptionPrecedence(t *testing.T) {
 	t.Parallel()
 	for name, src := range map[string]string{
-		"flat over glob":         "*.layout: grid {columns: 3; gap: 30}; g: {grid-columns: 2; grid-gap: 20}",
-		"flat over later glob":   "g: {grid-columns: 2; grid-gap: 20}; *.layout: grid {columns: 3; gap: 30}",
-		"flat over class":        "classes.rack.layout: grid {columns: 3; gap: 30}; g: {class: rack; grid-columns: 2; grid-gap: 20}",
-		"flat class over glob":   "classes.rack: {grid-columns: 2; grid-gap: 20}; *.layout: grid {columns: 3; gap: 30}; g.class: rack",
-		"scoped over glob":       "*.grid-columns: 3; *.grid-gap: 30; g.layout: grid {columns: 2; gap: 20}",
-		"scoped over class":      "classes.rack: {grid-columns: 3; grid-gap: 30}; g: {class: rack; layout: grid {columns: 2; gap: 20}}",
-		"scoped class over glob": "classes.rack.layout: grid {columns: 2; gap: 20}; *.grid-columns: 3; *.grid-gap: 30; g.class: rack",
-		"glob clear":             "*.layout: grid {columns: null; gap: null}; g: {grid-columns: 2; grid-gap: 20}",
+		"flat over glob":         "*.layout: grid {columns: 3; gap: 30}; g: {layout: grid {columns: 2; gap: 20; flow: column}}",
+		"flat over later glob":   "g: {layout: grid {columns: 2; gap: 20; flow: column}}; *.layout: grid {columns: 3; gap: 30}",
+		"flat over class":        "classes.rack.layout: grid {columns: 3; gap: 30}; g: {class: rack; layout: grid {columns: 2; gap: 20; flow: column}}",
+		"flat class over glob":   "classes.rack: {layout: grid {columns: 2; gap: 20; flow: column}}; *.layout: grid {columns: 3; gap: 30}; g.class: rack",
+		"scoped over glob":       "*.layout: grid {columns: 3; flow: column}; *.layout.gap: 30; g.layout: grid {columns: 2; gap: 20}",
+		"scoped over class":      "classes.rack: {layout: grid {columns: 3; gap: 30; flow: column}}; g: {class: rack; layout: grid {columns: 2; gap: 20}}",
+		"scoped class over glob": "classes.rack.layout: grid {columns: 2; gap: 20}; *.layout: grid {columns: 3; flow: column}; *.layout.gap: 30; g.class: rack",
+		"glob clear":             "*.layout: grid {columns: null; gap: null}; g: {layout: grid {columns: 2; gap: 20; flow: column}}",
 	} {
 		t.Run(name, func(t *testing.T) {
 			g, _, err := d2compiler.Compile("test.d2", strings.NewReader(src+"; g.a; g.b; g.c; g.d"), nil)
@@ -163,7 +163,7 @@ func TestGridNegativeCellDimensions(t *testing.T) {
 	for _, tc := range []struct{ src, dim string }{
 		{"layout: grid; a.width: -5; b", "width"},
 		{"layout: grid; a.height: -5; a -> b", "height"},
-		{"a.width: -5; b; grid-columns: 2", "width"},
+		{"a.width: -5; b; layout: grid {columns: 2; flow: column}", "width"},
 		{"classes.tall.height: -5; g: {a.class: tall; layout: grid {map: | a b |}}", "height"},
 	} {
 		_, _, err := d2compiler.Compile("test.d2", strings.NewReader(tc.src), nil)

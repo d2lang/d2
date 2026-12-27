@@ -148,7 +148,7 @@ DB <- App: Second {height: 100; style.stroke-width: %d}`, widths[0], widths[1]))
 			t.Errorf("overlapping arrowheads with widths %v: got %v", widths, err)
 		}
 	}
-	g := compile(t, `shape.numbered: false
+	g := compile(t, `layout.numbered: false
 App -> DB: {height: 360; vertical-gap: -357; style.stroke-width: 2}
 App -> DB: {height: 400; style.stroke-width: 2}`)
 	finiteBounds(t, g)

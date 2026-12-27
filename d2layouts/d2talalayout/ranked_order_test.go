@@ -247,7 +247,7 @@ func TestAlignLinkedGroupsStraightensWithinRankedRow(t *testing.T) {
 	}
 }
 
-// The bounds hold where the source writes shape: hierarchy, not where a layout
+// The bounds hold where the source writes layout: hierarchical, not where a layout
 // trial ranks a scope of its copy for a while.
 func TestRankedScopesFollowTheKeyword(t *testing.T) {
 	t.Parallel()

@@ -70,10 +70,10 @@ func TestFinishSpacingIgnoresAnnotations(t *testing.T) {
 	}
 }
 
-// A container with shape: hierarchy {orthogonal: false} redraws only its own
+// A container with layout: hierarchical {orthogonal: false} redraws only its own
 // connections after the finishing passes, so it does not stop them.
 func TestFinishSpacingRunsAroundNonOrthogonalScopes(t *testing.T) {
-	g, _ := directionTestInput(t, "a -> box.x\nbox: {\n  shape: hierarchy {orthogonal: false}\n  x -> y\n}")
+	g, _ := directionTestInput(t, "a -> box.x\nbox: {\n  layout: hierarchical {orthogonal: false}\n  x -> y\n}")
 	if !canFinishSpacing(g) {
 		t.Fatal("a container with the option stops the finishing passes for the whole drawing")
 	}

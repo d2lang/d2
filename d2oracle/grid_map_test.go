@@ -14,13 +14,13 @@ import (
 
 func TestEditGridMap(t *testing.T) {
 	t.Parallel()
-	const src = "rack.grid-map: | a b |\n"
+	const src = "rack.layout: grid\nrack.layout.map: | a b |\n"
 	g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
 	require.NoError(t, err)
 	tag, value := "", "b a"
-	g, err = d2oracle.Set(g, nil, "rack.grid-map", &tag, &value)
+	g, err = d2oracle.Set(g, nil, "rack.layout.map", &tag, &value)
 	require.NoError(t, err)
-	require.Equal(t, "rack.grid-map: | b  a |\n", d2format.Format(g.AST))
+	require.Equal(t, "rack.layout: grid\nrack.layout.map: | b  a |\n", d2format.Format(g.AST))
 	label := "Service A"
 	g, err = d2oracle.Set(g, nil, "rack.a", nil, &label)
 	require.NoError(t, err)
@@ -28,7 +28,7 @@ func TestEditGridMap(t *testing.T) {
 
 	// Derived dimensions reference the map's key for diagnostics. Editing
 	// them must not overwrite the block with a number.
-	for _, field := range []string{"grid-rows", "grid-columns"} {
+	for _, field := range []string{"layout.rows", "layout.columns"} {
 		g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
 		require.NoError(t, err)
 		n := "2"
@@ -79,7 +79,7 @@ func TestEditMappedCell(t *testing.T) {
 	t.Parallel()
 	for _, src := range []string{
 		"rack.layout: grid {map: | x y |}",
-		"rack.grid-map: | x y |",
+		"rack.layout: grid\nrack.layout.map: | x y |",
 		"rack: {layout: grid {map: | x y |}; x: Client; x -> y}",
 		"rack.layout: grid {map: | x y |}\nrack.x.width: fit\nrack.x -> rack.y",
 		"rack.layout: grid {map: | x y |}\nrack.x: {child; other}",
@@ -175,7 +175,7 @@ func TestEditGridSizing(t *testing.T) {
 	}
 	g, _, err := d2compiler.Compile("main.d2", strings.NewReader("a: {layout: grid {widths: 1 2; heights: 2 1}; x.width: fit; x.height: fit}"), nil)
 	require.NoError(t, err)
-	for key, value := range map[string]string{"a.grid-columns": "2", "a.grid-rows": "2", "a.x.width": "200", "a.x.height": "100"} {
+	for key, value := range map[string]string{"a.layout.columns": "2", "a.layout.rows": "2", "a.x.width": "200", "a.x.height": "100"} {
 		g, err = d2oracle.Set(g, nil, key, nil, &value)
 		require.NoError(t, err, key)
 	}

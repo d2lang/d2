@@ -11,7 +11,7 @@ import (
 )
 
 func TestSequenceOutsideCaptionAcrossActivation(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 style.fill: transparent
 Shop; Bank: Alice {shape: person}; ERP
 Shop -> Bank.hold: Confirm

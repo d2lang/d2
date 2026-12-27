@@ -14,7 +14,7 @@ import (
 )
 
 const sequenceStepsConfig = `vars: {d2-config: {animate-interval: 1000ms; animate-duration: 700ms}}
-shape: sequence-diagram
+layout: sequence
 `
 
 func TestSequenceAppendedRequestAndReturn(t *testing.T) {
@@ -159,7 +159,7 @@ steps: {reply: {b -> a: That extraordinarily long response forces the previous m
 func TestSelfMessageTracePointsAroundItsBends(t *testing.T) {
 	for _, arrow := range []string{"->", "<-"} {
 		t.Run(arrow, func(t *testing.T) {
-			const config = "vars: {d2-config: {animate-interval: 1800ms; animate-duration: 1200ms}}\nshape: sequence-diagram\n"
+			const config = "vars: {d2-config: {animate-interval: 1800ms; animate-duration: 1200ms}}\nlayout: sequence\n"
 			message := "agent " + arrow + " agent"
 			board, _ := compileContinuity(t, config+"agent -> peer: Join\n"+message+": Retry {style.opacity: 0}\nsteps: {send: {("+message+")[0].style.opacity: 1}}", d2talalayout.ContinueBoard)
 			bends := 0

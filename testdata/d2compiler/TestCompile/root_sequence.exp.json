@@ -3,21 +3,21 @@
     "name": "",
     "isFolderOnly": true,
     "ast": {
-      "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:0:0-1:0:24",
+      "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:0:0-1:0:17",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:0:0-0:23:23",
+            "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:0:0-0:16:16",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:0:0-0:5:5",
+              "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:0:0-0:6:6",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:0:0-0:5:5",
+                    "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:0:0-0:6:6",
                     "value": [
                       {
-                        "string": "shape",
-                        "raw_string": "shape"
+                        "string": "layout",
+                        "raw_string": "layout"
                       }
                     ]
                   }
@@ -27,11 +27,11 @@
             "primary": {},
             "value": {
               "unquoted_string": {
-                "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:7:7-0:23:23",
+                "range": "d2/testdata/d2compiler/TestCompile/root_sequence.d2,0:8:8-0:16:16",
                 "value": [
                   {
-                    "string": "sequence-diagram",
-                    "raw_string": "sequence-diagram"
+                    "string": "sequence",
+                    "raw_string": "sequence"
                   }
                 ]
               }
@@ -44,6 +44,9 @@
       "id": "",
       "id_val": "",
       "attributes": {
+        "layout": {
+          "value": "sequence"
+        },
         "sequence": {
           "numbered": true,
           "numberStyle": "paired"
@@ -59,7 +62,7 @@
         "iconStyle": {},
         "near_key": null,
         "shape": {
-          "value": "sequence-diagram"
+          "value": ""
         },
         "direction": {
           "value": ""

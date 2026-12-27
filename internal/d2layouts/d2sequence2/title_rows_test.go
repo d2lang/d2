@@ -85,7 +85,7 @@ func TestActorGroupTitleRows(t *testing.T) {
 			if near != "" {
 				position = "; label.near: " + near
 			}
-			g := compile(t, `shape.mirrored: true
+			g := compile(t, `layout.mirrored: true
 business: Business {shape: actor-group
  store: Shop {shape: actor-group`+position+`; icon: ./shop.svg; Cart; Orders}
  bank: Bank {shape: actor-group`+position+`; API; Ledger: {shape: cylinder}}

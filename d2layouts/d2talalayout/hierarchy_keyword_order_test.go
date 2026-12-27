@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// keywordScopeSource ranks links among names with shape: hierarchy, on the
+// keywordScopeSource ranks links among names with layout: hierarchical, on the
 // diagram or inside a container, writing the links in the given order. A
 // tooltip on an unconnected shape turns off the route refinements, among them
 // a later reorder trial that can find a better order in small diagrams, so the
@@ -16,10 +16,10 @@ func keywordScopeSource(names []string, links [][2]int, order []int, inContainer
 	source.WriteString("vars: {d2-config: {data: {tala-seeds: [1;2;3]}}}\n")
 	indent := ""
 	if inContainer {
-		source.WriteString("team: {\n  shape: hierarchy\n")
+		source.WriteString("team: {\n  layout: hierarchical\n")
 		indent = "  "
 	} else {
-		source.WriteString("shape: hierarchy\n")
+		source.WriteString("layout: hierarchical\n")
 	}
 	for _, i := range order {
 		fmt.Fprintf(&source, "%s%s -> %s\n", indent, names[links[i][0]], names[links[i][1]])

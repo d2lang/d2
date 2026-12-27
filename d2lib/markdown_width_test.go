@@ -24,7 +24,7 @@ func TestMarkdownWidth(t *testing.T) {
 		{"narrower child", "p: {width: 380; " + note + " {width: 150}}", "p.note", 150, 380},
 		{"narrower parent", "p: {width: 320; " + note + " {width: 480}}", "p.note", 200, 320},
 		{"grid padding", "p: {width: 240; layout: grid {columns: 1; padding: 12}; " + note + "}", "p.note", 216, 240},
-		{"grid gap", "p: {width: 240; grid-columns: 1; horizontal-gap: 20; " + note + "}", "p.note", 200, 240},
+		{"grid gap", "p: {width: 240; layout: grid {columns: 1; horizontal-gap: 20}; " + note + "}", "p.note", 200, 240},
 		{"equal columns", "p: {width: 210; layout: grid {columns: 2; widths: equal; gap: 10}; " + note + "; b: ok}", "p.note", 90, 210},
 		{"implicit columns", "p: {width: 360; layout: grid {gap: 5}; " + note + "; b: |md " + md + " |}", "p.note", 172, 360},
 		{"fit columns", "p: {width: 360; layout: grid {columns: 2; widths: fit; gap: 5}; " + note + "; b: |md " + md + " |}", "p.note", 172, 360},

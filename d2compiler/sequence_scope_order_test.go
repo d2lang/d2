@@ -12,7 +12,7 @@ import (
 
 func TestSequenceExplicitBranchEndpoints(t *testing.T) {
 	t.Parallel()
-	const header = `shape: sequence-diagram
+	const header = `layout: sequence
 Shop; Bank
 result: Payment {
   shape: edge-group {branched: true; numbered: true}
@@ -45,7 +45,7 @@ result.declined.(Bank -> Shop): Retry
 func TestSequenceQualifiedNestedFrames(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `flow: {
-  shape: sequence-diagram
+  layout: sequence
   A; B
   result: {
     shape: edge-group {branched: true; numbered: true}
@@ -73,7 +73,7 @@ func TestSequenceQualifiedNestedFrames(t *testing.T) {
 
 func TestSequenceBranchOrderAfterStyle(t *testing.T) {
 	t.Parallel()
-	const header = "shape: sequence-diagram\nShop; Bank\n"
+	const header = "layout: sequence\nShop; Bank\n"
 	const style = "result.declined.style.font-color: red\n"
 	const events = `Shop -> Bank: Pay
 result: Payment {
@@ -94,7 +94,7 @@ Shop -> Bank: Close
 
 func TestSequenceEmptyBranchAfterStyle(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 A; B
 result.blank.style.font-color: red
 A -> B: Pay

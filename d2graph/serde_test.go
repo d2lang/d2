@@ -140,7 +140,7 @@ func TestSerializationPreservesLayoutTheme(t *testing.T) {
 }
 
 func TestSequenceSerializationPreservesFrameMembership(t *testing.T) {
-	graph, _, err := d2compiler.Compile("frame.d2", strings.NewReader(`shape: sequence-diagram
+	graph, _, err := d2compiler.Compile("frame.d2", strings.NewReader(`layout: sequence
 a; b
 result: {shape: edge-group {branched: true}; yes: {a -> b; b.n: Note {shape: page}}}
 result.yes.(a -> b)[0].style.stroke: green`), nil)
@@ -161,7 +161,7 @@ result.yes.(a -> b)[0].style.stroke: green`), nil)
 }
 
 func TestSerializedSequenceAddresses(t *testing.T) {
-	g, _, err := d2compiler.Compile("frame.d2", strings.NewReader(`shape: sequence-diagram
+	g, _, err := d2compiler.Compile("frame.d2", strings.NewReader(`layout: sequence
 f: {shape: edge-group {branched: true}; yes: {a -> b: Inside}}
 a -> b: Outside`), nil)
 	require.NoError(t, err)

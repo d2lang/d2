@@ -21,7 +21,7 @@ app: {
 app.api -> db
 `
 	t.Run("keyword scope allows constant near", func(t *testing.T) {
-		source, input := directionTestInput(t, "shape: hierarchy\n"+base)
+		source, input := directionTestInput(t, "layout: hierarchical\n"+base)
 		completed, err := runSeed(t.Context(), input, 1)
 		if err != nil {
 			t.Fatal(err)
@@ -36,7 +36,7 @@ app.api -> db
 			t.Fatal(err)
 		}
 		if budget == 5 {
-			t.Fatal("expected considerNestedHierarchy to evaluate a trial with constant near in shape: hierarchy scope")
+			t.Fatal("expected considerNestedHierarchy to evaluate a trial with constant near in layout: hierarchical scope")
 		}
 	})
 
@@ -61,7 +61,7 @@ app.api -> db
 	})
 
 	t.Run("shape-to-shape near stays skipped in keyword scope", func(t *testing.T) {
-		const shapeNear = `shape: hierarchy
+		const shapeNear = `layout: hierarchical
 note: Callout {
   shape: text
   near: user
@@ -108,7 +108,7 @@ app.api -> db: {
 }
 `
 	t.Run("keyword styled scope runs nested placement", func(t *testing.T) {
-		source, input := directionTestInput(t, "shape: hierarchy\n"+styled)
+		source, input := directionTestInput(t, "layout: hierarchical\n"+styled)
 		if supportsNestedStyles(source) {
 			t.Fatal("test fixture must exercise !supportsNestedStyles")
 		}
@@ -126,7 +126,7 @@ app.api -> db: {
 			t.Fatal(err)
 		}
 		if budget == 5 {
-			t.Fatal("expected styled shape: hierarchy scope to evaluate nested placement")
+			t.Fatal("expected styled layout: hierarchical scope to evaluate nested placement")
 		}
 	})
 

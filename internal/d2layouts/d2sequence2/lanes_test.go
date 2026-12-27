@@ -15,7 +15,7 @@ func TestMixedHeaderRows(t *testing.T) {
 			actors = "User: {shape: person}; service: {shape: actor-group; API; DB: {shape: cylinder}}"
 			prefix = "service."
 		}
-		g := compile(t, "shape.mirrored: true\n"+actors+"\nUser -> "+prefix+"API: Open\n"+prefix+"API -> "+prefix+"DB: Read")
+		g := compile(t, "layout.mirrored: true\n"+actors+"\nUser -> "+prefix+"API: Open\n"+prefix+"API -> "+prefix+"DB: Read")
 		finiteBounds(t, g)
 		for _, suffix := range []string{"", ".mirror"} {
 			want := obj(t, g, prefix+"DB"+suffix).Center().Y
@@ -42,7 +42,7 @@ func TestMixedHeaderRows(t *testing.T) {
 }
 
 func TestMixedHeadersIgnoreAbsentActors(t *testing.T) {
-	g := compile(t, `shape.mirrored: true
+	g := compile(t, `layout.mirrored: true
 Queue
 Worker: {height: 190}
 Queue -> Worker.create: Start
@@ -128,7 +128,7 @@ func TestLongMessagesBalanceOnlyAutomaticGaps(t *testing.T) {
 	for _, request := range []string{"Bank -> App", "App -> Bank"} {
 		const actors = "App; Shop; Bank\n"
 		src := actors + "App -> Shop: Pay\nShop -> Bank: Hold\n" + request + ": Confirm that the card belongs to you"
-		for _, setting := range []string{"", "horizontal-gap: 20", "grid-gap: 20"} {
+		for _, setting := range []string{"", "horizontal-gap: 20", "layout.gap: 20"} {
 			g := compile(t, src+"\n"+setting)
 			app, shop, bank := obj(t, g, "App"), obj(t, g, "Shop"), obj(t, g, "Bank")
 			a, b := shop.Center().X-app.Center().X, bank.Center().X-shop.Center().X

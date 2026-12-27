@@ -42,7 +42,7 @@ func TestElkShimNestedHierarchyEliminatesVoidCrossingsAndTitleOcclusion(t *testi
 	const source = `network: {
   cell tower: {
     satellites: {
-      shape: stored_data
+      shape: stored-data
       style.multiple: true
       width: 140
     }

@@ -22,7 +22,7 @@ import (
 // the ranked one does not. In centered, every connection already joins the
 // middles of its shapes, so lining up moves nothing.
 func TestConsiderNestedHierarchyTrials(t *testing.T) {
-	const ports = `shape: hierarchy
+	const ports = `layout: hierarchical
 direction: down
 user -> app.web
 app: {
@@ -31,7 +31,7 @@ app: {
 }
 app.api -> db
 `
-	const chain = `shape: hierarchy
+	const chain = `layout: hierarchical
 kiro -> vel.tam
 vel: {
   tam
@@ -45,7 +45,7 @@ dras: {
 }
 dras.nol -> bisk
 `
-	const centered = `shape: hierarchy
+	const centered = `layout: hierarchical
 direction: down
 user -> app.web
 app: {

@@ -12,7 +12,7 @@ import (
 
 func TestSequenceQualifiedItems(t *testing.T) {
 	t.Parallel()
-	const header = `shape: sequence-diagram
+	const header = `layout: sequence
 Shop -> Bank: Pay
 result: Payment {
   shape: edge-group {branched: true; numbered: true}
@@ -56,7 +56,7 @@ result.yes.Bank.paid.style.fill: red`)
 func TestSequenceQualifiedNestedItems(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `flow: {
-  shape: sequence-diagram
+  layout: sequence
   Shop
   team: {shape: actor-group; Bank}
   result: {
@@ -86,7 +86,7 @@ func TestSequenceQualifiedNestedItems(t *testing.T) {
 
 func TestSequenceParentRelativeItemKeepsLexicalFrame(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 f: {
   shape: edge-group
   Bank -> Shop: First

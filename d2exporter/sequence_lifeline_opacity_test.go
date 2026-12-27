@@ -11,7 +11,7 @@ import (
 )
 
 func TestSequenceLifelineFollowsActorOpacity(t *testing.T) {
-	d, err := compile(t.Context(), `shape: sequence-diagram {mirrored: true}
+	d, err := compile(t.Context(), `layout: sequence {mirrored: true}
 Client
 Cache.style.opacity: 0
 Origin.style.opacity: 0.5
@@ -45,7 +45,7 @@ func TestSequenceDividerFollowsFrameOpacity(t *testing.T) {
 		{"opacity: 0.5", 0.325},
 		{"opacity: 0.25; stroke: red", 0.25},
 	} {
-		d, err := compile(t.Context(), `shape: sequence-diagram
+		d, err := compile(t.Context(), `layout: sequence
 Client; Server
 request: Cache lookup {
  shape: edge-group {branched: true}
@@ -71,7 +71,7 @@ request: Cache lookup {
 func TestSequenceDividerLooksLikeLifelineOnOrigami(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
-	d, _, err := d2lib.Compile(t.Context(), `shape: sequence-diagram
+	d, _, err := d2lib.Compile(t.Context(), `layout: sequence
 request: Cache lookup {
  shape: edge-group {branched: true}
  hit: Hit {Server -> Client: Found}

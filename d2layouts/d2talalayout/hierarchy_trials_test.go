@@ -39,8 +39,8 @@ func TestHierarchyTrialsAcrossWorkerCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, source := range []string{
-		"shape: hierarchy\n" + keywordOrderTrialLinks[0],
-		`shape: hierarchy
+		"layout: hierarchical\n" + keywordOrderTrialLinks[0],
+		`layout: hierarchical
 entry -> service
 service -> a -> sink
 service -> b -> sink

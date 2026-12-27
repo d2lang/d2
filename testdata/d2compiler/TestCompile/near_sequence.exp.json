@@ -3,7 +3,7 @@
   "err": {
     "errs": [
       {
-        "range": "d2/testdata/d2compiler/TestCompile/near_sequence.d2,4:8:45-4:11:48",
+        "range": "d2/testdata/d2compiler/TestCompile/near_sequence.d2,4:8:38-4:11:41",
         "errmsg": "d2/testdata/d2compiler/TestCompile/near_sequence.d2:5:9: near keys cannot be set to an object within sequence diagrams"
       }
     ]

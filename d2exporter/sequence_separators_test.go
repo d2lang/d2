@@ -12,7 +12,7 @@ import (
 )
 
 func TestSequenceSeparator(t *testing.T) {
-	const src = `shape: sequence-diagram {numbered: true}
+	const src = `layout: sequence {numbered: true}
 In parallel: {
   shape: edge-group
   shop -> bank: Pay
@@ -63,7 +63,7 @@ shop -- bank
 
 	// The reviewed explicit treatment and the new default must measure
 	// and paint identically, including the break in the rule.
-	const body = "shape: sequence-diagram\nshop -- bank: Wait 2 seconds"
+	const body = "layout: sequence\nshop -- bank: Wait 2 seconds"
 	auto, err := compile(t.Context(), body)
 	require.NoError(t, err)
 	styled, err := compile(t.Context(), body+" {label.near: center-center; style: {stroke-dash: 2; stroke-width: 1; bold: true; font-size: 16}}")
@@ -78,7 +78,7 @@ shop -- bank
 func TestSequenceSeparatorScopeAndOverrides(t *testing.T) {
 	const src = `classes.plain: {style: {bold: false; stroke-dash: 0; stroke-width: 3; font-size: 19}}
 timeline: {
-  shape: sequence-diagram
+  layout: sequence
   a -- b: Plain {class: plain; label.near: outside-top-center}
   b -- a: Colored {style.stroke: green; style.bold: false}
   a -> b: No head {target-arrowhead.shape: none}
@@ -107,7 +107,7 @@ outside -- other: Ordinary`
 		require.Zero(t, byLabel[name].StrokeDash, name)
 		require.False(t, byLabel[name].Bold, name)
 	}
-	for _, s := range []string{"shape: sequence_diagram\na -- b: Original", "shape: sequence-diagram\n(* -- *)[*].style.stroke-dash: 0\na -- b: Original"} {
+	for _, s := range []string{"a -- b: Original", "layout: sequence\n(* -- *)[*].style.stroke-dash: 0\na -- b: Original"} {
 		diagram, err := compile(t.Context(), s)
 		require.NoError(t, err)
 		require.Equal(t, "Original", diagram.Connections[0].Label)

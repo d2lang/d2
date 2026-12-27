@@ -12,7 +12,7 @@ import (
 
 func TestSequenceFlightGaps(t *testing.T) {
 	t.Parallel()
-	const seq = "shape: sequence-diagram\na; b; c; d\n"
+	const seq = "layout: sequence\na; b; c; d\n"
 	for _, tc := range []struct {
 		name, input, want string
 		line              int
@@ -73,7 +73,7 @@ func TestSequenceFlightGaps(t *testing.T) {
 		seq + "vertical-gap: -1",
 		seq + "a.n: Note {shape: page; vertical-gap: -1}",
 		seq + "a -> b {target-arrowhead.vertical-gap: -1}",
-		"s: {shape: sequence-diagram; a}\ns.a -> external {height: 40; vertical-gap: -30}",
+		"s: {layout: sequence; a}\ns.a -> external {height: 40; vertical-gap: -30}",
 	} {
 		_, _, err := d2compiler.Compile("other.d2", strings.NewReader(input), nil)
 		require.ErrorContains(t, err, "vertical-gap must be a non-negative integer", input)
@@ -88,13 +88,13 @@ func TestSequenceOvertaking(t *testing.T) {
 		"a.x -> b.y {height: 100; vertical-gap: -70}\nb.y <- a.x",
 		"a -> b {height: 100; vertical-gap: -70}\nb <- a {height: 40; vertical-gap: 0}\na -> b {height: 80}",
 	} {
-		compileSequence(t, "shape: sequence-diagram\n"+input)
+		compileSequence(t, "layout: sequence\n"+input)
 	}
 }
 
 func TestSequenceSelfCallAdvancesFlights(t *testing.T) {
 	t.Parallel()
-	const start = "shape: sequence-diagram\nA; B; C\nA -> B: Start {height: 80; vertical-gap: "
+	const start = "layout: sequence\nA; B; C\nA -> B: Start {height: 80; vertical-gap: "
 	for _, tc := range []struct{ gap, loop, reply string }{
 		{"-15", "B -> B: Compute {vertical-gap: 0}", "B -> A: ACK"},
 		{"-32", "B <- B: Compute {vertical-gap: 0}", "A <- B: ACK"},

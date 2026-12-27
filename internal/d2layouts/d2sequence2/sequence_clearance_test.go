@@ -112,7 +112,7 @@ API.auth -> Shop.sale: Done`
 		width     int64
 		wantClear bool
 	}{
-		{"", 0, true}, {"", 400, true}, {"", 260, false}, {"horizontal-gap: 112\n", 0, true}, {"horizontal-gap: 90\n", 0, false}, {"grid-gap: 0\n", 0, false},
+		{"", 0, true}, {"", 400, true}, {"", 260, false}, {"horizontal-gap: 112\n", 0, true}, {"horizontal-gap: 90\n", 0, false}, {"layout.gap: 0\n", 0, false},
 	} {
 		g, _ := lostMessageLayout(t, tc.prefix+src, tc.width)
 		left, right := obj(t, g, "Shop.sale"), obj(t, g, "API.auth")
@@ -222,7 +222,7 @@ API.auth -> Shop.sale: Done`
 func TestCornerBadgesLeaveThePreviousRowClear(t *testing.T) {
 	const r = d2target.AppendixIconRadius
 	for _, meta := range []string{"link: https://example.org", "tooltip: Info", "link: https://example.org; tooltip: Info"} {
-		g := compile(t, fmt.Sprintf(`shape.mirrored: true
+		g := compile(t, fmt.Sprintf(`layout.mirrored: true
 App; API: Service {%[1]s}; Log
 API -> Log: Sent
 API.echo: {shape: actor}
@@ -296,7 +296,7 @@ func TestPageNotesRespectTheFold(t *testing.T) {
 
 func TestPinnedSequenceNameKeepsItsCorner(t *testing.T) {
 	for _, anchor := range []string{"top-right", "outside-top-right", "border-top-right", "center-right", "top-center"} {
-		g := compile(t, fmt.Sprintf(`shape.mirrored: true
+		g := compile(t, fmt.Sprintf(`layout.mirrored: true
 App
 API: Customer {link: https://example.org; tooltip: Account; label.near: %[1]s}
 App -> API: Open

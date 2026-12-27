@@ -18,7 +18,7 @@ func TestSequenceActorThemes(t *testing.T) {
 	for _, theme := range slices.Concat(d2themescatalog.LightCatalog, d2themescatalog.DarkCatalog) {
 		t.Run(theme.Name, func(t *testing.T) {
 			config := "vars.d2-config.theme: " + strconv.FormatInt(theme.ID, 10) + "\n"
-			d, err := compile(t.Context(), config+`shape: sequence-diagram {mirrored: true}
+			d, err := compile(t.Context(), config+`layout: sequence {mirrored: true}
 a: Service
 b: Service
 c: Service
@@ -54,7 +54,7 @@ b.work -> a: Done
 
 func TestSequenceC4MessageStyles(t *testing.T) {
 	d, err := compile(t.Context(), `vars.d2-config.theme: 303
-shape: sequence-diagram
+layout: sequence
 a.style: {stroke: green; stroke-dash: 4}
 a -> b: Call
 b -> a: Reply {style.stroke-dash: 3}
@@ -167,7 +167,7 @@ gradient: Gradient {
   person: Ann {shape: person}
 }
 seq: "" {
-  shape: sequence-diagram
+  layout: sequence
   a -> b
   b.style.fill: navy
   b.outside: Check stock
@@ -222,7 +222,7 @@ layers: {
 }
 
 func TestSequenceMessageInk(t *testing.T) {
-	d, err := compile(t.Context(), `shape: sequence-diagram
+	d, err := compile(t.Context(), `layout: sequence
 a; b; c
 a -> b.work: Request {style.stroke-dash: 0}
 a -> c: Crossing {height: 24}
@@ -269,7 +269,7 @@ a <-> b: Both {style.stroke-dash: 3}
 }
 
 func TestSequenceInkDoesNotChangeOtherEdges(t *testing.T) {
-	for _, prefix := range []string{"", "shape: sequence_diagram\n"} {
+	for _, prefix := range []string{"", "layout: hierarchical\n"} {
 		d, err := compile(t.Context(), prefix+"a -> b: Outside {style.stroke-dash: 3}")
 		require.NoError(t, err)
 		c := d.Connections[0]
@@ -285,7 +285,7 @@ func TestSequenceCaptionContrast(t *testing.T) {
 		"style.fill: navy\na -> b: Ping",
 		"g: Team {shape: actor-group; style.fill: navy; a; b}\ng.a -> g.b: Ping",
 	} {
-		d, err := compile(t.Context(), "shape: sequence-diagram\n"+source)
+		d, err := compile(t.Context(), "layout: sequence\n"+source)
 		require.NoError(t, err)
 		require.Equal(t, color.N7, d.Connections[0].Fill)
 	}
@@ -295,7 +295,7 @@ func TestSequenceCaptionContrast(t *testing.T) {
 		{"303", ""},
 		{"0", "style.fill: navy"},
 	} {
-		d, err := compile(t.Context(), "vars.d2-config.theme: "+tc.theme+"\n"+`shape: sequence-diagram
+		d, err := compile(t.Context(), "vars.d2-config.theme: "+tc.theme+"\n"+`layout: sequence
 pay: {
   shape: edge-group
   `+tc.style+`
@@ -312,7 +312,7 @@ pay: {
 }
 
 func TestExplicitBorderTitleKeepsItsOwnMask(t *testing.T) {
-	d, err := compile(t.Context(), `shape: sequence-diagram
+	d, err := compile(t.Context(), `layout: sequence
 pay: Payment {
   shape: edge-group
   label.near: border-top-center

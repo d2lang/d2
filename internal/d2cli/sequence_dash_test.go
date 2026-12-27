@@ -8,7 +8,7 @@ import (
 
 func TestSequenceReturnPreservesPaintedDashes(t *testing.T) {
 	const source = `vars: {d2-config: {layout-engine: tala; animate-interval: 400ms; animate-duration: 320ms}}
-shape: sequence-diagram
+layout: sequence
 desk; stacks
 desk -> stacks: Reserve this long book and keep it on hold
 desk <- stacks: Ready {label.near: center-center; style.stroke: red; style.stroke-dash: 5; style.opacity: 0}

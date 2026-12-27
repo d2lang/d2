@@ -27,14 +27,14 @@ func hierarchyShapes(diagram *d2target.Diagram) map[string]d2target.Shape {
 func TestHorizontalHierarchyKeepsContainerDimensions(t *testing.T) {
 	for _, direction := range []string{"left", "right"} {
 		t.Run(direction, func(t *testing.T) {
-			source := "shape: hierarchy\ndirection: " + direction + "\nc: {width: 400; height: 200; a}\nc.a -> b -> k\nc.a -> k"
+			source := "layout: hierarchical\ndirection: " + direction + "\nc: {width: 400; height: 200; a}\nc.a -> b -> k\nc.a -> k"
 			box := hierarchyGeometry(t, source)["c"]
 			if box.Width != 400 || box.Height != 200 {
 				t.Fatalf("container is %d × %d, want 400 × 200", box.Width, box.Height)
 			}
 
 			// Container fitting must also use the label's width in drawing coordinates.
-			source = "shape: hierarchy\ndirection: " + direction + "\nc: A container with a descriptive long human-readable label {a}\nstart -> c.a -> end"
+			source = "layout: hierarchical\ndirection: " + direction + "\nc: A container with a descriptive long human-readable label {a}\nstart -> c.a -> end"
 			box = hierarchyGeometry(t, source)["c"]
 			if box.Width < box.LabelWidth || box.Height >= box.Width {
 				t.Fatalf("container is %d × %d for a label %d px wide", box.Width, box.Height, box.LabelWidth)
@@ -46,7 +46,7 @@ func TestHorizontalHierarchyKeepsContainerDimensions(t *testing.T) {
 func TestHierarchyLabelSpacingUsesItsOwnRankBoundary(t *testing.T) {
 	for _, nested := range []bool{false, true} {
 		t.Run(fmt.Sprintf("nested=%t", nested), func(t *testing.T) {
-			source, endpoint, first := "shape: hierarchy\n", "a", "a"
+			source, endpoint, first := "layout: hierarchical\n", "a", "a"
 			if nested {
 				source += "group: {a; d}\n"
 				endpoint, first = "group.a", "group"
@@ -73,7 +73,7 @@ func TestHierarchyReservesFullExtentOfLargeEdgeLabel(t *testing.T) {
 			if direction == "down" {
 				label = strings.Repeat(`m\n`, 39) + "m"
 			}
-			source := fmt.Sprintf("shape: hierarchy\ndirection: %s\na -> b: \"%s\"\nb -> c", direction, label)
+			source := fmt.Sprintf("layout: hierarchical\ndirection: %s\na -> b: \"%s\"\nb -> c", direction, label)
 			diagram := compileRoutingDiagram(t, t.Context(), source, 1, &d2svg.RenderOpts{})
 			a, b := diagram.Shapes[0], diagram.Shapes[1]
 			edge := diagram.Connections[0]
@@ -96,7 +96,7 @@ func TestReversedHierarchyPreservesLabeledBlockInteriors(t *testing.T) {
 		{"down", "up", `"One\nTwo\nThree\nFour\nFive\nSix\nSeven"`, "top-center"},
 	} {
 		t.Run(tc.reverse, func(t *testing.T) {
-			source := "shape: hierarchy\ndirection: %s\n" +
+			source := "layout: hierarchical\ndirection: %s\n" +
 				fmt.Sprintf("box: %s {label.near: %s; inner: %s {label.near: %s; x}}\n", tc.label, tc.position, tc.label, tc.position) +
 				"start -> box.inner.x -> end"
 			forward := hierarchyGeometry(t, fmt.Sprintf(source, tc.forward))
@@ -153,7 +153,7 @@ func TestCompactHierarchyBranchSpacing(t *testing.T) {
 	for _, seeds := range []string{"1", "1;2;3"} {
 		for _, direction := range []string{"down", "right"} {
 			t.Run(direction+"/"+seeds, func(t *testing.T) {
-				prefix := fmt.Sprintf("vars: {d2-config: {data: {tala-seeds: [%s]}}}\nshape: hierarchy\ndirection: %s\n", seeds, direction)
+				prefix := fmt.Sprintf("vars: {d2-config: {data: {tala-seeds: [%s]}}}\nlayout: hierarchical\ndirection: %s\n", seeds, direction)
 				const dims = "*.width: 96\n*.height: 52\n"
 				nodes := compactBranchGeometry(t, prefix+"root -> a -> end; root -> b -> end; root -> c -> end; root -> d -> end\n"+dims)
 				cross := func(s d2target.Shape) (int, int) {
@@ -196,7 +196,7 @@ func TestSingleEdgeRankClearance(t *testing.T) {
 		{"a -> b -> c", 60, 60}, {"a -> b; a -> b; b -> c", 60, 90}, {`a -> b: "four\nlines\nof\nlabel"; b -> c`, 110, 300},
 	} {
 		t.Run(row.edges, func(t *testing.T) {
-			nodes := hierarchyGeometry(t, "shape: hierarchy\ndirection: down\n"+row.edges)
+			nodes := hierarchyGeometry(t, "layout: hierarchical\ndirection: down\n"+row.edges)
 			a, b := nodes["a"], nodes["b"]
 			gap := b.Pos.Y - a.Pos.Y - a.Height
 			if gap < row.minGap || gap > row.maxGap {
@@ -209,7 +209,7 @@ func TestSingleEdgeRankClearance(t *testing.T) {
 // Shrinking the outer row margin saves two bends in this drawing, at the cost
 // of routing the bypass n0→n4 across n2→n3. The two lanes must stay separate.
 func TestCompactHierarchyPreservesCrossingFreeRoutes(t *testing.T) {
-	const source = `shape: hierarchy
+	const source = `layout: hierarchical
  direction: right
  vars: {d2-config: {data: {tala-seeds: [1;2;3]}}}
  n0; n1; n2; n3; n4; n5; n6; n7; n8

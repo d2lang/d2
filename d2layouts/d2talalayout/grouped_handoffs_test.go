@@ -37,9 +37,9 @@ outputs.deferred.flush <- inputs.west.y`
 	}{
 		{"automatic", "", false},
 		{"right", "direction: right\n", false},
-		{"hierarchy-right", "shape: hierarchy\ndirection: right\n", false},
+		{"hierarchy-right", "layout: hierarchical\ndirection: right\n", false},
 		{"left", "direction: left\n", true},
-		{"hierarchy-left", "shape: hierarchy\ndirection: left\n", true},
+		{"hierarchy-left", "layout: hierarchical\ndirection: left\n", true},
 	} {
 		t.Run(cfg.name, func(t *testing.T) {
 			g := handoffGraph(t, cfg.prefix+nodes+edges)
@@ -170,7 +170,7 @@ func TestHandoffAndHierarchyEffectiveStyles(t *testing.T) {
 		{"grouped", "a.first.one -> b.fast.x\na.first.two -> b.slow.y\na.last.one -> b.fast.x\na.last.two -> b.slow.y\n", "a", "(a.first.one -> b.fast.x)[0]", "1", "10"},
 		{"fork", "h -> a -> z\nh -> b -> z\nh -> c -> z\nh -> d -> z\n*.width: 96\n*.height: 52\n", "b", "(h -> a)[0]", "1.5", "6"},
 	} {
-		for _, root := range []string{"", "shape: hierarchy\n"} {
+		for _, root := range []string{"", "layout: hierarchical\n"} {
 			t.Run(scenario.key+"/"+root, func(t *testing.T) {
 				draw := func(style string) []float64 {
 					g := handoffGraph(t, root+"direction: right\n"+scenario.source+style)
@@ -284,7 +284,7 @@ func TestHierarchyThemePaintDefaults(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("%d/%s", themeID, test.name), func(t *testing.T) {
 				draw := func(style string) []float64 {
-					g := handoffGraph(t, "shape: hierarchy\n"+test.source+"\n"+style)
+					g := handoffGraph(t, "layout: hierarchical\n"+test.source+"\n"+style)
 					g.Theme = &theme
 					return handoffGeometry(t, g)
 				}

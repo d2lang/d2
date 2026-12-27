@@ -13,7 +13,7 @@ func TestSequenceArrivalOrder(t *testing.T) {
 	for _, endpoints := range [][2]string{{"DB -> App", "CDN -> App"}, {"App.run <- DB", "App.run <- CDN"}} {
 		for _, height := range []int{32, 40, 48} {
 			// All three arrivals round to the same row. The middle one really ties.
-			board := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+			board := compileSequence(t, fmt.Sprintf(`layout: sequence
 DB; App; CDN
 %s: Fresh {height: 153; vertical-gap: -40}
 %s: Cached {height: %d}`, endpoints[0], endpoints[1], height))
@@ -46,7 +46,7 @@ DB; App; CDN
 
 func TestSequencePipelinedUpload(t *testing.T) {
 	for _, send := range []string{"App.work -> Store.save", "Store.save <- App.work"} {
-		board := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+		board := compileSequence(t, fmt.Sprintf(`layout: sequence
 App; Store
 Upload: {
  shape: edge-group
@@ -88,7 +88,7 @@ Upload: {
 
 func TestSequencePipelineReusesColumns(t *testing.T) {
 	const n = 24
-	board := compileSequence(t, "shape: sequence-diagram\nStore; App\n"+strings.Repeat("App -> Store: Part {height: 120; vertical-gap: -46}\n", n-1)+"App -> Store: Part {height: 120}")
+	board := compileSequence(t, "layout: sequence\nStore; App\n"+strings.Repeat("App -> Store: Part {height: 120; vertical-gap: -46}\n", n-1)+"App -> Store: Part {height: 120}")
 	out, err := d2ascii.Render(t.Context(), board, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestSequencePipelineReusesColumns(t *testing.T) {
 }
 
 func TestSequenceArrivalWithImmediateACK(t *testing.T) {
-	board := compileSequence(t, `shape: sequence-diagram
+	board := compileSequence(t, `layout: sequence
 DB; App; CDN
 DB -> App: Fresh {height: 153; vertical-gap: -40}
 CDN -> App: Cached {height: 32; vertical-gap: 0}
@@ -130,7 +130,7 @@ func TestSequenceFrameKeepsFinalMessage(t *testing.T) {
 		src  string
 		left bool
 	}{
-		{`shape: sequence-diagram
+		{`layout: sequence
 App; Disk; Cloud
 App -> Cloud: Connect
 write: Save {
@@ -141,7 +141,7 @@ write: Save {
 }
 Disk -> App: Saved
 Cloud: suspend`, false},
-		{`shape: sequence-diagram
+		{`layout: sequence
 App; Disk; Cloud
 (** -> App)[*].style.stroke-dash: 4
 App -> Disk.write: Save draft
@@ -175,7 +175,7 @@ save: Commit {
 
 func TestSequenceCrossedFlights(t *testing.T) {
 	for _, pair := range [][2]string{{"Store -> Buyer", "Buyer -> Store"}, {"Buyer <- Store", "Store <- Buyer"}} {
-		board := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+		board := compileSequence(t, fmt.Sprintf(`layout: sequence
 Buyer; Store
 %s: Shipped {height: 120; vertical-gap: -80}
 %s: Cancel {height: 120}`, pair[0], pair[1]))
@@ -212,7 +212,7 @@ Buyer; Store
 func TestSequenceLocalEventDuringDelivery(t *testing.T) {
 	for _, send := range []string{"A -> C", "C <- A", "C -> A", "A <- C"} {
 		for _, gap := range []int{60, 240} {
-			board := compileSequence(t, fmt.Sprintf(`shape: sequence-diagram
+			board := compileSequence(t, fmt.Sprintf(`layout: sequence
 A; B; C
 %s: Data {height: 300; vertical-gap: -%d}
 B.x: Timeout {shape: rectangle}
@@ -246,7 +246,7 @@ C -> A: Ack`, send, gap))
 }
 
 func TestSequenceCrossedCaptionBeforeFirstDelivery(t *testing.T) {
-	board := compileSequence(t, `shape: sequence-diagram
+	board := compileSequence(t, `layout: sequence
 Buyer; Store
 Store -> Buyer: Shipped {height: 120; vertical-gap: -80}
 Buyer -> Store: Cancel {height: 79}`)

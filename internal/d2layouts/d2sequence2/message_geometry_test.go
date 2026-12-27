@@ -27,8 +27,8 @@ func TestMessagesClearCrossedActivations(t *testing.T) {
 		{"Bank -> Buyer: Verify", ""},
 		{"Buyer -> Bank: Code", ""},
 		{"Buyer <-> Bank: Sync {icon.shape: diamond}", ""},
-		{"Buyer <- Bank: OTP {style.stroke-dash: 3; icon: ./logo.svg}", "shape.numbered: inline"},
-		{"Bank -> Buyer: {icon: ./logo.svg}", "shape.numbered: false"},
+		{"Buyer <- Bank: OTP {style.stroke-dash: 3; icon: ./logo.svg}", "layout.numbered: inline"},
+		{"Bank -> Buyer: {icon: ./logo.svg}", "layout.numbered: false"},
 		{"Buyer -> Bank: {icon.shape: square}", ""},
 		{"Bank -- Buyer: Wait {icon.shape: circle}", ""},
 	} {
@@ -60,7 +60,7 @@ func TestCrossingLabelFallback(t *testing.T) {
 		"Buyer -> Bank: Verify {height: 30}",
 		"Buyer -> Bank: {icon: ./logo.svg; icon.near: center-center}",
 	} {
-		g := compile(t, "shape.numbered: false; Buyer; Shop; Bank; Buyer -> Shop.sale; "+msg+"; Shop.sale -> Buyer")
+		g := compile(t, "layout.numbered: false; Buyer; Shop; Bank; Buyer -> Shop.sale; "+msg+"; Shop.sale -> Buyer")
 		c := d2exporter.ToConnection(messages(g)[1], nil)
 		left, right := runEdges(c)
 		if math.Abs(left+right-c.Route[0].X-c.Route[1].X) > 1 {
@@ -76,7 +76,7 @@ func TestCrossingCaptionClearsSiblingAtEndpoint(t *testing.T) {
 		"API.read -> Bank: {icon: ./logo.svg}",
 		"API -- Bank: Retry",
 	} {
-		g := compile(t, `shape.numbered: false
+		g := compile(t, `layout.numbered: false
 App; API; Cache; Bank
 API.save: {width: 54}
 App -> API.read: Open

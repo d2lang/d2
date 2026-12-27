@@ -19,9 +19,9 @@ func TestEdgeIndexesAfterDeletion(t *testing.T) {
 		wantIDs      []string
 	}{
 		{"ordinary", initial + edit, nil},
-		{"sequence", "shape: sequence-diagram\n" + initial + edit, []string{"(App -> API)[1]", "(App -> API)[2]"}},
-		{"import", "shape: sequence-diagram\n...@orders\n" + edit, []string{"(App -> API)[1]", "(App -> API)[2]"}},
-		{"group", "shape: sequence-diagram\nf: {shape: edge-group\n" + initial + edit + "\n}", []string{"f.(App -> API)[1]", "f.(App -> API)[2]"}},
+		{"sequence", "layout: sequence\n" + initial + edit, []string{"(App -> API)[1]", "(App -> API)[2]"}},
+		{"import", "layout: sequence\n...@orders\n" + edit, []string{"(App -> API)[1]", "(App -> API)[2]"}},
+		{"group", "layout: sequence\nf: {shape: edge-group\n" + initial + edit + "\n}", []string{"f.(App -> API)[1]", "f.(App -> API)[2]"}},
 		{"middle", initial + "API <- App: Pay\n(App -> API)[1]: null\nApp -> API: Discard\n(App -> API)[3]: null\n(App -> API)[0].label: Hold", nil},
 		{"empty", "App -> API\n(App -> API)[0]: null\nApp -> API\n(App -> API)[0].label: Hold\nApp -> API: Pay", nil},
 	} {

@@ -34,7 +34,7 @@ func gridFrameAt(t *testing.T, step *d2target.Diagram, ms int) *d2target.Diagram
 
 func TestGridStepTimingAndComposition(t *testing.T) {
 	const input = `vars: {d2-config: {animate-interval: 350ms; animate-duration: 300ms}}
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 a: Alpha {style.fill: red}
 b: Beta
 steps: {
@@ -42,7 +42,7 @@ steps: {
   retire: {b: null}
   hold: {}
 }
-layers: {separate: {grid-columns: 1; a; b; steps: {expand: {c}}}}
+layers: {separate: {layout: grid {columns: 1; flow: column}; a; b; steps: {expand: {c}}}}
 `
 	compile := func(opts *CompileOptions) *d2target.Diagram {
 		t.Helper()
@@ -93,9 +93,7 @@ layers: {separate: {grid-columns: 1; a; b; steps: {expand: {c}}}}
 
 func TestGridPopUsesAuthoredSlotDuringConcurrentResize(t *testing.T) {
 	board, _ := compileGridMotionTest(t, `vars: {d2-config: {animate-interval: 1200ms; animate-duration: 900ms}}
-grid-rows: 1
-grid-columns: 3
-grid-gap: 10
+layout: grid {rows: 1; columns: 3; gap: 10}
 a: A {width: 80; height: 46}
 b: B {width: 80; height: 46}
 steps: {expand: {a.width: 380; c: C {width: 80; height: 46}}}`)
@@ -123,7 +121,7 @@ steps: {expand: {a.width: 380; c: C {width: 80; height: 46}}}`)
 
 func TestGridPopScalesFractionalStrokeWidth(t *testing.T) {
 	board, graph := compileGridMotionTest(t, `vars: {n: 1; d2-config: {animate-interval: 200ms; animate-duration: 160ms}}
-grid-columns: 1
+layout: grid {columns: 1; flow: column}
 a: {style.stroke-width: ${n}}
 steps: {grow: {vars: {n: 2}; b: {style.stroke-width: ${n}}}}
 `)
@@ -142,7 +140,7 @@ steps: {grow: {vars: {n: 2}; b: {style.stroke-width: ${n}}}}
 
 func TestGridStepCanStartAndFinishEmpty(t *testing.T) {
 	const input = `vars: {d2-config: {animate-interval: 300ms; animate-duration: 200ms}}
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 steps: {
   attach: { worker: Worker }
   drain: { worker: null }
@@ -209,7 +207,7 @@ func TestGridStepsShareDocumentBudget(t *testing.T) {
 	// This small budget exercises the same fallback as a long export without
 	// building thousands of frames. A separate paint-only layer already owns
 	// three frames. The two grid transitions share the remaining seven.
-	const input = `grid-rows: 1
+	const input = `layout: grid {rows: 1}
 a; b
 layers: {colors: {x; steps: {paint: {x.style.fill: red}}}}
 steps: {add: {c}; remove: {c: null}}`
@@ -304,12 +302,12 @@ func TestGridMotionCubicBezierCompression(t *testing.T) {
 		{
 			name: "grid-columns 2 to 4",
 			source: `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 a: A {width: 120; height: 60}
 b: B {width: 120; height: 60}
 c: C {width: 120; height: 60}
 d: D {width: 120; height: 60}
-steps: {wide: {grid-columns: 4}}`,
+steps: {wide: {layout: grid {columns: 4; flow: column}}}`,
 			intervalMS:  1500,
 			wantSamples: 60,
 			moving:      []string{"b", "c", "d"},
@@ -317,13 +315,12 @@ steps: {wide: {grid-columns: 4}}`,
 		{
 			name: "horizontal-gap 24 to 120",
 			source: `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
-grid-columns: 4
-horizontal-gap: 24
+layout: grid {columns: 4; horizontal-gap: 24; flow: column}
 a: A {width: 100; height: 60}
 b: B {width: 100; height: 60}
 c: C {width: 100; height: 60}
 d: D {width: 100; height: 60}
-steps: {spread: {horizontal-gap: 120}}`,
+steps: {spread: {layout.horizontal-gap: 120}}`,
 			intervalMS:  1500,
 			wantSamples: 60,
 			moving:      []string{"b", "c", "d"},
@@ -331,13 +328,12 @@ steps: {spread: {horizontal-gap: 120}}`,
 		{
 			name: "wide 300ms grid-columns 2 to 4",
 			source: `vars: {d2-config: {animate-interval: 500ms; animate-duration: 300ms}}
-grid-columns: 2
-horizontal-gap: 40
+layout: grid {columns: 2; horizontal-gap: 40; flow: column}
 a: A {width: 360; height: 60}
 b: B {width: 360; height: 60}
 c: C {width: 360; height: 60}
 d: D {width: 360; height: 60}
-steps: {wide: {grid-columns: 4}}`,
+steps: {wide: {layout: grid {columns: 4; flow: column}}}`,
 			intervalMS:  500,
 			wantSamples: 18,
 			moving:      []string{"b", "c", "d"},
@@ -405,13 +401,13 @@ steps: {wide: {grid-columns: 4}}`,
 func TestGridMotionNonUniformAndMixedSchedules(t *testing.T) {
 	t.Run("grid move with entering cell uses explicit clock", func(t *testing.T) {
 		const source = `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 a: A {width: 120; height: 60}
 b: B {width: 120; height: 60}
 c: C {width: 120; height: 60}
 d: D {width: 120; height: 60}
 steps: {grow: {
-  grid-columns: 5
+  layout: grid {columns: 5; flow: column}
   e: E {width: 120; height: 60}
 }}`
 		board, _ := compileGridMotionTest(t, source)
@@ -459,13 +455,13 @@ steps: {grow: {
 
 	t.Run("grid move with opacity and paint tween stays uniform", func(t *testing.T) {
 		const source = `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 a: A {width: 120; height: 60; style.fill: red}
 b: B {width: 120; height: 60; style.opacity: 0}
 c: C {width: 120; height: 60}
 d: D {width: 120; height: 60}
 steps: {reveal: {
-  grid-columns: 4
+  layout: grid {columns: 4; flow: column}
   a.style.fill: blue
   b.style.opacity: 1
 }}`
@@ -491,12 +487,12 @@ steps: {reveal: {
 
 	t.Run("PrepareSketchTransitions preserves uniform sub-ms clock", func(t *testing.T) {
 		const source = `vars: {d2-config: {animate-interval: 1500ms; animate-duration: 1000ms}}
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 a: A {width: 120; height: 60; style.fill: white}
 b: B {width: 120; height: 60}
 c: C {width: 120; height: 60}
 d: D {width: 120; height: 60}
-steps: {wide: {grid-columns: 4; a.style.fill: green}}`
+steps: {wide: {layout: grid {columns: 4; flow: column}; a.style.fill: green}}`
 		board, _ := compileGridMotionTest(t, source)
 		if err := PrepareSketchTransitions(context.Background(), board, 1000); err != nil {
 			t.Fatal(err)
@@ -541,12 +537,12 @@ steps: {wide: {grid-columns: 4; a.style.fill: green}}`
 	})
 
 	t.Run("budget thinning preserves clock consistency", func(t *testing.T) {
-		const source = `grid-columns: 2
+		const source = `layout: grid {columns: 2; flow: column}
 a: A {width: 120; height: 60}
 b: B {width: 120; height: 60}
 c: C {width: 120; height: 60}
 d: D {width: 120; height: 60}
-steps: {wide: {grid-columns: 4}}`
+steps: {wide: {layout: grid {columns: 4; flow: column}}}`
 		for _, tc := range []struct {
 			name        string
 			boardLimit  int

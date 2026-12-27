@@ -12,7 +12,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 )
 
-// shape: hierarchy only switches on layered layout. Every key must be accepted
+// layout: hierarchical only switches on layered layout. Every key must be accepted
 // or refused as it is on the shape drawn in its place, and keep the same value:
 // a rectangle, or on the diagram, the board, which has no shape.
 func TestHierarchyTakesRectangleStyles(t *testing.T) {
@@ -48,8 +48,7 @@ func TestHierarchyTakesRectangleStyles(t *testing.T) {
 		{"link", "https://example.com"},
 		{"direction", "right"},
 		{"near", "top-center"},
-		{"grid-rows", "2"},
-		{"constraint", "primary_key"},
+		{"constraint", "primary-key"},
 	}
 	// Each pair differs only in one line, of equal length, so that positions
 	// in errors and keys match.
@@ -57,10 +56,10 @@ func TestHierarchyTakesRectangleStyles(t *testing.T) {
 		name, layout, object string
 		shapes               [2]string
 	}{
-		{"container", "a: {\n  %s\n  x -> y\n  %s: %s\n}\n", "a", [2]string{"shape: rectangle", "shape: hierarchy"}},
-		{"leaf", "a: {\n  %s\n  %s: %s\n}\nb\n", "a", [2]string{"shape: rectangle", "shape: hierarchy"}},
-		{"glob", "*.%[2]s: %[3]s\na: {\n  %[1]s\n  x -> y\n}\n", "a", [2]string{"shape: rectangle", "shape: hierarchy"}},
-		{"diagram", "%s\n%s: %s\nx -> y\n", "", [2]string{"# the board only", "shape: hierarchy"}},
+		{"container", "a: {\n  %s\n  x -> y\n  %s: %s\n}\n", "a", [2]string{"shape: rectangle    ", "layout: hierarchical"}},
+		{"leaf", "a: {\n  %s\n  %s: %s\n}\nb\n", "a", [2]string{"shape: rectangle    ", "layout: hierarchical"}},
+		{"glob", "*.%[2]s: %[3]s\na: {\n  %[1]s\n  x -> y\n}\n", "a", [2]string{"shape: rectangle    ", "layout: hierarchical"}},
+		{"diagram", "%s\n%s: %s\nx -> y\n", "", [2]string{"# the board only    ", "layout: hierarchical"}},
 	}
 	for _, src := range sources {
 		for _, k := range keys {
@@ -79,7 +78,7 @@ func TestHierarchyTakesRectangleStyles(t *testing.T) {
 						obj = findHierarchyStylesObject(t, g, src.object)
 					}
 					a := obj.Attributes
-					a.Shape, a.Hierarchy = d2graph.Scalar{}, nil
+					a.Shape, a.Hierarchy, a.Layout = d2graph.Scalar{}, nil, nil
 					b, err := json.Marshal(a)
 					require.NoError(t, err)
 					attrs[i] = string(b)
@@ -98,7 +97,7 @@ func TestHierarchyStillRefusesPositions(t *testing.T) {
 
 	for _, text := range []string{
 		`a: {
-  shape: hierarchy
+  layout: hierarchical
   style.3d: true
   style.double-border: true
   x -> y
@@ -106,7 +105,7 @@ func TestHierarchyStillRefusesPositions(t *testing.T) {
   x.left: 20
 }
 `,
-		`shape: hierarchy
+		`layout: hierarchical
 style.double-border: true
 x -> y
 x.top: 20
@@ -115,7 +114,7 @@ x.left: 20
 	} {
 		_, _, err := d2compiler.Compile("positions.d2", strings.NewReader(text), nil)
 		require.Error(t, err)
-		require.Equal(t, 2, strings.Count(err.Error(), `position keywords cannot be used with shape "hierarchy"`), err.Error())
+		require.Equal(t, 2, strings.Count(err.Error(), `position keywords cannot be used with hierarchical layout`), err.Error())
 		require.NotContains(t, err.Error(), "can only be applied")
 	}
 }

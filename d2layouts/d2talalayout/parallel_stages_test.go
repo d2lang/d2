@@ -26,7 +26,7 @@ g3.f <- g2.c
 `
 
 func TestParallelStages(t *testing.T) {
-	for _, mode := range []string{"", "shape: hierarchy", "shape: hierarchy\ng1.shape: hierarchy\ng2.shape: hierarchy\ng3.shape: hierarchy"} {
+	for _, mode := range []string{"", "layout: hierarchical", "layout: hierarchical\ng1.layout: hierarchical\ng2.layout: hierarchical\ng3.layout: hierarchical"} {
 		diagram, _ := compileAuditDiagram(t, mode+parallelStageFlow)
 		if len(diagram.Connections) != 11 {
 			t.Fatalf("lost a connection with %q", mode)

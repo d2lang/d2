@@ -14,7 +14,8 @@ func TestGridMapPlacement(t *testing.T) {
 	g, _, err := d2compiler.Compile("grid.d2", strings.NewReader(`
 classes: {service: {style.fill: blue}}
 app.API: Gateway
-app.grid-map: |
+app.layout: grid
+app.layout.map: |
   api  API  "audit log"
   api  API  _
   db   db   _
@@ -57,22 +58,23 @@ app.db -> outside
 
 func TestGridMapErrors(t *testing.T) {
 	for _, tc := range []struct{ src, want string }{
-		{"classes: {rack: {grid-map: | a b |}}", "cannot appear in a class"},
-		{"grid-map: a b", "expects a block"},
-		{"grid-map: |md a b |", "untagged block"},
-		{"grid-map: | _ _ |", "at least one named cell"},
-		{"grid-map: | a . b |", "_ for an empty cell"},
-		{"grid-map: |\n a b\n c\n|", "row 2"},
-		{"grid-map: |\n a b\n a a\n|", "single rectangle"},
-		{"grid-map: | a _ a |", "single rectangle"},
+		{"classes: {rack: {layout: grid; layout.map: | a b |}}", "cannot appear in a class"},
+		{"layout: grid; layout.map: a b", "expects a block"},
+		{"layout: grid; layout.map: |md a b |", "untagged block"},
+		{"layout: grid; layout.map: | _ _ |", "at least one named cell"},
+		{"layout: grid; layout.map: | a . b |", "_ for an empty cell"},
+		{"layout: grid; layout.map: |\n a b\n c\n|", "row 2"},
+		{"layout: grid; layout.map: |\n a b\n a a\n|", "single rectangle"},
+		{"layout: grid; layout.map: | a _ a |", "single rectangle"},
 		{"grid-map: | a b |\ngrid-columns: 2", "cannot be combined"},
-		{"grid-rows: 1\ngrid-map: | a b |", "cannot be combined"},
-		{"grid-map: | a b |\na -> c", "no position for c"},
-		{"grid-map: | a b |\nb: null", "missing cell"},
-		{"grid-map: | a b |\nb.near: top-left", "cannot position b"},
-		{"**.near: top-left\ng: {grid-map: | a b |; c}", "no position for c"},
-		{"*.near: top-left\ngrid-map: | a b |", "cannot position a"},
-		{"g: {shape: sql-table; grid-map: | a b |}", "cannot be used with shape"},
+		{"layout: grid {rows: 1}\ngrid-map: | a b |", "cannot be combined"},
+		{"layout: grid; layout.map: | a b |\na -> c", "no position for c"},
+		{"layout: grid; layout.map: | a b |\nb: null", "missing cell"},
+		{"layout: grid; layout.map: | a b |\nb.near: top-left", "cannot position b"},
+		{"**.near: top-left\ng: {layout: grid; layout.map: | a b |; c}", "no position for c"},
+		{"*.near: top-left\nlayout: grid; layout.map: | a b |", "cannot position a"},
+		{"g: {shape: sql-table; layout: grid; layout.map: | a b |}", "cannot be set on shape"},
+		{"a -> b: {layout: grid {map: | a b |}}", "connections and arrowheads cannot declare a layout"},
 		{"a -> b: {grid-map: | a b |}", "can only be used on a diagram or container"},
 	} {
 		_, _, err := d2compiler.Compile("grid.d2", strings.NewReader(tc.src), nil)
@@ -87,8 +89,8 @@ func TestGridMapDefaultOverrides(t *testing.T) {
 	for _, src := range []string{
 		"*.layout: grid {map: | a b |}; p.layout: grid {map: | x y |}",
 		"p.layout: grid {map: | x y |}; *.layout: grid {map: | a b |}",
-		"*.layout: grid {map: | a b |}; p.grid-map: | x y |",
-		"*.grid-map: | a b |; p.layout: grid {map: | x y |}",
+		"*.layout: grid {map: | a b |}; p.layout: grid; p.layout.map: | x y |",
+		"*.layout: grid; *.layout.map: | a b |; p.layout: grid {map: | x y |}",
 		"vars.layout: {layout: grid {map: | x y |}}; p: ${layout}",
 		"layers.layout: {layout: grid {map: | x y |}}",
 	} {
@@ -110,7 +112,7 @@ func TestGridMapDefaultOverrides(t *testing.T) {
 
 func TestGridMapBoardRoundTrip(t *testing.T) {
 	t.Parallel()
-	for _, placement := range []string{"layout: grid {map: | x y |}", "grid-map: | x y |"} {
+	for _, placement := range []string{"layout: grid {map: | x y |}", "layout: grid; a.layout.map: | x y |"} {
 		src := "layers: {sheet: {a." + placement + "}}"
 		g, _, err := d2compiler.Compile("grid.d2", strings.NewReader(src), nil)
 		if err != nil {
@@ -132,7 +134,7 @@ func TestGridLocalMapOverridesPlacementDefaults(t *testing.T) {
 	for _, source := range []string{
 		"*.layout: grid {columns: 2; flow: column; gap: 12}; " + local,
 		local + "; *.layout: grid {columns: 2; flow: column; gap: 12}",
-		"*.grid-rows: 2; *.grid-gap: 12; " + local,
+		"*.layout: grid {rows: 2}; *.layout.gap: 12; " + local,
 		"classes.panel.layout: grid {rows: 2; flow: column; gap: 12}; p.class: panel; " + local,
 		"classes.panel.layout: grid {rows: 2; flow: column; gap: 12}; p.class: panel; p.layout.map: | API Queue Logs |",
 	} {
@@ -146,7 +148,7 @@ func TestGridLocalMapOverridesPlacementDefaults(t *testing.T) {
 			t.Errorf("%s: expected a one-row, three-column map with inherited gap", source)
 		}
 	}
-	for _, conflict := range []string{"p.layout.rows: 1", "p.layout.columns: 3", "p.layout.flow: column", "p.grid-rows: 1", "p.grid-columns: 3", "p.grid-map: | API Queue Logs |"} {
+	for _, conflict := range []string{"p.layout.rows: 1", "p.layout.columns: 3", "p.layout.flow: column", "p.layout: grid {rows: 1}", "p.layout: grid {columns: 3; flow: column}", "p.grid-map: | API Queue Logs |"} {
 		for _, src := range []string{local + "; " + conflict, conflict + "; " + local} {
 			if _, _, err := d2compiler.Compile("grid.d2", strings.NewReader("*.layout: grid {columns: 2; gap: 12}; "+src), nil); err == nil {
 				t.Errorf("allowed conflicting local placement: %s", src)

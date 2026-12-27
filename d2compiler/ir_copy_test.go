@@ -108,7 +108,7 @@ func parseCopyOracleInput(t *testing.T, source string) (*d2ast.Map, *d2ir.Map) {
 }
 
 func TestSequenceV2PreservesInputIR(t *testing.T) {
-	ast, ir := parseCopyOracleInput(t, `classes: {seq: {shape: sequence-diagram}}
+	ast, ir := parseCopyOracleInput(t, `classes: {seq: {layout: sequence}}
 service: {class: seq; checkout: {shape: edge-group; client -> api.work}}`)
 	before := copyOracleJSON(t, ir)
 	for range 2 {
@@ -349,7 +349,7 @@ func TestSequenceCopyOnlyTouchesItsScope(t *testing.T) {
 	for i := range 200 {
 		fmt.Fprintf(&source, "ordinary%d: Service %d {style.fill: blue}\n", i, i)
 	}
-	source.WriteString("section: {seq: {shape: sequence-diagram; frame: {shape: edge-group; a -> b}}}")
+	source.WriteString("section: {seq: {layout: sequence; frame: {shape: edge-group; a -> b}}}")
 	ast, err := d2parser.Parse("scope.d2", strings.NewReader(source.String()), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -369,7 +369,7 @@ func TestSequenceCopyOnlyTouchesItsScope(t *testing.T) {
 }
 
 func TestSequenceCopiesSeparateAliasOccurrences(t *testing.T) {
-	const source = `vars: {module: {trace: {shape: sequence-diagram; frame: {shape: edge-group; a -> b}}}}
+	const source = `vars: {module: {trace: {layout: sequence; frame: {shape: edge-group; a -> b}}}}
 first: ${module}
 second: ${module}`
 	ast, ir := parseCopyOracleInput(t, source)
@@ -400,9 +400,9 @@ func TestOrdinaryBoardCopiesWithNulls(t *testing.T) {
 		nestedNulls   bool
 	}{
 		{"ordinary", "", 50, false},
-		{"independent_sequence_layer", "layers: {trace: {seq: {shape: sequence-diagram; a -> b}}}", 50, false},
-		{"inherited_sequence", "seq: {shape: sequence-diagram; a -> b}", 16, true},
-		{"variable_sequence", "vars: {kind: sequence-diagram}; seq: {shape: ${kind}; a -> b}", 16, true},
+		{"independent_sequence_layer", "layers: {trace: {seq: {layout: sequence; a -> b}}}", 50, false},
+		{"inherited_sequence", "seq: {layout: sequence; a -> b}", 16, true},
+		{"variable_sequence", "vars: {kind: sequence}; seq: {layout: ${kind}; a -> b}", 16, true},
 	} {
 		for _, distinct := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/distinct=%t", tc.name, distinct), func(t *testing.T) {

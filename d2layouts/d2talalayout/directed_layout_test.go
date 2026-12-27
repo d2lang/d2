@@ -662,11 +662,11 @@ direction: down
 entry -> g
 entry -> seq
 g: {
-  grid-columns: 2
+  layout: grid {columns: 2; flow: column}
   a; b; c; d
 }
 seq: {
-  shape: sequence_diagram
+  layout: sequence {numbered: false}
   u -> s: req
   s -> u: res
 }

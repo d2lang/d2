@@ -12,7 +12,7 @@ import (
 )
 
 func TestSequenceNestedBranchNumbers(t *testing.T) {
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 a; b
 classes.alternatives.shape: edge-group {branched: true; numbered: true}
 a -> b: Start
@@ -49,7 +49,7 @@ a -> b: Done`)
 
 func TestSequenceManyBranchNumbers(t *testing.T) {
 	var src strings.Builder
-	src.WriteString("shape: sequence-diagram\na; b\nf: {shape: edge-group {branched: true; numbered: true}\n")
+	src.WriteString("layout: sequence\na; b\nf: {shape: edge-group {branched: true; numbered: true}\n")
 	for i := range 27 {
 		fmt.Fprintf(&src, "arm%d: {a -> b}\n", i)
 	}
@@ -61,7 +61,7 @@ func TestSequenceManyBranchNumbers(t *testing.T) {
 }
 
 func TestSequenceBranchNumberOptions(t *testing.T) {
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 a; b
 result: {shape: edge-group {branched: true}; yes: {a -> b}; no: {b -> a}}
 `

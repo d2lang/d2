@@ -921,7 +921,7 @@ a.class: poster
 			"clear.d2": {Data: []byte("x.shape.src: null\n")},
 		}
 		const source = `
-shape: sequence-diagram
+layout: sequence
 classes.poster: { shape: image { src: ./default.png; fit: cover } }
 g1: {
   shape: edge-group
@@ -1062,7 +1062,7 @@ box_pre_null: { class: poster; shape.src: null; shape: rectangle }
 
 	t.Run("sql_table_and_rounded_mixin_overridden_to_image", func(t *testing.T) {
 		const source = `
-classes.tbl: { shape: sql_table { primary-key: [id] } }
+classes.tbl: { shape: sql-table { primary-key: [id] } }
 classes.rounded: { icon.style.border-radius: 7 }
 box: { class: [tbl; rounded]; shape: image { src: ./a.png } }
 `
@@ -1085,7 +1085,7 @@ box: { class: [tbl; rounded]; shape: image { src: ./a.png } }
 	t.Run("shape_redeclared_before_null_src_preserves_tombstone", func(t *testing.T) {
 		const source = `
 classes.poster: { shape: image { src: ./a.png; fit: cover } }
-classes.tbl: { shape: sql_table { primary-key: [id] } }
+classes.tbl: { shape: sql-table { primary-key: [id] } }
 
 same_shape: { class: poster; shape: image; shape.src: null; icon: ./b.png }
 changed_shape: { class: poster; shape: rectangle; shape: image; shape.src: null; icon: ./b.png }

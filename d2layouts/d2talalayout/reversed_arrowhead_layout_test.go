@@ -12,7 +12,7 @@ func TestReciprocalArrowheadLabelDeclarationDirections(t *testing.T) {
 	for _, direction := range []string{"auto", "down", "up", "left", "right"} {
 		prefix := ""
 		if direction != "auto" {
-			prefix = "shape: hierarchy\ndirection: " + direction + "\n"
+			prefix = "layout: hierarchical\ndirection: " + direction + "\n"
 		}
 		for i, request := range []string{
 			"Gateway -> Worker: {source-arrowhead.label: request}",

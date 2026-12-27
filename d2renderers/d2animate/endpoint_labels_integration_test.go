@@ -118,7 +118,7 @@ func TestEndpointLabelPillOpacityAndDarkThemeAnimation(t *testing.T) {
 vars.d2-config: {
   animate-interval: 400ms
   animate-duration: 160ms
-  dark-theme-id: 200
+  dark-theme: 200
 }
 client -> gateway: HTTPS {
   source-arrowhead: {

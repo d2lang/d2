@@ -175,7 +175,7 @@ func TestSharedNoteClearsCaptions(t *testing.T) {
 		{"pinned", "{label.near: center-center}", label.InsideMiddleCenter},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := compile(t, "shape.numbered: false; a; b; a.work: Processing "+tc.hint+`
+			g := compile(t, "layout.numbered: false; a; b; a.work: Processing "+tc.hint+`
 b -> a.work
 a.n: Hold {shape: page}
 b.n: {shape: page}

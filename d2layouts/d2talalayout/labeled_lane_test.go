@@ -15,7 +15,7 @@ func TestStraightBundleLabelClearance(t *testing.T) {
 	for _, direction := range []string{"up", "down", "left", "right", "down-filled"} {
 		t.Run(direction, func(t *testing.T) {
 			ctx := log.With(t.Context(), testlog.New(t))
-			source := "direction: " + strings.TrimSuffix(direction, "-filled") + "\nshape: hierarchy\n" + strings.Repeat(`a -> b: "first label\nsecond line\nthird line\nfourth line"`+"\n", 3)
+			source := "direction: " + strings.TrimSuffix(direction, "-filled") + "\nlayout: hierarchical\n" + strings.Repeat(`a -> b: "first label\nsecond line\nthird line\nfourth line"`+"\n", 3)
 			if direction == "down-filled" {
 				source += "(a -> b)[*].style.fill: pink\n"
 			}
@@ -51,7 +51,7 @@ func TestStraightBundleLabelClearance(t *testing.T) {
 }
 
 func TestReciprocalEndpointLabelClearance(t *testing.T) {
-	for _, prefix := range []string{"", "shape: hierarchy\n"} {
+	for _, prefix := range []string{"", "layout: hierarchical\n"} {
 		ctx := log.With(t.Context(), testlog.New(t))
 		d := compileRoutingDiagram(t, ctx, prefix+"Gateway -> Worker: {source-arrowhead.label: request}\nWorker -> Gateway: {target-arrowhead.label: reply}", 1, nil)
 		request, reply := d.Connections[0], d.Connections[1]

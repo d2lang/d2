@@ -124,11 +124,11 @@ func TestGridMapPaddingLimit(t *testing.T) {
 func TestGridMapVariableRoundTrip(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{
-		"vars: {layout: |\n  a   b\n|\n}\ng: {grid-map: ${layout}}",
-		"vars: {tmpl: {grid-map: |\n  a   b\n|\n}}\ng: {...${tmpl}}",
+		"vars: {layout: |\n  a   b\n|\n}\ng: {layout: grid {map: ${layout}}}",
+		"vars: {tmpl: {layout: grid; layout.map: |\n  a   b\n|\n}}\ng: {...${tmpl}}",
 		"vars.cells: | a   b |\ng.layout: grid {map: ${cells}}",
 		"vars.cells: | a   b |\ng.layout: grid\ng.layout.map: ${cells}",
-		"vars.layout: | a   b |\ng.grid-map: ${layout}",
+		"vars.layout: | a   b |\ng.layout: grid\ng.layout.map: ${layout}",
 	} {
 		ast, err := d2parser.Parse("map.d2", strings.NewReader(source), nil)
 		if err != nil {

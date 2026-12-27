@@ -119,7 +119,7 @@ func TestSharedLostMessageCollision(t *testing.T) {
 
 func layoutError(t *testing.T, src string) error {
 	t.Helper()
-	g, _, err := d2compiler.Compile("shared.d2", strings.NewReader("shape: sequence-diagram\n"+src), nil)
+	g, _, err := d2compiler.Compile("shared.d2", strings.NewReader("layout: sequence\n"+src), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

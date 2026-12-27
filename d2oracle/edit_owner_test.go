@@ -207,7 +207,7 @@ func TestEditKeepsOwners(t *testing.T) {
 		{
 			name:   "delete_grid_on_board",
 			board:  "rush",
-			source: "api\nlayers.rush: {\n  rack.grid-map: |\n    api db\n  |\n  rack.db: DB\n}\n",
+			source: "api\nlayers.rush: {\n  rack.layout: grid\n  rack.layout.map: |\n    api db\n  |\n  rack.db: DB\n}\n",
 			edit:   "delete rack",
 			want:   "api\nlayers.rush: {\n  api\n\n  db: DB\n}\n",
 		},

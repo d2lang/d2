@@ -144,7 +144,7 @@ func TestLifetimeSelfDelete(t *testing.T) {
 }
 
 func TestLifetimeRepeatsAndGroups(t *testing.T) {
-	g := compile(t, `shape.mirrored: true
+	g := compile(t, `layout.mirrored: true
 Queue
 pool: Workers {shape: actor-group; w: Worker {style.stroke: red}}
 before: {shape: sequence-diagram-checkpoint}

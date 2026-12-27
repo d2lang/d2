@@ -14,9 +14,9 @@ import (
 func TestHierarchyNearFollowsRequestedRank(t *testing.T) {
 	const chain = "a -> b -> c -> d\na -> d\n"
 	for _, tc := range []struct{ name, header, graph, note, targetPrefix string }{
-		{"root", "shape: hierarchy\ndirection: down\n", chain, "callout", ""},
-		{"nested hierarchy", "", "P: {shape: hierarchy\n" + chain + "}\n", "callout", "P."},
-		{"sibling containers", "", "P: {shape: hierarchy\n" + chain + "}\n", "Q.callout", "P."},
+		{"root", "layout: hierarchical\ndirection: down\n", chain, "callout", ""},
+		{"nested hierarchy", "", "P: {layout: hierarchical\n" + chain + "}\n", "callout", "P."},
+		{"sibling containers", "", "P: {layout: hierarchical\n" + chain + "}\n", "Q.callout", "P."},
 	} {
 		for _, target := range []string{"a", "b", "c", "d"} {
 			for _, noteFirst := range []bool{false, true} {

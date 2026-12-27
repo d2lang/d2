@@ -268,7 +268,7 @@ func TestOvertakingCrowdedEndpoints(t *testing.T) {
 		// Only the non-adjacent tips collide.
 		{"A -> B {height: 260; vertical-gap: -210}\nA -> B {height: 100; vertical-gap: -50}\nA -> B {height: 165}", 3},
 	} {
-		err := layoutError(t, "shape.numbered: false\n"+tc.source)
+		err := layoutError(t, "layout.numbered: false\n"+tc.source)
 		var located d2ast.Error
 		if !errors.As(err, &located) || located.Code != "sequence-clearance" || located.Range.Start.Line != tc.line+1 || !strings.Contains(err.Error(), "arrowhead") {
 			t.Errorf("expected a located clearance error for %s, got %v", tc.source, err)

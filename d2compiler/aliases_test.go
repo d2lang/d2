@@ -261,3 +261,28 @@ via_class: {
 		}
 	}
 }
+
+func TestUnusedClassAndFilterSyntax(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ src, code, hint string }{
+		{"classes.old.shape: sql_table", "deprecated-shape-name", "sql-table"},
+		{"classes.old.shape: sequence_diagram", "deprecated-sequence-diagram", "layout: sequence"},
+		{"classes.old.constraint: [primary_key; unique]", "deprecated-constraint-name", "primary-key"},
+		{"classes.old.grid-columns: 2", "deprecated-grid-key", "layout: grid"},
+		{"*: {&shape: stored_data; style.fill: blue}", "deprecated-shape-name", "stored-data"},
+		{"*: {&shape: sequence_diagram; style.fill: blue}", "deprecated-sequence-diagram", "&layout: sequence"},
+		{"noMatch*: {!&shape: hierarchy; style.fill: blue}", "deprecated-layout-shape", "&layout: hierarchical"},
+		{"noMatch*: {!&constraint: foreign_key; style.fill: blue}", "deprecated-constraint-name", "foreign-key"},
+		{"vars.old: sql_table; a; *: {&shape: ${old}; style.fill: blue}", "deprecated-shape-name", "sql-table"},
+	} {
+		var got []d2ast.Error
+		ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { got = append(got, w) })
+		_, _, err := d2compiler.Compile("main.d2", strings.NewReader(tc.src), &d2compiler.CompileOptions{Context: ctx})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].Code != tc.code || !strings.Contains(got[0].Message, tc.hint) {
+			t.Errorf("got %v for %q, want one %s with %q", got, tc.src, tc.code, tc.hint)
+		}
+	}
+}

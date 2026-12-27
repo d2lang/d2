@@ -55,9 +55,7 @@ steps: {on: {vars: {phase: %s}}; off: {vars: {phase: %s}}}`, tc.start, tc.end, t
 func TestGridCounterKeepsExistingSlotsWithoutMembershipChange(t *testing.T) {
 	d, _ := compileGridMotionTest(t, `
 vars: {n: -9; d2-config: {animate-interval: 1s; animate-duration: 800ms}}
-grid-rows: 1
-grid-columns: 3
-grid-gap: 10
+layout: grid {rows: 1; columns: 3; gap: 10}
 count: "${n}" {style.font: mono}
 worker: Writer
 steps: {start: {vars: {n: 10}}}

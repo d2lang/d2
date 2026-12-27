@@ -1087,10 +1087,10 @@ something
 `,
 		},
 		{
-			// shape: hierarchy draws as a rectangle, so each pair should match.
+			// layout: hierarchical draws as a rectangle, so each pair should match.
 			name: "hierarchy-styles",
 			script: `raised: {
-  shape: hierarchy
+  layout: hierarchical
   style.3d: true
   a -> b
 }
@@ -1099,7 +1099,7 @@ raised rectangle: {
   c -> d
 }
 framed: {
-  shape: hierarchy
+  layout: hierarchical
   style.double-border: true
   e -> f
 }
@@ -1371,7 +1371,7 @@ C <-> D: triangle {
 		{
 			name: "connection-style-fill",
 			script: `
-shape: sequence-diagram
+layout: sequence
 customer
 employee
 rental

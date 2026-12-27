@@ -3,11 +3,11 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,0:0:0-5:0:46",
+      "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,0:0:0-5:0:39",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,0:0:0-3:1:36",
+            "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,0:0:0-3:1:29",
             "key": {
               "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,0:0:0-0:1:1",
               "path": [
@@ -27,21 +27,21 @@
             "primary": {},
             "value": {
               "map": {
-                "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,0:3:3-3:1:36",
+                "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,0:3:3-3:1:29",
                 "nodes": [
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,1:2:7-1:25:30",
+                      "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,1:2:7-1:18:23",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,1:2:7-1:7:12",
+                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,1:2:7-1:8:13",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,1:2:7-1:7:12",
+                              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,1:2:7-1:8:13",
                               "value": [
                                 {
-                                  "string": "shape",
-                                  "raw_string": "shape"
+                                  "string": "layout",
+                                  "raw_string": "layout"
                                 }
                               ]
                             }
@@ -51,11 +51,11 @@
                       "primary": {},
                       "value": {
                         "unquoted_string": {
-                          "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,1:9:14-1:25:30",
+                          "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,1:10:15-1:18:23",
                           "value": [
                             {
-                              "string": "sequence-diagram",
-                              "raw_string": "sequence-diagram"
+                              "string": "sequence",
+                              "raw_string": "sequence"
                             }
                           ]
                         }
@@ -64,13 +64,13 @@
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:33-2:3:34",
+                      "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:26-2:3:27",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:33-2:3:34",
+                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:26-2:3:27",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:33-2:3:34",
+                              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:26-2:3:27",
                               "value": [
                                 {
                                   "string": "a",
@@ -92,16 +92,16 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:37-4:8:45",
+            "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:30-4:8:38",
             "edges": [
               {
-                "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:37-4:8:45",
+                "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:30-4:8:38",
                 "src": {
-                  "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:37-4:1:38",
+                  "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:30-4:1:31",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:37-4:1:38",
+                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:30-4:1:31",
                         "value": [
                           {
                             "string": "b",
@@ -114,11 +114,11 @@
                 },
                 "src_arrow": "",
                 "dst": {
-                  "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:42-4:8:45",
+                  "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:35-4:8:38",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:42-4:6:43",
+                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:35-4:6:36",
                         "value": [
                           {
                             "string": "x",
@@ -129,7 +129,7 @@
                     },
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:7:44-4:8:45",
+                        "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:7:37-4:8:38",
                         "value": [
                           {
                             "string": "a",
@@ -233,11 +233,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:42-4:8:45",
+              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:35-4:8:38",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:42-4:6:43",
+                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:35-4:6:36",
                     "value": [
                       {
                         "string": "x",
@@ -248,7 +248,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:7:44-4:8:45",
+                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:7:37-4:8:38",
                     "value": [
                       {
                         "string": "a",
@@ -264,6 +264,9 @@
           }
         ],
         "attributes": {
+          "layout": {
+            "value": "sequence"
+          },
           "sequence": {
             "numbered": true,
             "numberStyle": "paired"
@@ -279,7 +282,7 @@
           "iconStyle": {},
           "near_key": null,
           "shape": {
-            "value": "sequence-diagram"
+            "value": "rectangle"
           },
           "direction": {
             "value": ""
@@ -294,11 +297,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:33-2:3:34",
+              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:26-2:3:27",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:33-2:3:34",
+                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,2:2:26-2:3:27",
                     "value": [
                       {
                         "string": "a",
@@ -314,11 +317,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:42-4:8:45",
+              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:35-4:8:38",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:42-4:6:43",
+                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:5:35-4:6:36",
                     "value": [
                       {
                         "string": "x",
@@ -329,7 +332,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:7:44-4:8:45",
+                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:7:37-4:8:38",
                     "value": [
                       {
                         "string": "a",
@@ -377,11 +380,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:37-4:1:38",
+              "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:30-4:1:31",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:37-4:1:38",
+                    "range": "d2/testdata/d2compiler/TestCompile/leaky_sequence.d2,4:0:30-4:1:31",
                     "value": [
                       {
                         "string": "b",

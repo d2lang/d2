@@ -269,7 +269,7 @@ func TestSequenceWidthScope(t *testing.T) {
 		"a -> b: an ordinary graph label which should never be reflowed",
 		"s: {layout: sequence; a -> b: a nested sequence keeps natural width}",
 		"layout: sequence\na -> b: the first step keeps natural width\nsteps: {more: {b -> a: the next step does too}}",
-		"shape: sequence_diagram\na -> b: preserve the legacy layout too",
+		"s: {layout: sequence {numbered: false}; a -> b: an unnumbered child keeps natural width}",
 	} {
 		d, _, warn := sequenceAtWidth(t, src, CompileOptions{SequenceWidth: go2.Pointer(int64(10))})
 		for _, warning := range warn {

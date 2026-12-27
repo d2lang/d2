@@ -6,7 +6,7 @@ import (
 )
 
 func TestSequencePadding(t *testing.T) {
-	const seq = "shape: sequence-diagram\na -> b: Example"
+	const seq = "layout: sequence\na -> b: Example"
 	render := func(ext, src string, env []string, flags ...string) []byte {
 		t.Helper()
 		out, err := imageCLIWithEnv(t, t.TempDir(), src, env, append(flags, "--stdout-format="+ext, "-")...)

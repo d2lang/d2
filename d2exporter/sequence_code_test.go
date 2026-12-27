@@ -30,7 +30,7 @@ func TestSequenceCodeLabels(t *testing.T) {
 				language = "md"
 				src = "- " + strings.ReplaceAll(orderTitle, "\n", "\n    ") + "\n\n    Confirmed"
 			}
-			input := "shape: sequence-diagram {numbered: inline}\nApp -> API: |" + language + "\n" + src + "\n|\nAPI -> App: 201 Created"
+			input := "layout: sequence {numbered: inline}\nApp -> API: |" + language + "\n" + src + "\n|\nAPI -> App: 201 Created"
 			d, err := compile(t.Context(), input)
 			require.NoError(t, err)
 			var messages []d2target.Connection
@@ -125,7 +125,7 @@ func TestSequenceCodeLabels(t *testing.T) {
 }
 
 func TestSequenceCodeRespectsOverrides(t *testing.T) {
-	const src = "shape: sequence-diagram\nA -> B: |json\n" + orderBody + "\n| {style.fill: transparent; style.font-color: \"#774022\"}"
+	const src = "layout: sequence\nA -> B: |json\n" + orderBody + "\n| {style.fill: transparent; style.font-color: \"#774022\"}"
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
 	theme := int64(300)
@@ -141,7 +141,7 @@ func TestSequenceCodeRespectsOverrides(t *testing.T) {
 }
 
 func TestCodeLabelScope(t *testing.T) {
-	for _, src := range []string{"A -> B: |json\n" + orderBody + "\n|", "shape: sequence_diagram\nA -> B: |json\n" + orderBody + "\n|"} {
+	for _, src := range []string{"A -> B: |json\n" + orderBody + "\n|", "layout: hierarchical\nA -> B: |json\n" + orderBody + "\n|"} {
 		d, err := compile(t.Context(), src)
 		require.NoError(t, err)
 		out, err := d2svg.Render(d, nil)
@@ -149,7 +149,7 @@ func TestCodeLabelScope(t *testing.T) {
 		require.Contains(t, string(out), `class="light-code"`)
 		require.NotContains(t, string(out), "fill-N6 stroke-N4")
 	}
-	d, err := compile(t.Context(), "shape: sequence-diagram\nA -> B: |md\n**hello**\n|")
+	d, err := compile(t.Context(), "layout: sequence\nA -> B: |md\n**hello**\n|")
 	require.NoError(t, err)
 	out, err := d2svg.Render(d, nil)
 	require.NoError(t, err)

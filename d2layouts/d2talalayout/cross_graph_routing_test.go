@@ -15,9 +15,7 @@ func TestCrossGraphGridRoutingOrthogonalAndFillerClear(t *testing.T) {
 	t.Parallel()
 
 	dsl := `
-grid-rows: 1
-grid-columns: 4
-horizontal-gap: 0
+layout: grid {rows: 1; columns: 4; horizontal-gap: 0}
 
 filler: {
   width: 754
@@ -25,14 +23,9 @@ filler: {
 }
 
 col1: {
-  grid-columns: 1
-  vertical-gap: 80
-  horizontal-gap: 0
+  layout: grid {columns: 1; vertical-gap: 80; horizontal-gap: 0}
   UI: "Interaction Layer" {
-    grid-columns: 5
-    grid-rows: 2
-    vertical-gap: 20
-    horizontal-gap: 15
+    layout: grid {columns: 5; rows: 2; vertical-gap: 20; horizontal-gap: 15; flow: column}
     Admin
     blank: "" {
       height: 75
@@ -40,16 +33,12 @@ col1: {
     AB Testing
   }
   API: "API Layer" {
-    grid-rows: 1
-    vertical-gap: 20
-    horizontal-gap: 15
+    layout: grid {rows: 1; vertical-gap: 20; horizontal-gap: 15}
     Session API
     JS API
   }
   services: "Services Layer" {
-    grid-rows: 2
-    vertical-gap: 20
-    horizontal-gap: 15
+    layout: grid {rows: 2; vertical-gap: 20; horizontal-gap: 15}
     Recommendations
     PopUps
     AB Testing
@@ -57,9 +46,7 @@ col1: {
     Personalization
   }
   DB: "Data Layer" {
-    grid-columns: 1
-    vertical-gap: 20
-    horizontal-gap: 50
+    layout: grid {columns: 1; vertical-gap: 20; horizontal-gap: 50}
     db: "Nosto DB" {
       width: 70
       height: 70
@@ -75,15 +62,9 @@ filler2: {
 }
 
 col4: {
-  grid-columns: 1
-  vertical-gap: 80
-  horizontal-gap: 50
+  layout: grid {columns: 1; vertical-gap: 80; horizontal-gap: 50}
   UI: "Interaction Layer" {
-    grid-rows: 2
-    grid-columns: 6
-
-    horizontal-gap: 15
-    vertical-gap: 20
+    layout: grid {rows: 2; columns: 6; horizontal-gap: 15; vertical-gap: 20}
     blank: "" {
       height: 75
     }
@@ -104,9 +85,7 @@ col4: {
     My Account
   }
   API: "API Layer" {
-    grid-rows: 1
-    vertical-gap: 20
-    horizontal-gap: 15
+    layout: grid {rows: 1; vertical-gap: 20; horizontal-gap: 15}
     Customer
     Enrollments
     Products
@@ -117,11 +96,7 @@ col4: {
     Others 5+
   }
   services: "OHS Services" {
-    grid-rows: 2
-    grid-columns: 6
-
-    vertical-gap: 18
-    horizontal-gap: 15
+    layout: grid {rows: 2; columns: 6; widths: fit; vertical-gap: 18; horizontal-gap: 15}
     Store Front
     My Account
     CMS
@@ -142,9 +117,7 @@ col4: {
     Email
   }
   DB: "Data Layer" {
-    grid-columns: 4
-    vertical-gap: 20
-    horizontal-gap: 10
+    layout: grid {columns: 4; vertical-gap: 20; horizontal-gap: 10; flow: column}
     db1: "Oracle DB" {
       width: 70
       height: 70

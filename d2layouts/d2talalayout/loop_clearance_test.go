@@ -13,10 +13,10 @@ func TestHierarchyLoopsClearNeighboringRanks(t *testing.T) {
 		name, source, neighbor string
 		loops                  int
 	}{
-		{"left", "shape: hierarchy\ndirection: left\napi -> db\ndb -> db\ndb -> db", "api", 2},
-		{"down", "shape: hierarchy\napi -> db\ndb -> db: retry\ndb -> db: refresh", "api", 2},
+		{"left", "layout: hierarchical\ndirection: left\napi -> db\ndb -> db\ndb -> db", "api", 2},
+		{"down", "layout: hierarchical\napi -> db\ndb -> db: retry\ndb -> db: refresh", "api", 2},
 		{"automatic tree", "Gateway -> Worker\nGateway -> Audit\nWorker -> Store\nWorker -> Notify\nAudit -> Archive\nWorker -> Worker: retry\nWorker -> Worker: refresh", "Gateway", 2},
-		{"more loops than corners", "shape: hierarchy\ndirection: up\napi -> db: sync\n" + strings.Repeat("db -> db\n", 5), "api", 5},
+		{"more loops than corners", "layout: hierarchical\ndirection: up\napi -> db: sync\n" + strings.Repeat("db -> db\n", 5), "api", 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := compileRoutingDiagram(t, t.Context(), tc.source, 1, &d2svg.RenderOpts{})

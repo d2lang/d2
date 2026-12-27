@@ -109,8 +109,7 @@ func TestGIFPinMustBeHonoredByEachTweenSample(t *testing.T) {
 
 func TestGIFViewportForSelectedStepAndIndependentLayer(t *testing.T) {
 	const grid = `vars: {d2-config: {layout-engine: tala; animate-interval: 150ms; animate-duration: 120ms}}
-grid-columns: 2
-horizontal-gap: 12
+layout: grid {columns: 2; horizontal-gap: 12; flow: column}
 anchor: "" {width: 40; height: 40; style: {fill: red; stroke-width: 0}}
 other: "" {width: 40; height: 40; style: {fill: blue; stroke-width: 0}}
 layers: {independent: {pin: "" {left: 9500; top: 9500; width: 40; height: 40; style: {fill: green; stroke-width: 0}}}}

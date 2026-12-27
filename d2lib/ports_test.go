@@ -593,7 +593,7 @@ func TestPortsAlongsideSequence(t *testing.T) {
   in.shape: port
   in -> timeline
   timeline: {
-    shape: sequence-diagram {numbered: true; mirrored: true}
+    layout: sequence {numbered: true; mirrored: true}
     client -> api: authorize
     api -> client: status
   }

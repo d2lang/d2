@@ -3,21 +3,21 @@
     "name": "",
     "isFolderOnly": false,
     "ast": {
-      "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:0:0-12:0:189",
+      "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:0:0-12:0:182",
       "nodes": [
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:0:0-0:23:23",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:0:0-0:16:16",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:0:0-0:5:5",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:0:0-0:6:6",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:0:0-0:5:5",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:0:0-0:6:6",
                     "value": [
                       {
-                        "string": "shape",
-                        "raw_string": "shape"
+                        "string": "layout",
+                        "raw_string": "layout"
                       }
                     ]
                   }
@@ -27,11 +27,11 @@
             "primary": {},
             "value": {
               "unquoted_string": {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:7:7-0:23:23",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,0:8:8-0:16:16",
                 "value": [
                   {
-                    "string": "sequence-diagram",
-                    "raw_string": "sequence-diagram"
+                    "string": "sequence",
+                    "raw_string": "sequence"
                   }
                 ]
               }
@@ -40,13 +40,13 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:24-4:1:104",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:17-4:1:97",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:24-1:5:29",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:17-1:5:22",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:24-1:5:29",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:17-1:5:22",
                     "value": [
                       {
                         "string": "svc_1",
@@ -60,17 +60,17 @@
             "primary": {},
             "value": {
               "map": {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:7:31-4:1:104",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:7:24-4:1:97",
                 "nodes": [
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,2:2:35-2:54:87",
+                      "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,2:2:28-2:54:80",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,2:2:35-2:6:39",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,2:2:28-2:6:32",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,2:2:35-2:6:39",
+                              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,2:2:28-2:6:32",
                               "value": [
                                 {
                                   "string": "icon",
@@ -84,7 +84,7 @@
                       "primary": {},
                       "value": {
                         "unquoted_string": {
-                          "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,2:8:41-2:54:87",
+                          "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,2:8:34-2:54:80",
                           "value": [
                             {
                               "string": "https://icons.terrastruct.com/dev%2Fdocker.svg",
@@ -97,13 +97,13 @@
                   },
                   {
                     "map_key": {
-                      "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,3:2:90-3:14:102",
+                      "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,3:2:83-3:14:95",
                       "key": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,3:2:90-3:7:95",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,3:2:83-3:7:88",
                         "path": [
                           {
                             "unquoted_string": {
-                              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,3:2:90-3:7:95",
+                              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,3:2:83-3:7:88",
                               "value": [
                                 {
                                   "string": "shape",
@@ -117,7 +117,7 @@
                       "primary": {},
                       "value": {
                         "unquoted_string": {
-                          "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,3:9:97-3:14:102",
+                          "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,3:9:90-3:14:95",
                           "value": [
                             {
                               "string": "image",
@@ -135,13 +135,13 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:106-6:4:110",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:99-6:4:103",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:106-6:1:107",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:99-6:1:100",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:106-6:1:107",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:99-6:1:100",
                     "value": [
                       {
                         "string": "a",
@@ -155,7 +155,7 @@
             "primary": {},
             "value": {
               "unquoted_string": {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:3:109-6:4:110",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:3:102-6:4:103",
                 "value": [
                   {
                     "string": "A",
@@ -168,13 +168,13 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:111-7:4:115",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:104-7:4:108",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:111-7:1:112",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:104-7:1:105",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:111-7:1:112",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:104-7:1:105",
                     "value": [
                       {
                         "string": "b",
@@ -188,7 +188,7 @@
             "primary": {},
             "value": {
               "unquoted_string": {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:3:114-7:4:115",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:3:107-7:4:108",
                 "value": [
                   {
                     "string": "B",
@@ -201,16 +201,16 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:117-9:24:141",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:110-9:24:134",
             "edges": [
               {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:117-9:13:130",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:110-9:13:123",
                 "src": {
-                  "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:117-9:8:125",
+                  "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:110-9:8:118",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:117-9:5:122",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:110-9:5:115",
                         "value": [
                           {
                             "string": "svc_1",
@@ -221,7 +221,7 @@
                     },
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:6:123-9:8:125",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:6:116-9:8:118",
                         "value": [
                           {
                             "string": "t1",
@@ -234,11 +234,11 @@
                 },
                 "src_arrow": "",
                 "dst": {
-                  "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:12:129-9:13:130",
+                  "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:12:122-9:13:123",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:12:129-9:13:130",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:12:122-9:13:123",
                         "value": [
                           {
                             "string": "a",
@@ -255,7 +255,7 @@
             "primary": {},
             "value": {
               "unquoted_string": {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:15:132-9:24:141",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:15:125-9:24:134",
                 "value": [
                   {
                     "string": "do with A",
@@ -268,13 +268,13 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:142-10:21:163",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:135-10:21:156",
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:142-10:21:163",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:135-10:21:156",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:142-10:5:147",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:135-10:5:140",
                     "value": [
                       {
                         "string": "svc_1",
@@ -285,7 +285,7 @@
                 },
                 {
                   "double_quoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:6:148-10:21:163",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:6:141-10:21:156",
                     "value": [
                       {
                         "string": "think about A",
@@ -302,16 +302,16 @@
         },
         {
           "map_key": {
-            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:164-11:24:188",
+            "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:157-11:24:181",
             "edges": [
               {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:164-11:13:177",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:157-11:13:170",
                 "src": {
-                  "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:164-11:8:172",
+                  "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:157-11:8:165",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:164-11:5:169",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:157-11:5:162",
                         "value": [
                           {
                             "string": "svc_1",
@@ -322,7 +322,7 @@
                     },
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:6:170-11:8:172",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:6:163-11:8:165",
                         "value": [
                           {
                             "string": "t2",
@@ -335,11 +335,11 @@
                 },
                 "src_arrow": "",
                 "dst": {
-                  "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:12:176-11:13:177",
+                  "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:12:169-11:13:170",
                   "path": [
                     {
                       "unquoted_string": {
-                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:12:176-11:13:177",
+                        "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:12:169-11:13:170",
                         "value": [
                           {
                             "string": "b",
@@ -356,7 +356,7 @@
             "primary": {},
             "value": {
               "unquoted_string": {
-                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:15:179-11:24:188",
+                "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:15:172-11:24:181",
                 "value": [
                   {
                     "string": "do with B",
@@ -373,6 +373,9 @@
       "id": "",
       "id_val": "",
       "attributes": {
+        "layout": {
+          "value": "sequence"
+        },
         "sequence": {
           "numbered": true,
           "numberStyle": "paired"
@@ -388,7 +391,7 @@
         "iconStyle": {},
         "near_key": null,
         "shape": {
-          "value": "sequence-diagram"
+          "value": ""
         },
         "direction": {
           "value": ""
@@ -484,11 +487,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:24-1:5:29",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:17-1:5:22",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:24-1:5:29",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,1:0:17-1:5:22",
                     "value": [
                       {
                         "string": "svc_1",
@@ -504,11 +507,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:117-9:8:125",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:110-9:8:118",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:117-9:5:122",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:110-9:5:115",
                     "value": [
                       {
                         "string": "svc_1",
@@ -519,7 +522,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:6:123-9:8:125",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:6:116-9:8:118",
                     "value": [
                       {
                         "string": "t1",
@@ -535,11 +538,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:142-10:21:163",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:135-10:21:156",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:142-10:5:147",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:135-10:5:140",
                     "value": [
                       {
                         "string": "svc_1",
@@ -550,7 +553,7 @@
                 },
                 {
                   "double_quoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:6:148-10:21:163",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:6:141-10:21:156",
                     "value": [
                       {
                         "string": "think about A",
@@ -566,11 +569,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:164-11:8:172",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:157-11:8:165",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:164-11:5:169",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:157-11:5:162",
                     "value": [
                       {
                         "string": "svc_1",
@@ -581,7 +584,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:6:170-11:8:172",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:6:163-11:8:165",
                     "value": [
                       {
                         "string": "t2",
@@ -642,11 +645,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:106-6:1:107",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:99-6:1:100",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:106-6:1:107",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,6:0:99-6:1:100",
                     "value": [
                       {
                         "string": "a",
@@ -662,11 +665,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:12:129-9:13:130",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:12:122-9:13:123",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:12:129-9:13:130",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:12:122-9:13:123",
                     "value": [
                       {
                         "string": "a",
@@ -714,11 +717,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:111-7:1:112",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:104-7:1:105",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:111-7:1:112",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,7:0:104-7:1:105",
                     "value": [
                       {
                         "string": "b",
@@ -734,11 +737,11 @@
           },
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:12:176-11:13:177",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:12:169-11:13:170",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:12:176-11:13:177",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:12:169-11:13:170",
                     "value": [
                       {
                         "string": "b",
@@ -786,11 +789,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:117-9:8:125",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:110-9:8:118",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:117-9:5:122",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:0:110-9:5:115",
                     "value": [
                       {
                         "string": "svc_1",
@@ -801,7 +804,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:6:123-9:8:125",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,9:6:116-9:8:118",
                     "value": [
                       {
                         "string": "t1",
@@ -849,11 +852,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:142-10:21:163",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:135-10:21:156",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:142-10:5:147",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:0:135-10:5:140",
                     "value": [
                       {
                         "string": "svc_1",
@@ -864,7 +867,7 @@
                 },
                 {
                   "double_quoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:6:148-10:21:163",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,10:6:141-10:21:156",
                     "value": [
                       {
                         "string": "think about A",
@@ -912,11 +915,11 @@
         "references": [
           {
             "key": {
-              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:164-11:8:172",
+              "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:157-11:8:165",
               "path": [
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:164-11:5:169",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:0:157-11:5:162",
                     "value": [
                       {
                         "string": "svc_1",
@@ -927,7 +930,7 @@
                 },
                 {
                   "unquoted_string": {
-                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:6:170-11:8:172",
+                    "range": "d2/testdata/d2compiler/TestCompile/sequence-diagram-icons.d2,11:6:163-11:8:165",
                     "value": [
                       {
                         "string": "t2",

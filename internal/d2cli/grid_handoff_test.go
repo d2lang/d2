@@ -8,7 +8,7 @@ import (
 
 func TestGridHandoffNativeExports(t *testing.T) {
 	const source = `vars: {d2-config: {animate-duration: 800ms; animate-interval: 1000ms}}
-grid-columns: 2
+layout: grid {columns: 2; flow: column}
 anchor: writer {width: 124; height: 54}
 classes: {writer: {width: 124; height: 54; style: {font: mono; font-size: 20; fill: "#00FF99"; font-color: black; stroke-width: 0}}}
 a: pg-03 {class: writer}

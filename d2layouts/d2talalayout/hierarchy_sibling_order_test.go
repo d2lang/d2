@@ -19,7 +19,7 @@ func TestAppendingEquivalentHierarchyBranchesPreservesOrder(t *testing.T) {
 			names := []string{"z", "a", "t", "b", "r", "c", "q", "d", "p", "e", "n", "f"}
 			for size := 2; size <= len(names); size++ {
 				var source strings.Builder
-				fmt.Fprintf(&source, "shape: hierarchy\ndirection: %s\nroot: Start {width: 96; height: 52}\n", direction)
+				fmt.Fprintf(&source, "layout: hierarchical\ndirection: %s\nroot: Start {width: 96; height: 52}\n", direction)
 				for i, id := range names[:size] {
 					fmt.Fprintf(&source, "%s: Team %d {width: 96; height: 52}\n", id, i+1)
 				}
@@ -72,7 +72,7 @@ func TestBranchOrderPreservesRoutedGeometry(t *testing.T) {
 		for _, kind := range []string{"detached legend", "split and rejoin", "fanin with arrowhead label"} {
 			t.Run(direction+"/"+kind, func(t *testing.T) {
 				var source strings.Builder
-				fmt.Fprintf(&source, "shape: hierarchy\ndirection: %s\nvars: {d2-config: {data: {tala-seeds: [1;2;3]}}}\nstart: Hub\n", direction)
+				fmt.Fprintf(&source, "layout: hierarchical\ndirection: %s\nvars: {d2-config: {data: {tala-seeds: [1;2;3]}}}\nstart: Hub\n", direction)
 				if kind == "split and rejoin" {
 					source.WriteString("end: Sink\n")
 				}
@@ -116,7 +116,7 @@ func TestBranchSlotsKeepAuthoredObjectsAndEdges(t *testing.T) {
 	colors := []string{"#ff3300", "#22bb66", "#4455dd"}
 	for _, size := range []int{8, 9} {
 		var source strings.Builder
-		source.WriteString("shape: hierarchy\ndirection: left\n")
+		source.WriteString("layout: hierarchical\ndirection: left\n")
 		for i, id := range ids[:size] {
 			fmt.Fprintf(&source, "%s: Team %d {width: 100; height: 60; style.fill: \"%s\"; link: \"https://example.com/%s\"}\n", id, i, colors[i%len(colors)], id)
 		}

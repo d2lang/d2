@@ -11,7 +11,7 @@ import (
 	"github.com/d2lang/d2/lib/shape"
 )
 
-// newWrittenScope builds a diagram root that writes `shape: hierarchy` from
+// newWrittenScope builds a diagram root that writes `layout: hierarchical` from
 // links written "a>b" (one-way) or "a-b" (undirected). Shapes whose names
 // start with "s" are steps; shapes join the root in the order they appear.
 func newWrittenScope(direction geo.Orientation, links ...string) (*layoutgraph.Graph, map[string]*layoutgraph.Node) {

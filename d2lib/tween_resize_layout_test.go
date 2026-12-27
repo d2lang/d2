@@ -115,7 +115,7 @@ steps.observe.layers.other: {a -> b}`
 }
 
 func TestResizeLayoutHonorsOtherLayoutConstraints(t *testing.T) {
-	for _, constraint := range []string{"a.left: 50\na.top: 40", "group: {grid-columns: 2; l; r}", "c.near: a", "a.style.3d: true", "a.style.multiple: true"} {
+	for _, constraint := range []string{"a.left: 50\na.top: 40", "group: {layout: grid {columns: 2; flow: column}; l; r}", "c.near: a", "a.style.3d: true", "a.style.multiple: true"} {
 		src := "vars: {d2-config: {animate-interval: 400ms; animate-duration: 180ms}; wide: 100}\na: {width: ${wide}}\na -> b\nc\n" + constraint + "\nsteps.grow.vars.wide: 220"
 		adjusted := false
 		d, _ := compileContinuityTween(t, src, d2talalayout.ContinueBoard, func(ctx context.Context, start, end *d2graph.Graph) (bool, error) {

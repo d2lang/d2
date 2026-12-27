@@ -7,14 +7,14 @@ import (
 	"github.com/d2lang/d2/d2graph"
 )
 
-// A scope that writes `shape: hierarchy` or a direction runs along that
+// A scope that writes `layout: hierarchical` or a direction runs along that
 // direction even when it holds tables, so every one-way connection between its
 // children points forward. None of these diagrams has a cycle. Several of them
 // differ only in names or in the order of declarations, because the sideways
 // drawing this guards against depended on both.
 func TestTablesFollowKeptDirection(t *testing.T) {
 	ledgerChain := `ledger: {
-  shape: sql_table
+  shape: sql-table
   id: int
   amount: int
   owner: int
@@ -25,7 +25,7 @@ intake -> ledger -> review -> archive -> report
 	// two others; a fourth table and a class stand apart.
 	linkedRows := func(outer, scope, header string, names [5]string, linksFirst bool) string {
 		tables := fmt.Sprintf(`    %[1]s: {
-      shape: sql_table
+      shape: sql-table
       id: int
       note: int
       qty: int
@@ -33,18 +33,18 @@ intake -> ledger -> review -> archive -> report
       slate_id: int
     }
     %[2]s: {
-      shape: sql_table
+      shape: sql-table
       id: int
     }
     %[3]s: {
-      shape: sql_table
+      shape: sql-table
       id: int
       email: int
       qty: int
       status: int
     }
     %[4]s: {
-      shape: sql_table
+      shape: sql-table
       id: int
       email: int
       qty: int
@@ -71,21 +71,21 @@ intake -> ledger -> review -> archive -> report
 		return fmt.Sprintf(`%[1]s: {
   %[2]s: {
 %[3]s    %[4]s: {
-      shape: sql_table
+      shape: sql-table
       id: int
       reed_id: int
       slate_id: int
     }
     %[5]s: {
-      shape: sql_table
+      shape: sql-table
       id: int
     }
     %[6]s: {
-      shape: sql_table
+      shape: sql-table
       id: int
     }
     %[7]s: {
-      shape: sql_table
+      shape: sql-table
       id: int
     }
     %[8]s: {
@@ -104,17 +104,17 @@ intake -> ledger -> review -> archive -> report
 	stock := [5]string{"orders", "customers", "items", "suppliers", "Auditor"}
 	gemsUp := [6]string{"quartz", "reed", "slate", "nectar", "fable", "umber"}
 	stockUp := [6]string{"orders", "customers", "items", "returns", "Auditor", "signup"}
-	keywordDown := "    shape: hierarchy\n    direction: down\n"
-	keywordUp := "    shape: hierarchy\n    direction: up\n"
+	keywordDown := "    layout: hierarchical\n    direction: down\n"
+	keywordUp := "    layout: hierarchical\n    direction: up\n"
 
 	// A keyworded container whose ranks run sideways; the class and the
 	// tables are fed from three plain shapes.
 	sideways := func(dir string) string {
 		return `hub: {
-  shape: hierarchy
+  layout: hierarchical
   direction: ` + dir + `
   zephyr: {
-    shape: sql_table
+    shape: sql-table
     id: int
     stamp: int
     kind: int
@@ -122,7 +122,7 @@ intake -> ledger -> review -> archive -> report
     status: int
   }
   nadir: {
-    shape: sql_table
+    shape: sql-table
     id: int
     status: int
   }
@@ -152,18 +152,18 @@ gate -> hub
 		scope  string
 		dir    string
 	}{
-		{"keyword runs down", "shape: hierarchy\n" + ledgerChain, "", "down"},
-		{"keyword runs down with arrows written backward", `shape: hierarchy
+		{"keyword runs down", "layout: hierarchical\n" + ledgerChain, "", "down"},
+		{"keyword runs down with arrows written backward", `layout: hierarchical
 report <- archive <- review
 review <- journal <- intake
 journal: {
-  shape: sql_table
+  shape: sql-table
   id: int
   amount: int
   owner: int
 }
 `, "", "down"},
-		{"keyword fan runs down", `shape: hierarchy
+		{"keyword fan runs down", `layout: hierarchical
 hub -> orders
 hub -> refunds
 hub -> notes
@@ -171,38 +171,38 @@ orders -> sink
 refunds -> sink
 notes -> sink
 orders: {
-  shape: sql_table
+  shape: sql-table
   id: int
   total: int
 }
 refunds: {
-  shape: sql_table
+  shape: sql-table
   id: int
   reason: int
 }
 `, "", "down"},
 		{"keyword container of linked rows runs down", `shop: {
-  shape: hierarchy
+  layout: hierarchical
   lines: {
-    shape: sql_table
+    shape: sql-table
     id: int
     invoice_id: int
     sku: int
   }
   invoices: {
-    shape: sql_table
+    shape: sql-table
     id: int
     account_id: int
     total: int
   }
   accounts: {
-    shape: sql_table
+    shape: sql-table
     id: int
     zone_id: int
     name: int
   }
   zones: {
-    shape: sql_table
+    shape: sql-table
     id: int
     code: int
   }
@@ -213,15 +213,15 @@ refunds: {
 visitor -> shop
 `, "shop", "down"},
 		{"keyword down container of mixed shapes", `shop: {
-  shape: hierarchy
+  layout: hierarchical
   direction: down
   users: {
-    shape: sql_table
+    shape: sql-table
     id: int
     email: int
   }
   sessions: {
-    shape: sql_table
+    shape: sql-table
     id: int
     user_id: int
   }
@@ -244,16 +244,16 @@ visitor -> shop
 		{"direction up nested container named otherwise", fedRows("depot", "stock", "    direction: up\n", stockUp), "depot.stock", "up"},
 		{"direction up", `direction: up
 marble: {
-  shape: sql_table
+  shape: sql-table
   id: int
 }
 heron: {
-  shape: sql_table
+  shape: sql-table
   id: int
   sable_id: int
 }
 sable: {
-  shape: sql_table
+  shape: sql-table
   id: int
   kind: int
 }
@@ -280,26 +280,26 @@ heron.sable_id -> sable.id
 	}
 }
 
-// A table scope that writes neither `shape: hierarchy` nor a direction keeps
+// A table scope that writes neither `layout: hierarchical` nor a direction keeps
 // running left to right, as an entity-relationship diagram does.
 func TestTablesWithoutKeptDirectionRunRight(t *testing.T) {
 	for _, tc := range []struct{ name, script, scope string }{
 		{"diagram", `invoices: {
-  shape: sql_table
+  shape: sql-table
   id: int
   account_id: int
 }
 ledger: {
-  shape: sql_table
+  shape: sql-table
   id: int
 }
 accounts: {
-  shape: sql_table
+  shape: sql-table
   id: int
   region_id: int
 }
 regions: {
-  shape: sql_table
+  shape: sql-table
   id: int
 }
 invoices.account_id -> accounts.id
@@ -309,7 +309,7 @@ invoices -> ledger
 `, ""},
 		{"container", `shop: {
   carts: {
-    shape: sql_table
+    shape: sql-table
     id: int
   }
   Checkout: {
@@ -331,7 +331,7 @@ invoices -> ledger
 	}
 }
 
-// A scope that writes `direction: up` or `down` without `shape: hierarchy` is
+// A scope that writes `direction: up` or `down` without `layout: hierarchical` is
 // ranked by the direction rescue. With its tables routed along the direction,
 // their side row ports can cost the ranked drawing a crossing that sideways
 // routing avoided, and the rescue refused the drawing; it now tries the tables
@@ -366,7 +366,7 @@ func TestDirectedTableRescueRetriesOnce(t *testing.T) {
 func upwardTableFan(n [9]string) string {
 	return fmt.Sprintf(`direction: up
 %[1]s: {
-  shape: sql_table
+  shape: sql-table
   id: int
   email: int
   note: int
@@ -374,26 +374,26 @@ func upwardTableFan(n [9]string) string {
   qty: int
 }
 %[2]s: {
-  shape: sql_table
+  shape: sql-table
   id: int
   stamp: int
   code: int
 }
 %[3]s: {
-  shape: sql_table
+  shape: sql-table
   id: int
   qty: int
   rank: int
 }
 %[4]s: {
-  shape: sql_table
+  shape: sql-table
   id: int
   rank: int
   stamp: int
   city: int
 }
 %[5]s: {
-  shape: sql_table
+  shape: sql-table
   id: int
   code: int
   price: int
@@ -401,7 +401,7 @@ func upwardTableFan(n [9]string) string {
   %[1]s_id: int
 }
 %[6]s: {
-  shape: sql_table
+  shape: sql-table
   id: int
   stamp: int
 }
@@ -430,7 +430,7 @@ func downwardTableWeb(n [13]string) string {
 	return fmt.Sprintf(`%[1]s: {
   direction: down
   %[2]s: {
-    shape: sql_table
+    shape: sql-table
     id: int
     stamp: int
     kind: int
@@ -438,26 +438,26 @@ func downwardTableWeb(n [13]string) string {
     rank: int
   }
   %[3]s: {
-    shape: sql_table
+    shape: sql-table
     id: int
     note: int
     stamp: int
     email: int
   }
   %[4]s: {
-    shape: sql_table
+    shape: sql-table
     id: int
     code: int
     stamp: int
     kind: int
   }
   %[5]s: {
-    shape: sql_table
+    shape: sql-table
     id: int
     rank: int
   }
   %[6]s: {
-    shape: sql_table
+    shape: sql-table
     id: int
     email: int
     note: int

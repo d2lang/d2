@@ -10,7 +10,7 @@ import (
 func TestSequenceV2WASMCompile(t *testing.T) {
 	call := wrapWASMCall(NewD2API().Compile)
 	defer call.Release()
-	request, err := json.Marshal(CompileRequest{Opts: &CompileOptions{}, FS: map[string]string{"index": `shape: sequence-diagram {
+	request, err := json.Marshal(CompileRequest{Opts: &CompileOptions{}, FS: map[string]string{"index": `layout: sequence {
   mirrored: true; numbered: true
 }
 request: {shape: edge-group {branched: true}; label.style.fill: red; enter: {a -> b.work: Start}; leave: {b.work -> a: Done}}

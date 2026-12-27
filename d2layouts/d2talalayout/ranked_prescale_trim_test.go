@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// rankedTrimSource writes a diagram ranked by shape: hierarchy from lines in
+// rankedTrimSource writes a diagram ranked by layout: hierarchical from lines in
 // which A, B, C and D stand for the names and L1 and L2 for the labels.
 func rankedTrimSource(direction string, lines []string, order []int, names []string, labels [2]string) string {
 	quote := func(name string) string {
@@ -22,7 +22,7 @@ func rankedTrimSource(direction string, lines []string, order []int, names []str
 		pairs = append(pairs, string(rune('A'+i)), quote(name))
 	}
 	replacer := strings.NewReplacer(pairs...)
-	source := "shape: hierarchy\n"
+	source := "layout: hierarchical\n"
 	if direction != "" {
 		source += "direction: " + direction + "\n"
 	}
@@ -32,7 +32,7 @@ func rankedTrimSource(direction string, lines []string, order []int, names []str
 	return source
 }
 
-// A shape in a scope ranked by shape: hierarchy whose connections all run to
+// A shape in a scope ranked by layout: hierarchical whose connections all run to
 // the next or the previous rank needs room across the flow only. The prescale
 // grows it both ways, and a trim that keeps the general caps can be refused,
 // leaving the shape as long along the flow as across it.
@@ -168,7 +168,7 @@ func TestRankedScopeTrimsShapesAlongTheFlow(t *testing.T) {
 // general trim is refused, so its prescaled shapes keep their size.
 func TestRankedScopeTrimIsNotTriedOnLargeGraphs(t *testing.T) {
 	var source strings.Builder
-	source.WriteString("shape: hierarchy\ndirection: down\n")
+	source.WriteString("layout: hierarchical\ndirection: down\n")
 	for i := 0; i < 20; i++ {
 		fmt.Fprintf(&source, "p%[1]d -> q%[1]d: spun\np%[1]d -> q%[1]d\nq%[1]d -> r%[1]d\nr%[1]d -> s%[1]d\np%[1]d -> s%[1]d\n", i)
 	}
@@ -227,7 +227,7 @@ func TestRankedScopeTrimKeepsConnectionLanesApart(t *testing.T) {
 			if v.reversed {
 				slices.Reverse(lines)
 			}
-			source := "shape: hierarchy\ndirection: down\n"
+			source := "layout: hierarchical\ndirection: down\n"
 			for _, line := range lines {
 				source += replacer.Replace(line) + "\n"
 			}

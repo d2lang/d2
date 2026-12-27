@@ -11,7 +11,7 @@ import (
 // Four stages exchange several branches across each boundary. The long
 // bypass must retain its own port outside the neighboring-rank assignment.
 func TestParallelBandsFitAnIndependentMerge(t *testing.T) {
-	const workflow = `shape: hierarchy
+	const workflow = `layout: hierarchical
 direction: left
 g2.p3 -> g3.p0
 g1.p2 -> g2.p0

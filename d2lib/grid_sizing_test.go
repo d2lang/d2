@@ -116,12 +116,12 @@ peer: "" {width: 800; height: 50}`
 	if aa.Pos.X-p.Pos.X != 12 || p.Pos.X+p.Width-ab.Pos.X-ab.Width != 12 || absGrid((aa.Width-a.Width)-(ab.Width-b.Width)) > 1 {
 		t.Fatal("auto must divide just the surplus evenly")
 	}
-	legacy, _ := compileSizedGrid(t, `grid-columns: 1
-p: "" {grid-rows: 1; grid-gap: 12; a: Service; b: OK}
+	singleRow, _ := compileSizedGrid(t, `layout: grid {columns: 1; flow: column}
+p: "" {layout: grid {rows: 1; gap: 12}; a: Service; b: OK}
 peer: "" {width: 800; height: 50}`)
-	la, lb := shapeByID(t, legacy, "p.a"), shapeByID(t, legacy, "p.b")
-	if la.Pos.X != 12 || la.Width != a.Width || lb.Width != b.Width {
-		t.Fatal("legacy grids must keep their original inset and sizes")
+	la, lb := shapeByID(t, singleRow, "p.a"), shapeByID(t, singleRow, "p.b")
+	if la.Pos.X != aa.Pos.X || la.Width != aa.Width || lb.Width != ab.Width {
+		t.Fatal("a single row must size its two cells like a two-column grid")
 	}
 }
 

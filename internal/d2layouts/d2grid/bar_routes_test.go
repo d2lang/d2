@@ -8,7 +8,7 @@ import (
 )
 
 func TestBarRouteSelection(t *testing.T) {
-	const source = `grid-map: |
+	const source = `layout: grid; layout.map: |
   lid lid lid lid lid lid
   bar bar bar bar bar bar
   a   b   c   d   e   f
@@ -28,7 +28,7 @@ bar -> f
 `
 	for _, gap := range []string{"40", "0"} {
 		t.Run("gap "+gap, func(t *testing.T) {
-			g := mapGraph(t, source+"vertical-gap: "+gap)
+			g := mapGraph(t, source+"layout.vertical-gap: "+gap)
 			_, err := PlaceCells(t.Context(), g, nil, CrossLinks{}, func(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) error {
 				if len(edges) != len(g.Edges) {
 					t.Fatalf("custom router received %d of %d edges", len(edges), len(g.Edges))
@@ -60,9 +60,14 @@ bar -> f
 	}
 }
 
-func TestAutomaticBarColumn(t *testing.T) {
-	g := mapGraph(t, `grid-columns: 3
-a; b; c; bar; x; y; z
+func TestSpanningBarColumn(t *testing.T) {
+	g := mapGraph(t, `layout: grid {
+  map: |
+    a bar x
+    b bar y
+    c bar z
+  |
+}
 a -> bar -> x
 b -> bar -> y
 c -> bar -> z`)

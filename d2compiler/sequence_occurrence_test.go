@@ -30,7 +30,7 @@ Bank -> Shop: Timeout {style.stroke-dash: 3}`
 	}
 	for _, imp := range []string{"@attempt", "@library.entry", "{...@attempt}"} {
 		t.Run(imp, func(t *testing.T) {
-			g := compileSequenceImports(t, `shape: sequence-diagram
+			g := compileSequenceImports(t, `layout: sequence
 first: `+imp+`
 Shop -- Bank: Backoff
 retry: `+imp+`
@@ -93,7 +93,7 @@ team.Bank.job.result.shape: diamond
 team.Bank.job -> Shop: Done`)},
 	}
 	g := compileSequenceImports(t, `seq: {
-  shape: sequence-diagram
+  layout: sequence
   Shop
   team.shape: actor-group
   first: @outer
@@ -127,7 +127,7 @@ team.Bank.job -> Shop: Done`)},
 func TestSequenceImportedScopedDelete(t *testing.T) {
 	t.Parallel()
 	files := fstest.MapFS{"attempt.d2": {Data: []byte("shape: edge-group; A.log: Imported {shape: page}; A -> B")}}
-	g := compileSequenceImports(t, `shape: sequence-diagram
+	g := compileSequenceImports(t, `layout: sequence
 A.log: Original {shape: page}
 A."first.A.log": Literal {shape: page}
 first: @attempt
@@ -149,7 +149,7 @@ func TestSequenceImportedQuotedItemsOnBoards(t *testing.T) {
 Bank."style": Initial {shape: page}
 Bank."trace.id".shape: diamond
 Bank -> Shop`)}}
-	g := compileSequenceImports(t, `shape: sequence-diagram
+	g := compileSequenceImports(t, `layout: sequence
 first: @attempt
 retry: @attempt
 scenarios.success: {
@@ -178,7 +178,7 @@ func TestSequenceImportedRepeatedDelete(t *testing.T) {
 	t.Parallel()
 	files := fstest.MapFS{"attempt.d2": {Data: []byte("shape: edge-group; Shop -> Bank: Charge; Bank.log: Initial {shape: page}; Bank -> Shop: Timeout")}}
 	for _, edit := range []string{"retry.Bank.log: null", "retry.Bank.log: Readded {shape: page}"} {
-		g := compileSequenceImports(t, `shape: sequence-diagram
+		g := compileSequenceImports(t, `layout: sequence
 Bank.log: Original {shape: page}
 first: @attempt
 retry: @attempt

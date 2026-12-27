@@ -150,7 +150,7 @@ func TestGridCellRename(t *testing.T) {
 	for _, layout := range []string{
 		"layout: grid {map: | a A b |}",
 		"layout: grid\nlayout.map: | a A b |",
-		"grid-map: | a A b |",
+		"layout: grid; layout.map: | a A b |",
 	} {
 		c := newTestClient(t)
 		source := "a: Alpha\nb: Beta\n" + layout

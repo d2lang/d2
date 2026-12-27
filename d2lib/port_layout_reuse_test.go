@@ -170,7 +170,7 @@ d -> c: {style.stroke: red}
 steps.show.(d -> c)[0].style.animated: true
 steps.recolor.(d -> c)[0].style.stroke: orange
 `, 1},
-		{"hierarchy captions", "tala", `shape: hierarchy
+		{"hierarchy captions", "tala", `layout: hierarchical
 a.p.shape: port
 a -> b0: a
 a -> b1: a

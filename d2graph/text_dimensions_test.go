@@ -179,7 +179,7 @@ func TestCodeLabelFitsOtherShapes(t *testing.T) {
 		code + "c.shape: rectangle; c.width: 20",
 		"layout: sequence\n" + code,
 		"layout: sequence\na." + code + "a.c.shape: rectangle",
-		"shape: sequence_diagram\n" + code + "c -> d",
+		"layout: sequence {numbered: false}\n" + code + "c -> d",
 	} {
 		g, _, err := d2compiler.Compile("", strings.NewReader(source), nil)
 		require.NoError(t, err)
@@ -199,15 +199,18 @@ func TestCodeLabelFitsOtherShapes(t *testing.T) {
 	}
 }
 
-func TestOriginalSequenceNotesAreSizedAsPages(t *testing.T) {
+func TestSequenceNotesAreSizedAsPages(t *testing.T) {
 	ruler, err := textmeasure.NewRuler()
 	require.NoError(t, err)
-	g, _, err := d2compiler.Compile("", strings.NewReader(`shape: sequence_diagram
-a -> b
-a.note: Retry later
-a.page: Retry later {shape: page}
-idle: Retry later
-grid: {grid-rows: 1; box: Retry later}
+	g, _, err := d2compiler.Compile("", strings.NewReader(`s: {
+  layout: sequence
+  a -> b
+  a.note: Retry later {shape: page}
+  b.page: Retry later {shape: page}
+  idle: Retry later
+}
+plain: Retry later
+grid: {layout: grid {rows: 1}; box: Retry later}
 key: {near: top-center; box: Retry later}
 `), nil)
 	require.NoError(t, err)
@@ -217,10 +220,10 @@ key: {near: top-center; box: Retry later}
 		require.True(t, ok)
 		return [2]float64{o.Width, o.Height}
 	}
-	assert.Equal(t, size("a", "page"), size("a", "note"))
-	assert.NotEqual(t, size("a", "page"), size("idle"), "a participant without messages is not a note")
-	assert.Equal(t, size("idle"), size("grid", "box"), "a grid cell is not a note")
-	assert.Equal(t, size("idle"), size("key", "box"), "a box in a legend is not a note")
+	assert.Equal(t, size("s", "b", "page"), size("s", "a", "note"))
+	assert.NotEqual(t, size("s", "b", "page"), size("s", "idle"), "a participant without messages is not a note")
+	assert.Equal(t, size("plain"), size("grid", "box"), "a grid cell is not a note")
+	assert.Equal(t, size("plain"), size("key", "box"), "a box in a legend is not a note")
 }
 
 func TestThemeCapsLeaveCodeAndFormulas(t *testing.T) {

@@ -78,8 +78,8 @@ t_cap.*: {&constraint: foreign-key; label: fk}
 	check("fk", "t_cap", "id", "label")
 
 	for _, message := range []string{
-		`shape "sequence-diagram" is deprecated and will be removed in D2 1.0. Use "layout: sequence" instead.`,
-		`shape "hierarchy" is deprecated and will be removed in D2 1.0. Use "layout: hierarchical" instead.`,
+		`shape "sequence-diagram" is deprecated and will be removed in D2 1.0. Use "&layout: sequence" instead.`,
+		`shape "hierarchy" is deprecated and will be removed in D2 1.0. Use "&layout: hierarchical" instead.`,
 	} {
 		if !slices.Contains(layouts, message) {
 			t.Errorf("missing deprecation %q, got %v", message, layouts)

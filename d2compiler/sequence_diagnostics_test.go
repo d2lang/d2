@@ -56,7 +56,7 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		{"missing arrival", "a -> b {height: 24; vertical-gap: 0; target-arrowhead.shape: cross; width: 60}\nb -> a {height: 40}", "overlap on a shared row", 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := d2compiler.Compile("review.d2", strings.NewReader("shape: sequence-diagram\n"+tc.source), nil)
+			_, _, err := d2compiler.Compile("review.d2", strings.NewReader("layout: sequence\n"+tc.source), nil)
 			var parseErr *d2parser.ParseError
 			require.ErrorAs(t, err, &parseErr)
 			require.Len(t, parseErr.Errors, 1)
@@ -81,7 +81,7 @@ func TestSequenceTimelineDiagnostics(t *testing.T) {
 		"f: {shape: edge-group; a -> b}; f: {b -> a}; a -> c; f.(a -> b)[0].label: update",
 		"f: {shape: edge-group {branched: true}; yes: {a -> b {vertical-gap: 0}}; no: {a -> b}}",
 	} {
-		compileSequence(t, "shape: sequence-diagram\n"+src)
+		compileSequence(t, "layout: sequence\n"+src)
 	}
 }
 
@@ -89,9 +89,9 @@ func TestCheckpointPermissions(t *testing.T) {
 	for _, tc := range []struct{ source, diagnostic string }{
 		{"shape: sequence-diagram-checkpoint", "checkpoint must be inside a sequence-diagram"},
 		{"step: {shape: sequence-diagram-checkpoint}", "checkpoint must be inside a sequence-diagram"},
-		{"s: {shape: sequence-diagram; step: {shape: sequence-diagram-checkpoint}}\noutside -> s.step", "external sequence connections must attach to a participant header"},
-		{"s: {shape: sequence-diagram; step: {shape: sequence-diagram-checkpoint}}\nother: {shape: sequence-diagram; a}\ns.step -> other.a", "external sequence connections must attach to a participant header"},
-		{"s: {shape: sequence-diagram; step: {shape: sequence-diagram-checkpoint}}\noutside.near: s.step", "near keys cannot be set to an object within sequence diagrams"},
+		{"s: {layout: sequence; step: {shape: sequence-diagram-checkpoint}}\noutside -> s.step", "external sequence connections must attach to a participant header"},
+		{"s: {layout: sequence; step: {shape: sequence-diagram-checkpoint}}\nother: {layout: sequence; a}\ns.step -> other.a", "external sequence connections must attach to a participant header"},
+		{"s: {layout: sequence; step: {shape: sequence-diagram-checkpoint}}\noutside.near: s.step", "near keys cannot be set to an object within sequence diagrams"},
 	} {
 		_, _, err := d2compiler.Compile("review.d2", strings.NewReader(tc.source), nil)
 		require.ErrorContains(t, err, tc.diagnostic)
@@ -101,7 +101,7 @@ func TestCheckpointPermissions(t *testing.T) {
 func TestSequenceUnlabeledTimelineItemWithChildren(t *testing.T) {
 	t.Parallel()
 	for _, shape := range []string{"page", "actor", "diamond"} {
-		_, _, err := d2compiler.Compile("source.d2", strings.NewReader("shape: sequence-diagram\na.n.shape: "+shape+"\na.n.x"), nil)
+		_, _, err := d2compiler.Compile("source.d2", strings.NewReader("layout: sequence\na.n.shape: "+shape+"\na.n.x"), nil)
 		require.ErrorContains(t, err, "source.d2:2:1: sequence diagram notes, events, and repeated actors cannot have children")
 	}
 }
@@ -112,7 +112,7 @@ func TestSequenceLegacyLabelMaps(t *testing.T) {
 		"x: {label: hello; label.style.fill: red}",
 		"x.label.style.font-color: red",
 		"a -> b: {label.style.fill: null}",
-		"seq: {shape: sequence-diagram; a -> b}\na.label.style.fill: red",
+		"seq: {layout: sequence; a -> b}\na.label.style.fill: red",
 	} {
 		compileSequence(t, source)
 	}
@@ -144,7 +144,7 @@ func TestSequenceStructuredParticipantInFrame(t *testing.T) {
 			"f: {shape: edge-group; app -> db.id; db.id -> app}\n" + actor,
 			"f: {shape: edge-group; app -> db.id; db.id -> app; " + actor + "}",
 		} {
-			g := compileSequence(t, "shape: sequence-diagram\n"+src)
+			g := compileSequence(t, "layout: sequence\n"+src)
 			db := sequenceObject(t, g, "db")
 			require.Empty(t, db.ChildrenArray)
 			require.Same(t, db, g.Edges[0].Dst)
@@ -168,7 +168,7 @@ func TestSequenceParentRelativeMessagesInBranches(t *testing.T) {
 		"alt: @frame",
 		"vars: {frame: {" + frame + "}}\nalt: ${frame}",
 	} {
-		g, _, err := d2compiler.Compile("review.d2", strings.NewReader("shape: sequence-diagram\n"+src), &d2compiler.CompileOptions{FS: fstest.MapFS{
+		g, _, err := d2compiler.Compile("review.d2", strings.NewReader("layout: sequence\n"+src), &d2compiler.CompileOptions{FS: fstest.MapFS{
 			"frame.d2": &fstest.MapFile{Data: []byte(frame)},
 		}})
 		require.NoError(t, err, src)
@@ -186,7 +186,7 @@ func TestSequenceParentRelativeMessagesInBranches(t *testing.T) {
 
 func TestSequenceCrossBoundaryDiagnostic(t *testing.T) {
 	t.Parallel()
-	const diagram = `seq: {shape: sequence-diagram; a.work; a.note.shape: page; a.event.shape: diamond; a.again.shape: actor; team.shape: actor-group; frame: {shape: edge-group {branched: true}; yes: {a -> b}}}`
+	const diagram = `seq: {layout: sequence; a.work; a.note.shape: page; a.event.shape: diamond; a.again.shape: actor; team.shape: actor-group; frame: {shape: edge-group {branched: true}; yes: {a -> b}}}`
 	for _, endpoint := range []string{"a.work", "a.note", "a.event", "a.again", "team", "frame", "frame.yes"} {
 		for _, edge := range []string{"seq." + endpoint + " -> outside", "outside -> seq." + endpoint} {
 			_, _, err := d2compiler.Compile("example.d2", strings.NewReader(diagram+"\n"+edge), nil)

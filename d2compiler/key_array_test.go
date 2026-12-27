@@ -66,8 +66,8 @@ func TestKeyArrays(t *testing.T) {
 		{"variables", "vars: {v: hi; m: {shape: circle}}; [a; b]: ${v}; [c; d]: {...${m}}", "vars: {v: hi; m: {shape: circle}}; a: ${v}; b: ${v}; c: {...${m}}; d: {...${m}}"},
 		{"import", "[east; west]: @part", "east: @part; west: @part"},
 		{"scenarios", "[a; b]; scenarios: {hot: {[b; c].style.fill: red}}", "a; b; scenarios: {hot: {b.style.fill: red; c.style.fill: red}}"},
-		{"grid", "g: {grid-rows: 2; [a; b; c; d]: {width: 40}}", "g: {grid-rows: 2; a: {width: 40}; b: {width: 40}; c: {width: 40}; d: {width: 40}}"},
-		{"sequence", "shape: sequence-diagram; [a; b]: {shape: person}; a -> b", "shape: sequence-diagram; a: {shape: person}; b: {shape: person}; a -> b"},
+		{"grid", "g: {layout: grid {rows: 2}; [a; b; c; d]: {width: 40}}", "g: {layout: grid {rows: 2}; a: {width: 40}; b: {width: 40}; c: {width: 40}; d: {width: 40}}"},
+		{"sequence", "layout: sequence; [a; b]: {shape: person}; a -> b", "layout: sequence; a: {shape: person}; b: {shape: person}; a -> b"},
 		{"table", "[a; b]: {shape: sql-table; id: int}", "a: {shape: sql-table; id: int}; b: {shape: sql-table; id: int}"},
 		{"near", "[a; b].near: top-center", "a.near: top-center; b.near: top-center"},
 	} {

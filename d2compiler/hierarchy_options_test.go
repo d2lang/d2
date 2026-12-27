@@ -10,27 +10,27 @@ import (
 	"github.com/d2lang/d2/d2graph"
 )
 
-func TestHierarchyShapeOptions(t *testing.T) {
+func TestHierarchyLayoutOptions(t *testing.T) {
 	t.Parallel()
 
 	g, _, err := d2compiler.Compile("", strings.NewReader(`
-shape: hierarchy {orthogonal: false}
+layout: hierarchical {orthogonal: false}
 orthogonal: {a -> b}
-plain: {shape: hierarchy; a -> b}
-explicit_true: {shape: hierarchy {orthogonal: true}; a -> b}
+plain: {layout: hierarchical; a -> b}
+explicit_true: {layout: hierarchical {orthogonal: true}; a -> b}
 dotted: {
-  shape: hierarchy
-  shape.orthogonal: false
+  layout: hierarchical
+  layout.orthogonal: false
   a -> b
 }
 reassigned: {
-  shape: hierarchy {orthogonal: false}
-  shape: rectangle
+  layout: hierarchical {orthogonal: false}
+  layout: auto
 }
 scenarios: {
   ortho: {
-    shape.orthogonal: true
-    dotted.shape.orthogonal: true
+    layout.orthogonal: true
+    dotted.layout.orthogonal: true
   }
 }
 `), nil)
@@ -86,14 +86,14 @@ scenarios: {
 	require.False(t, find(g.Scenarios[0], "dotted").IsNonOrthogonalHierarchy())
 }
 
-func TestHierarchyShapeOptionGlobsAndValidation(t *testing.T) {
+func TestHierarchyLayoutOptionGlobsAndValidation(t *testing.T) {
 	t.Parallel()
 
 	g, _, err := d2compiler.Compile("", strings.NewReader(`
-plain: {shape: hierarchy}
-direct: {shape: hierarchy {orthogonal: false}}
-*: {&shape.orthogonal: true; style.stroke: red}
-*: {&shape.orthogonal: false; style.stroke: blue}
+plain: {layout: hierarchical}
+direct: {layout: hierarchical {orthogonal: false}}
+*: {&layout.orthogonal: true; style.stroke: red}
+*: {&layout.orthogonal: false; style.stroke: blue}
 `), nil)
 	require.NoError(t, err)
 
@@ -112,8 +112,8 @@ direct: {shape: hierarchy {orthogonal: false}}
 		src     string
 		wantErr string
 	}{
-		{`shape: hierarchy {orthogonal: maybe}`, "hierarchy shape.orthogonal must be true or false"},
-		{`shape: hierarchy {curved: true}`, `unknown hierarchy shape option "curved" (available: orthogonal)`},
+		{`layout: hierarchical {orthogonal: maybe}`, "layout.orthogonal must be true or false"},
+		{`layout: hierarchical {curved: true}`, `unknown hierarchical layout option "curved"`},
 		{`shape: rectangle {orthogonal: false}`, "reserved field shape does not accept composite"},
 	}
 	for _, tc := range invalidCases {

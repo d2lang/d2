@@ -11,8 +11,7 @@ import (
 
 func TestGridFoldKeepsDetailsAndLinksInViewport(t *testing.T) {
 	board, g := compileGridMotionTest(t, `
-grid-rows: 3
-grid-columns: 1
+layout: grid {rows: 3; columns: 1}
 before: overview {width: 370; height: 50}
 region: east {width: 370; height: 50}
 after: standby {width: 370; height: 50}
@@ -20,8 +19,7 @@ steps: {
  open: {
   region: {
    height: 145
-   grid-rows: 1
-   grid-columns: 2
+   layout: grid {rows: 1; columns: 2}
    a: scheduler {width: 105; height: 55}
    b: workers {width: 105; height: 55}
    a -> b
@@ -123,8 +121,8 @@ steps: {
 
 func TestGridFoldOnlyForExpandingSummaryCells(t *testing.T) {
 	board, g := compileGridMotionTest(t, `
-grid-columns: 1
-region: {width: 450; height: 200; grid-columns: 2; a: reader}
+layout: grid {columns: 1; flow: column}
+region: {width: 450; height: 200; layout: grid {columns: 2; flow: column}; a: reader}
 steps: {add: {region.b: writer}}`)
 	motion := newGridMotion(board, board.Steps[0], g, g.Steps[0])
 	if motion == nil || len(motion.folds) != 0 {

@@ -45,8 +45,8 @@ a.x -> b.y; a -> b; b.y <- a.x; (a.x -> b.y)[0]: null`, "", nil, []string{"(a ->
 		{"dotted path", `layers."v.2".steps.pay: {` + sparse + "}", `layers."v.2".steps.pay.`, []string{"v.2", "pay"}, []string{"(a -> b)[1]", "(a -> b)[2]"}},
 		{"implicit board", "steps.pay.a -> steps.pay.b", "steps.pay.", []string{"pay"}, []string{"(a -> b)[0]"}},
 		{"inherited chain", "x: {y: {a -> b -> c}}; steps: {show: {x: {y.a.style.fill: blue}}}", "steps.show.", []string{"show"}, []string{"x.y.(a -> b)[0]", "x.y.(b -> c)[0]"}},
-		{"legacy frames", "shape: sequence_diagram; a; b; a -> b; f: {a -> b}; h: {a -> b}", "", nil, []string{"(a -> b)[0]", "f.(a -> b)[0]", "h.(a -> b)[0]"}},
-		{"legacy spans", "shape: sequence_diagram; a: {x; y}; f: {a.x -> a.y}", "", nil, []string{"f.a.(x -> y)[0]"}},
+		{"separate frames", "layout: sequence; a; b; a -> b; f: {shape: edge-group; a -> b}; h: {shape: edge-group; a -> b}", "", nil, []string{"(a -> b)[0]", "f.(a -> b)[0]", "h.(a -> b)[0]"}},
+		{"spans inside a frame", "layout: sequence; a: {x; y}; f: {shape: edge-group; a.x -> a.y}", "", nil, []string{"f.a.(x -> y)[0]"}},
 		{"quoted sequence", `"filled": {layout: sequence; a -> b}`, "", nil, []string{`"filled".(a -> b)[0]`}},
 		{"frames", "layout: sequence; f: {shape: edge-group; " + sparse + "}; h: {shape: edge-group; a -> b}", "", nil, []string{"f.(a -> b)[1]", "f.(a -> b)[2]", "h.(a -> b)[0]"}},
 	} {
@@ -212,7 +212,7 @@ func TestConnectionEditSourceIDs(t *testing.T) {
 		{"shape twice in array", "[k; k]: {a -> e: both}; k.(a -> e)[0].style.stroke: red; x -> y: move", "(x -> y)[0]", "c", map[string]string{
 			"(x -> y)[0]": "(x -> c)[0]",
 		}},
-		{"column to array", "t: {shape: sql_table; x: int}; b -> t.x: move; b -> [c; d]: other; (b -> c)[0].style.stroke: red", "(b -> t.x)[0]", "c", map[string]string{
+		{"column to array", "t: {shape: sql-table; x: int}; b -> t.x: move; b -> [c; d]: other; (b -> c)[0].style.stroke: red", "(b -> t.x)[0]", "c", map[string]string{
 			"(b -> t.x)[0]": "(b -> c)[0]", "(b -> c)[0]": "(b -> c)[1]",
 		}},
 		{"host to array", "a -> b: host; x -> (a -> b)[0]: move; x -> [c; d]: other; (x -> c)[0].style.stroke: red", "(x -> (a -> b)[0])[0]", "c", map[string]string{
@@ -239,7 +239,7 @@ func TestConnectionEditSourceIDs(t *testing.T) {
 		{"arrow in frame", "layout: sequence; shop: {shape: actor-group; a; b}; f: {shape: edge-group; shop.a -> shop.b: first; shop.a -> shop.b: second}", "f.shop.(a -> b)[0]", "(x <- y)[0]", map[string]string{
 			"f.shop.(a -> b)[0]": "f.shop.(a <- b)[0]", "f.shop.(a -> b)[1]": "f.shop.(a -> b)[0]",
 		}},
-		{"arrow between spans in block", "shape: sequence_diagram; a.s; a.t; f: {a.s -> a.t: first; a.s -> a.t: second}", "f.a.(s -> t)[0]", "(x <- y)[0]", map[string]string{
+		{"arrow between spans in block", "layout: sequence; a.s; a.t; f: {shape: edge-group; a.s -> a.t: first; a.s -> a.t: second}", "f.a.(s -> t)[0]", "(x <- y)[0]", map[string]string{
 			"f.a.(s -> t)[0]": "f.a.(s <- t)[0]", "f.a.(s -> t)[1]": "f.a.(s -> t)[0]",
 		}},
 	} {

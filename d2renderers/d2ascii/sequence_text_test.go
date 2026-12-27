@@ -11,7 +11,7 @@ import (
 
 func TestSequenceStandaloneText(t *testing.T) {
 	t.Parallel()
-	const messages = `shape: sequence-diagram
+	const messages = `layout: sequence
 App -> API: Refund
 API -> App: Accepted
 `

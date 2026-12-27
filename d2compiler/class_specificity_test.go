@@ -78,14 +78,14 @@ scenarios: {alternate: {classes.card.style.fill: blue; plain.style.stroke: yello
 	check(g.Scenarios[0], "blue", "yellow")
 }
 
-func TestSequenceClassShapeBeatsGlob(t *testing.T) {
+func TestSequenceClassLayoutBeatsGlob(t *testing.T) {
 	t.Parallel()
 	g := compileImplicit(t, strings.TrimSpace(`
-classes.seq: {shape: sequence-diagram}
-s*.shape: rectangle
+classes.seq: {layout: sequence}
+s*.layout: auto
 s: {class: seq; frame: {shape: edge-group; a -> b: Hello}}
 `), nil)
-	require.Equal(t, "sequence-diagram", findObject(t, g, "s").Shape.Value)
+	require.True(t, findObject(t, g, "s").IsSequenceDiagramV2())
 	require.Equal(t, "edge-group", findObject(t, g, "s.frame").Shape.Value)
 	require.Len(t, g.Edges, 1)
 	require.Equal(t, "s.a", g.Edges[0].Src.AbsID())

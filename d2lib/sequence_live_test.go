@@ -35,7 +35,7 @@ func FuzzSequenceInput(f *testing.F) {
 			t.Skip()
 		}
 		width := int64(480)
-		d, _, err := Compile(t.Context(), "shape: sequence-diagram\n"+source, &CompileOptions{
+		d, _, err := Compile(t.Context(), "layout: sequence\n"+source, &CompileOptions{
 			SequenceWidth: &width,
 			LayoutFunc:    d2talalayout.DefaultLayout,
 		})
@@ -79,7 +79,7 @@ func BenchmarkSequenceEdit(b *testing.B) {
 	} {
 		b.Run(fmt.Sprintf("%s/%d", tc.name, tc.n), func(b *testing.B) {
 			var src strings.Builder
-			src.WriteString("shape: sequence-diagram {numbered: paired}\n")
+			src.WriteString("layout: sequence {numbered: paired}\n")
 			for i := 0; i < tc.n; i++ {
 				label := fmt.Sprintf("Read data %d", i)
 				if i == tc.n/2 {
@@ -128,7 +128,7 @@ func BenchmarkSequenceBurst(b *testing.B) {
 		b.Run(fmt.Sprintf("spacing%d", step), func(b *testing.B) {
 			const n = 128
 			var src strings.Builder
-			src.WriteString("shape: sequence-diagram {numbered: false}\n")
+			src.WriteString("layout: sequence {numbered: false}\n")
 			for i := range n {
 				height := 2 * step * (n + 1 - i)
 				fmt.Fprintf(&src, "Client -> API: Part %d {height: %d", i, height)

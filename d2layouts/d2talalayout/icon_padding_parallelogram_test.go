@@ -51,7 +51,7 @@ func TestNestedIconContainersAvoidFourSidedPaddingBloatAndKeepTopCenterTitles(t 
 func TestParallelogramContainersKeepCenteredTitlesWithoutRightOverhang(t *testing.T) {
 	t.Parallel()
 
-	const source = `grid-columns: 1
+	const source = `layout: grid {columns: 1; flow: column}
 panel: Case Management {
   siem: SIEM {
     shape: parallelogram

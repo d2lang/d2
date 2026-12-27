@@ -50,7 +50,7 @@ func TestBarPreview(t *testing.T) {
 	}
 	ctx := hierarchy.WithTwoWayFlows(context.WithValue(t.Context(), trialWorkersKey{}, 5), new(atomic.Bool))
 	var s strings.Builder
-	s.WriteString("shape: hierarchy\n")
+	s.WriteString("layout: hierarchical\n")
 	for a := range 5 {
 		for b := range 5 {
 			fmt.Fprintf(&s, "a%d -> b%d\n", a, b)

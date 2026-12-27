@@ -8,7 +8,7 @@ import (
 )
 
 func TestSequenceWidth(t *testing.T) {
-	const src = "shape: sequence-diagram {numbered: true}\nClient -> API: Request an export of the last ninety days of purchases on this account"
+	const src = "layout: sequence {numbered: true}\nClient -> API: Request an export of the last ninety days of purchases on this account"
 	measure := func(env []string, args ...string) int {
 		t.Helper()
 		svg, err := imageCLIWithEnv(t, t.TempDir(), src, env, append(args, "--stdout-format=svg", "-")...)
@@ -43,7 +43,7 @@ func TestSequenceWidth(t *testing.T) {
 }
 
 func TestSequenceWidthIncludesBordersAndLegend(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 A -> B: this is going to be a long line to wrap across the diagram and overflow.`
 	for _, tc := range []struct {
 		style string
@@ -69,7 +69,7 @@ A -> B: this is going to be a long line to wrap across the diagram and overflow.
 }
 
 func TestSingleSequenceBoard(t *testing.T) {
-	const src = `shape: sequence-diagram
+	const src = `layout: sequence
 Client -> API: Request an export of every transaction in the last ninety days
 API -> Client: Export ready`
 	width := func(input string, args ...string) string {

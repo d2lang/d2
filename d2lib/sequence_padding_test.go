@@ -11,7 +11,7 @@ import (
 )
 
 func TestStandaloneSequencePadding(t *testing.T) {
-	const sequence = "shape: sequence-diagram\na -> b: call"
+	const sequence = "layout: sequence\na -> b: call"
 	for _, tc := range []struct {
 		name, input string
 		override    *int64
@@ -22,7 +22,7 @@ func TestStandaloneSequencePadding(t *testing.T) {
 		{"explicit", "vars.d2-config.pad: 8\n" + sequence, go2.Pointer(int64(100)), 100},
 		{"ordinary", "a -> b", nil, 100},
 		{"nested", "s: {" + sequence + "}", nil, 100},
-		{"legacy", "shape: sequence_diagram\na -> b: call", nil, 100},
+		{"nested unnumbered", "s: {layout: sequence {numbered: false}; a -> b: call}", nil, 100},
 		{"multiple boards", sequence + "\nlayers: {map: {a -> b}}", nil, 100},
 		{"shared canvas", sequence + "\nsteps: {more: {b -> a: reply}}", nil, 100},
 	} {

@@ -202,7 +202,7 @@ func TestFramePreservesTilePositionWhenNestedLayoutHidesAnEdge(t *testing.T) {
 }`
 	for _, source := range []string{
 		panel + "\nExtras: {near: top-center}\nPanel.Worker -> Extras",
-		"Grid: {grid-columns: 1\n" + panel + "\n}\nGrid.Panel.Worker -> Extras",
+		"Grid: {layout: grid {columns: 1; flow: column}\n" + panel + "\n}\nGrid.Panel.Worker -> Extras",
 	} {
 		d := compileRoutingDiagram(t, t.Context(), source, 1, nil)
 		var parentX, workerX int

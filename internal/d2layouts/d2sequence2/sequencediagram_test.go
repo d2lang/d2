@@ -20,7 +20,7 @@ import (
 
 func compile(t *testing.T, script string) *d2graph.Graph {
 	t.Helper()
-	g, _, err := d2compiler.Compile("index.d2", strings.NewReader("shape: sequence-diagram\n"+script), nil)
+	g, _, err := d2compiler.Compile("index.d2", strings.NewReader("layout: sequence\n"+script), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ d -> a: "Two\nlines"
 }
 
 func TestPremeasuredCompactHeader(t *testing.T) {
-	const source = `shape: sequence-diagram
+	const source = `layout: sequence
 implicit: Client
 sixteen: Client {style.font-size: 16}
 seventeen: Client {style.font-size: 17}`
@@ -232,7 +232,7 @@ func TestSelfMessagesNestedSpansAndNotes(t *testing.T) {
 	finiteBounds(t, g)
 }
 func TestGroupsMirrorsAndIdentity(t *testing.T) {
-	g := compile(t, `shape.mirrored: true
+	g := compile(t, `layout.mirrored: true
  participants: {shape: actor-group; a; b}
  exchange: {shape: edge-group; participants.a -> participants.b: start; nested: {shape: edge-group; participants.b -> participants.a: done}}
  participants.a.again: {shape: actor}
@@ -273,8 +273,8 @@ func TestGroupsMirrorsAndIdentity(t *testing.T) {
 	}
 }
 func TestCheckpointRepeatsEveryParticipantOnOneRow(t *testing.T) {
-	g := compile(t, `shape.numbered: true
-shape.mirrored: true
+	g := compile(t, `layout.numbered: true
+layout.mirrored: true
 team: {shape: actor-group; a: Alice {shape: person}; db: Database {shape: sql-table; id: int}}
 team.a.phase: {shape: actor}
 team.a -> team.db: First
@@ -378,7 +378,7 @@ func (c *cancelDuringLayout) Err() error {
 }
 
 func TestCancelDuringTimeline(t *testing.T) {
-	src := "shape: sequence-diagram\n" + strings.Repeat("A -> B: upload {height: 80; vertical-gap: -40}\n", 256) + "A -> B: end {height: 80}"
+	src := "layout: sequence\n" + strings.Repeat("A -> B: upload {height: 80; vertical-gap: -40}\n", 256) + "A -> B: end {height: 80}"
 	g, _, err := d2compiler.Compile("edit.d2", strings.NewReader(src), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -434,7 +434,7 @@ func TestRepeatedStructuredActor(t *testing.T) {
 }
 
 func TestQuotedMirrorIdentity(t *testing.T) {
-	g := compile(t, `shape.mirrored: true
+	g := compile(t, `layout.mirrored: true
  "a.b" -> "with spaces": message`)
 	if obj(t, g, `"a.b".mirror`).IDVal != "mirror" {
 		t.Fatal("quoted actor mirror ID is not escaped")
@@ -470,7 +470,7 @@ func TestEmptyGroupOccupiesItsTextualTime(t *testing.T) {
 func TestImportedTimelineUsesImportSite(t *testing.T) {
 	fs := fstest.MapFS{"part.d2": {Data: []byte(`a.note: Imported note {shape: page}
  b -> c: imported`)}}
-	g, _, err := d2compiler.Compile("index.d2", strings.NewReader(`shape: sequence-diagram
+	g, _, err := d2compiler.Compile("index.d2", strings.NewReader(`layout: sequence
  first; a; b
  a -> b: before
  ...@part
@@ -590,7 +590,7 @@ func TestInsideNestedSpanLabelIsVisibleAboveEvents(t *testing.T) {
 }
 
 func TestMirroredSQLTableRecreatesChildMap(t *testing.T) {
-	g := compile(t, `shape.mirrored: true
+	g := compile(t, `layout.mirrored: true
  a: {shape: sql-table; id: int}
  a -> b`)
 	a, mirror := obj(t, g, "a"), obj(t, g, "a.mirror")
@@ -761,7 +761,7 @@ a -> a: self {source-arrowhead: outgoing caption; target-arrowhead: returning ca
 
 func TestSequenceSpreadUsesTimelineOccurrence(t *testing.T) {
 	g := compile(t, `
-shape.numbered: true
+layout.numbered: true
 vars: {retry: {c -> a: Retry; a.pause: Pause {shape: page}}}
 a -> b: First
 ...${retry}

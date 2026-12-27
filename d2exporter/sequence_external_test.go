@@ -15,7 +15,7 @@ func TestSequenceExternalEdgesUseOriginalHeaders(t *testing.T) {
 	t.Parallel()
 	const source = `direction: right
 checkout: {
-  shape: sequence-diagram {numbered: true; mirrored: true}
+  layout: sequence {numbered: true; mirrored: true}
   client: Client
   services: {shape: actor-group; api: API}
   client -> services.api.work: Request
@@ -26,7 +26,7 @@ checkout: {
   services.api.work -> client: Acknowledge
 }
 queue: Queue
-billing: {shape: sequence-diagram; processor: Processor}
+billing: {layout: sequence; processor: Processor}
 queue -> checkout.services.api: Deliver
 checkout.services.api -> queue: Enqueue
 checkout.services.api <-> billing.processor: Reconcile

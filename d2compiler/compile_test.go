@@ -97,7 +97,7 @@ func TestGridCapacityLimit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			script := fmt.Sprintf("grid: {\n  grid-rows: %d\n  grid-columns: %d\n  cell\n}", tc.rows, tc.columns)
+			script := fmt.Sprintf("grid: {\n  layout: grid {rows: %d; columns: %d}\n  cell\n}", tc.rows, tc.columns)
 			g, _, err := d2compiler.Compile("grid-capacity.d2", strings.NewReader(script), nil)
 			if tc.wantErr == "" {
 				assert.Success(t, err)
@@ -113,7 +113,7 @@ func TestGridCapacityLimit(t *testing.T) {
 func TestSingleGridDimensionLimit(t *testing.T) {
 	t.Parallel()
 
-	for _, keyword := range []string{"grid-rows", "grid-columns"} {
+	for _, keyword := range []string{"rows", "columns"} {
 		t.Run(keyword, func(t *testing.T) {
 			t.Parallel()
 			for _, tc := range []struct {
@@ -126,7 +126,7 @@ func TestSingleGridDimensionLimit(t *testing.T) {
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
-					script := fmt.Sprintf("grid: {\n  %s: %d\n  cell\n}", keyword, tc.value)
+					script := fmt.Sprintf("grid: {\n  layout: grid {%s: %d}\n  cell\n}", keyword, tc.value)
 					g, _, err := d2compiler.Compile("grid-dimension.d2", strings.NewReader(script), nil)
 					if !tc.wantErr {
 						assert.Success(t, err)
@@ -3092,7 +3092,7 @@ d2/testdata/d2compiler/TestCompile/near-invalid.d2:14:9: near keys cannot be set
 
 			text: `x.near: z.x
 z: {
-  grid-rows: 1
+  layout: grid {rows: 1}
   x
 }
 `,
@@ -3554,18 +3554,18 @@ dst.id <-> src.dst_id
 			name: "basic_sequence",
 
 			text: `x: {
-  shape: sequence-diagram
+  layout: sequence
 }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
-				assert.String(t, "sequence-diagram", g.Objects[0].Shape.Value)
+				assert.String(t, "sequence", g.Objects[0].Layout.Value)
 			},
 		},
 		{
 			name: "near_sequence",
 
 			text: `x: {
-  shape: sequence-diagram
+  layout: sequence
   a
 }
 b.near: x.a
@@ -3575,7 +3575,7 @@ b.near: x.a
 		{
 			name: "sequence-timestamp",
 
-			text: `shape: sequence-diagram
+			text: `layout: sequence
 a
 b
 
@@ -3602,17 +3602,17 @@ b
 		{
 			name: "root_sequence",
 
-			text: `shape: sequence-diagram
+			text: `layout: sequence
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
-				assert.String(t, "sequence-diagram", g.Root.Shape.Value)
+				assert.String(t, "sequence", g.Root.Layout.Value)
 			},
 		},
 		{
 			name: "leaky_sequence",
 
 			text: `x: {
-  shape: sequence-diagram
+  layout: sequence
   a
 }
 b -> x.a
@@ -3623,7 +3623,7 @@ b -> x.a
 			name: "sequence_scoping",
 
 			text: `x: {
-  shape: sequence-diagram
+  layout: sequence
 	a;b
   group: {shape: edge-group
     a -> b
@@ -3640,7 +3640,7 @@ b -> x.a
 		{
 			name: "sequence_grouped_note",
 
-			text: `shape: sequence-diagram
+			text: `layout: sequence
 a;d
 choo: {shape: edge-group
   d."this note": {shape: page}
@@ -3654,7 +3654,7 @@ choo: {shape: edge-group
 		{
 			name: "sequence_container",
 
-			text: `shape: sequence-diagram
+			text: `layout: sequence
 x.y.q -> j.y.p
 ok: {shape: edge-group
 	x.y.q -> j.y.p
@@ -3668,7 +3668,7 @@ ok: {shape: edge-group
 		{
 			name: "sequence_container_2",
 
-			text: `shape: sequence-diagram
+			text: `layout: sequence
 x.y.q
 ok: {shape: edge-group
 	x.y.q -> j.y.p
@@ -4180,8 +4180,7 @@ obj {
 		{
 			name: "grid",
 			text: `hey: {
-	grid-rows: 200
-	grid-columns: 230
+	layout: grid {rows: 200; columns: 230}
 }
 `,
 			assertions: func(t *testing.T, g *d2graph.Graph) {
@@ -4191,11 +4190,11 @@ obj {
 		{
 			name: "grid_negative",
 			text: `hey: {
-	grid-rows: 200
-	grid-columns: -200
+	layout: grid {rows: 200}
+	layout: grid {columns: -200}
 }
 `,
-			expErr: `d2/testdata/d2compiler/TestCompile/grid_negative.d2:3:16: grid-columns must be a positive integer: "-200"`,
+			expErr: `d2/testdata/d2compiler/TestCompile/grid_negative.d2:3:25: columns must be a positive integer: "-200"`,
 		},
 		{
 			name: "grid_gap_negative",
@@ -4210,7 +4209,7 @@ d2/testdata/d2compiler/TestCompile/grid_gap_negative.d2:3:16: vertical-gap must 
 		{
 			name: "grid_edge",
 			text: `hey: {
-	grid-rows: 1
+	layout: grid {rows: 1}
 	a -> b: ok
 }
 c -> hey.b
@@ -4224,7 +4223,7 @@ hey -> c: ok
 		{
 			name: "grid_deeper_edge",
 			text: `hey: {
-	grid-rows: 1
+	layout: grid {rows: 1}
 	a -> b: ok
 	b: {
 		c -> d: ok now
@@ -4233,7 +4232,7 @@ hey -> c: ok
 		c -> d.h: ok
 	}
 	a: {
-		grid-columns: 1
+		layout: grid {columns: 1; flow: column}
 		e -> f: also ok now
 		e: {
 			g -> h: ok
@@ -4256,11 +4255,11 @@ hey -> c: ok
 	a.b
 }
 grid: {
-	grid-rows: 1
+	layout: grid {rows: 1}
 	cell.c.d
 }
 seq: {
-	shape: sequence-diagram
+	layout: sequence
 	e.f
 }
 tl -> tl.a: no
@@ -4285,16 +4284,14 @@ d2/testdata/d2compiler/TestCompile/parent_graph_edge_to_descendant.d2:20:1: edge
 		{
 			name: "grid_nested",
 			text: `hey: {
-	grid-rows: 200
-	grid-columns: 200
+	layout: grid {rows: 200; columns: 200}
 
 	a
 	b
 	c
 	d.valid descendant
 	e: {
-		grid-rows: 1
-		grid-columns: 2
+		layout: grid {rows: 1; columns: 2}
 
 		a
 		b
@@ -4731,7 +4728,7 @@ d2/testdata/d2compiler/TestCompile/no_arrowheads_in_shape.d2:2:3: "source-arrowh
 		{
 			name: "shape-hierarchy",
 			text: `x: {
-  shape: hierarchy
+  layout: hierarchical
   a -> b
 }
 `,
@@ -4739,14 +4736,14 @@ d2/testdata/d2compiler/TestCompile/no_arrowheads_in_shape.d2:2:3: "source-arrowh
 		{
 			name: "fixed-pos-shape-hierarchy",
 			text: `x: {
-  shape: hierarchy
+  layout: hierarchical
   a -> b
 	a.top: 20
 	a.left: 20
 }
 `,
-			expErr: `d2/testdata/d2compiler/TestCompile/fixed-pos-shape-hierarchy.d2:4:2: position keywords cannot be used with shape "hierarchy"
-d2/testdata/d2compiler/TestCompile/fixed-pos-shape-hierarchy.d2:5:2: position keywords cannot be used with shape "hierarchy"`,
+			expErr: `d2/testdata/d2compiler/TestCompile/fixed-pos-shape-hierarchy.d2:4:2: position keywords cannot be used with hierarchical layout
+d2/testdata/d2compiler/TestCompile/fixed-pos-shape-hierarchy.d2:5:2: position keywords cannot be used with hierarchical layout`,
 		},
 		{
 			name: "vars-in-imports",
@@ -5051,7 +5048,7 @@ d2/testdata/d2compiler/TestCompile/sql-table-header-newline.d2:6:1: shape sql-ta
 		},
 		{
 			name: "sequence-diagram-icons",
-			text: `shape: sequence-diagram
+			text: `layout: sequence
 svc_1: {
   icon: https://icons.terrastruct.com/dev%2Fdocker.svg
   shape: image
@@ -5393,7 +5390,7 @@ func testSeqDiagrams(t *testing.T) {
 				run: func(t *testing.T) {
 					assertCompile(t, `
 Office chatter: {
-  shape: sequence-diagram
+  layout: sequence
   alice: Alice
   bob: Bobby
   awkward small talk: {
@@ -5737,7 +5734,7 @@ vars: {
 	columns: 2
 }
 hi: {
-	grid-columns: ${columns}
+	layout: grid {columns: ${columns}; flow: column}
 	x
 }
 `, "")

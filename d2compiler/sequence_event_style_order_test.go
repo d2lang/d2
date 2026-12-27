@@ -12,7 +12,7 @@ import (
 
 func TestSequenceEventStyleOrder(t *testing.T) {
 	t.Parallel()
-	const header = "shape: sequence-diagram\nClient; API\n"
+	const header = "layout: sequence\nClient; API\n"
 	const style = "API.status.style.fill: gold\n"
 	for _, kind := range []string{"diamond", "actor", "page"} {
 		t.Run(kind, func(t *testing.T) {
@@ -32,7 +32,7 @@ func TestSequenceEventStyleOrder(t *testing.T) {
 func TestSequenceDottedEventOrder(t *testing.T) {
 	t.Parallel()
 	// A later caption edits the existing event. Its shape established the row.
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 App; API
 API.limit.style: {fill: gold}
 App -> API: Request
@@ -49,7 +49,7 @@ API.limit: Timeout`)
 
 func TestSequenceEventMetadataAndLifetime(t *testing.T) {
 	t.Parallel()
-	const header = `shape: sequence-diagram
+	const header = `layout: sequence
 Queue; Worker
 Worker.ready.link: https://example.org/status
 Worker.ready.style.fill: lightgreen
@@ -74,7 +74,7 @@ Worker.ready: Ready {shape: diamond}`), nil)
 
 func TestSequenceEventMetadataBeforeBranch(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 Client; API
 result.no.API.limit.tooltip: Deadline
 result.no.API.limit.style.fill: gold
@@ -105,7 +105,7 @@ func TestSequenceEventDeclarationOrder(t *testing.T) {
 		{"shape: {fit: contain}", "shape: image {src: ./icon.png}"},
 	} {
 		t.Run(tc.setting, func(t *testing.T) {
-			g := compileSequence(t, `shape: sequence-diagram
+			g := compileSequence(t, `layout: sequence
 classes.marker.shape: diamond
 App; API
 API.limit.`+tc.setting+`

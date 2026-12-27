@@ -10,7 +10,7 @@ import (
 
 func TestSequenceV2FrameGlobs(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 *.style.fill: honeydew
 (* -> *)[*].style.stroke: red
 a -> b: first
@@ -37,7 +37,7 @@ d.style.fill: yellow
 func TestSequenceV2FrameGlobScopes(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `vars: {color: seagreen}
-classes: {diagram: {shape: sequence-diagram}; frame: {shape: edge-group {branched: true}}}
+classes: {diagram: {layout: sequence}; frame: {shape: edge-group {branched: true}}}
 seq: {
 	class: diagram
 	client*.style.fill: ${color}
@@ -70,7 +70,7 @@ func TestSequenceV2FrameGlobLateShape(t *testing.T) {
 	g: {a -> b: read; b -> a: reply}
 }
 seq.g.shape: edge-group
-seq.shape: sequence-diagram`)
+seq.layout: sequence`)
 	require.Equal(t, "honeydew", sequenceObject(t, g, "seq.b").Style.Fill.Value)
 	require.Nil(t, sequenceObject(t, g, "seq.a").Style.Fill)
 	require.Equal(t, "purple", g.Edges[0].Style.Stroke.Value)
@@ -79,7 +79,7 @@ seq.shape: sequence-diagram`)
 
 func TestSequenceV2FrameGlobInheritedBoard(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 *.style.fill: honeydew
 (* -> *)[*].style.stroke: red
 g: {shape: edge-group; a -> b: base}
@@ -98,7 +98,7 @@ scenarios: {extra: {g: {b -> c: added}}}`)
 
 func TestSequenceV2FrameGlobSpread(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 *.style.fill: honeydew
 (* -> *)[*].style.stroke: red
 vars: {content: {a -> b: read}}
@@ -110,7 +110,7 @@ g: {shape: edge-group; ...${content}}
 
 func TestSequenceV2FrameGlobParentRelative(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 *.style.fill: honeydew
 (* -> *)[*].style.stroke: red
 g: {shape: edge-group; _.a -> b: read}
@@ -123,7 +123,7 @@ g: {shape: edge-group; _.a -> b: read}
 func TestSequenceV2FrameGlobReopenedDiagram(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `seq: {
-	shape: sequence-diagram
+	layout: sequence
 	*.style.fill: honeydew
 	(* -> *)[*].style.stroke: red
 }
@@ -134,7 +134,7 @@ seq: {g: {shape: edge-group; a -> b: read}}`)
 
 func TestSequenceV2FrameGlobDeletion(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 *.style.fill: honeydew
 (* -> *)[*].style.stroke: red
 g: {
@@ -152,8 +152,8 @@ g: {
 func TestSequenceGridGlob(t *testing.T) {
 	t.Parallel()
 	g := compileSequence(t, `layout: sequence
-classes.tiles.grid-rows: 1
-**.grid-columns: 2
+classes.tiles.layout: grid {rows: 1}
+**.layout: grid {columns: 2; flow: column}
 User -> Shop.pay: Order
 Bank: {class: tiles; note: Closed {shape: page}}
 Key: {near: bottom-center; Request -> Reply}
@@ -165,7 +165,7 @@ Key: {near: bottom-center; Request -> Reply}
 
 func TestSequenceShapeGlobPreservesImplicitEndpoints(t *testing.T) {
 	t.Parallel()
-	g := compileSequence(t, `shape: sequence-diagram
+	g := compileSequence(t, `layout: sequence
 **.shape: oval
 Shop -> Bank.job: Charge
 Bank.job -> Shop: OK
@@ -183,7 +183,7 @@ Queue -> Temp.create: Start
 	require.Equal(t, "delete", sequenceObject(t, g, "Worker.delete").SequenceLifetimeEvent())
 	require.NotContains(t, g.Root.Children, "temp")
 
-	g = compileSequence(t, `shape: sequence-diagram
+	g = compileSequence(t, `layout: sequence
 **.shape: page
 Shop -> Bank.job: Charge
 Bank.job -> Shop: OK

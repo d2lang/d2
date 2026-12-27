@@ -2954,86 +2954,86 @@ func TestEditSequenceShapeOption(t *testing.T) {
 	}{
 		{
 			name:  "new",
-			text:  "shape: sequence-diagram\nnumbered -> mirrored",
-			key:   "shape.numbered",
+			text:  "layout: sequence\nnumbered -> mirrored",
+			key:   "layout.numbered",
 			value: go2.Pointer("true"),
-			exp:   "shape: sequence-diagram\nnumbered -> mirrored\nshape.numbered: true\n",
+			exp:   "layout: sequence\nnumbered -> mirrored\nlayout.numbered: true\n",
 		},
 		{
 			name:  "in_block",
-			text:  "s: {shape: sequence-diagram {numbered: true; mirrored: true}}",
-			key:   "s.shape.mirrored",
+			text:  "s: {layout: sequence {numbered: true; mirrored: true}}",
+			key:   "s.layout.mirrored",
 			value: go2.Pointer("false"),
-			exp:   "s: {shape: sequence-diagram {numbered: true; mirrored: false}}\n",
+			exp:   "s: {layout: sequence {numbered: true; mirrored: false}}\n",
 		},
 		{
 			name:  "from_variable",
-			text:  "vars: {v: {shape: sequence-diagram {mirrored: true}}}\ns: ${v}",
-			key:   "s.shape.mirrored",
+			text:  "vars: {v: {layout: sequence {mirrored: true}}}\ns: ${v}",
+			key:   "s.layout.mirrored",
 			value: go2.Pointer("false"),
-			exp:   "vars: {v: {shape: sequence-diagram {mirrored: true}}}\ns: ${v}\ns.shape.mirrored: false\n",
+			exp:   "vars: {v: {layout: sequence {mirrored: true}}}\ns: ${v}\ns.layout.mirrored: false\n",
 		},
 		{
 			name:      "on_board",
-			text:      "shape: sequence-diagram {numbered: true}\nscenarios: {demo: {}}",
+			text:      "layout: sequence {numbered: true}\nscenarios: {demo: {}}",
 			boardPath: []string{"demo"},
-			key:       "shape.numbered",
+			key:       "layout.numbered",
 			value:     go2.Pointer("false"),
-			exp:       "shape: sequence-diagram {numbered: true}\n\nscenarios: {demo: {shape.numbered: false}}\n",
+			exp:       "layout: sequence {numbered: true}\n\nscenarios: {demo: {layout.numbered: false}}\n",
 		},
 		{
 			name:      "delete_board_override",
-			text:      "s.shape: sequence-diagram {numbered: true}\nscenarios: {demo: {s.shape.numbered: false}}",
+			text:      "s.layout: sequence {numbered: true}\nscenarios: {demo: {s.layout.numbered: false}}",
 			boardPath: []string{"demo"},
-			key:       "s.shape.numbered",
-			exp:       "s.shape: sequence-diagram {numbered: true}\n\nscenarios: {demo: {}}\n",
+			key:       "s.layout.numbered",
+			exp:       "s.layout: sequence {numbered: true}\n\nscenarios: {demo: {}}\n",
 		},
 		{
 			name: "preserves_names_and_sibling",
-			text: "vars: {numbered: chapter}\nshape: sequence-diagram {numbered: true; mirrored: true}\nnumbered -> mirrored: ${numbered}",
-			key:  "shape.numbered",
-			exp:  "vars: {numbered: chapter}\nshape: sequence-diagram {mirrored: true}\nnumbered -> mirrored: ${numbered}\n",
+			text: "vars: {numbered: chapter}\nlayout: sequence {numbered: true; mirrored: true}\nnumbered -> mirrored: ${numbered}",
+			key:  "layout.numbered",
+			exp:  "vars: {numbered: chapter}\nlayout: sequence {mirrored: true}\nnumbered -> mirrored: ${numbered}\n",
 		},
 		{
 			name: "dotted_and_block",
-			text: "s: {shape: sequence-diagram {mirrored: true}}\ns.shape.mirrored: false",
-			key:  "s.shape.mirrored",
-			exp:  "s: {shape: sequence-diagram}\n",
+			text: "s: {layout: sequence {mirrored: true}}\ns.layout.mirrored: false",
+			key:  "s.layout.mirrored",
+			exp:  "s: {layout: sequence}\n",
 		},
 		{
 			name: "from_class",
-			text: "classes: {trace: {shape: sequence-diagram {numbered: filled}}}\na.class: trace\nb.class: trace",
-			key:  "a.shape.numbered",
-			exp:  "classes: {trace: {shape: sequence-diagram {numbered: filled}}}\na.class: trace\nb.class: trace\na.shape.numbered: paired\n",
+			text: "classes: {trace: {layout: sequence {numbered: filled}}}\na.class: trace\nb.class: trace",
+			key:  "a.layout.numbered",
+			exp:  "classes: {trace: {layout: sequence {numbered: filled}}}\na.class: trace\nb.class: trace\na.layout.numbered: null\n",
 		},
 		{
 			name: "delete_inherited_branch_numbering",
-			text: "classes.trace.shape: edge-group {branched: true; numbered: true}\nshape: sequence-diagram\nresult.class: trace",
+			text: "classes.trace.shape: edge-group {branched: true; numbered: true}\nlayout: sequence\nresult.class: trace",
 			key:  "result.shape.numbered",
-			exp:  "classes.trace.shape: edge-group {branched: true; numbered: true}\nshape: sequence-diagram\nresult.class: trace\nresult.shape.numbered: false\n",
+			exp:  "classes.trace.shape: edge-group {branched: true; numbered: true}\nlayout: sequence\nresult.class: trace\nresult.shape.numbered: false\n",
 		},
 		{
 			name: "inherited_default",
-			text: "classes.trace.shape: sequence-diagram {numbered: true}\na.class: trace",
-			key:  "a.shape.numbered",
-			exp:  "classes.trace.shape: sequence-diagram {numbered: true}\na.class: trace\n",
+			text: "classes.trace.layout: sequence {numbered: true}\na.class: trace",
+			key:  "a.layout.numbered",
+			exp:  "classes.trace.layout: sequence {numbered: true}\na.class: trace\n",
 		},
 		{
 			name:  "change_style",
-			text:  "shape: sequence-diagram {numbered: inline}",
-			key:   "shape.numbered",
+			text:  "layout: sequence {numbered: inline}",
+			key:   "layout.numbered",
 			value: go2.Pointer("tinted"),
-			exp:   "shape: sequence-diagram {numbered: tinted}\n",
+			exp:   "layout: sequence {numbered: tinted}\n",
 		},
 		{
 			name: "from_import",
 			text: "...@trace",
-			key:  "s.shape.mirrored",
-			exp:  "...@trace\ns.shape.mirrored: false\n",
+			key:  "s.layout.mirrored",
+			exp:  "...@trace\ns.layout.mirrored: null\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fs := fstest.MapFS{"trace.d2": {Data: []byte("s.shape: sequence-diagram {mirrored: true}")}}
+			fs := fstest.MapFS{"trace.d2": {Data: []byte("s.layout: sequence {mirrored: true}")}}
 			g, _, err := d2compiler.Compile("root.d2", strings.NewReader(tc.text), &d2compiler.CompileOptions{FS: fs})
 			assert.Success(t, err)
 			if tc.value == nil {
@@ -3054,7 +3054,7 @@ func TestEditFrameAndCaptionFills(t *testing.T) {
 	for _, caption := range []string{"label.style.fill: red", "label.style: {fill: red}", "label: Outcome {style: {fill: red}}"} {
 		for _, property := range []string{"style.fill", "label.style.fill"} {
 			t.Run(caption+"/"+property, func(t *testing.T) {
-				src := "shape: sequence-diagram\nf: Outcome {shape: edge-group; a -> b; " + caption + "; style: {fill: blue}}"
+				src := "layout: sequence\nf: Outcome {shape: edge-group; a -> b; " + caption + "; style: {fill: blue}}"
 				g, _, err := d2compiler.Compile("main.d2", strings.NewReader(src), nil)
 				assert.Success(t, err)
 				g, err = d2oracle.Set(g, nil, "f."+property, nil, go2.Pointer("yellow"))
@@ -3155,7 +3155,7 @@ func TestDeleteInheritedFrameCaptionFill(t *testing.T) {
 		"...@trace",
 	} {
 		fs := fstest.MapFS{"trace.d2": {Data: []byte(group + "\nf.label.style.fill: red")}}
-		g, _, err := d2compiler.Compile("root.d2", strings.NewReader("shape: sequence-diagram\n"+src), &d2compiler.CompileOptions{FS: fs})
+		g, _, err := d2compiler.Compile("root.d2", strings.NewReader("layout: sequence\n"+src), &d2compiler.CompileOptions{FS: fs})
 		assert.Success(t, err)
 		f, _ := g.Root.HasChild([]string{"f"})
 		if f.LabelFill == nil || f.LabelFill.Value != "red" {
@@ -10929,7 +10929,7 @@ layers: {
 // children are removed with it and get no new IDs.
 func TestDeleteIDDeltasInherited(t *testing.T) {
 	t.Parallel()
-	const frame = "a; b; f: {a -> b; g: {b -> a}}"
+	const frame = "a; b; f: {shape: edge-group; a -> b; g: {shape: edge-group; b -> a}}"
 	fs := fstest.MapFS{"f.d2": {Data: []byte("f: {x -> y}")}}
 	for _, tc := range []struct {
 		src, key string
@@ -10937,7 +10937,7 @@ func TestDeleteIDDeltasInherited(t *testing.T) {
 	}{
 		{"f: {x -> y}; scenarios: {s: {}}", "f", []string{"s"}},
 		{"f: {x -> y}; steps: {s: {f.z}}", "f", []string{"s"}},
-		{"shape: sequence_diagram; " + frame + "; scenarios: {s: {}}", "f.g", []string{"s"}},
+		{"layout: sequence; " + frame + "; scenarios: {s: {}}", "f.g", []string{"s"}},
 		{"layout: sequence; a; b; f: {shape: edge-group; a -> b}; scenarios: {s: {}}", "f", []string{"s"}},
 		{"...@f", "f", nil},
 	} {

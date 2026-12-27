@@ -282,7 +282,7 @@ func TestCloneGraphForPlacementPreservesLoopOffsetsAndCorners(t *testing.T) {
 }
 
 // The direction rescue's sideways retry concerns only a scope that runs up or
-// down because its source writes that direction without `shape: hierarchy`:
+// down because its source writes that direction without `layout: hierarchical`:
 // only such a scope's tables turn, and a keyworded scope keeps its direction.
 func TestSidewaysTablesTurnOnlyScopesWithADirectionAlone(t *testing.T) {
 	type scope struct {

@@ -11,7 +11,7 @@ import (
 )
 
 func TestSequenceMarkdownClearance(t *testing.T) {
-	const head = `shape: sequence-diagram
+	const head = `layout: sequence
 App; API; DB
 API.request: {style.fill: slategray; width: 60}
 App -> API.request: Open
@@ -24,7 +24,7 @@ App -> DB: |md
 		{start + " {style.fill: pink}" + end, "pink"},
 		{start + " {style.fill: transparent}" + end, color.None},
 		{"style.fill: transparent\n" + start + end, ""},
-		{"shape: sequence-diagram\nApp -> DB: |md\n**Check stock**\n|", ""},
+		{"layout: sequence\nApp -> DB: |md\n**Check stock**\n|", ""},
 	} {
 		d, err := compile(t.Context(), tc.source)
 		require.NoError(t, err)

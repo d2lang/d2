@@ -17,7 +17,7 @@ import (
 
 type stepScopeCase struct{ name, source string }
 
-// Step runs in a scope that may write `shape: hierarchy`. {SCOPE} receives
+// Step runs in a scope that may write `layout: hierarchical`. {SCOPE} receives
 // the keyword and a direction.
 var stepScopeCases = []stepScopeCase{
 	{"steps leading to other shapes", `{SCOPE}
@@ -190,7 +190,7 @@ func layoutStepScope(t *testing.T, source string) (*d2graph.Graph, []*d2graph.Ed
 }
 
 // backwardInRankedScopes lists the one-way connections that do not run
-// forward in a scope written with `shape: hierarchy`. A connection belongs to
+// forward in a scope written with `layout: hierarchical`. A connection belongs to
 // the scope holding its ends in two different children, and may run backward
 // only between children on a common cycle. A transition fused into
 // interlocking chevrons is not drawn: it runs forward only where the ranks
@@ -312,7 +312,7 @@ func TestHierarchyKeywordRanksStepTransitions(t *testing.T) {
 					if variant == "renamed" {
 						template = renameStepScope(template)
 					}
-					source := stepScopeSource(template, "shape: hierarchy", direction)
+					source := stepScopeSource(template, "layout: hierarchical", direction)
 					if variant == "reordered" {
 						source = reorderStepScope(t, source)
 					}
@@ -351,7 +351,7 @@ func TestHierarchyKeywordKeepsRightwardStepRows(t *testing.T) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			g, _ := layoutStepScope(t, stepScopeSource(tc.source, "shape: hierarchy", "right"))
+			g, _ := layoutStepScope(t, stepScopeSource(tc.source, "layout: hierarchical", "right"))
 			drawn := func(tr transition) bool {
 				return slices.ContainsFunc(g.Edges, func(e *d2graph.Edge) bool {
 					return e.Src.AbsID() == tr[0] && e.Dst.AbsID() == tr[1]

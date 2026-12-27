@@ -16,7 +16,7 @@ import (
 func TestSequenceActorGroupDefaults(t *testing.T) {
 	for _, theme := range slices.Concat(d2themescatalog.LightCatalog, d2themescatalog.DarkCatalog) {
 		t.Run(theme.Name, func(t *testing.T) {
-			d, err := compile(t.Context(), "vars.d2-config.theme: "+strconv.FormatInt(theme.ID, 10)+"\n"+`shape: sequence-diagram
+			d, err := compile(t.Context(), "vars.d2-config.theme: "+strconv.FormatInt(theme.ID, 10)+"\n"+`layout: sequence
 shop: Store {shape: actor-group; checkout; orders}
 pay: Store {shape: actor-group; style: {stroke-width: 0; bold: true}; api; events}
 shop.checkout -> pay.api: Charge
@@ -46,7 +46,7 @@ pay.events -> shop.orders: Paid`)
 
 func TestSequenceActorGroupNestedAndStyled(t *testing.T) {
 	d, err := compile(t.Context(), `flow: {
-  shape: sequence-diagram
+  layout: sequence
   root: {shape: actor-group; one: {shape: actor-group; two: {shape: actor-group; a}}}
   ink: {shape: actor-group; style.stroke: green; b}
   dash: {shape: actor-group; style.stroke-dash: 4; c}
