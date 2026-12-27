@@ -18,10 +18,10 @@ For animated diagrams, call `storyboard` to see the boards in playback order, wi
 
 Follow these five rules and most mistakes cannot happen.
 
-1. Names are plain identifiers: letters, digits, `_` and `-`. Put the visible text in a quoted label.
-2. Quote every label that contains punctuation.
-3. Declare a container with braces before you connect to something inside it.
-4. From the top level, refer to a nested shape by its full path, such as `cluster.web`.
+1. Use short keys such as `web-api`. Keys are case-insensitive and can contain spaces. `title` is an ordinary shape name. Use `vars.d2-config.title` to set the SVG title.
+2. Quote a key to keep a dot, an arrow or a comparison literal, as in `"api.east"` or `"Repo<Order>"`. A label can contain a comparison without quotes, as in `latency: < 100ms`.
+3. Use `--`, `->`, `<-` or `<->`. A star belongs to the endpoint pattern. Write `app -- *db` to connect to names ending in `db`.
+4. From the top level, refer to a nested shape by its full path, such as `cluster.web`. Use the same path in `&src` and `&dst` filters. Quote the full ID only for one literal name.
 5. Keep one board under about 25 shapes. Use layers for detail.
 
 ```d2
@@ -442,4 +442,4 @@ notes: |md
 | `a -> b` again to change its style | Makes a second connection. | `(a -> b)[0].style.stroke: red` |
 | `x.class: servce` (typo) | No error. The shape is unstyled. | Use the declared class name, for example `x.class: service`. |
 
-Reserved words cannot be shape names unless quoted: `label`, `shape`, `icon`, `style`, `class`, `classes`, `vars`, `link`, `near`, `tooltip`, `width`, `height`, `top`, `left`, `direction`, `constraint`, and the style words such as `fill`, `stroke`, `opacity`, `font`, `bold`, `shadow`.
+Quote a shape name that is also a reserved word. Examples include `"layout"`, `"label"`, `"shape"`, `"annotation"`, `"style"`, `"width"` and `"fill"`.

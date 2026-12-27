@@ -6,6 +6,10 @@
 - **Grids.** Move `grid-rows`, `grid-columns`, `grid-map` and `grid-gap` to `rows`, `columns`, `map` and `gap` inside `layout: grid`. Move grid `horizontal-gap` and `vertical-gap` there too. Sequence spacing still works. If columns came first, start with `flow: column`. Check [single-axis grids](https://github.com/d2lang/d2/blob/master/docs/layout.md#compatibility) for changes in cell placement.
 - **Shapes, SQL and themes.** Use `sql-table`, `stored-data`, `primary-key` and `foreign-key` in declarations and exact filters. Replace `theme-id` and `dark-theme-id` in `vars.d2-config` with `theme` and `dark-theme`. Numeric theme IDs still work.
 
+- **Arrows and wildcards.** Write `<-` and `<->` for left and two-way arrows. Replace a separate `-*` with `--` for a line. Quote shape names that contain comparisons, such as `"latency < 100ms"`. A star touching an arrow belongs to the endpoint. For example, `app --*db` matches all names ending in `db`. Use `app -- db` for a single shape.
+
+- **Board names and filters.** Links, render targets, editor references, class filters and endpoint IDs now match regardless of case. Give sibling boards distinct names across layers, scenarios and steps. In `&src` and `&dst`, use `api.east` for a path and `"api.east"` for a single name containing a dot. Check [filters](https://d2lang.com/tour/globs/#connection-endpoint-filters) before using `null` to delete matches.
+
 #### Features 🚀
 
 #### Improvements 🧹

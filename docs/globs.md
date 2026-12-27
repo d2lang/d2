@@ -1,4 +1,4 @@
-# Migrating glob rules to D2 1.0
+# Glob rules
 
 ## Selecting objects and creating children
 
@@ -12,9 +12,8 @@ prod.api
 qa.db
 ```
 
-This colors `prod.api` and leaves `qa` with just its database. In D2 0.x,
-the same rule also created `qa.api`. The rule works on either side of the
-object declarations.
+This colors `prod.api` and leaves `qa` with just its database. The rule
+works on either side of the object declarations.
 
 To give each top-level object an API, move the child declaration into
 the body of the rule.
@@ -35,7 +34,7 @@ can introduce `metrics`.
 ## Matching objects at any depth
 
 Before an object name, `**.` matches zero or more levels of containers.
-One rule now gives all three questions a diamond shape, including
+One rule gives all three questions a diamond shape, including
 `Question1` at the top level.
 
 ```d2
@@ -80,3 +79,22 @@ For a list of classes, the last class that supplies a property wins.
 Use `&class: store` to select members of the class regardless of their
 shape. Use `&shape: cylinder` to select cylinders regardless of which
 class supplied the shape.
+
+## Filtering connection endpoints
+
+Match a source with `&src` and a destination with `&dst`. D2 compares
+the full ID one segment at a time, ignoring case. Quoting or escaping
+a dot keeps it in one segment. The same rules apply to `!&src` and `!&dst`.
+
+```d2
+API.East -> log
+"API.East" -> archive
+
+(** -> **)[*]: {
+  &src: "api.east"
+  style.stroke: blue
+}
+```
+
+Only the connection to `archive` turns blue. Use `&src: api.east` to
+select the nested source and color the connection to `log` instead.
