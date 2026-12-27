@@ -117,4 +117,4 @@ object. A glob such as `*: {&layout.numbered: paired; style.stroke: blue}`
 matches diagrams that declare `paired` or `true` and those that use the default.
 
 For examples of branches, headers and message numbering, see
-[Sequence diagrams v2](sequence-diagrams.md).
+[Sequence diagrams](sequence-diagrams.md).

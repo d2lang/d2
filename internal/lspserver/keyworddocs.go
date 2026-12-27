@@ -7,7 +7,7 @@ type keywordDoc struct {
 
 var keywordDocs = map[string]keywordDoc{
 	"label":                {"attribute", "Text shown on the shape or connection. Also holds `label.near` to position it."},
-	"shape":                {"attribute", "Choose the node's appearance, such as `package`, `person`, `image`, or `sql-table`. The default is `rectangle`. Images accept `shape.src`, `shape.fit`, and `shape.position`. Tables accept `shape.primary-key`. A sequence `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.icon`. For D2 1.0, replace `shape: hierarchy` with `layout: hierarchical` and `shape: sequence-diagram` with `layout: sequence`. The legacy `sequence_diagram` uses different rules."},
+	"shape":                {"attribute", "Choose the node's appearance, such as `package`, `person`, `image`, or `sql-table`. The default is `rectangle`. Images accept `shape.src`, `shape.fit`, and `shape.position`. Tables accept `shape.primary-key`. A sequence `edge-group` accepts `shape.branched` and `shape.numbered`. Use `shape: port` on a child to name a connection point such as `orders.submit`. Configure it with `shape.side` and `shape.icon`. D2 1.0 requires `layout: hierarchical` for hierarchy and `layout: sequence` for sequence diagrams. When migrating `sequence_diagram`, mark groups with `shape: edge-group` and notes with `shape: page`."},
 	"icon":                 {"attribute", "URL or local path of an image on a shape or connection. Use `icon.near` to position it. On a connection, `icon.shape` accepts `circle`, `square`, `triangle`, or `diamond`. Use `icon.style.animated` to send icons along its route."},
 	"style":                {"attribute", "Holds style keywords such as `fill`, `stroke`, `opacity` and `font-size`."},
 	"class":                {"attribute", "Name of a class from `classes` to apply, or an array of names."},
@@ -24,12 +24,12 @@ var keywordDocs = map[string]keywordDoc{
 	"layout":               {"attribute", "Arrange the children of a board or container. Choose `auto` (default), `hierarchical`, `orthogonal`, `grid`, `cycle`, or `sequence`. Use `layout: cycle {center: bus}` to arrange peers around the child named bus. Set options in a block such as `layout: grid {columns: 3}` or with a dotted key such as `layout.columns: 3`. To show actors and messages, explicitly set `layout: sequence`. Use `layout.numbered` for message numbering and `layout.mirrored` to repeat actors at the bottom."},
 	"direction":            {"attribute", "Flow of the layout: `up`, `down`, `right` or `left`."},
 	"constraint":           {"attribute", "Constraint on an `sql-table` column, such as `primary-key`, `foreign-key` or `unique`."},
-	"grid-map":             {"attribute", "Deprecated. For D2 1.0, use `layout: grid {map: | a b |}`. Repeat a name to span a rectangle. Use _ for an empty cell."},
-	"grid-rows":            {"attribute", "Deprecated. For D2 1.0, set `layout.rows` with `layout: grid`. The new layout aligns cells even when you specify only rows."},
-	"grid-columns":         {"attribute", "Deprecated. For D2 1.0, set `layout.columns` with `layout: grid`. If you set both dimensions and columns came first, add `flow: column`."},
-	"grid-gap":             {"attribute", "Spacing in pixels along both axes. On grids, this key is deprecated. Use `layout.gap` with `layout: grid`."},
-	"vertical-gap":         {"attribute", "On a sequence message, this sets the spacing to the next event. On grids, this key is deprecated. Use `layout.vertical-gap` with `layout: grid` to space rows."},
-	"horizontal-gap":       {"attribute", "Spacing in pixels between columns or sequence actors. On grids, this key is deprecated. Use `layout.horizontal-gap` with `layout: grid`."},
+	"grid-map":             {"attribute", "Removed in D2 1.0. Use `layout: grid {map: | a b |}`. Repeat a name to span a rectangle. Use _ for an empty cell."},
+	"grid-rows":            {"attribute", "Removed in D2 1.0. Set `layout.rows` with `layout: grid`. The new layout aligns cells even when you specify only rows."},
+	"grid-columns":         {"attribute", "Removed in D2 1.0. Set `layout.columns` with `layout: grid`. If columns came first or were the only dimension, start with `flow: column`."},
+	"grid-gap":             {"attribute", "Spacing in pixels along both axes. On grids, use `layout.gap` with `layout: grid`."},
+	"vertical-gap":         {"attribute", "On a sequence message, this sets the spacing to the next event. On grids, use `layout.vertical-gap` with `layout: grid` to space rows."},
+	"horizontal-gap":       {"attribute", "Spacing in pixels between columns or sequence actors. On grids, use `layout.horizontal-gap` with `layout: grid`."},
 	"source-arrowhead":     {"connection", "Label and shape of the arrowhead at the source end."},
 	"target-arrowhead":     {"connection", "Label and shape of the arrowhead at the target end."},
 	"elk-layer-constraint": {"attribute", "Asks a custom layout engine to place the shape in the first or last layer. TALA ignores it."},
@@ -52,8 +52,8 @@ var keywordDocs = map[string]keywordDoc{
 	"text-transform":       {"style", "`none`, `uppercase`, `lowercase` or `capitalize`."},
 	"shadow":               {"style", "Drop shadow. `true` or `false`. Shapes only."},
 	"multiple":             {"style", "Draws the shape as a stack. `true` or `false`. Shapes only."},
-	"double-border":        {"style", "`true` or `false`. Rectangles and ovals. `shape: hierarchy` counts as a rectangle."},
-	"3d":                   {"style", "`true` or `false`. Rectangles, squares and hexagons. `shape: hierarchy` counts as a rectangle."},
+	"double-border":        {"style", "`true` or `false`. Rectangles and ovals."},
+	"3d":                   {"style", "`true` or `false`. Rectangles, squares and hexagons."},
 	"animated":             {"style", "`style.animated: true` makes a shape float or animates the dashes on a connection. Use `icon.style.animated: true` to loop one icon, `2/s` to launch two per second, `0/s` to stop launching, or `200ms` to loop one icon every 200 milliseconds."},
 	"filled":               {"style", "Fills the arrowhead. `true` or `false`. Arrowheads only."},
 }
@@ -66,14 +66,14 @@ var layoutGapDocs = map[string]string{
 }
 
 var shapeOptionDocs = map[string]keywordDoc{
-	"orthogonal":  {"shape option", "Route hierarchy connections at right angles. For D2 1.0, move this setting to `layout: hierarchical {orthogonal: true}`."},
+	"orthogonal":  {"shape option", "Route hierarchy connections at right angles. Move this setting to `layout: hierarchical {orthogonal: true}`."},
 	"side":        {"shape option", "Place a port on its parent's `left`, `right`, `top` or `bottom` side. With `auto` (default), inputs face upstream and outputs face downstream."},
 	"icon":        {"shape option", "Draw a port as a `square` (default) or a labeled `tab` across the border. Use `none` to show only the label. An explicitly empty label defaults to `none`."},
 	"src":         {"shape option", "Image URL or file path for `shape: image`. Takes precedence over `icon`."},
 	"fit":         {"shape option", "How an `image` shape fits its box: `contain` (default), `cover`, `fill`, `none`, or `scale-down`."},
 	"position":    {"shape option", "Anchor position for a fitted `image` shape: `center` (default), `top-left`, `top-center`, `top-right`, `center-left`, `center-center`, `center-right`, `bottom-left`, `bottom-center`, or `bottom-right`."},
 	"primary-key": {"shape option", "Composite primary key for `shape: sql-table`: an array of at least two column names, such as `[tenant_id; project_id]`, or `[]` to clear an inherited key."},
-	"numbered":    {"shape option", "On a branched `edge-group`, `true` starts alternatives at the same step with letters such as `2a` and `2b`. For D2 1.0, move the `numbered` option on `shape: sequence-diagram` to `layout: sequence`. Use `paired` (default), `inline`, `filled`, or `tinted`. `true` selects `paired` and `false` hides numbers."},
-	"mirrored":    {"shape option", "Repeat actors at the bottom of `shape: sequence-diagram`. For D2 1.0, use `layout: sequence {mirrored: true}`."},
+	"numbered":    {"shape option", "On a branched `edge-group`, `true` starts alternatives at the same step with letters such as `2a` and `2b`. Move the `numbered` option on `shape: sequence-diagram` to `layout: sequence`. Use `paired` (default), `inline`, `filled`, or `tinted`. `true` selects `paired` and `false` hides numbers."},
+	"mirrored":    {"shape option", "Use `layout: sequence {mirrored: true}` to repeat actors at the bottom of the diagram."},
 	"branched":    {"shape option", "Divide a sequence `edge-group` into named branches. `true` or `false`."},
 }

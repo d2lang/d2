@@ -16,6 +16,7 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2key"
+	"github.com/d2lang/d2/internal/d2syntax"
 	"github.com/d2lang/d2/internal/xsort"
 )
 
@@ -382,14 +383,11 @@ func (s completionScope) keywordContext(text string, m *d2ast.Map, line, column 
 			if edgeField == "connection.icon.near" || edgeField == "connection.icon.shape" || edgeField == "connection.icon.style.animated" {
 				return edgeField + ":"
 			}
-			if lastKeyword == "layout" || lastKeyword == "grid-map" {
+			if lastKeyword == "layout" {
 				if len(n.MapKey.Edges) != 0 || s.edgeField != "" {
 					return ""
 				}
-				if lastKeyword == "layout" {
-					return "layout:"
-				}
-				return s.optionsContext(key.Path, true)
+				return "layout:"
 			}
 			if edgeField == "" && (lastKeyword == "width" || lastKeyword == "height") && s.gridCell(s.qualified(key.Path[:len(key.Path)-1])) {
 				return "grid-cell." + lastKeyword + ":"
@@ -475,10 +473,10 @@ func (s completionScope) shapeValueContext(owner []*d2ast.StringBox) string {
 		}
 		layout := declaredScalar(s.root, append(owner[:i:i], layoutPath...))
 		switch {
-		case name == d2target.ShapeSequenceDiagramV2 || layout != nil && strings.EqualFold(layout.ScalarString(), d2target.LayoutSequence):
+		case layout != nil && strings.EqualFold(layout.ScalarString(), d2target.LayoutSequence):
 			context = "sequence-lane.shape:"
 		case context == "shape:":
-			legacySequence = legacySequence || name == d2target.ShapeSequenceDiagram
+			legacySequence = legacySequence || name == d2target.ShapeSequenceDiagram || name == d2target.ShapeSequenceDiagramV2
 			if i == len(owner)-1 && i > boardRoot && !legacySequence && d2target.CanHavePorts(name) {
 				return "child.shape:"
 			}
@@ -553,17 +551,10 @@ func (s completionScope) optionsContext(path []*d2ast.StringBox, atValue bool) s
 		return ""
 	}
 	keyword := d2ast.Keyword(path[len(path)-1].Unbox())
-	if keyword == "layout" || keyword == "grid-map" {
+	if keyword == "layout" {
 		owner := full[:len(full)-1]
 		*s.layout = layoutAt(s.root, owner)
 		value := s.layout.value("layout")
-		if keyword == "grid-map" {
-			// Resolve the flat spelling in the same scope as layout.map.
-			if value != nil && !strings.EqualFold(value.ScalarString(), d2target.LayoutGrid) {
-				return ""
-			}
-			return "grid.layout.map:"
-		}
 		if value == nil {
 			return ".layout."
 		}
@@ -576,7 +567,7 @@ func (s completionScope) optionsContext(path []*d2ast.StringBox, atValue bool) s
 		}
 		return ""
 	}
-	name := d2target.CanonicalShape(value.ScalarString())
+	name := strings.ToLower(value.ScalarString())
 	if hasShapeOptions(name) {
 		return name + ".shape."
 	}
@@ -584,6 +575,9 @@ func (s completionScope) optionsContext(path []*d2ast.StringBox, atValue bool) s
 }
 
 func hasShapeOptions(shape string) bool {
+	if _, removed := d2target.DeprecatedLayoutShape(shape); removed {
+		return false
+	}
 	switch shape {
 	case d2target.ShapeImage, d2target.ShapeSQLTable:
 		return true
@@ -753,11 +747,9 @@ func isPositionInMap(line, column int, m *d2ast.Map) bool {
 }
 
 func getShapeCompletions(context string) []CompletionItem {
-	items := make([]CompletionItem, 0, len(d2target.Shapes))
-	for _, shape := range d2target.Shapes {
-		if _, deprecated := d2target.DeprecatedLayoutShape(shape); deprecated || shape == d2target.ShapeSequenceDiagram {
-			continue
-		}
+	shapes := d2syntax.SourceShapes()
+	items := make([]CompletionItem, 0, len(shapes))
+	for _, shape := range shapes {
 		switch shape {
 		case d2target.ShapePort:
 			if context != "child.shape:" {
@@ -919,6 +911,11 @@ func getShapeOptionValueCompletions(owner, name string) []CompletionItem {
 		return nil
 	}
 	if owner == "" {
+		// These options are now available only under layout. A frame
+		// can still set shape.numbered independently of its diagram.
+		if name == "orthogonal" || name == "mirrored" {
+			return nil
+		}
 		return getShapeOptionValues(d2target.UnqualifiedShapeOptionValues(name))
 	}
 	if spec := d2target.FindShapeOption(owner, name); spec != nil {

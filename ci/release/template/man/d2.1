@@ -193,11 +193,11 @@ Path to .ttf file to use for the monospace semibold font. If none provided, Sour
 .It Fl -pad Ar pixels
 Set the padding around the rendered diagram.
 The default is 24 pixels for a standalone
-.Li sequence-diagram
+sequence diagram
 and 100 pixels otherwise.
 .It Fl -sequence-width Ar pixels
 Wrap plain messages and auto-sized page notes in a standalone
-.Li sequence-diagram
+sequence diagram
 to fit a positive width, including padding, before scaling.
 Selecting a single sequence board with
 .Fl -target
@@ -331,7 +331,18 @@ Use
 for rows and columns or
 .Li "layout: sequence"
 for ordered messages.
-Flat grid keys are deprecated and will be removed in D2 1.0.
+D2 1.0 requires grid options inside
+.Li "layout: grid" .
+For example, replace
+.Li "grid-rows: 2"
+with
+.Li "layout: grid {rows: 2}" .
+When migrating
+.Li "shape: sequence_diagram" ,
+mark message groups with
+.Li "shape: edge-group"
+and notes with
+.Li "shape: page" .
 The modes
 .Li hierarchical ,
 .Li orthogonal

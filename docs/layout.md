@@ -219,8 +219,8 @@ space for arrows on a busy hub. If a fixed size leaves too little perimeter,
 the incoming tips can stop short of the border to stay separated.
 
 Use `shape: circle` on a child to draw it as a circle. Use a separate scope
-for grid placement. A cycle cannot also set `grid-map`, `grid-rows` or
-`grid-columns`, and its direct children cannot set `top`, `left` or `near`.
+for grid placement. A cycle and a grid each need their own container.
+Direct children of a cycle cannot set `top`, `left` or `near`.
 
 [See the rendered token ring, peer network, event bus and edge distribution examples](examples/cycle/README.md).
 
@@ -254,14 +254,19 @@ activations, lifetimes and branches. The options on an individual
 
 - Quote an object named `"layout"` or `"grid-map"` wherever you declare or reference it,
   including in paths and connections such as `"layout".input -> render`.
-- Replace `shape: hierarchy` with `layout: hierarchical` and
-  `shape: sequence-diagram` with `layout: sequence` ahead of D2 1.0.
-  Move their options with them. For example, `shape.mirrored` becomes
-  `layout.mirrored`.
-- Existing flat grid declarations still work. When
-  migrating a two-axis grid, use `flow: column` if `grid-columns` came first.
-  A legacy single-axis grid can balance tracks unevenly. The new grid
-  always uses a regular matrix.
+- D2 1.0 requires `layout: hierarchical` in place of `shape: hierarchy`
+  and `layout: sequence` in place of `shape: sequence-diagram`. Move diagram
+  options with them. For example, `shape.mirrored` becomes `layout.mirrored`.
+  In filters, replace `&shape: hierarchy` with `&layout: hierarchical`.
+  For `shape: sequence_diagram`, [check the timeline roles](sequence-diagrams.md#migrating-an-existing-diagram).
+- Replace flat grid keys with `layout: grid` and its options. For example,
+  `grid-rows: 2` and `grid-gap: 12` become `layout: grid {rows: 2; gap: 12}`.
+  Move `horizontal-gap` and `vertical-gap` into that same block. Use
+  `layout.map` instead of `grid-map` for a cell map.
+- If `grid-columns` came first or was the only dimension, start with
+  `flow: column`. Check the result when only one dimension was set.
+  The old layout could balance uneven groups. The new grid aligns its cells
+  in a regular matrix. Use a map to keep a particular grouping.
 - `hierarchical`, `orthogonal` and `cycle` are TALA placement modes. TALA
   is the only built-in engine, so none of these modes needs an engine
   setting.

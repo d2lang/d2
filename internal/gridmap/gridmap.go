@@ -29,7 +29,7 @@ type Area struct {
 	Rows, Columns int
 }
 
-// Parse interprets an untagged grid-map block. The block parser removes
+// Parse interprets an untagged layout.map block. The block parser removes
 // indentation, so use its range and report logical cell positions in errors.
 func Parse(block *d2ast.BlockString) (*Map, error) {
 	return parse(block, nil)
@@ -39,10 +39,10 @@ func Parse(block *d2ast.BlockString) (*Map, error) {
 // formatting. Compilation needs no dense cell matrix, even for sparse grids.
 func parse(block *d2ast.BlockString, collect func(column int, raw string)) (*Map, error) {
 	if block == nil {
-		return nil, fmt.Errorf("grid-map requires an untagged block")
+		return nil, fmt.Errorf("layout.map requires an untagged block")
 	}
 	fail := func(format string, args ...any) (*Map, error) {
-		return nil, fmt.Errorf("grid-map "+format, args...)
+		return nil, fmt.Errorf("layout.map "+format, args...)
 	}
 	if block.Tag != "" && !(block.ImplicitTag && block.Tag == "md") {
 		return fail("requires an untagged block, found tag %q", block.Tag)

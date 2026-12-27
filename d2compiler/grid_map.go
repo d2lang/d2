@@ -11,7 +11,7 @@ import (
 	"github.com/d2lang/util-go/go2"
 )
 
-const mixedGridPlacement = "grid-map cannot be combined with grid-rows or grid-columns. The map determines both dimensions."
+const mixedGridPlacement = "layout.map cannot be combined with rows or columns. The map determines both dimensions."
 
 // A local map supplies both axes. It supersedes default counts and
 // flow while preserving inherited spacing. Equal-priority placements
@@ -33,7 +33,7 @@ func (c *compiler) compileGridMap(obj *d2graph.Object, f *d2ir.Field) {
 		block, _ = f.Primary().Value.(*d2ast.BlockString)
 	}
 	if block == nil || f.Composite != nil {
-		c.errorf(fieldErrorNode(f), "grid-map expects a block of cell names between | delimiters")
+		c.errorf(fieldErrorNode(f), "layout.map expects a block of cell names between | delimiters")
 		return
 	}
 	// A spread or glob can reuse the same large, sparse block many times.
@@ -77,7 +77,7 @@ func (c *compiler) compileGridMap(obj *d2graph.Object, f *d2ir.Field) {
 func (c *compiler) validateGridMap(obj *d2graph.Object) {
 	key := obj.GridRows.MapKey
 	if obj.IsSequenceDiagram() || obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass {
-		c.errorf(key, "grid-map cannot be used with shape %q", obj.Shape.Value)
+		c.errorf(key, "layout.map cannot be used with shape %q", obj.Shape.Value)
 		return
 	}
 	placed := 0
@@ -88,7 +88,7 @@ func (c *compiler) validateGridMap(obj *d2graph.Object) {
 		_, mapped := obj.GridMap[gridmap.Fold(child.IDVal)]
 		if child.IsConstantNear() || child.Port != nil {
 			if mapped {
-				c.errorf(key, "grid-map cannot position %s because it is a port or has a fixed near position", child.ID)
+				c.errorf(key, "layout.map cannot position %s because it is a port or has a fixed near position", child.ID)
 				return
 			}
 			continue
@@ -97,12 +97,12 @@ func (c *compiler) validateGridMap(obj *d2graph.Object) {
 			if len(child.References) > 0 && child.References[0].MapKey != nil {
 				key = child.References[0].MapKey
 			}
-			c.errorf(key, "grid-map has no position for %s. Add it to the map or move it outside this grid.", child.ID)
+			c.errorf(key, "layout.map has no position for %s. Add it to the map or move it outside this grid.", child.ID)
 			return
 		}
 		placed++
 	}
 	if placed != len(obj.GridMap) {
-		c.errorf(key, "grid-map names a missing cell. Remove its name from the map or restore the object.")
+		c.errorf(key, "layout.map names a missing cell. Remove its name from the map or restore the object.")
 	}
 }

@@ -250,13 +250,13 @@ func (c *compiler) __import(imp *d2ast.Import, templateSafe, fieldImport bool) (
 		return nil, false
 	}
 
-	// We attempt to resolve variables in the imported file scope first
-	// But ignore errors, in case the variable is meant to be resolved at the
-	// importer
-	savedErrors := make([]d2ast.Error, len(c.err.Errors))
-	copy(savedErrors, c.err.Errors)
+	// Try the imported scope first. A variable may belong to the importer,
+	// so discard both speculative errors and their deduplication entries.
+	// Otherwise an early error can hide the final diagnostic.
+	saved := c.err
+	c.err = &d2parser.ParseError{Errors: slices.Clone(saved.Errors)}
 	c.compileSubstitutions(ir, nil)
-	c.err.Errors = savedErrors
+	c.err = saved
 	if c.stopped() {
 		return nil, false
 	}

@@ -19,30 +19,22 @@ t_new: {shape: sql-table; id: int {constraint: primary-key}}
 t_cap: {shape: SQL_TABLE; id: int {constraint: [foreign_key; unique]}}
 s_old: {shape: stored_data}
 s_new: {shape: stored-data}
-seq_old: {shape: sequence_diagram}
-seq_new: {shape: sequence-diagram}
+seq_old: {layout: hierarchical}
+seq_new: {layout: sequence}
 
 *: {&shape: sql-table; style.fill: blue}
-*: {&shape: stored_data; style.stroke: green}
-*: {&shape: sequence-diagram; style.opacity: 0.5}
-*: {!&shape: hierarchy; style.italic: true}
+*: {&shape: stored-data; style.stroke: green}
+*: {&layout: sequence; style.opacity: 0.5}
+*: {!&layout: hierarchical; style.italic: true}
 t_old.*: {&constraint: primary-key; label: pk}
-t_new.*: {&constraint: primary_key; label: pk}
+t_new.*: {&constraint: primary-key; label: pk}
 t_cap.*: {&constraint: foreign-key; label: fk}
 `
 	ast, err := d2parser.Parse("glob.d2", strings.NewReader(src), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var depCodes, layouts []string
-	m, _, err := d2ir.Compile(ast, &d2ir.CompileOptions{
-		ReportDeprecation: func(code string, _ d2ast.Range, message string) {
-			depCodes = append(depCodes, code)
-			if code == "deprecated-layout-shape" {
-				layouts = append(layouts, message)
-			}
-		},
-	})
+	m, _, err := d2ir.Compile(ast, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +61,7 @@ t_cap.*: {&constraint: foreign-key; label: fk}
 	for _, id := range []string{"s_old", "s_new"} {
 		check("green", id, "style", "stroke")
 	}
-	// sequence_diagram and sequence-diagram must not match each other.
+	// Select only the sequence layout.
 	check("", "seq_old", "style", "opacity")
 	check("0.5", "seq_new", "style", "opacity")
 
@@ -77,16 +69,29 @@ t_cap.*: {&constraint: foreign-key; label: fk}
 	check("pk", "t_new", "id", "label")
 	check("fk", "t_cap", "id", "label")
 
-	for _, message := range []string{
-		`shape "sequence-diagram" is deprecated and will be removed in D2 1.0. Use "&layout: sequence" instead.`,
-		`shape "hierarchy" is deprecated and will be removed in D2 1.0. Use "&layout: hierarchical" instead.`,
+}
+func TestRemovedGlobFilters(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ selector, replacement string }{
+		{"&shape: sql_table", "sql-table"},
+		{"!&shape: stored_data", "stored-data"},
+		{"&shape: sequence_diagram", "&layout: sequence"},
+		{"&shape: sequence-diagram", "&layout: sequence"},
+		{"&shape: hierarchy", "&layout: hierarchical"},
+		{"&constraint: primary_key", "primary-key"},
+		{"!&constraint: foreign_key", "foreign-key"},
 	} {
-		if !slices.Contains(layouts, message) {
-			t.Errorf("missing deprecation %q, got %v", message, layouts)
-		}
-	}
-	if !slices.Contains(depCodes, "deprecated-shape-name") || !slices.Contains(depCodes, "deprecated-constraint-name") {
-		t.Errorf("expected deprecation callbacks for filter aliases, got %v", depCodes)
+		t.Run(tc.selector, func(t *testing.T) {
+			src := "a; b; *: {" + tc.selector + "; style.fill: blue}"
+			ast, err := d2parser.Parse("in.d2", strings.NewReader(src), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = d2ir.Compile(ast, nil)
+			if err == nil || !strings.Contains(err.Error(), tc.replacement) {
+				t.Fatalf("expected migration to %s, got %v", tc.replacement, err)
+			}
+		})
 	}
 }
 
@@ -97,8 +102,8 @@ func TestContradictoryGlobFilterAliases(t *testing.T) {
 		name, src string
 	}{
 		{"layout", "a.layout: sequence\n*: {&layout.numbered: true; !&layout.numbered: PAIRED; style.fill: gold}"},
-		{"shape", "a.shape: sql-table\n*: {&shape: sql_table; !&shape: sql-table; style.fill: gold}"},
-		{"constraint", "t: {shape: sql-table; id: int {constraint: primary-key}}\nt.*: {&constraint: primary_key; !&constraint: primary-key; style.bold: true}"},
+		{"shape", "a.shape: sql-table\n*: {&shape: SQL-TABLE; !&shape: sql-table; style.fill: gold}"},
+		{"constraint", "t: {shape: sql-table; id: int {constraint: primary-key}}\nt.*: {&constraint: primary-key; !&constraint: primary-key; style.bold: true}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ast, err := d2parser.Parse("in.d2", strings.NewReader(tc.src), nil)

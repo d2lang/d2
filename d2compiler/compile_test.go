@@ -5375,50 +5375,37 @@ layers: {
 func testSeqDiagrams(t *testing.T) {
 	t.Parallel()
 
-	t.Run("errs", func(t *testing.T) {
-		t.Parallel()
-
-		tca := []struct {
-			name string
-			skip bool
-			run  func(t *testing.T)
-		}{
-			{
-				name: "sequence_diagram_edge_between_edge_groups",
-				// New sequence diagram scoping implementation is disabled.
-				skip: true,
-				run: func(t *testing.T) {
-					assertCompile(t, `
-Office chatter: {
+	const frames = `Office chatter: {
   layout: sequence
   alice: Alice
   bob: Bobby
   awkward small talk: {
+    shape: edge-group
     alice -> bob: uhm, hi
     bob -> alice: oh, hello
     icebreaker attempt: {
+      shape: edge-group
       alice -> bob: what did you have for lunch?
     }
     unfortunate outcome: {
+      shape: edge-group
       bob -> alice: that's personal
     }
   }
-  awkward small talk.icebreaker attempt.alice -> awkward small talk.unfortunate outcome.bob
-}
-`, "d2/testdata/d2compiler/TestCompile2/seqdiagrams/errs/sequence_diagram_edge_between_edge_groups.d2:16:3: edges between edge groups are not allowed")
-				},
-			},
-		}
+`
+	t.Run("actors across message groups", func(t *testing.T) {
+		g := compileSequence(t, frames+`  awkward small talk.icebreaker attempt.alice -> awkward small talk.unfortunate outcome.bob
+}`)
+		assert.Equal(t, 5, len(g.Edges))
+		edge := g.Edges[4]
+		assert.Equal(t, "Office chatter.alice", edge.Src.AbsID())
+		assert.Equal(t, "Office chatter.bob", edge.Dst.AbsID())
+	})
 
-		for _, tc := range tca {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				if tc.skip {
-					t.SkipNow()
-				}
-				tc.run(t)
-			})
-		}
+	t.Run("message between groups", func(t *testing.T) {
+		_, _, err := d2compiler.Compile("sequence.d2", strings.NewReader(frames+`  awkward small talk.icebreaker attempt -> awkward small talk.unfortunate outcome
+}`), nil)
+		tassert.ErrorContains(t, err, "sequence diagram messages can only connect actors or spans")
 	})
 }
 

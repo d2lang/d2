@@ -13,16 +13,16 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2oracle"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2syntax"
 )
 
 const complexIDs = false
 
 func GenDSL(maxi int) (_ string, err error) {
 	gs := &dslGenState{
-		rand:          mathrand.New(mathrand.NewSource(time.Now().UnixNano())),
-		g:             d2graph.NewGraph(),
-		nodeShapes:    make(map[string]string),
-		nodeContainer: make(map[string]string),
+		rand:       mathrand.New(mathrand.NewSource(time.Now().UnixNano())),
+		g:          d2graph.NewGraph(),
+		nodeShapes: make(map[string]string),
 	}
 	if gs.roll(1, 9) == 0 {
 		return gs.sequence(maxi), nil
@@ -39,9 +39,8 @@ type dslGenState struct {
 	rand *mathrand.Rand
 	g    *d2graph.Graph
 
-	nodesArr      []string
-	nodeShapes    map[string]string
-	nodeContainer map[string]string
+	nodesArr   []string
+	nodeShapes map[string]string
 }
 
 // Sequence roles are only valid in particular scopes. Generate timelines as a unit
@@ -107,7 +106,6 @@ func (gs *dslGenState) genNode(containerID string) (string, error) {
 	}
 	gs.nodesArr = append(gs.nodesArr, nodeID)
 	gs.nodeShapes[nodeID] = "square"
-	gs.nodeContainer[nodeID] = containerID
 	return nodeID, nil
 }
 
@@ -153,29 +151,13 @@ func (gs *dslGenState) node() error {
 }
 
 func (gs *dslGenState) edge() error {
-	var src string
-	var dst string
-	var err error
-	for {
-		src, err = gs.randNode()
-		if err != nil {
-			return err
-		}
-		dst, err = gs.randNode()
-		if err != nil {
-			return err
-		}
-		if gs.findOuterSequenceDiagram(src) == gs.findOuterSequenceDiagram(dst) {
-			break
-		}
-		err = gs.node()
-		if err != nil {
-			return err
-		}
+	src, err := gs.randNode()
+	if err != nil {
+		return err
 	}
-
-	if src == dst && gs.nodeShapes[dst] == d2target.ShapeSequenceDiagram {
-		return nil
+	dst, err := gs.randNode()
+	if err != nil {
+		return err
 	}
 
 	srcArrow := "-"
@@ -246,16 +228,6 @@ func randRune() rune {
 	}
 }
 
-func (gs *dslGenState) findOuterSequenceDiagram(nodeID string) string {
-	for {
-		containerID := gs.nodeContainer[nodeID]
-		if containerID == "" || gs.nodeShapes[containerID] == d2target.ShapeSequenceDiagram {
-			return containerID
-		}
-		nodeID = containerID
-	}
-}
-
 func String(n int, exclude []rune) string {
 	var b strings.Builder
 	for i := 0; i < n; i++ {
@@ -300,9 +272,9 @@ func (gs *dslGenState) randShape() string {
 			// These shapes require additional attributes.
 		case d2target.ShapePort:
 			// Ports require a supported parent and cannot be standalone nodes.
-		case d2target.ShapeSequenceDiagramV2, d2target.ShapeSequenceDiagramEdgeGroup,
+		case d2target.ShapeSequenceDiagramEdgeGroup,
 			d2target.ShapeSequenceDiagramActorGroup, d2target.ShapeSequenceDiagramActor, d2target.ShapeSequenceDiagramCheckpoint:
-			// The generic graph generator does not construct v2 timeline roles.
+			// The generic graph generator generates timelines separately.
 		default:
 			return s
 		}
@@ -327,4 +299,4 @@ func (gs *dslGenState) roll(probs ...int) int {
 	panic("d2chaos: unreachable")
 }
 
-var shapes = d2target.Shapes
+var shapes = d2syntax.SourceShapes()

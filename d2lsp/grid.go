@@ -61,10 +61,6 @@ func (s *layoutScope) value(name string) d2ast.Scalar {
 // placement prevents a new map from overriding the defaults.
 func (s *layoutScope) lookup(name string) (d2ast.Scalar, bool) {
 	key := d2ast.MakeKeyPath(strings.Split(name, ".")).Path
-	var flat *d2ast.StringBox
-	if len(key) == 2 && name != "layout.flow" {
-		flat = d2ast.RawStringBox("grid-"+key[1].ScalarString(), true)
-	}
 	var skipGlob, skipClasses bool
 	for i, owner := range s.owners {
 		// The local owner comes first, then the applied classes, then *.
@@ -80,9 +76,6 @@ func (s *layoutScope) lookup(name string) (d2ast.Scalar, bool) {
 			} else {
 				skipClasses = true
 			}
-		}
-		if k == nil && flat != nil {
-			k, _ = declaredKey(s.root, append(slices.Clip(owner), flat))
 		}
 		if k != nil {
 			value := keyScalar(k)
@@ -100,11 +93,7 @@ func (s completionScope) gridCell(owner []*d2ast.StringBox) bool {
 		return false
 	}
 	parent := layoutAt(s.root, owner[:len(owner)-1])
-	if layout := parent.value("layout"); layout != nil {
-		if !strings.EqualFold(layout.ScalarString(), d2target.LayoutGrid) {
-			return false
-		}
-	} else if parent.value("grid-map") == nil && parent.value("grid-rows") == nil && parent.value("grid-columns") == nil {
+	if layout := parent.value("layout"); layout == nil || !strings.EqualFold(layout.ScalarString(), d2target.LayoutGrid) {
 		return false
 	}
 	// Ports and fixed-position shapes do not occupy a track.

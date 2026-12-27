@@ -74,6 +74,31 @@ test("validate returns source diagnostics, resolves imports, and counts UTF-16 c
   await assert.rejects(d2.validate("a", { layout: "missing" }), /layout option 'missing' not recognized/);
 });
 
+test("removed syntax fails validation and rendering with a migration hint", async (t) => {
+  const d2 = new D2();
+  t.after(() => d2.dispose());
+  for (const [source, code, hint] of [
+    ["shape: sequence_diagram\na -> b", "removed-sequence-diagram", "layout: sequence"],
+    ["shape: hierarchy\na -> b", "removed-layout-shape", "layout: hierarchical"],
+    ["grid-columns: 2\na; b", "removed-grid-key", "layout: grid"],
+    ["a.shape: stored_data", "removed-shape-name", "stored-data"],
+    ["t: {shape: sql-table; id: int {constraint: primary_key}}", "removed-constraint-name", "primary-key"],
+    ["vars.d2-config.theme-id: 4\na", "removed-config-key", "theme"],
+  ]) {
+    const report = await d2.validate(source);
+    assert.equal(report.valid, false, source);
+    assert.equal(report.error_count, 1, source);
+    const [error] = report.diagnostics;
+    assert.equal(error.severity, "error");
+    assert.equal(error.code, code);
+    assert.ok(error.message.includes(hint), error.message);
+    await assert.rejects(d2.renderSVG(source), new RegExp(hint));
+  }
+  const source = "layout: grid {columns: 2}\norder: {layout: sequence; a -> b}\nt: {shape: sql-table; id: int {constraint: primary-key}}";
+  assert.equal((await d2.validate(source)).valid, true);
+  assert.match(await d2.renderSVG(source), /<svg\b/);
+});
+
 test("validate respects explicit layout and request-level warning options", async (t) => {
   const d2 = new D2();
   t.after(() => d2.dispose());

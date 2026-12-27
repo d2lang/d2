@@ -150,8 +150,7 @@ func (c *compiler) emitWarnings(graphErrors []d2ast.Error) {
 	for loc, msg := range c.findings {
 		if len(graphErrors) > 0 {
 			switch loc.code {
-			case "contradictory-glob-filters", "overwritten-style", "deprecated-sequence-diagram",
-				"deprecated-layout-shape", "deprecated-shape-name", "deprecated-constraint-name", "deprecated-config-key", "deprecated-grid-key":
+			case "contradictory-glob-filters", "overwritten-style", "deprecated-config-key":
 			default:
 				continue
 			}
