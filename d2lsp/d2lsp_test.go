@@ -2,6 +2,7 @@ package d2lsp_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/d2lang/d2/d2ast"
@@ -399,4 +400,43 @@ func TestImportedConnectionArrayRanges(t *testing.T) {
 	assert.Equal(t, "part.d2", ranges[0].Path)
 	assert.Equal(t, 1, len(imports))
 	assert.Equal(t, "index.d2", imports[0].Path)
+}
+
+func TestBoardReferenceCasing(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"layers", "scenarios", "steps"} {
+		fs := map[string]string{"index.d2": `layers."Deploy.US": {
+  ` + kind + `.Build: {client -> server}
+  ` + kind + `.build: {client -> log}
+}`}
+		for _, board := range [][]string{{"Deploy.US", "Build"}, {"deploy.us", "bUILD"}} {
+			ranges, _, err := d2lsp.GetRefRanges("index.d2", fs, board, "client")
+			assert.Success(t, err)
+			assert.Equal(t, 2, len(ranges))
+			assert.Equal(t, 1, ranges[0].Start.Line)
+			assert.Equal(t, 2, ranges[1].Start.Line)
+		}
+	}
+}
+
+func TestBoardAtPositionUsesKeySegments(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source string
+		want   []string
+	}{
+		{`LaYeRs: {Build: {client}}`, []string{"layers", "Build"}},
+		{`layers."Deploy.US".StEpS.Build: {client}`, []string{"layers", "Deploy.US", "steps", "Build"}},
+		{`scenarios: {BUILD.layers: {steps: {client}}}`, []string{"scenarios", "BUILD", "layers", "steps"}},
+		{`layers.Test.service: {steps: {client}}`, []string{"layers", "Test"}},
+		{`"layers": {Build: {client}}`, nil},
+		{`service.layers.Build: {client}`, nil},
+	} {
+		pos := d2ast.Position{Column: strings.Index(tc.source, "client")}
+		got, err := d2lsp.GetBoardAtPosition(tc.source, pos)
+		assert.Success(t, err)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got board path %q, want %q", tc.source, got, tc.want)
+		}
+	}
 }

@@ -130,62 +130,38 @@ func GetBoardAtPosition(text string, pos d2ast.Position) ([]string, error) {
 	r := strings.NewReader(text)
 	pos.Byte = -1
 	ast, err := d2parser.Parse("", r, nil)
-	if err != nil {
-		// Even when there is an error, we can still parse broken syntax and perhaps extract something meaningful
-		return getBoardPathAtPosition(*ast, nil, pos), err
-	}
-	return getBoardPathAtPosition(*ast, nil, pos), nil
+	// The partial AST can still identify the board in an unfinished diagram.
+	return getBoardPathAtPosition(ast, nil, "", pos), err
 }
 
-func getBoardPathAtPosition(m d2ast.Map, currPath []string, pos d2ast.Position) []string {
-	inRange := func(r d2ast.Range) bool {
-		return !pos.Before(r.Start) && pos.Before(r.End)
+// Keep a pending board kind until its name appears. They can be in the same
+// dotted key or in separate maps. Only complete kind/name pairs form a path.
+func getBoardPathAtPosition(m *d2ast.Map, path []string, kind string, pos d2ast.Position) []string {
+	if m == nil {
+		return path
 	}
-
-	if !inRange(m.Range) {
-		return nil
-	}
-
 	for _, n := range m.Nodes {
-		if n.MapKey == nil {
-			continue
-		}
 		mk := n.MapKey
-
-		if mk.Key == nil || len(mk.Key.Path) == 0 {
+		if mk == nil || mk.Key == nil || len(mk.Key.Path) == 0 || len(mk.Edges) != 0 || mk.Value.Map == nil {
 			continue
 		}
-
-		if mk.Value.Map == nil {
+		r := mk.Value.Map.Range
+		if pos.Before(r.Start) || !pos.Before(r.End) {
 			continue
 		}
-
-		keyName := mk.Key.Path[0].Unbox().ScalarString()
-
-		if len(currPath)%2 == 0 {
-			isBoardType := keyName == "layers" || keyName == "scenarios" || keyName == "steps"
-			if !isBoardType {
-				continue
+		for _, part := range mk.Key.Path {
+			if kind == "" {
+				kind = d2ast.Keyword(part.Unbox())
+				if _, ok := d2ast.BoardKeywords[kind]; !ok {
+					// Board keywords inside an ordinary shape are shape names.
+					return path
+				}
+			} else {
+				path = append(path, kind, part.ScalarString())
+				kind = ""
 			}
 		}
-
-		if inRange(mk.Value.Map.Range) {
-			newPath := append(currPath, keyName)
-
-			// Check deeper
-			if deeperPath := getBoardPathAtPosition(*mk.Value.Map, newPath, pos); deeperPath != nil {
-				return deeperPath
-			}
-
-			// We're in between boards, e.g. layers.x.scenarios
-			// Which means, there's no board at this position
-			if len(newPath)%2 == 1 {
-				return nil
-			}
-			// Nothing deeper matched but we're in this map's range, return current path
-			return newPath
-		}
+		return getBoardPathAtPosition(mk.Value.Map, path, kind, pos)
 	}
-
-	return nil
+	return path
 }
