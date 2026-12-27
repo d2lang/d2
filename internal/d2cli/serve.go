@@ -759,6 +759,9 @@ func classifyServeRenderError(err error) int {
 		return http.StatusBadRequest
 	}
 	msg := err.Error()
+	if isDiagramExpansionLimit(msg) {
+		return http.StatusBadRequest
+	}
 	for _, clientHint := range []string{
 		"local-file access is disabled",
 		"render target",

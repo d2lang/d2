@@ -21,6 +21,7 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/compilepolicy"
 	"github.com/d2lang/d2/internal/d2key"
 	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2syntax"
@@ -163,9 +164,10 @@ type CompileOptions struct {
 	// FixedPositionEncoding applies UTF16Pos to imports in all supported encodings.
 	FixedPositionEncoding bool
 	// MaxVariableExpansion bounds substitutions and automatic copies. Zero
-	// uses DefaultMaxVariableExpansion for substitutions and board copies,
-	// with a separate allowance for imports, classes and arrays. A positive
-	// value sets one shared limit for all these operations.
+	// uses DefaultMaxVariableExpansion for expanded values and board copies,
+	// the same allowance separately for repeated visits, and another budget
+	// for imports, classes and arrays. A positive value keeps a single
+	// cumulative limit, including the full cost of each alias check.
 	MaxVariableExpansion int64
 	// MaxGlobExpansion bounds glob matching and materialization. The default
 	// replenishes the allowance at each declared board up to a fixed ceiling.
@@ -220,6 +222,9 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	variableExpansion, err := newVariableExpansionBudget(opts.MaxVariableExpansion)
 	if err != nil {
 		return nil, nil, err
+	}
+	if opts.MaxVariableExpansion == 0 && compilepolicy.LargeDiagram(ctx) {
+		variableExpansion.limit = 4 * DefaultMaxVariableExpansion
 	}
 	globExpansion, err := newGlobExpansionBudget(opts.MaxGlobExpansion)
 	if err != nil {
@@ -291,8 +296,13 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	// Substitutions can grow shared nodes after an earlier alias inserted them
 	// (for example through a forward scalar chain in an array spread). Recheck
 	// the fully resolved IR before cleanup or any public caller can observe it.
+	beforeAliases := variableExpansion.used
 	if err := ReserveVariableExpansionAliases(ctx, m); err != nil {
 		return nil, nil, err
+	}
+	if variableExpansion.splitLimits && variableExpansion.used > beforeAliases {
+		variableExpansion.aliasRoot = m
+		variableExpansion.aliasUnits = variableExpansion.used - beforeAliases
 	}
 	c.removeSuspendedFields(m)
 	if c.err.Empty() && !c.stopped() {
@@ -574,7 +584,16 @@ func (c *compiler) visitSubstitutionNode(node Node, source d2ast.Node, seen map[
 		return true
 	}
 	if _, ok := seen[node]; ok {
-		return c.reserveVariableExpansion(source, variableExpansionNodeUnits(node))
+		if c.stopped() {
+			return false
+		}
+		// Revisiting a shared style does not copy its strings or slices.
+		// Positive limits still charge the original weighted cost per visit.
+		cost := int64(1)
+		if !c.variableExpansion.splitLimits {
+			cost = variableExpansionNodeUnits(node)
+		}
+		return c.recordExpansionError(source, c.variableExpansion.visit(cost))
 	}
 	seen[node] = struct{}{}
 	return true
@@ -902,7 +921,7 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 							continue
 						}
 						if _, visited := c.substitutionVisits[resolvedArr]; !visited {
-							if !c.reserveVariableExpansion(box.Substitution, 1) {
+							if !c.reserveVariableVisits(box.Substitution, 1) {
 								return
 							}
 							c.compileArraySubstitutions(resolvedArr, compositeDeclarationScopes(resolvedField, varsStack), box.Substitution)
@@ -1310,7 +1329,7 @@ func (c *compiler) resolveVariableField(scopes []*Map, node Node, f *Field, sour
 		c.errorf(source, `cyclic variable reference "%s"`, f.Name.ScalarString())
 	case 0:
 		if hasSubstitution(primary.Value) {
-			if !c.reserveVariableExpansion(source, 1) {
+			if !c.reserveVariableVisits(source, 1) {
 				return false
 			}
 			c.resolveSubstitutions(declarationScopes(f, scopes), f)

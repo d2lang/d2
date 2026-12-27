@@ -8,11 +8,10 @@ import (
 	"github.com/d2lang/d2/d2ast"
 )
 
-// DefaultMaxVariableExpansion is the maximum amount of work that variable
-// substitutions, board inheritance and board ASTs may add to one compilation. One
-// work unit is one copied IR node or slice element, one forward dependency,
-// one inserted array member, one produced string byte, one Markdown match
-// candidate, or one byte prepared for a Markdown variable lookup pattern.
+// DefaultMaxVariableExpansion bounds the estimated size of automatically
+// expanded values and board copies. Units include nodes, slice elements,
+// string bytes and Markdown replacement work. This is not a heap byte limit.
+// Repeated visits to shared IR have a separate allowance of the same size.
 const DefaultMaxVariableExpansion int64 = 1 << 20
 
 // Imports copy parsed and compiled templates, and applying a class walks its
@@ -21,10 +20,20 @@ const DefaultMaxVariableExpansion int64 = 1 << 20
 const defaultMaxImportAndClassWork int64 = 1 << 22
 
 type variableExpansionBudget struct {
-	limit               int64
-	used                int64
-	importAndClassLimit int64
-	importAndClassUsed  int64
+	limit int64
+	used  int64
+
+	// Positive caller limits and sampled frames retain one cumulative cap.
+	// Only the defaults distinguish traversal, expansion and library work.
+	splitLimits        bool
+	visits             int64
+	importAndClassUsed int64
+
+	// The IR and graph compilers check the same resolved aliases. Only a
+	// recheck of this exact root can use the first reservation, and only once.
+	aliasRoot  *Map
+	aliasUnits int64
+
 	// A history shared by boards or templates only incurs expansion work
 	// when graph compilation actually visits an entry more than once.
 	sequenceDeletesSeen map[*sequenceDeletion]struct{}
@@ -49,19 +58,28 @@ func newVariableExpansionBudget(limit int64) (*variableExpansionBudget, error) {
 }
 
 func defaultVariableExpansionBudget() *variableExpansionBudget {
-	return &variableExpansionBudget{limit: DefaultMaxVariableExpansion, importAndClassLimit: defaultMaxImportAndClassWork}
+	return &variableExpansionBudget{limit: DefaultMaxVariableExpansion, splitLimits: true}
 }
 
 func (b *variableExpansionBudget) reserveImportAndClass(units int64) error {
-	// Explicit caller limits and per-frame tween limits remain a single cap
-	// on all work. Only the default has a separate allowance.
-	if b.importAndClassLimit == 0 {
+	if !b.splitLimits {
 		return b.reserve(units)
 	}
-	if units < 0 || units > b.importAndClassLimit-b.importAndClassUsed {
-		return fmt.Errorf("import and class expansion exceeds limit of %d work units", b.importAndClassLimit)
+	if units < 0 || units > defaultMaxImportAndClassWork-b.importAndClassUsed {
+		return fmt.Errorf("import and class expansion exceeds limit of %d work units", defaultMaxImportAndClassWork)
 	}
 	b.importAndClassUsed += units
+	return nil
+}
+
+func (b *variableExpansionBudget) visit(count int64) error {
+	if !b.splitLimits {
+		return b.reserve(count)
+	}
+	if count < 0 || count > b.limit-b.visits {
+		return fmt.Errorf("variable traversal exceeds limit of %d visits", b.limit)
+	}
+	b.visits += count
 	return nil
 }
 
@@ -112,6 +130,13 @@ func (c *compiler) reserveVariableExpansion(n d2ast.Node, units int64) bool {
 		return false
 	}
 	return c.recordExpansionError(n, c.variableExpansion.reserve(units))
+}
+
+func (c *compiler) reserveVariableVisits(n d2ast.Node, count int64) bool {
+	if c.stopped() {
+		return false
+	}
+	return c.recordExpansionError(n, c.variableExpansion.visit(count))
 }
 
 func (c *compiler) recordExpansionError(n d2ast.Node, err error) bool {
@@ -208,8 +233,8 @@ func variableExpansionRoot(m *Map) *Map {
 }
 
 // ReserveVariableExpansionAliases accounts for logical IR nodes reached more
-// than once through composite aliases. It must run before graph materialization,
-// which turns those shared references into distinct graph objects.
+// than once through composite aliases. The default budget charges each walk
+// for visits, but only growth since the IR check adds to the reserved output.
 func ReserveVariableExpansionAliases(ctx context.Context, m *Map) error {
 	if m == nil {
 		return fmt.Errorf("cannot reserve variable expansion for a nil IR map")
@@ -219,7 +244,22 @@ func ReserveVariableExpansionAliases(ctx context.Context, m *Map) error {
 	}
 	budget := ensureVariableExpansionBudget(m)
 	seen := make(map[Node]struct{})
-	return walkVariableExpansion(ctx, m, seen, variableExpansionNodeUnits, budget.reserve)
+	if !budget.splitLimits {
+		return walkVariableExpansion(ctx, m, seen, variableExpansionNodeUnits, budget.reserve)
+	}
+	var reserved int64
+	if budget.aliasRoot == m {
+		reserved = budget.aliasUnits
+		budget.aliasRoot, budget.aliasUnits = nil, 0
+	}
+	return walkVariableExpansion(ctx, m, seen, variableExpansionNodeUnits, func(units int64) error {
+		if err := budget.visit(1); err != nil {
+			return err
+		}
+		covered := min(units, reserved)
+		reserved -= covered
+		return budget.reserve(units - covered)
+	})
 }
 
 // ReserveVariableExpansionCopy accounts for the logical IR nodes an automatic

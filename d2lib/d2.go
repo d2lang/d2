@@ -60,9 +60,10 @@ type CompileOptions struct {
 	// the root animate-interval. False compiles only the authored endpoints.
 	AnimateTweens *bool
 	// MaxVariableExpansion bounds substitutions and automatic copies. Zero
-	// uses d2ir.DefaultMaxVariableExpansion for substitutions and board copies,
-	// with a separate allowance for imports, classes and arrays. A positive
-	// value sets one shared limit for all these operations.
+	// uses d2ir.DefaultMaxVariableExpansion for expanded values and board copies,
+	// the same allowance separately for repeated visits, and another budget
+	// for imports, classes and arrays. A positive value keeps a single
+	// cumulative limit, including the full cost of each alias check.
 	MaxVariableExpansion int64
 	// MaxGlobExpansion bounds glob matching and materialization. The default
 	// replenishes the allowance at each declared board up to a fixed ceiling.

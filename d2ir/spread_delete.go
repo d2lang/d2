@@ -107,7 +107,7 @@ func (d *spreadDeletion) apply(c *compiler, m *Map, source d2ast.Node) bool {
 	for ; d != nil; d = d.next {
 		parent := m
 		for member := d.path; parent != nil; member = member.child {
-			if c != nil && !c.reserveVariableExpansion(source, 1) {
+			if c != nil && !c.reserveVariableVisits(source, 1) {
 				return false
 			}
 			if member.field != nil {
@@ -130,7 +130,7 @@ func (d *spreadDeletion) apply(c *compiler, m *Map, source d2ast.Node) bool {
 					break
 				}
 				if member.edge.Glob {
-					if c != nil && !c.reserveVariableExpansion(source, int64(len(edges))) {
+					if c != nil && !c.reserveVariableVisits(source, int64(len(edges))) {
 						return false
 					}
 					sub := spreadDeletion{path: member.child}
