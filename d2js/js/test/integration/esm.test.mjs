@@ -138,6 +138,28 @@ test("renderSVG preserves imports, source configuration, and option precedence",
   assert.match(svg, /café/);
 });
 
+test("a wildcard next to an arrow belongs to its endpoint", async (t) => {
+  const d2 = new D2();
+  t.after(() => d2.dispose());
+  for (const arrow of ["--", "->", "<-", "<->"]) {
+    const source = "eastdb; westdb; app " + arrow;
+    const tight = await d2.compile(source + "*db");
+    const spaced = await d2.compile(source + " *db");
+    assert.equal(tight.diagram.connections.length, 2);
+    assert.deepEqual(tight.diagram.connections, spaced.diagram.connections);
+  }
+  for (const [source, hint] of [
+    ["a < b", /use <-/],
+    ["a <> b", /use <->/],
+    ["a -* b", /wildcard/],
+  ]) {
+    const report = await d2.validate(source);
+    assert.equal(report.valid, false);
+    assert.match(report.diagnostics[0].message, hint);
+    await assert.rejects(d2.compile(source));
+  }
+});
+
 test("renderSVG selects a child with the same name as its parent", async (t) => {
   const d2 = new D2();
   t.after(() => d2.dispose());

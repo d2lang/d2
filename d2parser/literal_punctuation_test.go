@@ -45,7 +45,7 @@ func TestLiteralPunctuationInKeys(t *testing.T) {
 	if err != nil || len(k.Edges) != 1 || k.Edges[0].Dst.StringIDA()[0] != "b<" || k.EdgeIndex == nil || *k.EdgeIndex.Int != 0 {
 		t.Errorf("expected indexed connection to the endpoint b<, got %+v, %v", k, err)
 	}
-	for _, source := range []string{"a < b", "a <- b", "a <-> b", "a <= b"} {
+	for _, source := range []string{"a <- b", "a <-> b", "a <--- b", "a <---> b"} {
 		k, err := d2parser.ParseMapKey(source)
 		if err != nil || len(k.Edges) != 1 || k.Edges[0].SrcArrow != "<" {
 			t.Errorf("%q: expected a left arrow, got %+v, %v", source, k, err)

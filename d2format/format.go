@@ -411,7 +411,7 @@ func (p *printer) mapKey(mk *d2ast.Key) {
 		}
 
 		// A leading * arrow is only recognized inside an edge group.
-		grouped := mk.Key != nil || mk.EdgeIndex != nil || mk.EdgeKey != nil || mk.Edges[0].SrcArrow == "*"
+		grouped := mk.Key != nil || mk.EdgeIndex != nil || mk.EdgeKey != nil
 		if grouped {
 			p.sb.WriteByte('(')
 		}

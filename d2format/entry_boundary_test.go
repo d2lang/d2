@@ -32,11 +32,12 @@ func TestArrayCommentBoundaries(t *testing.T) {
 	}
 }
 
-func TestStarSourceEdgeGroup(t *testing.T) {
+func TestGlobEndpoints(t *testing.T) {
 	for _, tc := range []struct{ source, want string }{
-		{`("api" *- "db"): writes`, `("api" *- "db"): writes`},
-		{`("api" *-> db -> queue)`, `("api" *-> db -> queue)`},
-		{`(api -> "db" *- queue)`, `api -> "db" *- queue`},
+		{`(api-*--*db): writes`, `api-* -- *db: writes`},
+		{`(api-*->*db->queue)`, `api-* -> *db -> queue`},
+		{`(api<-*db<->queue)`, `api <- *db <-> queue`},
+		{`(*--*)[*].style.stroke: red`, `(* -- *)[*].style.stroke: red`},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			source := tc.source

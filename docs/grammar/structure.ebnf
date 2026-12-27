@@ -27,7 +27,7 @@ ShapeArray  = EndpointArray [ spaces "." spaces keyPath ] .
 
 // Inside an EdgeGroup, ")" ends an unquoted endpoint when followed, after any
 // horizontal space, by LF, end of input, or one of ";#{}[]:.".
-EdgeChain   = Endpoint spaces FirstArrow EdgeTargets .
+EdgeChain   = Endpoint spaces Arrow EdgeTargets .
 // An unindexed group declares new connections. A property suffix or an
 // unquoted null, suspend or unsuspend assignment requires an edge index.
 EdgeGroup   = "(" spaces Endpoint spaces Arrow EdgeTargets spaces ")"
@@ -42,18 +42,19 @@ EndpointArray = "[" spaces ( ( Boundary | blockComment ) Padding EndpointList
 EndpointList = SingleEndpoint spaces { Boundary Padding SingleEndpoint spaces }
                [ Boundary Padding ] .
 // A connection reference identifies just one connection between shapes.
-// Wildcards in the referenced paths or arrowheads are forbidden.
+// Wildcards in the referenced paths are forbidden.
 SingleEndpoint = keyPath | [ keyPath spaces "." spaces ] EdgeReference .
-EdgeReference = "(" spaces keyPath spaces FirstArrow spaces keyPath spaces ")"
+EdgeReference = "(" spaces keyPath spaces Arrow spaces keyPath spaces ")"
                 spaces "[" spaces NumericIndex spaces "]" .
 // Numeric indices must fit the reference implementation's nonnegative int range.
 EdgeIndex   = "*" | NumericIndex .
 NumericIndex = decimalDigit { decimalDigit } .
 
-FirstArrow       = "<" ArrowTail | "-" { EdgeContinuation } ( "-" ArrowTail | ">" | "*" ) .
-Arrow            = FirstArrow | "*" ArrowTail .
-// Consume the full shaft before reading the destination mark or key.
-ArrowTail        = { "-" | EdgeContinuation } [ ">" | "*" ] .
+// Every arrow has a shaft. Consume all its hyphens before reading the
+// destination. An adjacent asterisk belongs to the endpoint pattern.
+Arrow            = "<" { EdgeContinuation } "-" ArrowTail
+                 | "-" { EdgeContinuation } ( "-" ArrowTail | ">" ) .
+ArrowTail        = { "-" | EdgeContinuation } [ ">" ] .
 EdgeContinuation = "\\" spaces newline spaces .
 
 // At entry start, "..." followed by an import or a substitution opens a spread.

@@ -31,11 +31,9 @@ func TestClassSyntaxWarnings(t *testing.T) {
 		{"glob list", classes + "a -> b\n(* -> *)[*].class: [hot, heavy]", "", ""},
 		{"map variable", "classes.entity: {shape: class}\nvars.template: {class: entity {id: string}}\nuser: ${template}", "", ""},
 		{"explicit board map", "classes.entity: {shape: class}\nscenarios.s: {user.class: entity {id: string}}", "block containing \"id\"", "{id"},
-		{"implicit generic", "Ledger: {shape: class; store(data Map<Key,Value>): void}", "Quote the whole method signature", "store("},
 		{"quoted generic", "Ledger: {shape: class; \"store(data Map<Key,Value>)\": void}", "", ""},
 		{"explicit arrow operator", "Ledger: {shape: class; store(data Map<-Key,Value>): void}", "", ""},
 		{"ordinary property", "Ledger: {shape: class; storage: void}", "", ""},
-		{"other shape", "Ledger: {store(data Map<Key,Value>): void}", "", ""},
 		{"imported shape", "...@shared", "", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,5 +82,15 @@ func TestUnicodeConnectionClassSeparatorLocation(t *testing.T) {
 		if r.Start.Line != 1 || r.Start.Column != pos.column || r.End.Column != pos.column+1 {
 			t.Errorf("UTF16=%v unexpected range %s–%s", pos.utf16, r.Start, r.End)
 		}
+	}
+}
+
+func TestUnquotedGenericMethod(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		"Ledger: {shape: class; store(data Map<Key,Value>): void}",
+		"Ledger: {store(data Map<Key,Value>): void}",
+	} {
+		compileImplicitErr(t, src, "quote the key")
 	}
 }

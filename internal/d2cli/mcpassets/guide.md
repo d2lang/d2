@@ -431,7 +431,7 @@ notes: |md
 | `a: C# service` | The hash after `C` starts a comment, so the label is `C`. A leading hash stays literal, as in `a: #tag`. | `a: "C# service"` |
 | `a: "${price}"` for literal text | `${price}` expands a variable. A plain `$`, as in `"costs $5"`, stays literal. | `a: '${price}'` |
 | `a: read; write` | `;` separates statements. You get two shapes. | `a: "read; write"` |
-| `Repo<Order>` as a shape name | `<` starts an edge. In a label, `a: Repo<Order>`, `a: string[]`, and `a: R&D` all work. | `"Repo<Order>"` |
+| `Repo<Order>` as a shape name | Quote the entire key to include `<` between names. In a label, `a: Repo<Order>`, `a: string[]`, and `a: R&D` all work. | `"Repo<Order>"` |
 | `direction: LR` | Not valid. | `direction: right` |
 | `shape: database` | Not a shape. | `shape: cylinder` |
 | `fill: red` inside a shape | Style keys need the prefix. | `style.fill: red` |

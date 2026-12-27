@@ -1894,9 +1894,6 @@ func (c *compiler) compileEdge(obj *d2graph.Object, e *d2ir.Edge) {
 			c.registerConnection(obj, e.ID, edge)
 		}
 	}
-	if c.authored != nil && obj.Shape.Value == d2target.ShapeClass {
-		c.warnGenericMethodEdge(e)
-	}
 
 	if e.Primary() != nil {
 		c.compileLabel(&edge.Attributes, e)

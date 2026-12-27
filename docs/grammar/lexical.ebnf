@@ -25,11 +25,12 @@ keyString = singleQuotedString | doubleQuotedKey | blockString | unquotedKey .
 valueString = singleQuotedString | doubleQuotedValue | blockString | unquotedValue .
 
 // Scan the longest bare string, trimming trailing whitespace from its final text
-// segment. It must yield text or a substitution. An unescaped "--", "->" or "-*"
+// segment. It must yield text or a substitution. An unescaped "--" or "->"
 // ends a bare key before the hyphen. A decoded bare key cannot start with "@".
-// A leading "&" or "!&" at map-entry start introduces a filter. In an edge
-// endpoint, "<" after a source introduces a reverse arrow if it can take a
-// destination. At the start of a key, "<" can be text, e.g. "<stdin>".
+// A leading "&" or "!&" at map-entry start introduces a filter. In an endpoint,
+// "<-" starts an arrow. A bare "<" between endpoints is an error. It can be
+// text at the start of a key, e.g. "<stdin>". Inside a name, "-*" is a glob,
+// e.g. "svc-*". A separate "-*" after an endpoint is an error.
 unquotedKey = keyStart { keyUnit } .
 keyStart = commonBareStart | bareKeyPunctuation | escape | continuedLine .
 keyUnit = commonBareChar | bareKeyPunctuation | escape | continuedLine .
