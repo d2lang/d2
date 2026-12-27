@@ -114,7 +114,7 @@ func (d *sequenceDeletion) walk(ctx context.Context, budget *variableExpansionBu
 				return err
 			}
 			if _, seen := budget.sequenceDeletesSeen[entry]; seen {
-				if err := budget.reserve(1); err != nil {
+				if err := budget.visit(1); err != nil {
 					return err
 				}
 			} else {
