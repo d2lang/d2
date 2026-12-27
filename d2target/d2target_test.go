@@ -38,6 +38,27 @@ func TestResolveBoardKeepsTargetPrecedence(t *testing.T) {
 	}
 }
 
+func TestResolveBoardChildBeforeSelf(t *testing.T) {
+	for _, name := range []string{"orders", "layers", "scenarios", "steps", "ship.us"} {
+		inner := &Diagram{Name: name}
+		outer := &Diagram{Name: name, Steps: []*Diagram{inner}}
+		root := &Diagram{Layers: []*Diagram{outer}}
+		for _, tc := range []struct {
+			path, qualified []string
+			want            *Diagram
+		}{
+			{[]string{name}, []string{"layers", name}, outer},
+			{[]string{"layers", name, name}, []string{"layers", name, "steps", name}, inner},
+			{[]string{"layers", name, "steps", name}, []string{"layers", name, "steps", name}, inner},
+		} {
+			got, path := root.ResolveBoard(tc.path)
+			if got != tc.want || !slices.Equal(path, tc.qualified) {
+				t.Errorf("ResolveBoard(%q) = (%p, %q), want (%p, %q)", tc.path, got, path, tc.want, tc.qualified)
+			}
+		}
+	}
+}
+
 func TestCalculateTooltipBoundsUsesDiagramFonts(t *testing.T) {
 	fontFamily := d2fonts.HandDrawn
 	monoFontFamily := d2fonts.SourceCodePro
