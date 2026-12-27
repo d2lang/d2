@@ -1143,7 +1143,8 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 }
 
 func boardLinkID(parent, kind, name string) string {
-	return parent + "." + kind + "." + d2format.FormatKeyPath([]d2ast.String{d2ast.RawString(name, true)})
+	// Format as a board declaration so a name like WIDTH keeps its spelling.
+	return parent + "." + d2format.Format(&d2ast.Key{Key: d2ast.MakeKeyPath([]string{kind, name})})
 }
 
 func resolveLinks(currDiagramPath, outputPath string, diagram *d2target.Diagram) (linkToOutput map[string]string, err error) {

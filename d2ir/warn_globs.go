@@ -260,7 +260,17 @@ func oppositeFilters(m *d2ast.Map) (first, second *d2ast.Key) {
 				val = canonicalLayoutNumbering(val)
 			}
 		}
-		switch globFilterKey(k.Key.Last().Unbox()) {
+		property := d2format.Format(k.Key)
+		switch field := globFilterKey(k.Key.Last().Unbox()); field {
+		case "src", "dst":
+			if len(k.Key.Path) == 1 {
+				property = field
+				path := endpointFilterPath(value)
+				if len(path) == 0 {
+					continue
+				}
+				val = foldString(d2format.FormatKeyPath(path))
+			}
 		case "shape":
 			val = d2target.CanonicalShape(val)
 		case "constraint":
@@ -270,7 +280,7 @@ func oppositeFilters(m *d2ast.Map) (first, second *d2ast.Key) {
 				val = strings.ToLower(val)
 			}
 		}
-		p := predicate{d2format.Format(k.Key), val}
+		p := predicate{property, val}
 		if prior := seen[p]; prior != nil {
 			if prior.NotAmpersand != k.NotAmpersand {
 				return prior, k

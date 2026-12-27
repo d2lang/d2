@@ -892,3 +892,26 @@ func replacedModeAfterRollback() fs.FileMode {
 	}
 	return 0o640
 }
+
+func TestCaseFoldedBoardOutputLinks(t *testing.T) {
+	dir := t.TempDir()
+	const source = `open.link: layers.build
+a -> b: {link: layers.width}
+layers.Build: {one}
+layers.WIDTH: {two}`
+	if _, err := imageCLI(t, dir, source, filepath.Join(dir, "out.svg")); err != nil {
+		t.Fatal(err)
+	}
+	svg, err := os.ReadFile(filepath.Join(dir, "out", "index.svg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Build.svg", "WIDTH.svg"} {
+		if !strings.Contains(string(svg), `href="`+name+`"`) {
+			t.Errorf("missing link to %s", name)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "out", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

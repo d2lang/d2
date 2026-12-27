@@ -111,6 +111,7 @@ type compiler struct {
 	filterImports        []filterImport
 	filterReads          uint64
 	filterOperands       map[filterOperand]filterResult
+	endpointPaths        map[d2ast.Scalar][]d2ast.String
 	lazyGlobBeingApplied bool
 	replayingSpreadGlobs bool
 	sequenceGlobs        *sequenceGlobTargets
@@ -2631,11 +2632,17 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 			}
 			// Edge IDs are relative to their owning map.
 			path = append(RelIDA(nil, ParentMap(edge)), path...)
-			parts := make([]string, len(path))
-			for i, part := range path {
-				parts[i] = part.ScalarString()
+			want, cached := c.endpointPaths[filter]
+			if !cached {
+				if c.endpointPaths == nil {
+					c.endpointPaths = make(map[d2ast.Scalar][]d2ast.String)
+				}
+				want = endpointFilterPath(filter)
+				c.endpointPaths[filter] = want
 			}
-			return strings.Join(parts, ".") == filter.ScalarString()
+			return slices.EqualFunc(path, want, func(a, b d2ast.String) bool {
+				return strings.EqualFold(a.ScalarString(), b.ScalarString())
+			})
 		default:
 			if field, ok := owner.(*Field); ok {
 				return evaluation.propertyFilter(last, filter, field, refctx.Key)
@@ -2681,6 +2688,26 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		}
 	}
 	return !endpoint
+}
+
+// A quoted operand names one literal ID. Parse unquoted paths before comparing
+// them so dots inside quoted or escaped segments do not become separators.
+func endpointFilterPath(filter d2ast.Scalar) []d2ast.String {
+	if s, ok := filter.(d2ast.String); ok && !s.IsUnquoted() {
+		return []d2ast.String{s}
+	}
+	value := filter.ScalarString()
+	if !strings.Contains(value, ".") {
+		return []d2ast.String{d2ast.FlatUnquotedString(value)}
+	}
+	if u, ok := filter.(*d2ast.UnquotedString); ok && len(u.Value) == 1 && u.Value[0].StringRaw != nil {
+		value = *u.Value[0].StringRaw
+	}
+	key, err := d2parser.ParseKey(value)
+	if err != nil {
+		return nil
+	}
+	return key.IDA()
 }
 
 func isFilterPattern(filter d2ast.Scalar) bool {
@@ -2733,11 +2760,11 @@ func canonicalLayoutNumbering(s string) string {
 	return d2target.CanonicalSequenceNumbering(strings.ToLower(s))
 }
 
-// Fold only built-in fields that the compiler stores in lowercase. A bare
+// Fold class references and fields the compiler stores in lowercase. A bare
 // near can point at an object, whereas label.near names a position.
 func foldedFilterValue(path *d2ast.KeyPath) bool {
 	switch d2ast.Keyword(path.Last().Unbox()) {
-	case "layout", "direction", "text-transform", "fill-pattern", "font",
+	case "class", "layout", "direction", "text-transform", "fill-pattern", "font",
 		"shadow", "3d", "multiple", "animated", "bold", "italic", "underline", "filled", "double-border":
 		return true
 	case "near":
@@ -3462,13 +3489,14 @@ func (c *compiler) compileLink(f *Field, refctx *RefContext) {
 	}
 
 	head := linkIDA[0].ScalarString()
-	if head == "root" {
+	if strings.EqualFold(head, "root") {
 		// root.html is a file, while root.layers.html explicitly addresses a board.
 		explicit := len(linkIDA) == 1
 		if !explicit {
 			_, explicit = d2ast.BoardKeywords[d2ast.Keyword(linkIDA[1])]
 		}
 		if explicit {
+			linkIDA[0] = d2ast.FlatUnquotedString("root")
 			f.primary.BoardLinkSource = val
 			f.primary.Value = d2ast.FlatUnquotedString(formatBoardPath(linkIDA))
 		}

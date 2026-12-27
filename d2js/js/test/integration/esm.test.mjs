@@ -147,6 +147,19 @@ test("renderSVG selects a child with the same name as its parent", async (t) => 
   assert.doesNotMatch(svg, />outer</);
 });
 
+test("board targets and endpoint filters preserve the declared IDs", async (t) => {
+  const d2 = new D2();
+  t.after(() => d2.dispose());
+  const input = "layers.Build: {one}; layers.build: {two}";
+  const svg = await d2.renderSVG(input, { target: "LAYERS.BUILD" });
+  assert.match(svg, />one</);
+  assert.match(svg, />two</);
+  const { diagram } = await d2.compile(
+    '"api.east" -> x: flat; api.east -> y: nested; (** -> **)[*]: null {&src: API.East}'
+  );
+  assert.deepEqual(diagram.connections.map((e) => e.label), ["flat"]);
+});
+
 test("renderSVG propagates compile and render errors and rejects ASCII output", async (t) => {
   const d2 = new D2();
   t.after(() => d2.dispose());

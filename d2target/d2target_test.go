@@ -28,6 +28,8 @@ func TestResolveBoardKeepsTargetPrecedence(t *testing.T) {
 		{[]string{"scenarios", "orders"}, []string{"scenarios", "orders"}, scenario},
 		{[]string{"orders", "ship.us"}, []string{"layers", "orders", "steps", "ship.us"}, step},
 		{[]string{"layers", "orders", "ship.us", "ship.us"}, []string{"layers", "orders", "steps", "ship.us"}, step},
+		{[]string{"LAYERS", "Orders", "STEPS", "Ship.US"}, []string{"layers", "orders", "steps", "ship.us"}, step},
+		{[]string{"ORDERS", "ship.US", "SHIP.us"}, []string{"layers", "orders", "steps", "ship.us"}, step},
 		{[]string{"steps", "orders"}, nil, nil},
 		{[]string{"layers"}, nil, nil},
 	} {

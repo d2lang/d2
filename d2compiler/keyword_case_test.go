@@ -178,5 +178,6 @@ API -> DB
 	require.Nil(t, findObject(t, g, "unused").Style.Fill)
 	require.NotNil(t, g.Edges[0].Style.Stroke)
 	require.Equal(t, "blue", g.Edges[0].Style.Stroke.Value)
-	require.Nil(t, g.Edges[0].Style.Fill)
+	require.NotNil(t, g.Edges[0].Style.Fill)
+	require.Equal(t, "red", g.Edges[0].Style.Fill.Value)
 }

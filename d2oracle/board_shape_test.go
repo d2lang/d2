@@ -9,7 +9,7 @@ import (
 )
 
 func TestEditNestedBoardNames(t *testing.T) {
-	for _, board := range [][]string{nil, {"detail"}} {
+	for _, board := range [][]string{nil, {"detail"}, {"DETAIL"}} {
 		source := "box: {other}"
 		if board != nil {
 			source = "box: root\nLaYeRs: {detail: {" + source + "}}"

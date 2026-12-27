@@ -2920,17 +2920,17 @@ func graphKey(k *d2ast.KeyPath, quoteKeywords bool) []string {
 
 func (g *Graph) GetBoard(name string) *Graph {
 	for _, l := range g.Layers {
-		if l.Name == name {
+		if strings.EqualFold(l.Name, name) {
 			return l
 		}
 	}
 	for _, l := range g.Scenarios {
-		if l.Name == name {
+		if strings.EqualFold(l.Name, name) {
 			return l
 		}
 	}
 	for _, l := range g.Steps {
-		if l.Name == name {
+		if strings.EqualFold(l.Name, name) {
 			return l
 		}
 	}
