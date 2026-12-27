@@ -3433,50 +3433,22 @@ func (m *Map) IsClass() bool {
 	return false
 }
 
+// FindBoardRoot follows board names as supplied by editor clients. Each
+// segment is one name, even when it contains a dot or spells a keyword.
 func (m *Map) FindBoardRoot(path []string) *Map {
-	if m == nil {
-		return nil
-	}
-	if len(path) == 0 {
+	if m == nil || len(path) == 0 {
 		return m
 	}
-
-	layersf := m.GetField(d2ast.FlatUnquotedString("layers"))
-	scenariosf := m.GetField(d2ast.FlatUnquotedString("scenarios"))
-	stepsf := m.GetField(d2ast.FlatUnquotedString("steps"))
-
-	if layersf != nil && layersf.Map() != nil {
-		for _, f := range layersf.Map().Fields {
-			if f.Name.ScalarString() == path[0] {
-				if len(path) == 1 {
-					return f.Map()
-				}
-				return f.Map().FindBoardRoot(path[1:])
+	for _, kind := range []string{"layers", "scenarios", "steps"} {
+		group := m.GetField(d2ast.FlatUnquotedString(kind)).Map()
+		if group == nil {
+			continue
+		}
+		for _, board := range group.Fields {
+			if strings.EqualFold(board.Name.ScalarString(), path[0]) {
+				return board.Map().FindBoardRoot(path[1:])
 			}
 		}
 	}
-
-	if scenariosf != nil && scenariosf.Map() != nil {
-		for _, f := range scenariosf.Map().Fields {
-			if f.Name.ScalarString() == path[0] {
-				if len(path) == 1 {
-					return f.Map()
-				}
-				return f.Map().FindBoardRoot(path[1:])
-			}
-		}
-	}
-
-	if stepsf != nil && stepsf.Map() != nil {
-		for _, f := range stepsf.Map().Fields {
-			if f.Name.ScalarString() == path[0] {
-				if len(path) == 1 {
-					return f.Map()
-				}
-				return f.Map().FindBoardRoot(path[1:])
-			}
-		}
-	}
-
 	return nil
 }

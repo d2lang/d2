@@ -132,3 +132,16 @@ func TestShapeArrayScenarioEdit(t *testing.T) {
 	require.Nil(t, d2oracle.GetObj(g, nil, "a.c"))
 	require.True(t, strings.HasPrefix(d2format.Format(g.AST), base))
 }
+
+func TestShapeArrayLabelOnMixedCaseBoard(t *testing.T) {
+	t.Parallel()
+	const src = `a: root
+layers.Build: {[a; b].label: shared}`
+	g, _, err := d2compiler.Compile("test.d2", strings.NewReader(src), nil)
+	require.NoError(t, err)
+	g, err = d2oracle.Set(g, []string{"build"}, "a", nil, new("updated"))
+	require.NoError(t, err)
+	require.Equal(t, "updated", d2oracle.GetObj(g, []string{"Build"}, "a").Label.Value)
+	require.Equal(t, "shared", d2oracle.GetObj(g, []string{"Build"}, "b").Label.Value)
+	require.Equal(t, "root", d2oracle.GetObj(g, nil, "a").Label.Value)
+}
