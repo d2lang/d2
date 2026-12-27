@@ -12,6 +12,8 @@
 
 #### Bugfixes ⛑️
 
+- **Keyword casing.** Mixed-case text transforms, fill patterns, boolean styles and named label, icon and tooltip positions now render like their lowercase forms. Filters recognize mixed-case built-in names such as `&Leaf` and `&Src`. Labels, URLs and endpoint IDs keep their original spelling.
+
 - **Text diagrams.** Long connection labels leave nearby boxes and other labels intact. [#3523](https://github.com/d2lang/d2/issues/3523)
 
 - **Grid labels.** A shape with an icon outside it now centers its label by default. [#1495](https://github.com/d2lang/d2/issues/1495)

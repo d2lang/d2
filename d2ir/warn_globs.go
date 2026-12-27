@@ -263,10 +263,12 @@ func oppositeFilters(m *d2ast.Map) (first, second *d2ast.Key) {
 		switch globFilterKey(k.Key.Last().Unbox()) {
 		case "shape":
 			val = d2target.CanonicalShape(val)
-		case "layout":
-			val = strings.ToLower(val)
 		case "constraint":
 			val = d2target.CanonicalSQLConstraint(val)
+		default:
+			if foldedFilterValue(k.Key) {
+				val = strings.ToLower(val)
+			}
 		}
 		p := predicate{d2format.Format(k.Key), val}
 		if prior := seen[p]; prior != nil {

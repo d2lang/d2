@@ -1408,11 +1408,12 @@ func (c *compiler) compileNear(attrs *d2graph.Attributes, keyword string, f *d2i
 		*field = nil
 		return
 	}
-	if _, ok := positions[scalar.ScalarString()]; !ok {
+	position := strings.ToLower(scalar.ScalarString())
+	if _, ok := positions[position]; !ok {
 		c.errorf(f.PrimarySourceKey(), `invalid "near" field`)
 		return
 	}
-	set := &d2graph.Scalar{Value: scalar.ScalarString(), MapKey: f.PrimarySourceKey()}
+	set := &d2graph.Scalar{Value: position, MapKey: f.PrimarySourceKey()}
 	c.markImplicitScalar(set, c.isImplicitPrimary(f))
 	*field = set
 }
