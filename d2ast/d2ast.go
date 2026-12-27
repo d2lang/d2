@@ -1280,11 +1280,11 @@ type Edge struct {
 	Range Range `json:"range"`
 
 	Src *KeyPath `json:"src"`
-	// empty, < or *
+	// empty or <
 	SrcArrow string `json:"src_arrow"`
 
 	Dst *KeyPath `json:"dst"`
-	// empty, > or *
+	// empty or >
 	DstArrow string `json:"dst_arrow"`
 }
 

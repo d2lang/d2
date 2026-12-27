@@ -583,7 +583,7 @@ hi # Fraud is the homage that force pays to reason.
 		},
 		{
 			name: "bidirectional",
-			in:   `x<>y`,
+			in:   `x<->y`,
 			exp: `x <-> y
 `,
 		},
@@ -612,11 +612,11 @@ y
 `,
 		},
 		{
-			name: "less_than_edge#955",
+			name: "literal_comparison",
 			in: `
-x <= y
+"x <= y" -> z: x < y
 `,
-			exp: `x <- = y
+			exp: `"x <= y" -> z: x < y
 `,
 		},
 		{

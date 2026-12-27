@@ -210,12 +210,8 @@ func TestMCPGuideMistakes(t *testing.T) {
 				require.Equal(t, "read", g.Objects[0].Label.Value)
 				require.Equal(t, "read; write", label(fix))
 			case "Repo<Order>":
-				g := compile(bad)
-				require.Len(t, g.Edges, 1)
-				require.Equal(t, "Repo", g.Edges[0].Src.IDVal)
-				require.Equal(t, "Order>", g.Edges[0].Dst.IDVal)
-				require.True(t, g.Edges[0].SrcArrow)
-				g = compile(fix)
+				reject(bad, "quote the key")
+				g := compile(fix)
 				require.Empty(t, g.Edges)
 				objects(g, strconv.Quote(bad))
 				for _, source := range note[1:] {

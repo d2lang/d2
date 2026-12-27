@@ -1084,7 +1084,7 @@ func (p *parser) edgeEndpoint(ref *d2ast.Key) *d2ast.KeyPath {
 		p.errorf(ref.Range.Start, ref.Range.End, "a connection endpoint requires a numeric index, e.g. (a -> b)[0]")
 	case ref.Edges[0].HasEdgeEndpoint():
 		p.errorf(ref.Range.Start, ref.Range.End, "cannot reference a connection that itself has a connection endpoint")
-	case ref.HasGlob() || ref.Edges[0].SrcArrow == "*" || ref.Edges[0].DstArrow == "*":
+	case ref.HasGlob():
 		p.errorf(ref.Range.Start, ref.Range.End, "a connection endpoint cannot contain a wildcard")
 	default:
 		return &d2ast.KeyPath{Range: ref.Range, Edge: ref}
@@ -1159,9 +1159,7 @@ func (p *parser) parseEdges(mk *d2ast.Key, src *d2ast.KeyPath) {
 			p.rewind()
 			return
 		}
-		if r == '<' || r == '*' {
-			e.SrcArrow = string(r)
-		} else if r != '-' {
+		if r != '<' && r != '-' && r != '*' {
 			p.rewind()
 			return
 		}
@@ -1171,7 +1169,7 @@ func (p *parser) parseEdges(mk *d2ast.Key, src *d2ast.KeyPath) {
 		}
 		p.commit()
 
-		if !p.parseEdge(e) {
+		if !p.parseEdge(e, r) {
 			return
 		}
 
@@ -1201,13 +1199,23 @@ func (p *parser) parseEdges(mk *d2ast.Key, src *d2ast.KeyPath) {
 	}
 }
 
-func (p *parser) parseEdge(e *d2ast.Edge) (ok bool) {
+func (p *parser) parseEdge(e *d2ast.Edge, first rune) bool {
 	defer e.Range.End.From(&p.pos)
 
-	// parseEdges has consumed the first arrow character. An unheaded
-	// connection starting with '-' needs at least one more hyphen.
+	// parseEdges has consumed the first character. Count only the shaft,
+	// even when a line continuation separates it from an arrowhead.
+	start := p.pos.Subtract(first, p.utf16Pos)
 	firstCharEnd := p.pos
-	singleHyphen := e.SrcArrow == ""
+	hyphens := 0
+	switch first {
+	case '<':
+		e.SrcArrow = "<"
+	case '-':
+		hyphens++
+	case '*':
+		// A wildcard after a complete endpoint, e.g. ("a" *- b).
+		p.errorf(start, p.pos, "a wildcard belongs to an endpoint, use --, ->, <- or <-> for a connection")
+	}
 	for {
 		r, eof := p.peek()
 		if eof {
@@ -1215,9 +1223,12 @@ func (p *parser) parseEdge(e *d2ast.Edge) (ok bool) {
 			return false
 		}
 		switch r {
-		case '>', '*':
-			e.DstArrow = string(r)
+		case '>':
 			p.commit()
+			if first == '<' && hyphens == 0 {
+				p.errorf(start, p.pos, "use <-> for a two-way connection, or quote the key to include <>")
+			}
+			e.DstArrow = ">"
 			return true
 		case '\\':
 			p.commit()
@@ -1238,12 +1249,18 @@ func (p *parser) parseEdge(e *d2ast.Edge) (ok bool) {
 			p.replay(r)
 		case '-':
 			p.commit()
-			singleHyphen = false
+			hyphens++
 		default:
-			p.rewind()
-			if singleHyphen {
-				p.errorf(firstCharEnd.Subtract('-', p.utf16Pos), firstCharEnd, "use -- for an undirected connection")
+			// A leading * is part of the destination, including after -- and <-.
+			switch {
+			case first == '<' && hyphens == 0:
+				p.errorf(start, firstCharEnd, "use <- for a connection, or quote the key to include <")
+			case first == '-' && hyphens == 1 && r == '*':
+				p.errorf(start, p.lookaheadPos, "use -- for a connection, or join the wildcard to the name as in svc-*")
+			case first == '-' && hyphens == 1:
+				p.errorf(start, firstCharEnd, "use -- for an undirected connection")
 			}
+			p.rewind()
 			return true
 		}
 	}
@@ -1547,8 +1564,16 @@ func (p *parser) parseUnquotedString(ctx stringContext) (s *d2ast.UnquotedString
 				// Otherwise consume the hyphen as text and scan the next rune normally.
 				next, eof := p.peek()
 				p.rewind()
-				if !eof && (next == '-' || next == '>' || next == '*') {
+				if !eof && (next == '-' || next == '>') {
 					return s
+				}
+				if ctx.beforeEdge && next == '*' {
+					// svc-* is one pattern. Route a separate -* token to
+					// the connection parser for a targeted correction.
+					prev, _ := utf8.DecodeLastRuneInString(sb.String())
+					if unicode.IsSpace(prev) {
+						return s
+					}
 				}
 				p.peek()
 			}
@@ -1656,9 +1681,8 @@ func (r groupLookahead) ReadRune() (rune, int, error) {
 	return ch, utf8.RuneLen(ch), nil
 }
 
-// A bare '<' is also a valid left-pointing connection when there are
-// endpoints on either side. Explicit arrowheads and shafts still start an
-// operator even if an endpoint is missing.
+// Recognize <- and ambiguous bare < between endpoints. The latter gets a
+// correction in parseEdge. Keep literal punctuation such as <stdin> intact.
 func (p *parser) startsLeftArrow(hasSource bool) bool {
 	next, eof := p.peek()
 	if !eof && next == '\\' {

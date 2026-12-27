@@ -46,18 +46,22 @@ func TestConnectionEndpoint(t *testing.T) {
 	}
 }
 
-func TestBareLeftArrowToConnection(t *testing.T) {
+func TestLeftArrowToConnection(t *testing.T) {
 	for _, input := range []string{
 		"x < (a -> b)[0]", "x<(a <- get())[1]", "x < (a -- b) [0]",
 		`x < ("a;b" -> d)[0]`, `x < ('a#b' -> d)[0]`, `x < (a -> "b)[1]")[0]`,
 		`x < (get() -> f())[0]`, `x < ("緑:青" -> y)[0]`,
 	} {
+		if _, err := d2parser.ParseMapKey(input); err == nil || !strings.Contains(err.Error(), "use <-") {
+			t.Errorf("%s: expected a correction for the bare arrow, got %v", input, err)
+		}
+		input = strings.Replace(input, "<", "<-", 1)
 		k, err := d2parser.ParseMapKey(input)
 		if err != nil || len(k.Edges) != 1 || k.Edges[0].SrcArrow != "<" || k.Edges[0].Dst.Edge == nil {
 			t.Errorf("%s did not resolve to a left arrow to a connection: %v", input, err)
 		}
 	}
-	if k, err := d2parser.ParseMapKey("x < (a -> b)[0] -> y"); err != nil || len(k.Edges) != 2 || k.Edges[0].Dst.Edge == nil || k.Edges[0].Dst != k.Edges[1].Src {
+	if k, err := d2parser.ParseMapKey("x <- (a -> b)[0] -> y"); err != nil || len(k.Edges) != 2 || k.Edges[0].Dst.Edge == nil || k.Edges[0].Dst != k.Edges[1].Src {
 		t.Errorf("lost a chained endpoint: %v", err)
 	}
 	if k, err := d2parser.ParseMapKey("x < (rate)"); err != nil || len(k.Edges) != 0 {
@@ -88,6 +92,7 @@ func TestInvalidConnectionEndpoint(t *testing.T) {
 		{"(b -> c -> d)[0] -> a", "single connection"},
 		{"a -> (b -> *)[0]", "wildcard"},
 		{"a -> (b -* c)[0]", "wildcard"},
+		{"a -> (b --*c)[0]", "wildcard"},
 		{"a -> *.(b -> c)[0]", "wildcard"},
 		{"a -> (b -> c)[-1]", "nonnegative"},
 		{"a -> (b -> (c -> d)[0])[0]", "itself has a connection endpoint"},

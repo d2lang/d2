@@ -17,6 +17,19 @@
     ]}}}}]
   },
   {
+    "name": "adjacent-endpoint-globs",
+    "source": "svc-*--*db",
+    "nodes": [{"map_key": {"edges": [{
+      "src": {"path": [{"unquoted_string": {"value": [{"string": "svc-*"}]}}]},
+      "src_arrow": "",
+      "dst_arrow": "",
+      "dst": {"path": [{"unquoted_string": {"value": [{"string": "*db"}]}}]}
+    }]}}]
+  },
+  {"name": "missing-left-shaft", "source": "a < b", "reject": true, "lexicalConstraint": "unquotedKey"},
+  {"name": "missing-two-way-shaft", "source": "a <> b", "reject": true, "lexicalConstraint": "unquotedKey"},
+  {"name": "detached-wildcard", "source": "a -* b", "reject": true, "lexicalConstraint": "unquotedKey"},
+  {
     "name": "edge-group-boundaries",
     "source": "(a -> b); (a -> b)[0].call(): ok",
     "nodes": [
