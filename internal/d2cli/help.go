@@ -16,13 +16,13 @@ import (
 func help(ms *xmain.State) {
 	fmt.Fprintf(ms.Stdout, `%[1]s %[2]s
 Usage:
-  %[1]s [--watch=false] [--theme=0] file.d2 [file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt | file.json]
+  %[1]s [--watch=false] [--theme=0] [--large-diagram] file.d2 [file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt | file.json]
   %[1]s layout [name]
   %[1]s fmt [--check] [--diff] file.d2|file.md|- ...
   %[1]s play [--theme=0] [--sketch] file.d2
-  %[1]s validate [--warn rule] [--max-warnings count] [--json] file.d2|-
-  %[1]s storyboard file.d2 [board.png]
-  %[1]s lint --motion file.d2
+  %[1]s validate [--large-diagram] [--warn rule] [--max-warnings count] [--json] file.d2|-
+  %[1]s storyboard [--large-diagram] file.d2 [board.png]
+  %[1]s lint --motion [--large-diagram] file.d2
   %[1]s lsp
   %[1]s mcp [--root dir]
   %[1]s serve [--host=localhost] [--port=0]

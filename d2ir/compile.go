@@ -21,6 +21,7 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/compilepolicy"
 	"github.com/d2lang/d2/internal/d2key"
 	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2syntax"
@@ -221,6 +222,9 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	variableExpansion, err := newVariableExpansionBudget(opts.MaxVariableExpansion)
 	if err != nil {
 		return nil, nil, err
+	}
+	if opts.MaxVariableExpansion == 0 && compilepolicy.LargeDiagram(ctx) {
+		variableExpansion.limit = 4 * DefaultMaxVariableExpansion
 	}
 	globExpansion, err := newGlobExpansionBudget(opts.MaxGlobExpansion)
 	if err != nil {

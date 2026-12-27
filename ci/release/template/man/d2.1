@@ -10,6 +10,7 @@
 .Op Fl -theme Ar theme
 .Op Fl -salt Ar string
 .Op Fl -sequence-width Ar pixels
+.Op Fl -large-diagram
 .Ar file.d2
 .Op Ar file.svg | file.png | file.pdf | file.pptx | file.gif | file.apng | file.mp4 | file.webm | file.txt | file.json
 .Nm d2
@@ -23,16 +24,19 @@
 .Ar play Ar file.d2
 .Nm d2
 .Cm validate
+.Op Fl -large-diagram
 .Op Fl -warn Ar rule
 .Op Fl -max-warnings Ar count
 .Op Fl -json
 .Ar file.d2 | -
 .Nm d2
 .Cm storyboard
+.Op Fl -large-diagram
 .Ar file.d2
 .Op Ar board.png
 .Nm d2
 .Cm lint Fl -motion
+.Op Fl -large-diagram
 .Ar file.d2
 .Nm d2
 .Ar lsp
@@ -392,6 +396,18 @@ Print debug logs
 .It Fl -img-cache Ar true
 In watch mode, images used in icons are cached for subsequent compilations. This should be disabled if images might change
 .Ns .
+.It Fl -large-diagram
+For trusted local inputs, allow four times the usual expansion of variables
+and board copies and four times the repeated visits to shared definitions.
+This can increase memory use.
+For example, run
+.Li "d2 validate --large-diagram input.d2"
+and then
+.Li "d2 --large-diagram input.d2" .
+The flag also works with watch, storyboard and motion lint.
+It is unavailable to serve, MCP and LSP.
+Import, class, wildcard, connection, layout and rendering limits still apply.
+Increasing the timeout alone does not raise expansion limits.
 .It Fl -timeout Ar 120
 Set the maximum render time in seconds.
 Video exports have no default timeout.

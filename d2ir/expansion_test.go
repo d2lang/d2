@@ -14,6 +14,8 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/compilepolicy"
 )
 
 func TestVariableExpansionBudget(t *testing.T) {
@@ -72,6 +74,44 @@ func TestVariableTraversalBudget(t *testing.T) {
 	}
 	if err := explicit.reserve(2); err == nil {
 		t.Fatal("explicit limit did not include traversal")
+	}
+}
+
+func TestLargeDiagramBudgets(t *testing.T) {
+	t.Parallel()
+	ctx := compilepolicy.WithLargeDiagram(t.Context())
+	compile := func(limit int64) *Map {
+		t.Helper()
+		ast, err := d2parser.Parse("local.d2", strings.NewReader("visible"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := Compile(ast, &CompileOptions{Context: ctx, MaxVariableExpansion: limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	m := compile(0)
+	b := variableExpansionBudgetFor(m)
+	if b.limit != 4*DefaultMaxVariableExpansion || b.visit(b.limit) != nil || b.visit(1) == nil {
+		t.Fatalf("unexpected local traversal budget: %+v", b)
+	}
+	if b.reserveImportAndClass(defaultMaxImportAndClassWork) != nil || b.reserveImportAndClass(1) == nil {
+		t.Fatal("local flag changed import and class limits")
+	}
+	if explicit := variableExpansionBudgetFor(compile(42)); explicit.limit != 42 || explicit.splitLimits {
+		t.Fatalf("local flag overrode an explicit budget: %+v", explicit)
+	}
+	c := &compiler{ctx: ctx, variableExpansion: b}
+	c.initCompilation()
+	frame := c.sampleTween(m, nil, nil, 0.5)
+	if frame == nil {
+		t.Fatalf("sampling failed: %v, %v", c.err, c.expansionErr)
+	}
+	sample := variableExpansionBudgetFor(frame)
+	if sample.limit != DefaultMaxVariableExpansion || sample.splitLimits || c.tweenExpansion.limit != DefaultMaxVariableExpansion*d2target.MaxTweenFrames {
+		t.Fatal("local flag multiplied the per-frame or cumulative tween limit")
 	}
 }
 

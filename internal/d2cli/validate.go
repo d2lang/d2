@@ -31,7 +31,7 @@ func validateCmd(ctx context.Context, ms *xmain.State, jsonOutput bool, maxWarni
 	report, err := d2compiler.Validate(inputPath, bytes.NewReader(input), &opts)
 	if err != nil {
 		if !jsonOutput || ctx.Err() != nil {
-			return err
+			return withLargeDiagramHint(ctx, err)
 		}
 		report = d2compiler.ValidationReport{
 			Version: "1.0", ErrorCount: 1,
@@ -57,7 +57,7 @@ func validateCmd(ctx context.Context, ms *xmain.State, jsonOutput bool, maxWarni
 			}
 		}
 		if !report.Valid {
-			return errors.New(strings.Join(sourceErrors, "\n"))
+			return withLargeDiagramHint(ctx, errors.New(strings.Join(sourceErrors, "\n")))
 		}
 	}
 	if maxWarnings >= 0 && report.WarningCount > maxWarnings {
