@@ -114,3 +114,32 @@ func TestValidateWarnsAtExplicitBoardLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestCaseInsensitiveBoardReferences(t *testing.T) {
+	t.Parallel()
+	const src = `open.link: layers.build
+nested.link: LAYERS.BUILD.STEPS."us.east"
+rooted.link: ROOT.LAYERS.build
+file.link: ./Build.html
+a -> b: {link: layers.BUILD}
+layers.Build: {one; steps."US.East": {done}; self.link: _.layers.bUILD}
+layers.build: {two}`
+	g := compileImplicit(t, src, nil)
+	b := g.GetBoard("BUILD")
+	if b == nil || b.Name != "Build" || len(g.Layers) != 1 || len(b.Objects) != 3 {
+		t.Fatalf("expected one merged Build board, got %v", b)
+	}
+	for name, want := range map[string]string{"open": "root.layers.Build", "rooted": "root.layers.Build", "nested": `root.layers.Build.steps."US.East"`, "file": "./Build.html"} {
+		got := g.Root.Children[name].Link
+		if got == nil || got.Value != want {
+			t.Errorf("link of %q = %v, want %q", name, got, want)
+		}
+	}
+	if link := g.Edges[0].Link; link == nil || link.Value != "root.layers.Build" {
+		t.Errorf("connection link = %v", link)
+	}
+	if b.Root.Children["self"].Link != nil {
+		t.Error("self link should be omitted")
+	}
+	compileImplicitErr(t, `layers.Build: {one}; scenarios.build: {two}`, "already used by another board")
+}

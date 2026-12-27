@@ -524,8 +524,12 @@ func (c *compiler) compileBoardsField(g *d2graph.Graph, ir *d2ir.Map, fieldName 
 		if f.Map() == nil {
 			m = (&d2ir.Map{}).Copy(nil).(*d2ir.Map)
 		}
-		if g.GetBoard(f.Name.ScalarString()) != nil {
-			c.errorf(f.References[0].AST(), "board name %v already used by another board", f.Name.ScalarString())
+		if other := g.GetBoard(f.Name.ScalarString()); other != nil {
+			if other.Name != f.Name.ScalarString() {
+				c.errorf(f.References[0].AST(), "board name %s already used by another board as %s at %s", f.Name.ScalarString(), other.Name, other.BoardRange)
+			} else {
+				c.errorf(f.References[0].AST(), "board name %v already used by another board", f.Name.ScalarString())
+			}
 			continue
 		}
 		g2 := d2graph.NewGraph()
@@ -2749,14 +2753,14 @@ func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link
 		if err != nil || len(key.Path) != 1 || !key.Path[0].Unbox().IsUnquoted() {
 			return link
 		}
-		if lookupLinkBoard(owner.Parent, []d2ast.String{d2ast.FlatUnquotedString(boardKind), key.Path[0].Unbox()}) == nil {
+		if sibling, _ := lookupLinkBoard(owner.Parent, []d2ast.String{d2ast.FlatUnquotedString(boardKind), key.Path[0].Unbox()}); sibling == nil {
 			return link
 		}
 		source = link.Value
 	} else {
 		key, err := d2parser.ParseKey(link.Value)
 		if err == nil && key.Path[0].Unbox().ScalarString() == "root" {
-			if target := lookupLinkBoard(owner.RootBoard(), key.IDA()[1:]); target != nil {
+			if target, canonical := lookupLinkBoard(owner.RootBoard(), key.IDA()[1:]); target != nil {
 				// An inherited link may resolve in another authored board.
 				if c.warn != nil && link.MapKey != nil && (c.authored == nil || (c.boardRoot != nil && c.authored[link.MapKey] != nil)) {
 					if c.validBoardLinks == nil {
@@ -2767,6 +2771,12 @@ func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link
 				}
 				if target == owner {
 					return nil
+				}
+				if canonical != "" {
+					// Inherited links can be shared by multiple boards.
+					resolved := *link
+					resolved.Value = canonical
+					return &resolved
 				}
 				return link
 			}
@@ -2802,10 +2812,15 @@ func (c *compiler) resolveBoardLink(owner *d2graph.Graph, boardKind string, link
 }
 
 // Canonical board paths alternate an unquoted namespace and a (possibly quoted) name.
-func lookupLinkBoard(board *d2graph.Graph, path []d2ast.String) *d2graph.Graph {
-	for len(path) >= 2 && board != nil {
+// Return a replacement link only when its spelling differs from the target's.
+func lookupLinkBoard(board *d2graph.Graph, path []d2ast.String) (*d2graph.Graph, string) {
+	var canonical []d2ast.String
+	for i := 0; i < len(path); i += 2 {
+		if board == nil || i+1 >= len(path) {
+			return nil, ""
+		}
 		var children []*d2graph.Graph
-		switch d2ast.Keyword(path[0]) {
+		switch d2ast.Keyword(path[i]) {
 		case "layers":
 			children = board.Layers
 		case "scenarios":
@@ -2814,18 +2829,24 @@ func lookupLinkBoard(board *d2graph.Graph, path []d2ast.String) *d2graph.Graph {
 			children = board.Steps
 		}
 		board = nil
+		name := path[i+1].ScalarString()
 		for _, child := range children {
-			if child.Name == path[1].ScalarString() {
+			if strings.EqualFold(child.Name, name) {
+				if child.Name != name {
+					if canonical == nil {
+						canonical = slices.Clone(path)
+					}
+					canonical[i+1] = d2ast.RawString(child.Name, true)
+				}
 				board = child
 				break
 			}
 		}
-		path = path[2:]
 	}
-	if len(path) != 0 {
-		return nil
+	if board != nil && canonical != nil {
+		return board, "root." + d2format.Format(&d2ast.Key{Key: d2ast.MakeKeyPathString(canonical)})
 	}
-	return board
+	return board, ""
 }
 
 func init() {

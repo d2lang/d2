@@ -86,7 +86,7 @@ func TestJSONWatchPreviewBoard(t *testing.T) {
 
 func TestJSONNestedRepeatedBoardName(t *testing.T) {
 	const source = `layers.x: {outer; layers.x: {inner}}`
-	for _, target := range []string{"x.x", "layers.x.x", "layers.x.layers.x"} {
+	for _, target := range []string{"x.x", "layers.x.x", "layers.x.layers.x", "X.X", "Layers.x.LAYERS.X"} {
 		data, err := imageCLI(t, t.TempDir(), source, "--target="+target, "--stdout-format=json", "-")
 		require.NoError(t, err)
 		var diagram d2target.Diagram
