@@ -196,7 +196,7 @@ xbps-install d2
 
 ## Standalone
 
-We publish standalone release archives for every release on Github.
+We publish standalone release archives for every release on GitHub.
 
 Here's a minimal example script that downloads a standalone release, extracts it into the
 current directory and then installs it.

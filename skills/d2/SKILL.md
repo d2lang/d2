@@ -56,11 +56,11 @@ Inspect the rendered PNG or storyboard for:
 
 ## 3. D2 syntax and limits
 
-Check the version used to render the diagram (`d2 --version` for the CLI). The `layout` keyword, named ports, connections to connections and `--sequence-width` require D2 v0.12+. For v0.11, use `shape: sequence-diagram`, `shape: hierarchy` and `grid-columns` or `grid-rows`. Use ordinary shapes for junctions and validate with the target version.
+Check the version used to render the diagram (`d2 --version` for the CLI). The `layout` keyword, named ports, connections to connections and `--sequence-width` require D2 v0.12+. Validate with the target version. See [Migrating to D2 1.0](https://d2lang.com/tour/migrating-to-1-0/) when updating an existing diagram.
 
-1. Use plain identifiers (`a-z`, `0-9`, `_`, `-`) for keys and quoted strings for visible labels: `api: "API gateway"`.
-2. Quote any key or label containing punctuation (`.`, `:`, `{`, `#`, `<`, `;`). Dots nest containers (`main.go` creates `main { go }`; write `"main.go"`).
-3. Declare containers before connecting into them, and reference nested shapes by full path from root (`core.orders`). Inside a container, `_` refers to its parent.
+1. Use short, case-insensitive keys and descriptive labels, e.g. `api: "API gateway"`. Write `--`, `->`, `<-` or `<->` for connections. A star belongs to the endpoint pattern, as in `svc-* -> db`.
+2. Quote a key that contains a literal dot, arrow or comparison, e.g. `"main.go"` or `"Repo<Order>"`. A label can contain a comparison without quotes, e.g. `latency: < 100ms`.
+3. Reference nested shapes by full path from the root (`core.orders`). In D2 1.0, `&src: core.orders` selects the nested shape and `&src: "core.orders"` selects one literal ID. Inside a container, `_` refers to its parent.
 4. Use `layout: sequence` in v0.12+, `shape: edge-group` for sequence message groups, `shape: sql-table` for tables and `vars.d2-config.theme` / `dark-theme` for themes. Quote object IDs named `"layout"` or `"grid-map"` everywhere they appear.
 5. Restyle an existing edge by index (`(a -> b)[0].style.stroke: "#bf4520"`, or `(core.gateway -> core.orders)[0].style.stroke: ...` for nested edges) instead of repeating `a -> b`, which creates a second edge.
 6. For a named point on a rectangle, square, diamond or hierarchy, declare `api.http.shape: port` and connect `client -> api.http`. Set `shape: port {side: left; icon: tab}` for a caption on the left border. Use column names directly for SQL tables.

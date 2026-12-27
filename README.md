@@ -164,8 +164,9 @@ If you'd like to use D2 in a new tool or share an integration you've built,
 ## FAQ
 
 - Does D2 collect telemetry?
-  - No, D2 does not use an internet connection after installation, except to check for
-    version updates from Github periodically.
+  - No. The CLI can render a diagram offline using local assets. By default,
+    it fetches remote images referenced by your diagram to include them in
+    the output. For SVG, use `--bundle=false` to keep those images as links.
 - Does D2 need a browser to run?
   - No, D2 can run entirely server-side.
 - What's coming in the next release?
@@ -173,6 +174,6 @@ If you'd like to use D2 in a new tool or share an integration you've built,
 - I have a question or need help.
   - The best way to get help is to ask on [D2 Discord](https://discord.gg/NF6X8K4eDq)
 - I have a feature request, proposal, or bug report.
-  - Please open up a Github Issue.
+  - [Open a GitHub issue](https://github.com/d2lang/d2/issues).
 - I have a private inquiry.
   - Please reach out at <alex@d2lang.com>.
