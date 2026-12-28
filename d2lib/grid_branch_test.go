@@ -246,3 +246,58 @@ hub -> nodes.*`,
 		checkGridHeadingClear(t, frame, g.Edges)
 	}
 }
+
+func TestGridFittedBranchBesideNeighbors(t *testing.T) {
+	_, g := compileSizedGrid(t, `layout: grid {gap: 0; map: |
+  _     origin  _
+  west  entry   east
+  _     nodes   _
+|}
+entry.width: fit
+nodes: {label.near: top-center; a; b; c}
+origin -> entry
+entry -> west
+entry -> nodes.*
+entry -> east`)
+	checkGridRoutes(t, g)
+	frame := g.Root.Children["nodes"]
+	checkGridHeadingClear(t, frame, g.Edges)
+	var start *geo.Point
+	for _, e := range g.Edges {
+		if e.Dst.Parent != frame {
+			continue
+		}
+		if start != nil && *start != *e.Route[0] {
+			t.Errorf("%s leaves the entry at a different point", e.AbsID())
+		}
+		start = e.Route[0]
+	}
+}
+
+func TestGridFittedArrivalsClearHeading(t *testing.T) {
+	for _, title := range []string{"Container", "Server group", "nodes"} {
+		for _, pos := range []string{"top-left", "top-center", "top-right"} {
+			_, g := compileSizedGrid(t, fmt.Sprintf(`layout: grid {columns: 1}
+hub: {width: fit}
+nodes: %s {label.near: %s; a; b; c}
+nodes.* -> hub`, title, pos))
+			checkGridRoutes(t, g)
+			frame := g.Root.Children["nodes"]
+			checkGridHeadingClear(t, frame, g.Edges)
+			ports := map[geo.Point]bool{}
+			for _, e := range g.Edges {
+				p := e.Route
+				port := *p[len(p)-1]
+				if ports[port] {
+					t.Errorf("%s at %s hides an arrowhead at %v", title, pos, port)
+				}
+				ports[port] = true
+				for j, q := range p[1:] {
+					if q.Y > p[j].Y {
+						t.Errorf("%s at %s detours below its source: %s", title, pos, geo.Points(p).ToString())
+					}
+				}
+			}
+		}
+	}
+}

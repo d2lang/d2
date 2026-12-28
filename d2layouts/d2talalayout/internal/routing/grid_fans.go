@@ -87,7 +87,8 @@ func (f gridFan) route(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 		shared = shared && !e.HasArrowTo(hub) && treeEdgesShareParentStem(hub, edges[0], e)
 		bent = bent || len(e.Points) > 2 || !shortcutOrthogonal(e.Points)
 	}
-	if !bent || start.Y < lo-1 || start.Y > hi+1 {
+	offCenter := start.Y < lo-1 || start.Y > hi+1
+	if !bent || offCenter && len(edges) != 1 {
 		return nil
 	}
 	// A side title can cover one arm without blocking the stem.
@@ -98,27 +99,19 @@ func (f gridFan) route(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 	if top && lo < title.TopLeft.X+title.Width && hi > title.TopLeft.X {
 		turn = max(turn, min(title.TopLeft.Y+title.Height+label.PADDING, row-fanMarkerPitch))
 	}
+	if top && (offCenter || !shared && len(edges) > 1) {
+		// Assigning side ports compares each lane with its neighbors.
+		if err := guard.add(uint64(len(edges) * len(edges))); err != nil {
+			return err
+		}
+		return f.install(g, guard, f.separateEntries(title, lo, hi, turn), false)
+	}
 	if top && start.Y >= title.TopLeft.X-fanCornerRadius && start.Y <= title.TopLeft.X+title.Width+fanCornerRadius {
 		// Leave the rounded bend clear of a fixed or wide title.
 		// Prefer a lane through an outer child so it stays straight.
 		left, right := title.TopLeft.X-fanCornerRadius, title.TopLeft.X+title.Width+fanCornerRadius
+		shared = true
 		switch {
-		case !shared:
-			// Keep the other arrivals at the hub in their own lanes.
-			var blocked layoutgraph.Edges
-			for _, e := range edges {
-				y := t.face(hub.Adjacent(e), false, .5).Y
-				if left <= y && y <= right {
-					blocked = append(blocked, e)
-				}
-			}
-			if len(blocked) != 1 {
-				return nil
-			}
-			edges, shared, start.Y = blocked, true, left
-			if frame.Label.Position == label.InsideTopLeft {
-				start.Y = right
-			}
 		case lo <= left:
 			start.Y = lo
 		case hi >= right:
@@ -152,7 +145,7 @@ func (f gridFan) route(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 		}
 		paths[i] = path
 	}
-	return installGridFan(g, guard, frame, edges, paths)
+	return f.install(g, guard, paths, shared)
 }
 
 // Build a branch in flow order. Reverse it only after the approach and
@@ -181,23 +174,39 @@ func (f gridFan) branch(t *nestedTrack, from, end geo.Point, wall, turn float64,
 		approach := t.branchRoute(port, geo.Point{X: wall, Y: from.Y}, cross, false)
 		return append(approach[:3], t.branchRoute(from, end, turn, false)[1:]...)
 	}
-	from.X = (from.X + t.face(f.hub, false, .5).X) / 2
-	side := geo.Point{X: from.X, Y: max(lo, min(hi, from.Y))}
-	if math.Abs(side.Y-from.Y) < fanMarkerPitch || port.X-side.X < fanMarkerPitch {
+	// Leave the middle of the side available for adjacent cells.
+	from.X = port.X - fanMarkerPitch
+	side := geo.Point{X: from.X, Y: lo}
+	if from.Y > port.Y {
+		side.Y = hi
+	}
+	if math.Abs(side.Y-from.Y) < fanMarkerPitch {
+		if from.Y < port.Y {
+			from.Y = min(from.Y, lo) - fanMarkerPitch
+		} else {
+			from.Y = max(from.Y, hi) + fanMarkerPitch
+		}
+	}
+	if from.Y < t.face(f.frame, false, 0).Y+fanMarkerPitch || from.Y > t.face(f.frame, false, 1).Y-fanMarkerPitch ||
+		side.X-t.face(f.hub, false, .5).X < fanMarkerPitch {
 		return nil
 	}
 	return append(fromFlowCoordinates([]geo.Point{side}, t.dir, false), t.branchRoute(from, end, turn, false)...)
 }
 
-func installGridFan(g *layoutgraph.Graph, guard *routeWorkGuard, frame *layoutgraph.Node, edges layoutgraph.Edges, paths [][]*geo.Point) error {
-	// The trunk crosses the near wall once. Keep the heading, the
+func (f gridFan) install(g *layoutgraph.Graph, guard *routeWorkGuard, paths [][]*geo.Point, shared bool) error {
+	if paths == nil {
+		return nil
+	}
+	// Each branch crosses the frame wall once. Keep the heading, the
 	// children and every wire outside this set in the paint checks.
+	edges := f.edges
 	if err := guard.add(uint64(len(g.Nodes) + len(edges)*len(g.Edges))); err != nil {
 		return err
 	}
 	other := &layoutgraph.Graph{}
 	for _, n := range g.Nodes {
-		if n != frame {
+		if n != f.frame {
 			other.Nodes = append(other.Nodes, n)
 		}
 	}
@@ -215,9 +224,115 @@ func installGridFan(g *layoutgraph.Graph, guard *routeWorkGuard, frame *layoutgr
 		if err != nil || !clear {
 			return err
 		}
+		// Reserve each independent lane for the remaining trials.
+		if !shared {
+			trial := *e
+			trial.Points = paths[i]
+			other.Edges = append(other.Edges, &trial)
+		}
 	}
 	for i, e := range edges {
 		e.Points = paths[i]
 	}
 	return nil
+}
+
+// Incoming arrowheads and different strokes need independent lanes. Run
+// straight where possible. An outer child under the title can use its
+// side, leaving space under the text for a middle child to turn.
+func (f gridFan) separateEntries(title geo.Box, lo, hi, turn float64) [][]*geo.Point {
+	paths := make([][]*geo.Point, len(f.edges))
+	left, right := title.TopLeft.X, title.TopLeft.X+title.Width
+	hubL, hubR := f.hub.TopLeft.X, f.hub.TopLeft.X+f.hub.Width
+	for i, e := range f.edges {
+		peer := f.hub.Adjacent(e)
+		tip := geo.NewPoint(peer.Center().X, peer.TopLeft.Y)
+		x := tip.X
+		side := false
+		if left <= x && x <= right {
+			switch {
+			case x == lo && (lo != hi || x <= f.frame.Center().X):
+				tip.X, tip.Y = peer.TopLeft.X, peer.Center().Y
+				x, side = (tip.X+f.frame.TopLeft.X)/2, true
+				if x > left-fanCornerRadius {
+					x = f.frame.TopLeft.X - fanMarkerPitch
+				}
+			case x == hi:
+				tip.X, tip.Y = peer.TopLeft.X+peer.Width, peer.Center().Y
+				wall := f.frame.TopLeft.X + f.frame.Width
+				x, side = (tip.X+wall)/2, true
+				if x < right+fanCornerRadius {
+					x = wall + fanMarkerPitch
+				}
+			case x-left <= right-x:
+				x = left - fanCornerRadius
+			default:
+				x = right + fanCornerRadius
+			}
+		}
+		// In the overlap of the two faces, prefer a straight wire.
+		// Leave space beside the heading for an inner lane to turn.
+		if !side {
+			a := max(hubL, peer.TopLeft.X) + fanMarkerPitch/2
+			b := min(hubR, peer.TopLeft.X+peer.Width) - fanMarkerPitch/2
+			if len(f.edges) > 2 && x == lo && x < left {
+				b = min(b, left-fanCornerRadius-fanMarkerPitch)
+			}
+			if len(f.edges) > 2 && x == hi && x > right {
+				a = max(a, right+fanCornerRadius+fanMarkerPitch)
+			}
+			if port := max(a, min(x, b)); a <= b && (port < left || port > right) {
+				x, tip.X = port, port
+			}
+		}
+		if x < hubL+fanMarkerPitch/2 {
+			x = min(x, hubL-fanMarkerPitch)
+		} else if x > hubR-fanMarkerPitch/2 {
+			x = max(x, hubR+fanMarkerPitch)
+		}
+		start := geo.NewPoint(x, f.hub.TopLeft.Y+f.hub.Height)
+		switch {
+		case x == tip.X:
+			paths[i] = []*geo.Point{start, tip}
+		case math.Abs(x-tip.X) < fanMarkerPitch:
+			return nil
+		case side:
+			paths[i] = []*geo.Point{start, geo.NewPoint(x, tip.Y), tip}
+		default:
+			if tip.Y-turn < fanMarkerPitch {
+				return nil
+			}
+			paths[i] = []*geo.Point{start, geo.NewPoint(x, turn), geo.NewPoint(tip.X, turn), tip}
+		}
+	}
+	// Nest side ports in the same order as their vertical lanes.
+	for _, path := range paths {
+		x := path[0].X
+		if x < hubL || x > hubR {
+			count, rank := 0, 0
+			for _, p := range paths {
+				other := p[0].X
+				if x < hubL && other < hubL || x > hubR && other > hubR {
+					count++
+					if x < hubL && other < x || x > hubR && other > x {
+						rank++
+					}
+				}
+			}
+			if float64(count)*fanMarkerPitch > f.hub.Height {
+				return nil
+			}
+			path[0].Y = f.hub.Center().Y + (float64(rank)-float64(count-1)/2)*fanMarkerPitch
+		}
+	}
+	for i, path := range paths {
+		if x := path[0].X; x < hubL || x > hubR {
+			path = append([]*geo.Point{geo.NewPoint(max(hubL, min(x, hubR)), path[0].Y)}, path...)
+		}
+		if f.edges[i].From != f.hub {
+			slices.Reverse(path)
+		}
+		paths[i] = path
+	}
+	return paths
 }
