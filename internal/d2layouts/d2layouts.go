@@ -298,6 +298,9 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 			return err
 		}
 
+		if grid != nil {
+			grid.PlaceHeadings(g, extractedEdges)
+		}
 		err = edgeRouter(ctx, g, extractedEdges)
 		if err != nil {
 			return err

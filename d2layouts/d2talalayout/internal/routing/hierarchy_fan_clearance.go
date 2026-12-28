@@ -134,8 +134,14 @@ func hierarchyRouteObstacles(g *layoutgraph.Graph, guard *routeWorkGuard) (*fanO
 // A caller that only moves edges with movableFanMarker at both ends can
 // reserve other markers like fixed labels instead of declining the graph.
 func collectFanObstacles(g *layoutgraph.Graph, guard *routeWorkGuard, allowFixedMarkers bool) (*fanObstacles, error) {
+	return stationaryFanObstacles(g, g, guard, allowFixedMarkers)
+}
+
+// A trial replacing a whole set of paths can omit their old shafts and
+// markers. Still check ownership and collect labels from the complete graph.
+func stationaryFanObstacles(g, stationary *layoutgraph.Graph, guard *routeWorkGuard, allowFixedMarkers bool) (*fanObstacles, error) {
 	var markers []geo.Box
-	for _, e := range g.Edges {
+	for _, e := range stationary.Edges {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
@@ -177,7 +183,7 @@ func collectFanObstacles(g *layoutgraph.Graph, guard *routeWorkGuard, allowFixed
 	if err != nil {
 		return nil, err
 	}
-	return &fanObstacles{g, append(labels, markers...), guard}, nil
+	return &fanObstacles{stationary, append(labels, markers...), guard}, nil
 }
 
 func automaticFanFace(n *layoutgraph.Node) bool {
