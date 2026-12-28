@@ -351,6 +351,17 @@ target
 	t.Fatal("missing connection from grid cell")
 }
 
+func TestNestedGridNarrowCell(t *testing.T) {
+	// The 39px cell is narrower than the normal 40px spacing between
+	// connections. The centers are offset, so a center-to-center line tilts.
+	g := compileAndLayoutNestedTALA(t, `
+panel: Cluster {left: 40; top: 230; layout: grid {rows: 1}; a}
+hub: {left: 0; top: 0; width: 210; height: 120}
+panel.a <-> hub
+`)
+	assertStraightGridLinks(t, g, 1)
+}
+
 func TestNestedGridTitleRespectsPositionAndSpacing(t *testing.T) {
 	const src = `
 source: {top: 0; left: 16; width: 100}

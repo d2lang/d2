@@ -194,6 +194,34 @@ func TestTunnelMultiple(t *testing.T) {
 	}
 }
 
+func TestNarrowGridEntry(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	frame := layoutgraph.NewNode(1, 119, 130)
+	frame.TopLeft = geo.NewPoint(40, 230)
+	g.AddNewNodeToContainer(nil, frame)
+	cell := layoutgraph.NewNode(2, 39, 44)
+	cell.TopLeft = geo.NewPoint(80, 270)
+	cell.GridCell = true
+	g.AddNewNodeToContainer(frame, cell)
+	peer := layoutgraph.NewNode(3, 210, 120)
+	peer.TopLeft = geo.NewPoint(0, 0)
+	g.AddNewNodeToContainer(nil, peer)
+	g.Connect(cell, peer)
+
+	assert.Len(t, buildTunnelsForTest(t, g), 1)
+
+	// A one-pixel obstruction still leaves a large fraction of the
+	// cell visible, but the full face is no longer clear.
+	blocker := layoutgraph.NewNode(4, 50, 50)
+	blocker.TopLeft = geo.NewPoint(31, 150)
+	g.AddNewNodeToContainer(nil, blocker)
+	assert.Empty(t, buildTunnelsForTest(t, g))
+
+	blocker.TopLeft.X = 200
+	g.Connect(cell, peer)
+	assert.Empty(t, buildTunnelsForTest(t, g))
+}
+
 func TestNarrowSequenceStepKeepsVerticalTunnel(t *testing.T) {
 	g := layoutgraph.NewGraph()
 	step := layoutgraph.NewNode(0, 30, 40)
