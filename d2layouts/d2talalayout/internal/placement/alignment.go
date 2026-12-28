@@ -624,9 +624,9 @@ func alignableUnit(g *layoutgraph.Graph, root *layoutgraph.Node) []*layoutgraph.
 	return unit
 }
 
-// alignUnroutableSlivers runs a single bounded post-pass after alignAxes
-// converges to fix cross-container facing edges stuck with a <40px sliver
-// overlap because a cycle pulled too many nodes into ConnectedNodeSet.
+// alignUnroutableSlivers runs a single bounded pass after alignAxes. A
+// rigid panel can hide a sliver at a child endpoint. Across containers a
+// cycle can pull too many nodes into ConnectedNodeSet to fix the sliver.
 func alignUnroutableSlivers(ctx context.Context, g *layoutgraph.Graph, txn *layoutgraph.Transaction) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -652,10 +652,16 @@ func alignUnroutableSlivers(ctx context.Context, g *layoutgraph.Graph, txn *layo
 	}}
 
 	for _, e := range g.Edges {
-		if _, is := isTreeEdge[e]; is || e.IsAxisAligned() || e.HasTableColumn() {
+		if _, is := isTreeEdge[e]; is || e.HasTableColumn() {
 			continue
 		}
-		if e.From.Hierarchy != nil || e.To.Hierarchy != nil || e.From.Container == e.To.Container || e.From.IsContainer() || e.To.IsContainer() {
+		if e.From.Container == e.To.Container && e.FromAnchor.Valid != e.ToAnchor.Valid && !e.IsInvisible {
+			if err := alignNestedLeaf(ctx, g, txn, e); err != nil {
+				return err
+			}
+			continue
+		}
+		if e.From.Container == e.To.Container || e.IsAxisAligned() || e.From.Hierarchy != nil || e.To.Hierarchy != nil || e.From.IsContainer() || e.To.IsContainer() {
 			continue
 		}
 		sliver, shiftX := unroutableSliverAxis(e)
@@ -805,7 +811,7 @@ func attemptShift(g *layoutgraph.Graph, aligningEdge *layoutgraph.Edge, nodes []
 	// e.g. if there was a tiny box to the left of (b), moving (a) down would be not as good as moving (a) right, or (b) up
 	// This includes any connected nodes
 	// Note that this function already excludes ancestor containers by default
-	if intersectsOtherNode(g, aligningEdge.From, aligningEdge.To) {
+	if intersectsOtherNode(g, aligningEdge.From, aligningEdge.To, aligningEdge.From.Center()) {
 		return false
 	}
 
