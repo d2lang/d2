@@ -364,7 +364,23 @@ func buildTunnelsBetweenWithObstacles(obstacles []*layoutgraph.Node, nodeA, node
 	if aBelowB || bBelowA {
 		return nil, nil
 	}
-	ranges, visibleHorizontally, err := tunnelRangesBetweenWithObstacles(obstacles, nodeA, nodeB, true, guard)
+	// A single external connection can use the entire face of a narrow
+	// grid cell. Keep enough room for a marker on either side of center.
+	var narrowFace float64
+	if (nodeA.GridCell || nodeB.GridCell) && nodeA.Container != nodeB.Container &&
+		!aDiamond && !bDiamond && !nodeA.IsTable() && !nodeB.IsTable() && !nodeA.IsContainer() && !nodeB.IsContainer() {
+		facing := nodeA.Orientation(nodeB)
+		a, b := maxSideLength(nodeA, facing), maxSideLength(nodeB, facing)
+		face := min(a, b)
+		// The narrow end itself must be a cell. A link from a grid into
+		// an ordinary container still needs to clear that container's title.
+		cellFace := a == face && nodeA.GridCell && nodeA.Container != nil ||
+			b == face && nodeB.GridCell && nodeB.Container != nil
+		if cellFace && face >= 2*layoutgraph.FanCornerInset && face < segmentSpacingBuffer {
+			narrowFace = face
+		}
+	}
+	ranges, visibleHorizontally, err := tunnelRangesBetweenWithObstacles(obstacles, nodeA, nodeB, narrowFace == 0, guard)
 	if err != nil {
 		return nil, err
 	}
@@ -449,6 +465,13 @@ func buildTunnelsBetweenWithObstacles(obstacles []*layoutgraph.Node, nodeA, node
 			return nil, err
 		}
 		coords := tunnelCoordsInRange(r, openLo, openHi, numEdgesToFit)
+		// A clipped range or a partial overlap still needs normal spacing.
+		if narrowFace > 0 && numEdgesToFit == 1 && r.length() >= narrowFace {
+			mid := math.Round((r.start + r.end) / 2)
+			if mid >= openLo && mid <= openHi {
+				coords = []float64{mid}
+			}
+		}
 		if visibleHorizontally {
 			for _, val := range coords {
 				if err := guard.step(); err != nil {
