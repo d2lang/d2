@@ -153,9 +153,7 @@ func (r *FieldReference) DueToLazyGlob() bool  { return r.dueToLazyGlob }
 func (r *EdgeReference) DueToLazyGlob() bool   { return r.dueToLazyGlob }
 
 type Scalar struct {
-	order     fieldOrder // Occurrence that supplied this primary value.
-	implicit  implicitKind
-	gridMapID uint32 // Shared with the cell references this map declares, including copies.
+	order fieldOrder // Occurrence that supplied this primary value.
 	// binding retains a step expression for interpolation after its endpoint resolves.
 	binding  *tweenBinding
 	markdown *markdownBinding
@@ -165,11 +163,15 @@ type Scalar struct {
 	Value       d2ast.Scalar `json:"value"`
 	// BoardLinkSource retains the spelling before resolution against a declaration or import.
 	BoardLinkSource string `json:"-"`
+	// A link expression can outlive its declaring map through inheritance or import.
+	pendingLink *linkScope
 	// TweenOffset retains precision lost when formatting a numeric sample for
 	// text. Continuous paint properties can use it for the unrounded value.
 	TweenOffset float64 `json:"-"`
 	// NumericTween identifies interpolated numbers, including samples that land on an integer.
 	NumericTween bool `json:"-"`
+	implicit     implicitKind
+	gridMapID    uint32 // Shared with the cell references this map declares, including copies.
 }
 
 func (s *Scalar) Copy(newParent Node) Node {
