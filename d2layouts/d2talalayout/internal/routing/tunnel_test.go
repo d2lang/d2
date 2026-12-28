@@ -210,6 +210,12 @@ func TestNarrowGridEntry(t *testing.T) {
 
 	assert.Len(t, buildTunnelsForTest(t, g), 1)
 
+	// A wide grid cell pointing into an ordinary container cannot
+	// claim the narrow face of that container's child.
+	cell.GridCell, peer.GridCell = false, true
+	assert.Empty(t, buildTunnelsForTest(t, g))
+	cell.GridCell, peer.GridCell = true, false
+
 	// A one-pixel obstruction still leaves a large fraction of the
 	// cell visible, but the full face is no longer clear.
 	blocker := layoutgraph.NewNode(4, 50, 50)

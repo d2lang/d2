@@ -103,8 +103,8 @@ func ClearTopEntries(g *d2graph.Graph, links []*d2graph.Edge) {
 			*frame.LabelPosition != label.InsideTopCenter.String() {
 			continue
 		}
-		if frame.Icon != nil || frame.GridMap != nil || frame.Is3D() || frame.IsMultiple() ||
-			frame.Shape.Value != "" && frame.Shape.Value != d2target.ShapeRectangle || frame.Parent.ClosestGridDiagram() != nil {
+		if frame.Icon != nil || frame.Tooltip != nil || frame.Link != nil || frame.GridMap != nil ||
+			!plainCell(frame) || frame.Parent.ClosestGridDiagram() != nil {
 			continue
 		}
 		// A layered layout may stagger the two centers. If each center

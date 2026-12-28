@@ -29,7 +29,7 @@
 
 - **Grid labels.** A shape with an icon outside it now centers its label by default. [#1495](https://github.com/d2lang/d2/issues/1495)
 
-- **Grid connections.** TALA aligns external connections with the cells they reach. An automatic grid title can move below the cells to keep a connection from above straight. [#3598](https://github.com/d2lang/d2/issues/3598)
+- **Connections to grid cells.** TALA can align a grid with the shape connected to one of its cells. An automatic grid title can move below the cells to keep a connection from above straight. [#3598](https://github.com/d2lang/d2/issues/3598)
 
 - **Sequence legends.** A legend placed with a fixed `near` such as `bottom-center` can use `layout: grid`. Actors on the timeline still cannot use a grid.
 

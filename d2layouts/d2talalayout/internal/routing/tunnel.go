@@ -370,8 +370,13 @@ func buildTunnelsBetweenWithObstacles(obstacles []*layoutgraph.Node, nodeA, node
 	if (nodeA.GridCell || nodeB.GridCell) && nodeA.Container != nodeB.Container &&
 		!aDiamond && !bDiamond && !nodeA.IsTable() && !nodeB.IsTable() && !nodeA.IsContainer() && !nodeB.IsContainer() {
 		facing := nodeA.Orientation(nodeB)
-		face := min(maxSideLength(nodeA, facing), maxSideLength(nodeB, facing))
-		if face >= 2*layoutgraph.FanCornerInset && face < segmentSpacingBuffer {
+		a, b := maxSideLength(nodeA, facing), maxSideLength(nodeB, facing)
+		face := min(a, b)
+		// The narrow end itself must be a cell. A link from a grid into
+		// an ordinary container still needs to clear that container's title.
+		cellFace := a == face && nodeA.GridCell && nodeA.Container != nil ||
+			b == face && nodeB.GridCell && nodeB.Container != nil
+		if cellFace && face >= 2*layoutgraph.FanCornerInset && face < segmentSpacingBuffer {
 			narrowFace = face
 		}
 	}
