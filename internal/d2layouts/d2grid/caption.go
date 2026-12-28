@@ -70,6 +70,12 @@ func panelHeading(container *d2graph.Object) geo.Box {
 	return geo.Box{}
 }
 
+func movableTopHeading(frame *d2graph.Object) bool {
+	return frame.Attributes.LabelPosition == nil && frame.LabelPosition != nil &&
+		*frame.LabelPosition == label.InsideTopCenter.String() &&
+		frame.Icon == nil && frame.Tooltip == nil && frame.Link == nil && plainCell(frame)
+}
+
 // ClearTopEntries moves an automatic heading to the foot of a grid when
 // it blocks a straight connection from above. Only the parent layout knows
 // which side faces the other endpoint. Do this before routing that link.
@@ -99,12 +105,7 @@ func ClearTopEntries(g *d2graph.Graph, links []*d2graph.Edge) {
 			cell, other = other, cell
 		}
 		frame := cell.Parent
-		if degree[frame] != 1 || frame.Attributes.LabelPosition != nil || frame.LabelPosition == nil ||
-			*frame.LabelPosition != label.InsideTopCenter.String() {
-			continue
-		}
-		if frame.Icon != nil || frame.Tooltip != nil || frame.Link != nil || frame.GridMap != nil ||
-			!plainCell(frame) || frame.Parent.ClosestGridDiagram() != nil {
+		if degree[frame] != 1 || !movableTopHeading(frame) || frame.GridMap != nil || frame.Parent.ClosestGridDiagram() != nil {
 			continue
 		}
 		// A layered layout may stagger the two centers. If each center

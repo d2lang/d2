@@ -134,12 +134,22 @@ func hierarchyRouteObstacles(g *layoutgraph.Graph, guard *routeWorkGuard) (*fanO
 // A caller that only moves edges with movableFanMarker at both ends can
 // reserve other markers like fixed labels instead of declining the graph.
 func collectFanObstacles(g *layoutgraph.Graph, guard *routeWorkGuard, allowFixedMarkers bool) (*fanObstacles, error) {
+	return stationaryFanObstacles(g, g, guard, allowFixedMarkers)
+}
+
+// A trial replacing a whole set of paths can omit their old shafts and
+// markers. Still check ownership and collect labels from the complete graph.
+func stationaryFanObstacles(g, stationary *layoutgraph.Graph, guard *routeWorkGuard, allowFixedMarkers bool) (*fanObstacles, error) {
 	var markers []geo.Box
-	for _, e := range g.Edges {
+	for _, e := range stationary.Edges {
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		if e.IsCurve || !shortcutOrthogonal(e.Points) ||
+		// A fixed diagonal's shaft is covered by fanShaftBounds.
+		// Reserve its markers in every direction, since an axial
+		// clearance box cannot describe a slanted arrowhead.
+		orthogonal := shortcutOrthogonal(e.Points)
+		if e.IsCurve || !orthogonal && (stationary == g || len(e.Points) != 2) ||
 			!standardConnectionRadius(e.Style.BorderRadius) || !standardConnectionStroke(e.Style.StrokeWidth) {
 			return nil, nil
 		}
@@ -151,7 +161,7 @@ func collectFanObstacles(g *layoutgraph.Graph, guard *routeWorkGuard, allowFixed
 			{e.SourceArrowhead, e.Points[0]},
 			{e.TargetArrowhead, e.Points[last]},
 		} {
-			if movableFanMarker(end.arrow) {
+			if end.arrow == "" || end.arrow == layoutgraph.NoArrowhead || orthogonal && movableFanMarker(end.arrow) {
 				continue
 			}
 			if !allowFixedMarkers {
@@ -177,7 +187,7 @@ func collectFanObstacles(g *layoutgraph.Graph, guard *routeWorkGuard, allowFixed
 	if err != nil {
 		return nil, err
 	}
-	return &fanObstacles{g, append(labels, markers...), guard}, nil
+	return &fanObstacles{stationary, append(labels, markers...), guard}, nil
 }
 
 func automaticFanFace(n *layoutgraph.Node) bool {
