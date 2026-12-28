@@ -168,6 +168,7 @@ func GetEdge(g *d2graph.Graph, boardPath []string, sourceID string) *d2graph.Edg
 	return edge
 }
 
+// GetObjOrder returns the absolute object IDs in breadth-first order on a board.
 func GetObjOrder(g *d2graph.Graph, boardPath []string) ([]string, error) {
 	g = GetBoardGraph(g, boardPath)
 	if g == nil {

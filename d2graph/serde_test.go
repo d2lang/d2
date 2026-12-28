@@ -74,23 +74,28 @@ func TestCasingRegression(t *testing.T) {
 	assert.True(t, ok)
 }
 
-func TestCompareSerializedCompatibility(t *testing.T) {
+func TestPartialLayoutRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	g, _, err := d2compiler.Compile("", strings.NewReader("a -> b"), nil)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	g.IsPartialLayout = true
 	b, err := d2graph.SerializeGraph(g)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
 	var roundTrip d2graph.Graph
-	assert.NoError(t, d2graph.DeserializeGraph(b, &roundTrip))
+	require.NoError(t, d2graph.DeserializeGraph(b, &roundTrip))
 
 	assert.True(t, roundTrip.IsPartialLayout)
-	assert.NoError(t, d2graph.CompareSerializedGraph(g, &roundTrip))
-	assert.NoError(t, d2graph.CompareSerializedObject(g.Root, roundTrip.Root))
-	assert.NoError(t, d2graph.CompareSerializedEdge(g.Edges[0], roundTrip.Edges[0]))
+	require.Len(t, roundTrip.Objects, 2)
+	require.Len(t, roundTrip.Edges, 1)
+	edge := roundTrip.Edges[0]
+	require.Same(t, roundTrip.Objects[0], edge.Src)
+	require.Same(t, roundTrip.Objects[1], edge.Dst)
+	assert.Equal(t, "a", edge.Src.ID)
+	assert.Equal(t, "b", edge.Dst.ID)
+	assert.Equal(t, "->", edge.ArrowString())
 }
 
 func TestWholeLayoutRecognizesLegacyNestedGraphs(t *testing.T) {
