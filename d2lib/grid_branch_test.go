@@ -379,3 +379,37 @@ nodes: {a; b; c; d; e}
 		}
 	}
 }
+
+// Unequal child widths can crowd two arrows beside a pinned title.
+// With several rows, three arrows can all enter one side of a fitted hub.
+func TestGridArrivalClearance(t *testing.T) {
+	for _, src := range []string{
+		"hub\nnodes: Container {label.near: top-left; alpha; beta; gamma}",
+		"hub\nnodes: Server group {label.near: top-left; a; b; c; d; e; f}",
+		"hub: {width: fit}\nnodes: Server group {a; b; c; d; e; f}",
+		"hub: {width: fit}\nnodes: {label.near: top-left; a; b; dashboard}",
+		"hub: {width: fit}\nnodes: {label.near: top-right; a; b: Very long box; c}",
+		"hub: {width: fit}\nnodes: {label.near: top-left; a; b: load balancer; c}",
+		"hub: {width: fit}\nnodes: {a; b: longer server name; c}",
+		"hub: {width: fit}\nnodes: Container {label.near: top-center; a: api; b; c}",
+		"hub\nnodes: Container {label.near: top-center; a; b: api; c}",
+	} {
+		_, g := compileSizedGrid(t, "layout: grid {columns: 1; gap: 0}\n"+src+"\nnodes.* -> hub")
+		checkGridRoutes(t, g)
+		frame := g.Root.Children["nodes"]
+		checkGridHeadingClear(t, frame, g.Edges)
+		if len(g.Edges) != len(frame.Children) {
+			t.Fatalf("%s produced %d arrows for %d children", src, len(g.Edges), len(frame.Children))
+		}
+		for i, e := range g.Edges {
+			tip := e.Route[len(e.Route)-1]
+			for _, other := range g.Edges[:i] {
+				q := other.Route[len(other.Route)-1]
+				// The default triangle is 12px wide. Leave a 2px gap.
+				if math.Hypot(tip.X-q.X, tip.Y-q.Y) < 14 {
+					t.Errorf("%s: %s and %s have overlapping arrowheads at %v and %v", src, e.AbsID(), other.AbsID(), tip, q)
+				}
+			}
+		}
+	}
+}

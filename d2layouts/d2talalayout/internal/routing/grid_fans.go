@@ -39,9 +39,14 @@ func gridFans(selected []*layoutgraph.Edge) []gridFan {
 			break
 		}
 	}
-	return slices.DeleteFunc(groups, func(f gridFan) bool {
-		return len(f.edges) == 1 && (len(f.edges[0].Points) < 4 || !hasPlacedContainerInsideTitle(f.frame))
-	})
+	// A lone link only needs a retry if it detoured around a title.
+	kept := groups[:0]
+	for _, f := range groups {
+		if len(f.edges) > 1 || len(f.edges[0].Points) >= 4 && hasPlacedContainerInsideTitle(f.frame) {
+			kept = append(kept, f)
+		}
+	}
+	return kept
 }
 
 func (f gridFan) route(g *layoutgraph.Graph, guard *routeWorkGuard) error {
@@ -322,7 +327,11 @@ func (f gridFan) separateEntries(title geo.Box, lo, hi, turn float64) [][]*geo.P
 		tip := geo.NewPoint(peer.Center().X, peer.TopLeft.Y)
 		x := tip.X
 		side := false
-		if left <= x && x <= right {
+		// Leave a second lane open for an inner child under the title.
+		reserve := fanCornerRadius + fanMarkerPitch + fanMarkerPitch/2
+		nearTitle := len(f.edges) > 2 && (x == lo && x < left && peer.TopLeft.X > left-reserve ||
+			x == hi && x > right && peer.TopLeft.X+peer.Width < right+reserve)
+		if nearTitle || left <= x && x <= right {
 			switch {
 			case x == lo && (lo != hi || x <= f.frame.Center().X):
 				tip.X, tip.Y = peer.TopLeft.X, peer.Center().Y
@@ -417,69 +426,174 @@ func (f gridFan) separateEntries(title geo.Box, lo, hi, turn float64) [][]*geo.P
 	return paths
 }
 
-// Two rows can return to the same port on the hub. Nest the bends so
-// the farther row uses the outer lane and both arrowheads are visible.
+// A wrapped group can return along one side of the hub. Keep the
+// longest paths outside and leave a separate slot for each marker.
 func (f gridFan) separateReturns(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 	hub := f.hub
-	lanes := make(map[geo.Point]*layoutgraph.Edge)
+	// Account for both pairwise checks, before and after moving an arm.
+	if err := guard.add(uint64(len(f.edges)) * uint64(len(f.edges))); err != nil {
+		return err
+	}
+	for i, e := range f.edges {
+		if !e.HasArrowTo(hub) {
+			continue
+		}
+		other := f.crowded(e, f.edges[:i])
+		if other == nil {
+			continue
+		}
+		// Try a single free lane before redistributing a whole side.
+		for _, arm := range [...]*layoutgraph.Edge{other, e} {
+			port, _ := fanEndpoint(arm, hub)
+			if err := f.moveReturn(g, guard, arm, port); err != nil {
+				return err
+			}
+			if now, _ := fanEndpoint(arm, hub); *now != *port {
+				break
+			}
+		}
+	}
+	var left, right layoutgraph.Edges
 	for _, e := range f.edges {
 		if len(e.Points) < 3 || !e.HasArrowTo(hub) || !shortcutOrthogonal(e.Points) {
 			continue
 		}
+		port, bend := fanEndpoint(e, hub)
+		switch fanFace(hub, port, bend) {
+		case geo.Left:
+			left = append(left, e)
+		case geo.Right:
+			right = append(right, e)
+		}
+	}
+	if err := f.sideReturns(g, guard, left, geo.Left); err != nil {
+		return err
+	}
+	return f.sideReturns(g, guard, right, geo.Right)
+}
+
+func (f gridFan) sideReturns(g *layoutgraph.Graph, guard *routeWorkGuard, edges layoutgraph.Edges, side geo.Orientation) error {
+	if len(edges) < 2 {
+		return nil
+	}
+	hub := f.hub
+	span := float64(len(edges)-1) * fanMarkerPitch
+	crowded := false
+	for i, e := range edges {
+		_, bend, end := pointsAt(e, hub)
+		_, height := e.MarkerSize(e.ArrowheadTo(hub))
+		if span+height > hub.Height || bend.X != end.X || end.Y <= bend.Y+fanMarkerPitch {
+			return nil
+		}
+		crowded = crowded || f.crowded(e, edges[:i]) != nil
+	}
+	if !crowded {
+		return nil
+	}
+	// Work from the inside out. The nearest child turns at the
+	// lowest port, so later paths can wrap around it without crossing.
+	if err := stableSortRouteValues(edges, func(a, b *layoutgraph.Edge) bool {
+		_, _, pa := pointsAt(a, hub)
+		_, _, pb := pointsAt(b, hub)
+		return pa.Y < pb.Y
+	}, guard); err != nil {
+		return err
+	}
+	paths := make([][]*geo.Point, len(edges))
+	var last float64
+	for i, e := range edges {
 		port, bend, end := pointsAt(e, hub)
-		side := fanFace(hub, port, bend)
-		switch side {
-		case geo.Bottom:
-			if port.X < hub.TopLeft.X+fanMarkerPitch || port.X > hub.TopLeft.X+hub.Width-fanMarkerPitch {
-				continue
-			}
-		case geo.Left, geo.Right:
-			if hub.Height < 2*fanMarkerPitch || len(e.Points) < 4 || bend.X != end.X || end.Y <= bend.Y+fanMarkerPitch {
-				continue
-			}
-		default:
-			continue
-		}
-		other := lanes[*port]
-		if other == nil {
-			lanes[*port] = e
-			continue
-		}
-		delete(lanes, *port)
-		_, turn, back := pointsAt(other, hub)
-		var near, far *geo.Point
+		dst := geo.NewPoint(port.X, hub.Center().Y+span/2-float64(i)*fanMarkerPitch)
 		move := swapPort
-		if side == geo.Bottom {
-			// Move the nearer return toward its own child.
-			if bend.Y > turn.Y {
-				e, other, end = other, e, back
-			}
-			dx := math.Copysign(fanMarkerPitch/2, end.X-port.X)
-			near, far = geo.NewPoint(port.X+dx, port.Y), geo.NewPoint(port.X-dx, port.Y)
-		} else {
-			if end.Y == back.Y {
-				continue
-			}
-			if end.Y > back.Y {
-				e, other = other, e
-			}
-			mid := hub.Center().Y
-			near, far = geo.NewPoint(port.X, mid+fanMarkerPitch/2), geo.NewPoint(port.X, mid-fanMarkerPitch/2)
-			if bend.X == turn.X {
-				// Split the vertical section of a shared side lane too.
-				move |= swapBend
-				bend = geo.NewPoint(bend.X+math.Copysign(fanMarkerPitch, port.X-bend.X), bend.Y)
-			}
+		reach := math.Abs(bend.X - port.X)
+		if len(e.Points) > 3 {
+			move |= swapBend
+			reach = max(reach, last+fanMarkerPitch)
+			bend = geo.NewPoint(port.X+math.Copysign(reach, bend.X-port.X), dst.Y)
 		}
-		a := swapGridBranch(e, hub, near, bend, side, move)
-		b := swapGridBranch(other, hub, far, nil, side, swapPort)
-		if a == nil || b == nil {
+		if reach <= 0 || end.Y <= dst.Y {
+			return nil
+		}
+		paths[i] = swapGridBranch(e, hub, dst, bend, side, move)
+		if paths[i] == nil {
+			return nil
+		}
+		last = reach
+	}
+	f.edges = edges
+	return f.install(g, guard, paths, false)
+}
+
+// Leave two pixels between the wings of standard triangular markers.
+// The tips can differ by a few pixels where child widths are unequal.
+func (f gridFan) crowded(e *layoutgraph.Edge, others layoutgraph.Edges) *layoutgraph.Edge {
+	p, _ := fanEndpoint(e, f.hub)
+	_, height := e.MarkerSize(e.ArrowheadTo(f.hub))
+	for _, other := range others {
+		if !other.HasArrowTo(f.hub) {
 			continue
 		}
-		pair := gridFan{hub: hub, frame: f.frame, edges: layoutgraph.Edges{e, other}}
-		if err := pair.install(g, guard, [][]*geo.Point{a, b}, false); err != nil {
-			return err
+		q, _ := fanEndpoint(other, f.hub)
+		if math.Abs(p.X-q.X)+math.Abs(p.Y-q.Y) < height+2 {
+			return other
 		}
 	}
 	return nil
+}
+
+func (f gridFan) moveReturn(g *layoutgraph.Graph, guard *routeWorkGuard, e *layoutgraph.Edge, port *geo.Point) error {
+	hub, frame := f.hub, f.frame
+	// Keep all the other arms in the obstacle set. A single edge can
+	// use the same entry planner without recursing into a wrapped group.
+	f.edges = layoutgraph.Edges{e}
+	// A straight diagonal can also finish at a bottom port. Only a
+	// right-angle bend can slide without changing its approach.
+	bottom := port.Y == hub.TopLeft.Y+hub.Height
+	if bottom && len(e.Points) == 3 && shortcutOrthogonal(e.Points) {
+		_, bend, end := pointsAt(e, hub)
+		x := port.X + math.Copysign(fanMarkerPitch, end.X-port.X)
+		if fanFace(hub, port, bend) == geo.Bottom && x >= hub.TopLeft.X+fanMarkerPitch/2 && x <= hub.TopLeft.X+hub.Width-fanMarkerPitch/2 {
+			path := swapGridBranch(e, hub, geo.NewPoint(x, port.Y), nil, geo.Bottom, swapPort)
+			if path != nil {
+				if err := f.install(g, guard, [][]*geo.Point{path}, false); err != nil {
+					return err
+				}
+				if now, _ := fanEndpoint(e, hub); *now != *port {
+					return nil
+				}
+			}
+		}
+	}
+	if err := f.route(g, guard); err != nil {
+		return err
+	}
+	if now, _ := fanEndpoint(e, hub); *now != *port || !bottom && len(e.Points) < 5 {
+		return nil
+	}
+	// A path returning from below a row can share a vertical lane
+	// even on the side. Try a shorter path around the nearer wall.
+	child := hub.Adjacent(e)
+	hx, cx := hub.TopLeft.X, child.TopLeft.X
+	x := min(frame.TopLeft.X, hx) - fanMarkerPitch
+	if child.Center().X > frame.Center().X || child.Center().X == frame.Center().X && port.X > hub.Center().X {
+		hx += hub.Width
+		cx += child.Width
+		x = max(frame.TopLeft.X+frame.Width, hx) + fanMarkerPitch
+	}
+	y, cy := hub.Center().Y-fanMarkerPitch/2, child.Center().Y
+	if !bottom {
+		y = port.Y - fanMarkerPitch
+	}
+	_, height := e.MarkerSize(e.ArrowheadTo(hub))
+	if y < hub.TopLeft.Y+height/2 {
+		return nil
+	}
+	path := []*geo.Point{geo.NewPoint(hx, y), geo.NewPoint(x, y), geo.NewPoint(x, cy), geo.NewPoint(cx, cy)}
+	if e.From != hub {
+		slices.Reverse(path)
+	}
+	if !gridEndsFit(e, path) {
+		return nil
+	}
+	return f.install(g, guard, [][]*geo.Point{path}, false)
 }
