@@ -42,10 +42,6 @@ func (api *D2API) Register(name string, fn func(args []js.Value) (interface{}, e
 	api.exports[name] = wrapWASMCall(fn)
 }
 
-func warnDeprecatedWASMCall(once *sync.Once, message string) {
-	once.Do(func() { warnConsole(message) })
-}
-
 func warnConsole(message string) {
 	// The host can replace console.warn with a function that throws.
 	defer func() { _ = recover() }()

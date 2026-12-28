@@ -15,10 +15,7 @@ func register() {
 
 	api.Register("getCompletions", d2wasm.GetCompletions)
 	api.Register("getParentID", d2wasm.GetParentID)
-	// Deprecated: retained for raw WASM callers for one compatibility release.
-	api.Register("getObjOrder", d2wasm.GetObjOrder)
 	api.Register("getRefRanges", d2wasm.GetRefRanges)
-	// Deprecated: retained for raw WASM callers for one compatibility release.
 	api.Register("format", d2wasm.Format)
 	api.Register("validate", d2wasm.Validate)
 	api.Register("compile", api.Compile)

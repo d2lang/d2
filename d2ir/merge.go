@@ -247,15 +247,6 @@ func mergeMap(m, overlay *Map, indexed bool, site *spreadSite, at int) {
 	}
 }
 
-// OverlayField applies one field overlay directly to another field.
-//
-// Deprecated: construct overlays as maps and apply them with OverlayMap.
-// OverlayField is an internal IR mutation detail and will be removed after one
-// compatibility release.
-func OverlayField(bf, of *Field) {
-	overlayField(bf, of, false)
-}
-
 func overlayFieldIndexed(bf, of *Field) {
 	overlayField(bf, of, true)
 }
@@ -435,15 +426,6 @@ func overlayFieldAt(bf, of *Field, indexed bool, site *spreadSite) {
 	} else {
 		bf.References = append(bf.References, refs...)
 	}
-}
-
-// OverlayEdge applies one edge overlay directly to another edge.
-//
-// Deprecated: construct overlays as maps and apply them with OverlayMap.
-// OverlayEdge is an internal IR mutation detail and will be removed after one
-// compatibility release.
-func OverlayEdge(be, oe *Edge) {
-	overlayEdge(be, oe, false, nil)
 }
 
 func overlayEdge(be, oe *Edge, indexed bool, site *spreadSite) {

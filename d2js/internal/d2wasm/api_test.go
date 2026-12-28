@@ -10,7 +10,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall/js"
 	"testing"
 
@@ -525,44 +524,7 @@ func invokeRenderRequest(t *testing.T, request RenderRequest) WASMResponse {
 	return response
 }
 
-func TestDeprecatedRawWASMCallsWarnOnceAndRemainCallable(t *testing.T) {
-	t.Run("getObjOrder", func(t *testing.T) {
-		getObjOrderDeprecationOnce = sync.Once{}
-		warnings := captureWASMWarnings(t)
-		call := wrapWASMCall(GetObjOrder)
-		defer call.Release()
-
-		got := call.Invoke("a: {\n  b\n}\nc").String()
-		var response struct {
-			Data struct {
-				Order []string `json:"order"`
-			} `json:"data"`
-			Error *WASMError `json:"error"`
-		}
-		if err := json.Unmarshal([]byte(got), &response); err != nil {
-			t.Fatalf("invalid response %q: %v", got, err)
-		}
-		if response.Error != nil {
-			t.Fatalf("unexpected error: %v", response.Error)
-		}
-		wantOrder := []string{"a", "c", "a.b"}
-		if len(response.Data.Order) != len(wantOrder) {
-			t.Fatalf("order = %v, want %v", response.Data.Order, wantOrder)
-		}
-		for i := range wantOrder {
-			if response.Data.Order[i] != wantOrder[i] {
-				t.Fatalf("order = %v, want %v", response.Data.Order, wantOrder)
-			}
-		}
-
-		got = call.Invoke().String()
-		assertWASMError(t, got, "missing dsl argument", 400)
-		assertSingleWASMWarning(t, *warnings, getObjOrderDeprecation)
-	})
-
-}
-
-func TestDeprecatedRawWASMWarningCannotChangeResponse(t *testing.T) {
+func TestWASMWarningCannotChangeResponse(t *testing.T) {
 	console := js.Global().Get("console")
 	if console.Type() != js.TypeObject {
 		t.Fatal("JavaScript console is unavailable")
@@ -574,16 +536,15 @@ func TestDeprecatedRawWASMWarningCannotChangeResponse(t *testing.T) {
 		console.Set("warn", originalWarn)
 	})
 
-	var once sync.Once
 	call := wrapWASMCall(func(args []js.Value) (interface{}, error) {
-		warnDeprecatedWASMCall(&once, "deprecated")
+		warnConsole("warning")
 		return "unchanged", nil
 	})
 	defer call.Release()
 
 	got := call.Invoke().String()
 	if got != `{"data":"unchanged"}` {
-		t.Fatalf("response = %s, want legacy response unchanged", got)
+		t.Fatalf("response = %s, want response unchanged", got)
 	}
 }
 
@@ -653,16 +614,6 @@ func assertWASMError(t *testing.T, response, wantMessage string, wantCode int) {
 	}
 	if got.Error.Message != wantMessage || got.Error.Code != wantCode {
 		t.Fatalf("error = %#v, want message %q and code %d", got.Error, wantMessage, wantCode)
-	}
-}
-
-func assertSingleWASMWarning(t *testing.T, warnings []string, want string) {
-	t.Helper()
-	if len(warnings) != 1 {
-		t.Fatalf("warnings = %q, want exactly one warning", warnings)
-	}
-	if warnings[0] != want {
-		t.Fatalf("warning = %q, want %q", warnings[0], want)
 	}
 }
 
