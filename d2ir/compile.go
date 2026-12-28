@@ -1127,15 +1127,17 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 		}
 	}
 	if f, ok := node.(*Field); ok && !missing && f.Primary() != nil {
-		switch d2ast.Keyword(f.Name) {
-		case "link":
-			if ref := f.LastPrimaryRef(); ref != nil {
-				c.compileLink(f, ref.Context())
+		if scope := f.primary.pendingLink; scope != nil {
+			f.primary.pendingLink = nil
+			if scope.imageDir != "" {
+				if isImagePath(ParentMap(f), f, d2ast.Keyword(f.Name)) {
+					f.primary.extendImagePath(scope.imageDir)
+				}
+			} else {
+				scope.resolveBoardLink(f.primary)
 			}
-		default:
-			if _, ok := f.primary.Value.(*d2ast.BlockString); ok {
-				c.resolveGridAreas(f, gridAreaScope(f), f.primary, false)
-			}
+		} else if _, ok := f.primary.Value.(*d2ast.BlockString); ok {
+			c.resolveGridAreas(f, gridAreaScope(f), f.primary, false)
 		}
 	}
 	return removedField
@@ -1927,6 +1929,8 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 				c.ensureGlobContext(gctx2.refctx)
 			}
 
+			c.extendLinks(impn.Map(), n.Import, dst.Parent())
+
 			// Only actual board groups inherit the destination. An imported
 			// shape can have ordinary children named scenarios and steps.
 			scenariosField := impn.Map().lookupField(d2ast.FlatUnquotedString("scenarios"))
@@ -2001,8 +2005,6 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 			}
 			overlayMapIndexed(dst, impn.Map())
 			c.recordImport(dst, impn.Map())
-			impDir := n.Import.Dir()
-			c.extendLinks(dst, ParentField(dst), impDir)
 		}
 	}
 }
@@ -3172,6 +3174,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		case *Field:
 			if n.primary != nil {
 				f.primary = n.primary.Copy(f).(*Scalar)
+				f.importAttribute(refctx)
 			}
 			if isTypedOptionField(f) {
 				f.shapeStart = n.shapeStart
@@ -3186,6 +3189,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 					return
 				}
 				c.extendNearKeys(n.Map(), refctx.Key.Value.Import, f)
+				c.extendLinks(n.Map(), refctx.Key.Value.Import, f)
 				beforeFields, beforeEdges := structureCounts(f.Map())
 				f.setComposite(n.Composite.Copy(f).(Composite))
 				if !isTypedOptionField(f) && !IsVar(f) && f.Map() != nil {
@@ -3208,9 +3212,8 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				return
 			}
 			c.extendNearKeys(n, refctx.Key.Value.Import, f)
+			c.extendLinks(n, refctx.Key.Value.Import, f)
 			overlayMapIndexed(f.Map(), n)
-			impDir := refctx.Key.Value.Import.Dir()
-			c.extendLinks(f.Map(), f, impDir)
 			switch NodeBoardKind(f) {
 			case BoardScenario, BoardStep:
 				c.overlayClasses(f.Map())
@@ -3249,9 +3252,8 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 			return
 		}
 		c.setFieldPrimary(f, refctx.Key.Value.ScalarBox().Unbox())
-		// If the link is a board, we need to transform it into an absolute path.
-		if d2ast.Keyword(f.Name) == "link" && !hasSubstitution(f.primary.Value) {
-			c.compileLink(f, refctx)
+		if d2ast.Keyword(f.Name) == "link" {
+			f.compileLink(refctx)
 		}
 	}
 }
@@ -3309,73 +3311,157 @@ func (c *compiler) ignoreGlobPrimary(n Node) bool {
 	return false
 }
 
-// When importing a file, all of its board and icon links need to be extended to reflect their new path
-func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
-	nodeBoardKind := NodeBoardKind(m)
-	var importBase []d2ast.String
-	for _, f := range m.Fields {
-		// A substitute or such
-		if f.Name == nil {
-			continue
+// Selecting a single attribute, as in x.link: @lib.item.link, bypasses
+// the map walk. A plain scalar used as a link gets its meaning here.
+func (f *Field) importAttribute(ref *RefContext) {
+	imp := ref.Key.Value.Import
+	keyword := d2ast.Keyword(f.Name)
+	s := f.primary
+	if keyword == "link" {
+		if s.BoardLinkSource == "" && (s.pendingLink == nil || s.pendingLink.imageDir != "") {
+			f.compileLink(ref)
+			return
 		}
-		keyword := d2ast.Keyword(f.Name)
-		if keyword == "link" {
-			if nodeBoardKind != "" {
-				c.errorf(f.LastRef().AST(), "a board itself cannot be linked; only objects within a board can be linked")
-				continue
-			}
-			if f.Primary() == nil || f.Primary().BoardLinkSource == "" {
-				continue
-			}
-			link, err := d2parser.ParseKey(f.Primary().Value.ScalarString())
-			if err != nil {
-				continue
-			}
-			linkIDA := link.IDA()
-			if importBase == nil {
-				importBase = IDA(importF)
-			}
-			importIDA := importBase
+		selected, _ := splitBoardPath(imp.IDA())
+		s.importLink(IDA(ParentBoard(f)), selected)
+	} else if isImagePath(ParentMap(f), f, keyword) {
+		s.extendImagePath(imp.Dir())
+	} else {
+		s.pendingLink = nil
+	}
+}
 
-			for _, id := range linkIDA[1:] {
-				if id.ScalarString() == "_" && id.IsUnquoted() {
-					if len(linkIDA) < 2 || len(importIDA) < 2 {
-						break
-					}
-					linkIDA = append([]d2ast.String{linkIDA[0]}, linkIDA[2:]...)
-					importIDA = importIDA[:len(importIDA)-2]
-				} else {
-					break
+// Resolve only the imported values, before the destination contributes any
+// declarations of its own (including inherited shapes in scenarios and steps).
+func (c *compiler) extendLinks(m *Map, imp *d2ast.Import, parent Node) {
+	if m == nil {
+		return
+	}
+	// Temporarily attach this private import copy so that the usual board
+	// and shape option checks see its destination, even for a partial import.
+	fromGroup := isBoardGroup(m)
+	old := m.parent
+	m.parent = parent
+	defer func() { m.parent = old }()
+
+	// In "layers: @file" each entry becomes a board at the import site.
+	// When selecting an existing group its links already include those names.
+	if isBoardGroup(m) && !fromGroup {
+		for _, f := range m.Fields {
+			if f.Map() != nil {
+				c.extendMapLinks(f.Map(), imp)
+			}
+		}
+		return
+	}
+	c.extendMapLinks(m, imp)
+}
+
+func (c *compiler) extendMapLinks(m *Map, imp *d2ast.Import) {
+	var dir string
+	var base, selected []d2ast.String
+	// Multiple shapes may refer to the same map variable. Extend it once.
+	seen := make(map[*Map]bool)
+	var visit func(*Map)
+	visit = func(current *Map) {
+		if current == nil || seen[current] || c.stopped() {
+			return
+		}
+		seen[current] = true
+		for _, f := range current.Fields {
+			if f.Name == nil {
+				continue
+			}
+			keyword := d2ast.Keyword(f.Name)
+			if keyword == "link" {
+				if NodeBoardKind(current) != "" {
+					c.errorf(f.LastRef().AST(), "a board itself cannot be linked; only objects within a board can be linked")
+					continue
 				}
+				if f.primary == nil {
+					continue
+				}
+				if base == nil {
+					base = IDA(enclosingBoardMap(m))
+					selected, _ = splitBoardPath(imp.IDA())
+				}
+				f.primary.importLink(base, selected)
+			} else if f.primary != nil && isImagePath(current, f, keyword) {
+				if dir == "" {
+					dir = imp.Dir()
+				}
+				f.primary.extendImagePath(dir)
 			}
+			visit(f.Map())
+		}
+		for _, edge := range current.Edges {
+			visit(edge.Map())
+		}
+	}
+	visit(m)
+}
 
-			extendedIDA := append(importIDA[:len(importIDA):len(importIDA)], linkIDA[1:]...)
-			s := formatBoardPath(extendedIDA)
-			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(s)).ScalarBox().Unbox()
+func (s *Scalar) importLink(base, selected []d2ast.String) {
+	if scope := s.pendingLink; scope != nil && scope.board != nil {
+		// A caller variable may supply either a relative link or an explicit
+		// reference to the imported file's root. Retain both until it resolves.
+		s.pendingLink = &linkScope{
+			board: importBoardPath(base, selected, scope.board),
+			root:  importBoardPath(base, selected, scope.root),
 		}
-		if f.Primary() != nil && isImagePath(m, f, keyword) {
-			val := f.Primary().Value.ScalarString()
-			// It's likely a substitution
-			if val == "" {
-				continue
-			}
-			u, err := url.Parse(htmlentity.Unescape(val))
-			isRemoteImg := err == nil && (u.Scheme != "" || strings.HasPrefix(u.Path, "/"))
-			if isRemoteImg {
-				continue
-			}
-			val = path.Join(importDir, val)
-			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(val)).ScalarBox().Unbox()
-		}
-		if f.Map() != nil {
-			c.extendLinks(f.Map(), importF, importDir)
+	} else if s.BoardLinkSource != "" {
+		if link, err := d2parser.ParseKey(s.Value.ScalarString()); err == nil {
+			s.Value = d2ast.FlatUnquotedString(formatBoardPath(importBoardPath(base, selected, link.IDA())))
 		}
 	}
-	for _, edge := range m.Edges {
-		if edge.Map() != nil {
-			c.extendLinks(edge.Map(), importF, importDir)
-		}
+}
+
+// A selected board takes the place of the destination board. For a link to
+// a sibling, walk up from the selection before following the target path.
+func importBoardPath(base, selected, target []d2ast.String) []d2ast.String {
+	target = target[1:] // Drop the source file's root.
+	for len(selected) >= 2 && len(target) >= 2 && sameFilterPath(selected[:2], target[:2]) {
+		selected, target = selected[2:], target[2:]
 	}
+	if up := len(selected) / 2; up > 0 {
+		parents := make([]d2ast.String, up, up+len(target))
+		for i := range parents {
+			parents[i] = d2ast.FlatUnquotedString("_")
+		}
+		target = append(parents, target...)
+	}
+	return resolveBoardPath(base, target)
+}
+
+func splitBoardPath(path []d2ast.String) (boards, rest []d2ast.String) {
+	i := 0
+	for i+1 < len(path) {
+		if _, ok := d2ast.BoardKeywords[d2ast.Keyword(path[i])]; !ok {
+			break
+		}
+		i += 2
+	}
+	return path[:i], path[i:]
+}
+
+func (s *Scalar) extendImagePath(dir string) {
+	if hasSubstitution(s.Value) {
+		// Wait for the caller to finish the path. It may even be a URL.
+		if s.pendingLink != nil {
+			dir = path.Join(dir, s.pendingLink.imageDir)
+		}
+		s.pendingLink = &linkScope{imageDir: dir}
+		return
+	}
+	val := s.Value.ScalarString()
+	if val == "" {
+		return
+	}
+	u, err := url.Parse(htmlentity.Unescape(val))
+	if err == nil && (u.Scheme != "" || strings.HasPrefix(u.Path, "/")) {
+		return
+	}
+	s.Value = d2ast.FlatUnquotedString(path.Join(dir, val))
 }
 
 func isImagePath(m *Map, f *Field, keyword string) bool {
@@ -3418,13 +3504,7 @@ func (c *compiler) extendNearKeys(m *Map, imp *d2ast.Import, dst *Field) {
 			return
 		}
 	}
-	selected := imp.IDA()
-	for len(selected) > 1 {
-		if _, ok := d2ast.BoardKeywords[d2ast.Keyword(selected[0])]; !ok {
-			break
-		}
-		selected = selected[2:]
-	}
+	_, selected := splitBoardPath(imp.IDA())
 	if len(prefix) != 0 || len(selected) != 0 {
 		m.replaceNearPrefix(m, selected, prefix)
 	}
@@ -3466,77 +3546,65 @@ func (m *Map) replaceNearPrefix(importM *Map, old, prefix []d2ast.String) {
 	}
 }
 
-func (c *compiler) compileLink(f *Field, refctx *RefContext) {
-	val := f.Primary().Value.ScalarString()
+// A substituted link needs its original board or image directory even if
+// its variable only resolves after an import has cleared the source scope.
+type linkScope struct {
+	board, root []d2ast.String
+	imageDir    string
+}
+
+func (f *Field) compileLink(refctx *RefContext) {
+	board := ParentBoard(f)
+	if f.primary.implicit&implicitGlob != 0 && refctx.ScopeMap != nil {
+		board = enclosingBoardMap(refctx.ScopeMap)
+	}
+	if board == nil {
+		return
+	}
+	base := IDA(board)
+	scope := linkScope{board: base, root: base[:1]}
+	if hasSubstitution(f.primary.Value) {
+		f.primary.pendingLink = &scope
+	} else {
+		scope.resolveBoardLink(f.primary)
+	}
+}
+
+func (scope linkScope) resolveBoardLink(s *Scalar) {
+	val := s.Value.ScalarString()
 	link, err := d2parser.ParseKey(val)
 	if err != nil {
 		return
 	}
-
-	scopeIDA := IDA(refctx.ScopeMap)
-
-	if len(scopeIDA) == 0 {
+	target := link.IDA()
+	if len(target) == 0 || !target[0].IsUnquoted() {
 		return
 	}
-
-	linkIDA := link.IDA()
-	if len(linkIDA) == 0 {
-		return
-	}
-
-	if !linkIDA[0].IsUnquoted() {
-		return
-	}
-
-	head := linkIDA[0].ScalarString()
+	base := scope.board
+	head := target[0].ScalarString()
 	if strings.EqualFold(head, "root") {
 		// root.html is a file, while root.layers.html explicitly addresses a board.
-		explicit := len(linkIDA) == 1
-		if !explicit {
-			_, explicit = d2ast.BoardKeywords[d2ast.Keyword(linkIDA[1])]
+		if len(target) > 1 {
+			if _, board := d2ast.BoardKeywords[d2ast.Keyword(target[1])]; !board {
+				return
+			}
 		}
-		if explicit {
-			linkIDA[0] = d2ast.FlatUnquotedString("root")
-			f.primary.BoardLinkSource = val
-			f.primary.Value = d2ast.FlatUnquotedString(formatBoardPath(linkIDA))
-		}
+		base, target = scope.root, target[1:]
+	} else if _, board := d2ast.BoardKeywords[strings.ToLower(head)]; !board && head != "_" {
 		return
 	}
-	if _, board := d2ast.BoardKeywords[strings.ToLower(head)]; !board && head != "_" {
-		return
-	}
-	f.primary.BoardLinkSource = val
+	s.BoardLinkSource = val
+	s.Value = d2ast.FlatUnquotedString(formatBoardPath(resolveBoardPath(base, target)))
+}
 
-	// Chop off the non-board portion of the scope, like if this is being defined on a nested object (e.g. `x.y.z`)
-	for i := len(scopeIDA) - 1; i > 0; i-- {
-		if scopeIDA[i-1].IsUnquoted() && (strings.EqualFold(scopeIDA[i-1].ScalarString(), "layers") || strings.EqualFold(scopeIDA[i-1].ScalarString(), "scenarios") || strings.EqualFold(scopeIDA[i-1].ScalarString(), "steps")) {
-			scopeIDA = scopeIDA[:i+1]
-			break
-		}
-		if scopeIDA[i-1].ScalarString() == "root" && scopeIDA[i-1].IsUnquoted() {
-			scopeIDA = scopeIDA[:i]
-			break
-		}
+// A leading underscore moves up one board (namespace and name). Keep
+// unresolved parents for a later import into a deeper board.
+func resolveBoardPath(base, target []d2ast.String) []d2ast.String {
+	for len(base) >= 3 && len(target) > 0 && target[0].IsUnquoted() && target[0].ScalarString() == "_" {
+		base = base[:len(base)-2]
+		target = target[1:]
 	}
-
-	// Resolve underscores
-	for len(linkIDA) > 0 && linkIDA[0].ScalarString() == "_" && linkIDA[0].IsUnquoted() {
-		if len(scopeIDA) < 2 {
-			// Leave the underscore. It will fail in compiler as a standalone board,
-			// but if imported, will get further resolved in extendLinks
-			break
-		}
-		// pop 2 off path per one underscore
-		scopeIDA = scopeIDA[:len(scopeIDA)-2]
-		linkIDA = linkIDA[1:]
-	}
-	if len(scopeIDA) == 0 {
-		scopeIDA = []d2ast.String{d2ast.FlatUnquotedString("root")}
-	}
-
-	// Create the absolute path by appending scope path with value specified
-	scopeIDA = append(scopeIDA, linkIDA...)
-	f.primary.Value = d2ast.FlatUnquotedString(formatBoardPath(scopeIDA))
+	return append(slices.Clip(base), target...)
 }
 
 // Format a board path like a dotted declaration so a board named WIDTH keeps
