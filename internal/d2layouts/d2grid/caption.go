@@ -7,6 +7,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -67,6 +68,86 @@ func panelHeading(container *d2graph.Object) geo.Box {
 		}
 	}
 	return geo.Box{}
+}
+
+// ClearTopEntries moves an automatic heading to the foot of a grid when
+// it blocks a straight connection from above. Only the parent layout knows
+// which side faces the other endpoint. Do this before routing that link.
+func ClearTopEntries(g *d2graph.Graph, links []*d2graph.Edge) {
+	// Leave panels with internal routes, competing links or connections to
+	// the frame itself alone. Count once, even for a large set of panels.
+	degree := make(map[*d2graph.Object]int)
+	for _, e := range g.Edges {
+		for _, n := range []*d2graph.Object{e.Src, e.Dst} {
+			if n.Parent.IsGridDiagram() {
+				degree[n.Parent]++
+			}
+			if n.IsGridDiagram() {
+				degree[n]++
+			}
+		}
+	}
+	for _, e := range links {
+		if talapaint.InvisibleEdge(e) {
+			continue
+		}
+		cell, other := e.Src, e.Dst
+		if cell.Box == nil || other.Box == nil || cell.TopLeft == nil || other.TopLeft == nil {
+			continue
+		}
+		if cell.TopLeft.Y < other.TopLeft.Y {
+			cell, other = other, cell
+		}
+		frame := cell.Parent
+		if degree[frame] != 1 || frame.Attributes.LabelPosition != nil || frame.LabelPosition == nil ||
+			*frame.LabelPosition != label.InsideTopCenter.String() {
+			continue
+		}
+		if frame.Icon != nil || frame.GridMap != nil || frame.Is3D() || frame.IsMultiple() ||
+			frame.Shape.Value != "" && frame.Shape.Value != d2target.ShapeRectangle || frame.Parent.ClosestGridDiagram() != nil {
+			continue
+		}
+		// A layered layout may stagger the two centers. If each center
+		// faces the other box, check the middle of their shared span.
+		if other.TopLeft.Y+other.Height > frame.TopLeft.Y || math.Abs(cell.Center().X-other.Center().X) > min(cell.Width, other.Width)/2 {
+			continue
+		}
+		left := max(cell.TopLeft.X, other.TopLeft.X)
+		right := min(cell.TopLeft.X+cell.Width, other.TopLeft.X+other.Width)
+		x := (left + right) / 2
+		title := panelHeading(frame)
+		if title.TopLeft == nil || x < title.TopLeft.X || x > title.TopLeft.X+title.Width {
+			continue
+		}
+		clearTopEntry(frame, cell)
+	}
+}
+
+func clearTopEntry(frame, cell *d2graph.Object) {
+	// Swap the top and bottom insets without reversing the rows. Every
+	// cell moves by the same amount and the outer box stays fixed.
+	top, bottom := cell.TopLeft.Y, cell.TopLeft.Y+cell.Height
+	for _, c := range frame.ChildrenArray {
+		if c.TopLeft.Y < top || len(c.ChildrenArray) != 0 || c.Icon != nil || c.Top != nil || c.Left != nil ||
+			c.Is3D() || c.IsMultiple() || c.NearKey != nil {
+			return
+		}
+		if c.LabelPosition != nil {
+			pos := label.FromString(*c.LabelPosition)
+			if pos.IsOutside() || pos.IsBorder() {
+				return
+			}
+		}
+		bottom = max(bottom, c.TopLeft.Y+c.Height)
+	}
+	dy := (frame.TopLeft.Y + frame.Height - bottom) - (top - frame.TopLeft.Y)
+	if dy > 0 || -dy > float64(frame.LabelDimensions.Height+2*label.PADDING) {
+		return
+	}
+	for _, c := range frame.ChildrenArray {
+		c.TopLeft.Y += dy
+	}
+	frame.LabelPosition = new(label.InsideBottomCenter.String())
 }
 
 // Collect all obstructions at the current size. The caller may be

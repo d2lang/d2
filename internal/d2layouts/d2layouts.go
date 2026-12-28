@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"math"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/d2lang/d2/d2graph"
@@ -16,6 +15,7 @@ import (
 	"github.com/d2lang/d2/internal/d2layouts/d2sequence"
 	d2sequence2 "github.com/d2lang/d2/internal/d2layouts/d2sequence2"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/internal/log"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -298,6 +298,9 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 			return err
 		}
 
+		if graphInfo.isDefault() {
+			d2grid.ClearTopEntries(g, extractedEdges)
+		}
 		err = edgeRouter(ctx, g, extractedEdges)
 		if err != nil {
 			return err
@@ -981,15 +984,6 @@ func buildNestedLayoutHints(
 		if src.HostAbsID == dst.HostAbsID {
 			continue
 		}
-		isInvisible := false
-		if e.Style.Opacity != nil {
-			if f, err := strconv.ParseFloat(e.Style.Opacity.Value, 64); err == nil && f == 0 {
-				isInvisible = true
-			}
-		}
-		if e.Style.Stroke != nil && strings.EqualFold(e.Style.Stroke.Value, "transparent") {
-			isInvisible = true
-		}
 		edges = append(edges, nestedhints.ProxyEdge{
 			Src:         src,
 			Dst:         dst,
@@ -998,7 +992,7 @@ func buildNestedLayoutHints(
 			Label:       e.Label.Value,
 			LabelWidth:  e.LabelDimensions.Width,
 			LabelHeight: e.LabelDimensions.Height,
-			IsInvisible: isInvisible,
+			IsInvisible: talapaint.InvisibleEdge(e),
 		})
 	}
 	if len(edges) == 0 {
