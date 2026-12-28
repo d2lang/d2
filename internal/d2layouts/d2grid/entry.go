@@ -1,10 +1,12 @@
 package d2grid
 
 import (
+	"math"
 	"slices"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/talapaint"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -15,27 +17,40 @@ func (p *Placement) PlaceHeadings(g *d2graph.Graph, cross []*d2graph.Edge) {
 	if !p.gd.canInspectRoutes(len(g.Edges)) {
 		return
 	}
-	type span struct{ left, right float64 }
+	type span struct {
+		left, right, row  float64
+		wrapped, centered bool
+	}
 	targets := make(map[cellPair]span)
 	var fixed []geo.Box
 	for _, e := range cross {
+		if talapaint.InvisibleEdge(e) {
+			continue
+		}
 		above, child := e.Src, e.Dst
 		if above.Parent != g.Root {
 			above, child = child, above
 		}
 		frame := child.Parent
 		if above.Parent != g.Root || frame == nil || frame.Parent != g.Root || above.TopLeft.Y+above.Height > frame.TopLeft.Y ||
-			frame.Attributes.LabelPosition != nil || frame.LabelPosition == nil || *frame.LabelPosition != label.InsideTopCenter.String() ||
-			frame.Icon != nil || frame.Tooltip != nil || frame.Link != nil || !plainCell(frame) || frame.IsSequenceDiagram() {
+			!movableTopHeading(frame) || frame.IsSequenceDiagram() {
 			continue
 		}
 		key := cellPair{above, frame}
 		x := child.Center().X
 		s, ok := targets[key]
 		if !ok {
-			s = span{x, x}
+			s = span{left: x, right: x, row: child.TopLeft.Y}
 		}
-		targets[key] = span{min(s.left, x), max(s.right, x)}
+		s.left, s.right = min(s.left, x), max(s.right, x)
+		s.wrapped = s.wrapped || s.row != child.TopLeft.Y
+		if child.TopLeft.Y < s.row {
+			s.row, s.centered = child.TopLeft.Y, false
+		}
+		if child.TopLeft.Y == s.row && math.Abs(x-above.Center().X) <= 1 {
+			s.centered = true
+		}
+		targets[key] = s
 		// A compact frame may have just enough space for a title.
 		// Keep the new position clear of the children's arrowheads.
 		src, dst := e.Arrowheads()
@@ -52,6 +67,12 @@ func (p *Placement) PlaceHeadings(g *d2graph.Graph, cross []*d2graph.Edge) {
 	// need separate openings, and can leave the middle clear.
 	entries := make(map[*d2graph.Object][]float64)
 	for pair, s := range targets {
+		// With multiple rows, only open the center for a child in
+		// the first row. Aiming through a gap can draw the lower
+		// branches between the children and back up from below.
+		if s.wrapped && !s.centered {
+			continue
+		}
 		above, frame := pair.a, pair.b
 		x := max(s.left, min(above.Center().X, s.right))
 		if x >= above.TopLeft.X && x <= above.TopLeft.X+above.Width {

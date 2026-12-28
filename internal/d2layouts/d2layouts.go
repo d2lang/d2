@@ -297,12 +297,10 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		if err := reconnectEdges(extractedEdges, extractedEdgeIDs, idToObj, "layout"); err != nil {
 			return err
 		}
-		if graphInfo.isDefault() {
-			d2grid.ClearTopEntries(g, extractedEdges)
-		}
-
 		if grid != nil {
 			grid.PlaceHeadings(g, extractedEdges)
+		} else if graphInfo.isDefault() {
+			d2grid.ClearTopEntries(g, extractedEdges)
 		}
 		err = edgeRouter(ctx, g, extractedEdges)
 		if err != nil {

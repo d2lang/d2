@@ -57,8 +57,8 @@ flat: {
 				}
 				checkGridHeadingClear(t, o, g.Edges)
 			}
-			checkGridBranch(t, g, nested.Children["entry"], 3)
-			checkGridBranch(t, g, flat.Children["entry"], 3)
+			checkGridBranch(t, g.Edges, nested.Children["entry"], 3)
+			checkGridBranch(t, g.Edges, flat.Children["entry"], 3)
 			for _, e := range g.Edges {
 				if e.Dst.Parent.ID != "nodes" && len(e.Route) != 2 {
 					t.Errorf("%s should be straight, got %v", e.AbsID(), geo.Points(e.Route).ToString())
@@ -80,11 +80,11 @@ func checkGridHeadingClear(t *testing.T, frame *d2graph.Object, edges []*d2graph
 	}
 }
 
-func checkGridBranch(t *testing.T, g *d2graph.Graph, hub *d2graph.Object, want int) {
+func checkGridBranch(t *testing.T, edges []*d2graph.Edge, hub *d2graph.Object, want int) {
 	t.Helper()
 	var fork *geo.Point
 	count := 0
-	for _, e := range g.Edges {
+	for _, e := range edges {
 		from, to, p := e.Src, e.Dst, e.Route
 		if to == hub {
 			from, to, p = to, from, slices.Clone(p)
@@ -146,7 +146,7 @@ nodes: {%s}
 %s`, tc.gap, tc.nodes, tc.links))
 		checkGridRoutes(t, g)
 		checkGridHeadingClear(t, g.Root.Children["nodes"], g.Edges)
-		checkGridBranch(t, g, g.Root.Children["hub"], tc.count)
+		checkGridBranch(t, g.Edges, g.Root.Children["hub"], tc.count)
 	}
 }
 
@@ -221,6 +221,11 @@ nodes: {a; b; c}
 
 func TestGridPreserveHeading(t *testing.T) {
 	for _, src := range []string{
+		// Invisible spacing constraints leave the heading alone.
+		`layout: grid {columns: 1}
+hub
+nodes: {a; b; c}
+hub -> nodes.b: {style.opacity: 0}`,
 		// Two independent entries leave the center open.
 		`layout: grid {map: |
   west  east
@@ -298,6 +303,79 @@ nodes.* -> hub`, title, pos))
 					}
 				}
 			}
+		}
+	}
+}
+
+// Four children pack into two rows. Moving the heading out of the
+// center here can lead the router between the rows and back up.
+func TestGridWrappedBranches(t *testing.T) {
+	for _, src := range []string{
+		"nodes: {a; b; c; d}\nhub -> nodes.*",
+		"nodes: {a; b; c; d}\nnodes.* -> hub",
+		"nodes: {alpha; beta; gamma}\nnodes.* -> hub",
+	} {
+		_, g := compileSizedGrid(t, "layout: grid {columns: 1; gap: 0}\nhub\n"+src)
+		checkGridRoutes(t, g)
+		frame := g.Root.Children["nodes"]
+		checkGridHeadingClear(t, frame, g.Edges)
+		if *frame.LabelPosition != label.InsideTopCenter.String() {
+			t.Errorf("moved the heading over a gap between children")
+		}
+		ports := map[geo.Point]bool{}
+		for _, e := range g.Edges {
+			p := e.Route
+			if e.Dst == g.Root.Children["hub"] {
+				p = slices.Clone(p)
+				slices.Reverse(p)
+				if ports[*p[0]] {
+					t.Errorf("%s shares an arrowhead with another row", e.AbsID())
+				}
+				ports[*p[0]] = true
+			}
+			for i, point := range p[1:] {
+				if point.Y < p[i].Y {
+					t.Errorf("%s doubles back: %s", e.AbsID(), geo.Points(p).ToString())
+				}
+			}
+		}
+	}
+}
+
+func TestGridWrappedTitleClearance(t *testing.T) {
+	for _, pos := range []string{"top-left", "top-center", "top-right"} {
+		for _, link := range []string{"hub -> nodes.*", "nodes.* -> hub"} {
+			_, g := compileSizedGrid(t, fmt.Sprintf(`layout: grid {columns: 1; gap: 0}
+hub: {width: fit}
+nodes: Container {label.near: %s; a; b; c; d; e}
+%s`, pos, link))
+			checkGridRoutes(t, g)
+			checkGridHeadingClear(t, g.Root.Children["nodes"], g.Edges)
+		}
+	}
+}
+
+func TestGridWrappedFrontRow(t *testing.T) {
+	for _, link := range []string{"hub -> nodes.*", "nodes.* -> hub"} {
+		_, g := compileSizedGrid(t, `layout: grid {columns: 1; gap: 0}
+hub
+nodes: {a; b; c; d; e}
+`+link)
+		checkGridRoutes(t, g)
+		frame, hub := g.Root.Children["nodes"], g.Root.Children["hub"]
+		checkGridHeadingClear(t, frame, g.Edges)
+		// Only the first row can connect directly to the hub.
+		var front []*d2graph.Edge
+		for _, e := range g.Edges {
+			if e.Src == hub && e.Dst.TopLeft.Y == frame.Children["a"].TopLeft.Y {
+				front = append(front, e)
+			}
+			if e.Dst == hub && e.Src.TopLeft.Y == frame.Children["a"].TopLeft.Y && len(e.Route) != 2 {
+				t.Errorf("%s bends despite a clear entry: %s", e.AbsID(), geo.Points(e.Route).ToString())
+			}
+		}
+		if link == "hub -> nodes.*" {
+			checkGridBranch(t, front, hub, 3)
 		}
 	}
 }

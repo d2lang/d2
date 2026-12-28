@@ -145,7 +145,11 @@ func stationaryFanObstacles(g, stationary *layoutgraph.Graph, guard *routeWorkGu
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		if e.IsCurve || !shortcutOrthogonal(e.Points) ||
+		// A fixed diagonal's shaft is covered by fanShaftBounds.
+		// Reserve its markers in every direction, since an axial
+		// clearance box cannot describe a slanted arrowhead.
+		orthogonal := shortcutOrthogonal(e.Points)
+		if e.IsCurve || !orthogonal && (stationary == g || len(e.Points) != 2) ||
 			!standardConnectionRadius(e.Style.BorderRadius) || !standardConnectionStroke(e.Style.StrokeWidth) {
 			return nil, nil
 		}
@@ -157,7 +161,7 @@ func stationaryFanObstacles(g, stationary *layoutgraph.Graph, guard *routeWorkGu
 			{e.SourceArrowhead, e.Points[0]},
 			{e.TargetArrowhead, e.Points[last]},
 		} {
-			if movableFanMarker(end.arrow) {
+			if end.arrow == "" || end.arrow == layoutgraph.NoArrowhead || orthogonal && movableFanMarker(end.arrow) {
 				continue
 			}
 			if !allowFixedMarkers {
