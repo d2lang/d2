@@ -29,4 +29,7 @@
 
 - **Sequence legends.** A legend placed with a fixed `near` such as `bottom-center` can use `layout: grid`. Actors on the timeline still cannot use a grid.
 
-<!-- When this release changes D2.js, add a “#### D2.js <npm version>” section here. -->
+#### D2.js 0.6.0
+
+- `@d2lang/d2` now uses TALA by default. Remove `layout: "dagre"` and `layout: "elk"` from compile options and saved settings.
+- Use `layout: grid` or `layout: sequence` in the diagram source. The JavaScript `layout` option selects the engine for the document.
