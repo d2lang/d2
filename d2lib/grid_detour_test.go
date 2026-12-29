@@ -261,25 +261,35 @@ func TestGridSharedGutter(t *testing.T) {
 	}
 }
 
-// The shortest vertical gutter is wide enough for the line but not
-// the label. Its old position along the longer route no longer fits.
+// The old caption fraction no longer fits on the shorter route. The
+// rounded background needs to clear the frame, even in a tight gutter.
 func TestGridSharedGutterCaption(t *testing.T) {
-	d, g := compileSizedGrid(t, `outer: {
-  layout: grid {rows: 1}
-  inner: {
-    layout: grid {columns: 1; padding: 16}
+	for _, tc := range []struct{ name, inner string }{
+		{"vertical", `layout: grid {columns: 1; padding: 16}
     row1: {target}
     row2: {layout: grid {columns: 1; padding: 16}; a; b}
-    row3: {layout: grid {columns: 1; padding: 16}; source; c}
+    row3: {layout: grid {columns: 1; padding: 16}; source; c}`},
+		{"horizontal", `layout: grid {rows: 1; padding: 4}
+    row1: {layout: grid {rows: 1; padding: 8}; target; extra}
+    row2: {layout: grid {columns: 1; padding: 40}; a; b}
+    row3: {layout: grid {columns: 1; padding: 40}; c; source}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, g := compileSizedGrid(t, fmt.Sprintf(`outer: {
+  layout: grid {rows: 1}
+  inner: {
+    %s
     row3.source -> row1.target: msg
   }
-}`)
-	checkGridRoutes(t, g)
-	inner := g.Root.Children["outer"].Children["inner"]
-	c := d.Connections[0]
-	p := c.GetLabelTopLeft()
-	x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
-	if !inner.Box.Contains(geo.NewPoint(x, y)) || !inner.Box.Contains(geo.NewPoint(x+w, y+h)) {
-		t.Fatalf("caption at (%g, %g) to (%g, %g) extends beyond %s", x, y, x+w, y+h, inner.Box.ToString())
+}`, tc.inner))
+			checkGridRoutes(t, g)
+			inner := g.Root.Children["outer"].Children["inner"]
+			c := d.Connections[0]
+			p := c.GetLabelTopLeft()
+			x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+			if !inner.Box.Contains(geo.NewPoint(x-1, y-1)) || !inner.Box.Contains(geo.NewPoint(x+w+1, y+h+1)) {
+				t.Fatalf("caption at (%g, %g) to (%g, %g) needs a gap inside %s", x, y, x+w, y+h, inner.Box.ToString())
+			}
+		})
 	}
 }
