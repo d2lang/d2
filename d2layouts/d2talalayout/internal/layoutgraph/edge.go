@@ -41,7 +41,7 @@ type Edge struct {
 	ReversedForLayout bool
 	// KeepExplicit retains decorations and interactions omitted from the geometry model.
 	KeepExplicit         bool
-	GridStyleOnly        bool // Only the class or an unlabeled marker requires KeepExplicit.
+	GridStyleOnly        bool // Only the class or arrowhead requires KeepExplicit.
 	SourceArrowhead      Arrowhead
 	TargetArrowhead      Arrowhead
 	SourceArrowheadLabel *Label

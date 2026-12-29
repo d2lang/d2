@@ -21,6 +21,8 @@ func TestGridShortcutAcceptance(t *testing.T) {
 		{"crossing", shortcut, shortcutTestPoints(80, 0, 80, 60), false},
 		{"coincident", shortcut, shortcutTestPoints(10, 26, 160, 26), false},
 		{"crowded", shortcut, shortcutTestPoints(10, 26.5, 160, 26.5), false},
+		{"moved marker label", shortcut, nil, false},
+		{"wide marker", shortcut, shortcutTestPoints(10, 35, 140, 35), false},
 		{"short marker", shortcutTestPoints(0, 0, 0, 3, 300, 3, 300, 0), nil, false},
 		{"small saving", shortcutTestPoints(0, 0, 0, 96, 300, 96, 300, 0), nil, false},
 		{"extra bends", shortcutTestPoints(0, 0, 0, 26, 80, 26, 80, 50, 300, 50, 300, 0), nil, false},
@@ -32,6 +34,13 @@ func TestGridShortcutAcceptance(t *testing.T) {
 			e.LabelPercentage = .375
 			if tc.name == "fixed caption" {
 				e.Label.FixPosition()
+			}
+			if tc.name == "moved marker label" {
+				e.TargetArrowheadLabel = &layoutgraph.Label{Text: "endpoint", Width: 70, Height: 60}
+				e.Label = nil
+			}
+			if tc.name == "wide marker" {
+				g.Edges[1].Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "10"}
 			}
 			g.Edges[1].Points = tc.other
 			paths := map[*layoutgraph.Edge]gridShortcut{e: {points: tc.candidate}}
@@ -178,7 +187,7 @@ func TestGridCaptionSplitsOccupiedLane(t *testing.T) {
 }
 
 func TestShortenGridTurns(t *testing.T) {
-	for _, tc := range []string{"clear", "blocked", "label", "crossing", "explicit", "budget", "canceled"} {
+	for _, tc := range []string{"clear", "distant stroke", "blocked", "label", "crossing", "explicit", "budget", "canceled"} {
 		t.Run(tc, func(t *testing.T) {
 			g, e := shortcutTestGraph()
 			e.From.GridCell = true
@@ -201,11 +210,16 @@ func TestShortenGridTurns(t *testing.T) {
 				n.TopLeft = geo.NewPoint(380, 230)
 			case "label":
 				labels = append(labels, geo.Box{TopLeft: geo.NewPoint(380, 230), Width: 40, Height: 40})
-			case "crossing":
+			case "crossing", "distant stroke":
 				a, b := g.AddNode(layoutgraph.NewNode(3, 20, 20)), g.AddNode(layoutgraph.NewNode(4, 20, 20))
 				a.TopLeft, b.TopLeft = geo.NewPoint(390, 150), geo.NewPoint(390, 310)
 				fixed := g.Connect(a, b)
 				fixed.Points = shortcutTestPoints(400, 170, 400, 310)
+				if tc == "distant stroke" {
+					a.TopLeft.X, b.TopLeft.X = 690, 690
+					fixed.Points = shortcutTestPoints(700, 170, 700, 310)
+					fixed.Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "4"}
+				}
 				defer captureExactRouteTest(fixed).assertRestored(t)
 			case "explicit":
 				e.KeepExplicit = true
@@ -216,7 +230,7 @@ func TestShortenGridTurns(t *testing.T) {
 			if !errors.Is(err, ctx.Err()) || guard.limit != limit {
 				t.Fatalf("error %v, limit %d", err, guard.limit)
 			}
-			if tc == "clear" {
+			if tc == "clear" || tc == "distant stroke" {
 				if len(e.Points) != 3 || *e.Points[1] != (geo.Point{X: 550, Y: 250}) {
 					t.Fatalf("expected one direct turn, got %s", geo.Points(e.Points).ToString())
 				}

@@ -203,6 +203,7 @@ func (obs *edgeLabelObstacles) excludeOwner(edge *layoutgraph.Edge, guard *label
 func parallelCaption(e *layoutgraph.Edge, guard *labelPlacementWorkGuard) (label.Position, float64, error) {
 	if !e.From.GridCell || !e.To.GridCell || e.From.Container != e.To.Container || e.From == e.To ||
 		e.HasTableColumn() || e.KeepExplicit && !e.GridStyleOnly || e.Label.StaticIcon.Left != 0 ||
+		e.SourceArrowheadLabel != nil || e.TargetArrowheadLabel != nil ||
 		(len(e.Points) != 2 && len(e.Points) != 4) || e.LabelPercentage != 0 || e.Label.PositionFixed() || len(e.From.Edges) < 2 || len(e.To.Edges) < 2 {
 		return label.Unset, 0, nil
 	}

@@ -191,9 +191,8 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 			}
 			r.OVGNodes = path
 			r.FromPort, r.ToPort = *path[1].Point, *path[len(path)-2].Point
-		} else if !r.blind && len(r.OVGNodes) >= 6 && canDetourGridEdge(e) &&
-			e.From.Container != nil && e.To.Container != nil && e.From.Container != e.To.Container &&
-			e.SourceArrowheadLabel == nil && e.TargetArrowheadLabel == nil {
+		} else if !r.blind && len(r.OVGNodes) >= 6 && canShortcutGridEdge(e) &&
+			e.From.Container != nil && e.To.Container != nil && e.From.Container != e.To.Container {
 			pending = append(pending, r)
 		}
 	}
@@ -201,10 +200,18 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 }
 
 func canDetourGridEdge(e *layoutgraph.Edge) bool {
+	return !e.KeepExplicit && gridDetourEndpoints(e)
+}
+
+func canShortcutGridEdge(e *layoutgraph.Edge) bool {
+	return (!e.KeepExplicit || e.GridStyleOnly) && gridDetourEndpoints(e)
+}
+
+func gridDetourEndpoints(e *layoutgraph.Edge) bool {
 	a, b := e.From, e.To
 	return !(a == b || a.IsContainer() || b.IsContainer() || a.Hierarchy != nil || b.Hierarchy != nil ||
 		a.IsTable() || b.IsTable() || a.IsInvisible || b.IsInvisible ||
-		e.IsInvisible || e.IsCurve || e.KeepExplicit || e.HasTableColumn() || e.IsNestedProxy || e.HasNestedAnchor())
+		e.IsInvisible || e.IsCurve || e.HasTableColumn() || e.IsNestedProxy || e.HasNestedAnchor())
 }
 
 // A grid can surround a cell with panels that have no connections of

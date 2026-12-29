@@ -151,7 +151,13 @@ lower: Lower {
 %s
 upper.c.n.hub -> lower.d.e.hub
 lower.left-box.g.hub -> lower.d.e.hub`
-	for _, link := range []string{"upper.a.x -> lower.d.e.y", "lower.d.e.y -> upper.a.x", "upper.a.x <-> lower.d.e.y: msg"} {
+	for _, link := range []string{
+		"upper.a.x -> lower.d.e.y",
+		"lower.d.e.y -> upper.a.x",
+		"upper.a.x <-> lower.d.e.y: msg",
+		"upper.a.x -> lower.d.e.y: {style.stroke-width: 4; target-arrowhead.shape: diamond}",
+		"upper.a.x -> lower.d.e.y: {target-arrowhead.label: dest}",
+	} {
 		t.Run(link, func(t *testing.T) {
 			_, g := compileSizedGrid(t, fmt.Sprintf(panels, link))
 			checkGridRoutes(t, g)
@@ -180,31 +186,51 @@ lower.left-box.g.hub -> lower.d.e.hub`
 // After the outer grid stretches its cells, the second routing pass
 // sees the inner frame in addition to the rows it originally routed.
 func TestGridSharedGutter(t *testing.T) {
+	const firstGrid = "layout: grid {rows: 1; padding: 8}; target; extra"
+	const lastGrid = "layout: grid {rows: 1; padding: 8}; c; source"
 	for _, tc := range []struct {
 		name, first, last, link          string
 		frameGap, padding, rowGap, inset int
 	}{
-		{"forward", "target", "c; source", "row3.source -> row1.target", 40, 20, 40, 8},
-		{"reverse", "target", "c; source", "row1.target -> row3.source", 40, 20, 40, 8},
-		{"caption", "target", "c; source", "row3.source -> row1.target: msg", 40, 20, 40, 8},
-		{"two grids", "layout: grid {rows: 1; padding: 8}; target; extra", "c; source", "row3.source -> row1.target", 40, 20, 40, 8},
-		{"one pixel offset", "layout: grid {rows: 1; padding: 8}; target; extra", "source", "row3.source <-> row1.target", 0, 16, 48, 7},
-		{"extra turn", "target; b", "c; source", "row1.target -> row3.source", 20, 16, 26, 0},
+		{"forward", "target", lastGrid, "row3.source -> row1.target", 40, 20, 40, 8},
+		{"reverse", "target", lastGrid, "row1.target -> row3.source", 40, 20, 40, 8},
+		{"caption", "target", lastGrid, "row3.source -> row1.target: msg", 40, 20, 40, 8},
+		{"marker", "target", lastGrid, "row3.source -> row1.target: {target-arrowhead.shape: diamond}", 40, 20, 40, 8},
+		{"marker label", "target", lastGrid, "row3.source -> row1.target: {target-arrowhead.label: dest}", 40, 20, 40, 8},
+		{"ordinary descendants", "target", "source", "row3.source -> row1.target: {target-arrowhead.shape: diamond}", 40, 10, 40, 8},
+		{"opposite gutter", "target", "source", "row3.source -> row1.target: {target-arrowhead.label: dest}", 40, 10, 40, 8},
+		{"two grids", firstGrid, lastGrid, "row3.source -> row1.target", 40, 20, 40, 8},
+		{"one pixel offset", firstGrid, "layout: grid {rows: 1; gap: 48; padding: 7}; source", "row3.source <-> row1.target", 0, 16, 48, 7},
+		{"extra turn", "target; b", "layout: grid {rows: 1; gap: 26; padding: 0}; c; source", "row1.target -> row3.source", 20, 16, 26, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, g := compileSizedGrid(t, fmt.Sprintf(`outer: {
+			src := fmt.Sprintf(`outer: {
   layout: grid {rows: 1}
   inner: {
     layout: grid {columns: 1; gap: %d; padding: %d}
     row1: {%s}
     row2: {layout: grid {rows: 1; gap: %d; padding: %d}; a; b}
-    row3: {layout: grid {rows: 1; gap: %d; padding: %d}; %s}
+    row3: {%s}
     %s
   }
-}`, tc.frameGap, tc.padding, tc.first, tc.rowGap, tc.inset, tc.rowGap, tc.inset, tc.last, tc.link))
+}`, tc.frameGap, tc.padding, tc.first, tc.rowGap, tc.inset, tc.last, tc.link)
+			d, g := compileSizedGrid(t, src)
 			checkGridRoutes(t, g)
 			inner := g.Root.Children["outer"].Children["inner"]
 			checkGridHeadingClear(t, inner, g.Edges)
+			if strings.Contains(tc.link, "target-arrowhead.label") {
+				c := d.Connections[0]
+				if c.DstLabel == nil || c.DstLabel.Label != "dest" {
+					t.Fatal("missing marker label")
+				}
+				at := c.GetArrowheadLabelPosition(true)
+				box := geo.NewBox(at, float64(c.DstLabel.LabelWidth), float64(c.DstLabel.LabelHeight))
+				row := inner.Children["row1"]
+				if !row.Box.Contains(at) || !row.Box.Contains(geo.NewPoint(at.X+box.Width, at.Y+box.Height)) ||
+					box.Overlaps(*row.Children["target"].Box) {
+					t.Fatalf("marker label no longer fits beside the target: %s", box.ToString())
+				}
+			}
 			middle := inner.Children["row2"].Box
 			p := g.Edges[0].Route
 			for i, b := range p[1:] {

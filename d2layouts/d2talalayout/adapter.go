@@ -391,10 +391,10 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		talaEdge.SourceArrowhead, talaEdge.SourceArrowheadLabel = translateArrowhead(srcArrow, srcAttrs)
 		talaEdge.TargetArrowhead, talaEdge.TargetArrowheadLabel = translateArrowhead(dstArrow, dstAttrs)
 		if len(e.Classes) > 0 || e.SrcArrowhead != nil || e.DstArrowhead != nil {
-			// Keep decorated links distinct. Straight lanes can still
-			// accommodate classes and measured markers without text.
-			talaEdge.GridStyleOnly = !talaEdge.KeepExplicit && talaEdge.From.GridCell && talaEdge.To.GridCell &&
-				talaEdge.SourceArrowheadLabel == nil && talaEdge.TargetArrowheadLabel == nil
+			// Keep decorated links distinct. The grid router can handle a
+			// class or a measured arrowhead even when an endpoint is
+			// nested inside a cell instead of being a cell itself.
+			talaEdge.GridStyleOnly = !talaEdge.KeepExplicit
 			talaEdge.KeepExplicit = true
 		}
 		if loadExistingLayout {

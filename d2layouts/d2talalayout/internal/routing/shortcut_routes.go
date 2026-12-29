@@ -135,15 +135,7 @@ func shortcutRoutesGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 			continue
 		}
 		if !inventoryChecked {
-			// Direct graph slices define the modeled obstacles. Route-stage
-			// ownership may reach other nodes/edges, so conservatively decline
-			// these inputs before committing any uninspected geometry.
-			snapshot, err := captureRouteMutations(g, nil, guard)
-			if err != nil {
-				return err
-			}
-			defer snapshot.release()
-			closed, err := channelInventoryIsClosed(g, snapshot, guard)
+			closed, err := shortcutInventoryClosed(g, guard)
 			if err != nil {
 				return err
 			}
@@ -170,6 +162,17 @@ func shortcutRoutesGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 		}
 	}
 	return nil
+}
+
+// Direct graph slices define the modeled obstacles. Route-stage ownership
+// may reach other nodes or edges. Do not shortcut past uninspected geometry.
+func shortcutInventoryClosed(g *layoutgraph.Graph, guard *routeWorkGuard) (bool, error) {
+	snapshot, err := captureRouteMutations(g, nil, guard)
+	if err != nil {
+		return false, err
+	}
+	defer snapshot.release()
+	return channelInventoryIsClosed(g, snapshot, guard)
 }
 
 func shortcutOrthogonal(points []*geo.Point) bool {
