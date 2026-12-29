@@ -238,15 +238,33 @@ func shortcutCandidate(points []*geo.Point, start, end int, horizontal bool) []*
 }
 
 func shortcutCandidateSafe(g *layoutgraph.Graph, e *layoutgraph.Edge, points []*geo.Point, labels []geo.Box, guard *routeWorkGuard) (bool, error) {
-	if !shortcutOrthogonal(points) || shortcutBends(points) >= shortcutBends(e.Points) || shortcutLength(points) > shortcutLength(e.Points)+shortcutEpsilon {
-		return false, nil
-	}
 	return shortcutGeometrySafe(g, e, points, labels, true, guard)
 }
 
 // shortcutGeometrySafe checks the new geometry against each wall, label and
 // other edge. Callers that move a port separately validate its face and marker.
 func shortcutGeometrySafe(g *layoutgraph.Graph, e *layoutgraph.Edge, points []*geo.Point, labels []geo.Box, fixedPorts bool, guard *routeWorkGuard) (bool, error) {
+	if ok, err := shortcutPathClear(g, e, points, labels, fixedPorts, guard); err != nil || !ok {
+		return false, err
+	}
+	for _, other := range g.Edges {
+		if other == e {
+			continue
+		}
+		safe, err := shortcutContactsPreserved(e.Points, points, other.Points, guard)
+		if err != nil || !safe {
+			return safe, err
+		}
+	}
+	return true, nil
+}
+
+// Check the route itself, including the port approaches, walls,
+// labels and spacing. The caller checks contacts with other wires.
+func shortcutPathClear(g *layoutgraph.Graph, e *layoutgraph.Edge, points []*geo.Point, labels []geo.Box, fixedPorts bool, guard *routeWorkGuard) (bool, error) {
+	if fixedPorts && (!shortcutOrthogonal(points) || shortcutBends(points) >= shortcutBends(e.Points) || shortcutLength(points) > shortcutLength(e.Points)+shortcutEpsilon) {
+		return false, nil
+	}
 	candidate := *e
 	candidate.Points = points
 	safe, err := changedRouteIsClear(g, &candidate, e.Points, fixedPorts, guard)
@@ -301,104 +319,85 @@ func shortcutGeometrySafe(g *layoutgraph.Graph, e *layoutgraph.Edge, points []*g
 			return safe, err
 		}
 	}
-	for _, other := range g.Edges {
-		if other == e {
-			continue
-		}
-		safe, err := shortcutContactsPreserved(e.Points, points, other.Points, guard)
-		if err != nil || !safe {
-			return safe, err
-		}
-	}
 	return true, nil
 }
 
-// Compare actual intersection geometry rather than segment indices: reducing
-// bends renumbers segments. New point contacts must already lie on the old
-// route; each new shared interval must be covered by old collinear geometry.
 func shortcutContactsPreserved(before, after, other []*geo.Point, guard *routeWorkGuard) (bool, error) {
-	for i := 1; i < len(after); i++ {
-		for j := 1; j < len(other); j++ {
-			if err := guard.step(); err != nil {
+	if err := guard.add(uint64(len(other)) * uint64(len(after))); err != nil {
+		return false, err
+	}
+	return shortcutContacts(before, after, other, 0, 0, guard)
+}
+
+// Compare straight runs so a subdivision neither splits a crossing nor
+// turns a shared elbow into one. Only grid turns allow a crossing to
+// slide along the other wire, away from its markers and bends. Callers
+// charge the segment pairs. Charge the old route scan only for close pairs.
+func shortcutContacts(before, after, other []*geo.Point, gap, inset float64, guard *routeWorkGuard) (bool, error) {
+	for j := 0; j+1 < len(other); {
+		c := other[j]
+		j = nextRouteVertex(other, j, 1)
+		d := other[j]
+		used := 0 // Match each old crossing at most once, in order.
+		for i := 0; i+1 < len(after); {
+			a := after[i]
+			i = nextRouteVertex(after, i, 1)
+			b := after[i]
+			lo, hi := shortcutOverlap(a, b, c, d)
+			if lo.X-hi.X > gap || lo.Y-hi.Y > gap {
+				continue
+			}
+			if err := guard.add(uint64(len(before))); err != nil {
 				return false, err
 			}
-			a, b, c, d := after[i-1], after[i], other[j-1], other[j]
-			if !shortcutSegmentsMeet(a, b, c, d) {
-				continue
+			// Keep point contacts and shared intervals in place. If only
+			// the clearance bands overlap, keep the entire close leg.
+			if lo.X > hi.X || lo.Y > hi.Y {
+				lo, hi = *a, *b
 			}
-			if (a.X == b.X) != (c.X == d.X) {
-				p := geo.NewPoint(a.X, c.Y)
-				if a.Y == b.Y {
-					p = geo.NewPoint(c.X, a.Y)
-				}
-				covered := false
-				for k := 1; k < len(before); k++ {
-					if err := guard.step(); err != nil {
-						return false, err
+			cross := straightSegmentsCross(a, b, c, d)
+			found := false
+			for k := 0; k+1 < len(before); {
+				u := before[k]
+				k = nextRouteVertex(before, k, 1)
+				v := before[k]
+				on := shortcutPointOnSegment(&lo, u, v)
+				if !cross {
+					if on && shortcutPointOnSegment(&hi, u, v) {
+						found = true
+						break
 					}
-					covered = covered || shortcutPointOnSegment(p, before[k-1], before[k])
+					continue
 				}
-				oldH, oldV, err := shortcutThroughRays(before, p, guard)
-				if err != nil {
-					return false, err
+				if !straightSegmentsCross(u, v, c, d) {
+					if on {
+						return false, nil // Cannot turn a touch into a crossing.
+					}
+					continue
 				}
-				newH, newV, err := shortcutThroughRays(after, p, guard)
-				if err != nil {
-					return false, err
+				if found || k <= used || !sameRouteDirection(a, b, u, v) {
+					continue
 				}
-				otherH, otherV, err := shortcutThroughRays(other, p, guard)
-				if err != nil {
-					return false, err
+				if !on && (inset == 0 || shortcutSegmentsWithin(a, b, c, c, inset) || shortcutSegmentsWithin(a, b, d, d, inset)) {
+					continue
 				}
-				newCrossing := (newH && otherV) || (newV && otherH)
-				oldCrossing := (oldH && otherV) || (oldV && otherH)
-				if !covered || (newCrossing && !oldCrossing) {
-					return false, nil
-				}
-				continue
+				used, found = k, true
 			}
-			horizontal := a.Y == b.Y
-			position := a.X
-			if horizontal {
-				position = a.Y
-			}
-			lo := math.Max(math.Min(channelCoordinate(a, horizontal), channelCoordinate(b, horizontal)), math.Min(channelCoordinate(c, horizontal), channelCoordinate(d, horizontal)))
-			hi := math.Min(math.Max(channelCoordinate(a, horizontal), channelCoordinate(b, horizontal)), math.Max(channelCoordinate(c, horizontal), channelCoordinate(d, horizontal)))
-			// Extend covered prefix without sorting or altering the old route.
-			cursor := lo
-			for {
-				next, containsPoint := cursor, false
-				for k := 1; k < len(before); k++ {
-					if err := guard.step(); err != nil {
-						return false, err
-					}
-					u, v := before[k-1], before[k]
-					if (horizontal && (u.Y != position || v.Y != position)) || (!horizontal && (u.X != position || v.X != position)) {
-						continue
-					}
-					left, right := math.Min(channelCoordinate(u, horizontal), channelCoordinate(v, horizontal)), math.Max(channelCoordinate(u, horizontal), channelCoordinate(v, horizontal))
-					if left <= cursor+shortcutEpsilon && right >= cursor-shortcutEpsilon {
-						containsPoint = true
-						next = math.Max(next, right)
-					}
-				}
-				if containsPoint && next >= hi-shortcutEpsilon {
-					break
-				}
-				if next <= cursor+shortcutEpsilon {
-					return false, nil
-				}
-				cursor = next
+			if !found {
+				return false, nil
 			}
 		}
 	}
 	return true, nil
 }
 
+// Share this bounds check across the routing passes.
+//
+//go:noinline
 func shortcutPointOnSegment(p, a, b *geo.Point) bool {
 	return ((a.X == b.X && p.X == a.X) || (a.Y == b.Y && p.Y == a.Y)) &&
-		p.X >= math.Min(a.X, b.X)-shortcutEpsilon && p.X <= math.Max(a.X, b.X)+shortcutEpsilon &&
-		p.Y >= math.Min(a.Y, b.Y)-shortcutEpsilon && p.Y <= math.Max(a.Y, b.Y)+shortcutEpsilon
+		p.X >= min(a.X, b.X)-shortcutEpsilon && p.X <= max(a.X, b.X)+shortcutEpsilon &&
+		p.Y >= min(a.Y, b.Y)-shortcutEpsilon && p.Y <= max(a.Y, b.Y)+shortcutEpsilon
 }
 
 // For orthogonal segments, overlapping closed bounding boxes mean contact.
@@ -408,32 +407,20 @@ func shortcutSegmentsMeet(a, b, c, d *geo.Point) bool {
 }
 
 func shortcutSegmentsWithin(a, b, c, d *geo.Point, gap float64) bool {
-	return math.Min(a.X, b.X)-gap <= math.Max(c.X, d.X) && math.Min(c.X, d.X)-gap <= math.Max(a.X, b.X) &&
-		math.Min(a.Y, b.Y)-gap <= math.Max(c.Y, d.Y) && math.Min(c.Y, d.Y)-gap <= math.Max(a.Y, b.Y)
+	lo, hi := shortcutOverlap(a, b, c, d)
+	return lo.X-hi.X <= gap && lo.Y-hi.Y <= gap
 }
 
-// Classify the whole route at a contact. Joining the two rays is equivalent
-// to removing harmless collinear subdivisions, without touching source slices.
-// Segment-local endpoint tests miss a through-crossing at such a subdivision.
-func shortcutThroughRays(points []*geo.Point, p *geo.Point, guard *routeWorkGuard) (bool, bool, error) {
-	left, right, above, below := false, false, false, false
-	for i := 1; i < len(points); i++ {
-		if err := guard.step(); err != nil {
-			return false, false, err
-		}
-		a, b := points[i-1], points[i]
-		if !shortcutPointOnSegment(p, a, b) {
-			continue
-		}
-		if a.Y == b.Y {
-			left = left || math.Min(a.X, b.X) < p.X
-			right = right || math.Max(a.X, b.X) > p.X
-		} else {
-			above = above || math.Min(a.Y, b.Y) < p.Y
-			below = below || math.Max(a.Y, b.Y) > p.Y
-		}
-	}
-	return left && right, above && below, nil
+// Intersection of the closed bounds. An inverted interval measures
+// the separation along that axis.
+//
+//go:noinline
+func shortcutOverlap(a, b, c, d *geo.Point) (lo, hi geo.Point) {
+	lo.X = max(min(a.X, b.X), min(c.X, d.X))
+	lo.Y = max(min(a.Y, b.Y), min(c.Y, d.Y))
+	hi.X = min(max(a.X, b.X), max(c.X, d.X))
+	hi.Y = min(max(a.Y, b.Y), max(c.Y, d.Y))
+	return lo, hi
 }
 
 // New parallel legs keep the requested spacing from each projected wall,

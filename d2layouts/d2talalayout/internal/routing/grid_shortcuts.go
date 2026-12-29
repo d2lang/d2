@@ -142,7 +142,7 @@ func applyGridShortcuts(g *layoutgraph.Graph, paths []gridShortcut, guard *route
 				continue
 			}
 		}
-		clear, err := gridShortcutClear(g, shortcut, stop, guard)
+		clear, err := gridShortcutClear(g, shortcut, stop, false, guard)
 		if err != nil {
 			return err
 		}
@@ -156,7 +156,7 @@ func applyGridShortcuts(g *layoutgraph.Graph, paths []gridShortcut, guard *route
 
 // Check other wires at their actual marker sizes. A custom stroke or
 // corner radius elsewhere in the drawing need not veto a clear turn.
-func gridShortcutClear(g *layoutgraph.Graph, shortcut gridShortcut, stop uint64, guard *routeWorkGuard) (bool, error) {
+func gridShortcutClear(g *layoutgraph.Graph, shortcut gridShortcut, stop uint64, turn bool, guard *routeWorkGuard) (bool, error) {
 	e, points := shortcut.edge, shortcut.points
 	// Only the shared-grid search checked new marker label positions
 	// against the panels. Reserve room for moved text on nearby wires.
@@ -192,8 +192,16 @@ func gridShortcutClear(g *layoutgraph.Graph, shortcut gridShortcut, stop uint64,
 		}
 		// GridLinkSize includes four pixels between marker wings.
 		// Keep at least the usual six pixels between centerlines.
-		_, _, otherPitch := other.GridLinkSize()
+		src, dst, otherPitch := other.GridLinkSize()
 		gap := (max(pitch, otherPitch)-4)/2 + margin
+		// Only local turns can keep existing contacts. Use the
+		// conservative bounds check for diagonal routes and new lanes.
+		if turn && shortcutOrthogonal(other.Points) {
+			if ok, err := shortcutContacts(e.Points, points, other.Points, gap, max(gap, src, dst), guard); err != nil || !ok {
+				return false, err
+			}
+			continue
+		}
 		for i, b := range points[1:] {
 			for j, d := range other.Points[1:] {
 				if shortcutSegmentsWithin(points[i], b, other.Points[j], d, gap) {
@@ -331,10 +339,16 @@ func shortenGridTurns(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles
 				continue
 			}
 			candidate := shortcutCandidate(e.Points, i, i+4, p[0].Y == p[1].Y)
-			if len(candidate) < 2 || shortcutLength(candidate) >= shortcutLength(e.Points) || !gridEndsFit(e, candidate) {
+			if len(candidate) < 2 || shortcutLength(candidate) >= shortcutLength(e.Points) {
 				continue
 			}
-			clear, err := gridShortcutClear(g, gridShortcut{edge: e, points: candidate}, guard.limit, guard)
+			// A marker can already reach past its first bend. Keep both
+			// terminal legs intact in that case. The ports are fixed below.
+			if !gridEndsFit(e, candidate) && (len(candidate) < 4 || *candidate[1] != *e.Points[1] ||
+				*candidate[len(candidate)-2] != *e.Points[len(e.Points)-2]) {
+				continue
+			}
+			clear, err := gridShortcutClear(g, gridShortcut{edge: e, points: candidate}, guard.limit, true, guard)
 			if err != nil {
 				return err
 			}
@@ -353,7 +367,7 @@ func shortenGridTurns(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles
 				labels = append(labels, obstacles...)
 				ready = true
 			}
-			clear, err = shortcutCandidateSafe(g, e, candidate, labels, guard)
+			clear, err = shortcutPathClear(g, e, candidate, labels, true, guard)
 			if err != nil {
 				return err
 			}

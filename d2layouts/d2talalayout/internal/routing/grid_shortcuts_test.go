@@ -20,6 +20,7 @@ func TestGridShortcutAcceptance(t *testing.T) {
 		{"clear", shortcut, shortcutTestPoints(10, 40, 140, 40), true},
 		{"fixed caption", shortcut, nil, true},
 		{"crossing", shortcut, shortcutTestPoints(80, 0, 80, 60), false},
+		{"existing crossing", shortcut, shortcutTestPoints(80, 0, 80, 150), false},
 		{"coincident", shortcut, shortcutTestPoints(10, 26, 160, 26), false},
 		{"crowded", shortcut, shortcutTestPoints(10, 26.5, 160, 26.5), false},
 		{"moved marker label", shortcut, nil, false},
@@ -188,7 +189,10 @@ func TestGridCaptionSplitsOccupiedLane(t *testing.T) {
 }
 
 func TestShortenGridTurns(t *testing.T) {
-	for _, tc := range []string{"clear", "distant stroke", "blocked", "label", "crossing", "explicit", "budget", "canceled"} {
+	for _, tc := range []string{
+		"clear", "distant stroke", "blocked", "label", "crossing", "existing crossing",
+		"shifted crossing", "shared corner", "explicit", "budget", "canceled",
+	} {
 		t.Run(tc, func(t *testing.T) {
 			g, e := shortcutTestGraph()
 			e.From.GridCell = true
@@ -211,14 +215,24 @@ func TestShortenGridTurns(t *testing.T) {
 				n.TopLeft = geo.NewPoint(380, 230)
 			case "label":
 				labels = append(labels, geo.Box{TopLeft: geo.NewPoint(380, 230), Width: 40, Height: 40})
-			case "crossing", "distant stroke":
+			case "crossing", "distant stroke", "existing crossing", "shifted crossing", "shared corner":
 				a, b := g.AddNode(layoutgraph.NewNode(3, 20, 20)), g.AddNode(layoutgraph.NewNode(4, 20, 20))
 				a.TopLeft, b.TopLeft = geo.NewPoint(390, 150), geo.NewPoint(390, 310)
 				fixed := g.Connect(a, b)
 				fixed.Points = shortcutTestPoints(400, 170, 400, 310)
-				if tc == "distant stroke" {
-					a.TopLeft.X, b.TopLeft.X = 690, 690
-					fixed.Points = shortcutTestPoints(700, 170, 700, 310)
+				switch tc {
+				case "existing crossing":
+					a.TopLeft.X, b.TopLeft.X = 190, 190
+					fixed.Points = shortcutTestPoints(200, 170, 200, 310)
+				case "shifted crossing":
+					b.TopLeft.Y = 450
+					fixed.Points = shortcutTestPoints(400, 170, 400, 250, 400, 350, 400, 450)
+				case "shared corner":
+					a.TopLeft.X, b.TopLeft.X, b.TopLeft.Y = 290, 290, 450
+					fixed.Points = shortcutTestPoints(300, 170, 300, 450)
+				case "distant stroke":
+					a.TopLeft.X, b.TopLeft.X = 690, 710
+					fixed.Points = shortcutTestPoints(700, 170, 720, 310)
 					fixed.Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "4"}
 				}
 				defer captureExactRouteTest(fixed).assertRestored(t)
@@ -231,7 +245,7 @@ func TestShortenGridTurns(t *testing.T) {
 			if !errors.Is(err, ctx.Err()) || guard.limit != limit {
 				t.Fatalf("error %v, limit %d", err, guard.limit)
 			}
-			if tc == "clear" || tc == "distant stroke" {
+			if tc == "clear" || tc == "distant stroke" || tc == "existing crossing" || tc == "shifted crossing" {
 				if len(e.Points) != 3 || *e.Points[1] != (geo.Point{X: 550, Y: 250}) {
 					t.Fatalf("expected one direct turn, got %s", geo.Points(e.Points).ToString())
 				}
@@ -239,6 +253,39 @@ func TestShortenGridTurns(t *testing.T) {
 				before.assertRestored(t)
 			}
 		})
+	}
+}
+
+// A crossing may slide along one straight run, including across
+// subdivisions. A crossing elsewhere on the same edge is no substitute.
+func TestGridTurnContacts(t *testing.T) {
+	before := shortcutTestPoints(0, 0, 80, 0, 80, 100, 150, 100, 220, 100)
+	after := shortcutTestPoints(0, 0, 150, 0, 220, 0)
+	other := shortcutTestPoints(150, -60, 150, 0, 150, 100, 150, 140)
+	for _, tc := range []struct {
+		name            string
+		old, next, wire []*geo.Point
+		want            bool
+	}{
+		{"same run", before, after, other, true},
+		{"past a bend", before, after, shortcutTestPoints(150, -60, 150, 50, 125, 50, 125, 140), false},
+		{"inside marker", before, after, shortcutTestPoints(150, -12, 150, 140), false},
+		{"near miss", before, after, shortcutTestPoints(150, -60, 150, -4), false},
+		{"reversed", before, shortcutTestPoints(220, 0, 0, 0), other, false},
+		{"two for one", before, shortcutTestPoints(0, 0, 200, 0, 200, -80, -30, -80, -30, 30, 220, 30), other, false},
+		{"shared corner and crossing", shortcutTestPoints(0, 0, 150, 0, 150, 50, 75, 50, 75, 100, 220, 100), after, other, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			guard, _ := newRouteWorkGuard(t.Context(), tc.name, maxRouteStageWorkUnits)
+			ok, err := shortcutContacts(tc.old, tc.next, tc.wire, 6, 16, guard)
+			if err != nil || ok != tc.want {
+				t.Fatalf("safe=%v want=%v err=%v", ok, tc.want, err)
+			}
+		})
+	}
+	guard, _ := newRouteWorkGuard(t.Context(), "ordinary shortcut", maxRouteStageWorkUnits)
+	if ok, err := shortcutContactsPreserved(before, after, other, guard); err != nil || ok {
+		t.Fatalf("ordinary shortcut moved a crossing: safe=%v err=%v", ok, err)
 	}
 }
 
