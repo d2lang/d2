@@ -233,15 +233,9 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 			}
 		}
 
-		lockedEdges := make([]*layoutgraph.Edge, 0, len(g.Edges))
-		for _, edge := range g.Edges {
-			if err := guard.step(); err != nil {
-				return err
-			}
-			if _, selected := selected[edge]; !selected {
-				lockedEdges = append(lockedEdges, edge)
-			}
-		}
+		// Balancing also locks special selected edges. Append them
+		// after the unselected prefix already collected for labeling.
+		lockedEdges := unselectedEdges
 		regularEdges := make([]*layoutgraph.Edge, 0, len(edges))
 		for _, edge := range edges {
 			if err := guard.step(); err != nil {
@@ -264,7 +258,7 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		if err := balanceRegularEdgesGuarded(g, lockedEdges, regularEdges, balanceObstacles, guard); err != nil {
 			return err
 		}
-		if err := applyGridShortcuts(g, edges, ovg.gridShortcuts, guard); err != nil {
+		if err := applyGridShortcuts(g, ovg.gridShortcuts, guard); err != nil {
 			return err
 		}
 		if err := separateGridLinks(g, edges, unselectedEdges, existingLabelBoxes.edgeLabelBoxes(), guard); err != nil {

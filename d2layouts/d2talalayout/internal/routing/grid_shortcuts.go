@@ -10,6 +10,7 @@ import (
 )
 
 type gridShortcut struct {
+	edge         *layoutgraph.Edge
 	points       []*geo.Point
 	within       *layoutgraph.Node
 	markerMargin float64 // Space for a repositioned endpoint label, if verified.
@@ -69,10 +70,7 @@ func (router *ovgEdgeRouter) findGridShortcuts(routes []*Route) error {
 		if len(shortcut.points) == 0 {
 			continue
 		}
-		if router.ovg.gridShortcuts == nil {
-			router.ovg.gridShortcuts = make(map[*layoutgraph.Edge]gridShortcut)
-		}
-		router.ovg.gridShortcuts[e] = shortcut
+		router.ovg.gridShortcuts = append(router.ovg.gridShortcuts, shortcut)
 	}
 	return guard.check()
 }
@@ -83,7 +81,7 @@ func (g *detourGrid) shortcut(e *layoutgraph.Edge, path []*OVGNode, guard *route
 			return gridShortcut{}, err
 		}
 	}
-	s := gridShortcut{points: (&Route{OVGNodes: path}).createSegmentEndpoints(), within: g.within}
+	s := gridShortcut{edge: e, points: (&Route{OVGNodes: path}).createSegmentEndpoints(), within: g.within}
 	if g.within == nil {
 		return s, nil
 	}
@@ -105,17 +103,17 @@ func (g *detourGrid) shortcut(e *layoutgraph.Edge, path []*OVGNode, guard *route
 	return s, nil
 }
 
-// Compare with the final balanced paths in stable edge order. A short
+// Visit only the candidates in the selected routing order. A short
 // route must save length without touching another wire. Keep the old
 // route for small shifts that can disappear when tracing the ends to
 // the shape borders.
-func applyGridShortcuts(g *layoutgraph.Graph, edges []*layoutgraph.Edge, paths map[*layoutgraph.Edge]gridShortcut, guard *routeWorkGuard) error {
+func applyGridShortcuts(g *layoutgraph.Graph, paths []gridShortcut, guard *routeWorkGuard) error {
 	if len(paths) == 0 || guard.used >= guard.limit/2 {
 		return nil
 	}
 	stop := guard.used + guard.limit/16
-	for _, e := range edges {
-		shortcut := paths[e]
+	for _, shortcut := range paths {
+		e := shortcut.edge
 		before, after := e.Points, shortcut.points
 		units := uint64(len(before) + len(after) + 1)
 		if units > stop-guard.used {
@@ -142,7 +140,7 @@ func applyGridShortcuts(g *layoutgraph.Graph, edges []*layoutgraph.Edge, paths m
 				continue
 			}
 		}
-		clear, err := gridShortcutClear(g, e, shortcut, stop, guard)
+		clear, err := gridShortcutClear(g, shortcut, stop, guard)
 		if err != nil {
 			return err
 		}
@@ -156,8 +154,8 @@ func applyGridShortcuts(g *layoutgraph.Graph, edges []*layoutgraph.Edge, paths m
 
 // Check other wires at their actual marker sizes. A custom stroke or
 // corner radius elsewhere in the drawing need not veto a clear turn.
-func gridShortcutClear(g *layoutgraph.Graph, e *layoutgraph.Edge, shortcut gridShortcut, stop uint64, guard *routeWorkGuard) (bool, error) {
-	points := shortcut.points
+func gridShortcutClear(g *layoutgraph.Graph, shortcut gridShortcut, stop uint64, guard *routeWorkGuard) (bool, error) {
+	e, points := shortcut.edge, shortcut.points
 	// Only the shared-grid search checked new marker label positions
 	// against the panels. Reserve room for moved text on nearby wires.
 	var margin float64
@@ -196,9 +194,7 @@ func gridShortcutClear(g *layoutgraph.Graph, e *layoutgraph.Edge, shortcut gridS
 		gap := (max(pitch, otherPitch)-4)/2 + margin
 		for i, b := range points[1:] {
 			for j, d := range other.Points[1:] {
-				a, c := points[i], other.Points[j]
-				if min(a.X, b.X)-gap <= max(c.X, d.X) && min(c.X, d.X)-gap <= max(a.X, b.X) &&
-					min(a.Y, b.Y)-gap <= max(c.Y, d.Y) && min(c.Y, d.Y)-gap <= max(a.Y, b.Y) {
+				if shortcutSegmentsWithin(points[i], b, other.Points[j], d, gap) {
 					return false, nil
 				}
 			}
@@ -280,14 +276,20 @@ func (g *detourGrid) openFrames(e *layoutgraph.Edge, guard *routeSearchWorkGuard
 	return nil
 }
 
-func innerGridLanes(lanes []float64, start, size float64) []float64 {
-	inside := lanes[:0]
-	for _, x := range lanes {
-		if x >= start+detourClearance && x <= start+size-detourClearance {
-			inside = append(inside, x)
-		}
+// Both centers must survive because the lane search indexes them
+// directly. Keep the backing array for the next connection.
+func innerGridLanes(lanes []float64, start, size, from, to float64) []float64 {
+	lo, hi := start+detourClearance, start+size-detourClearance
+	if min(from, to) < lo || max(from, to) > hi {
+		return lanes[:0]
 	}
-	return inside
+	i, _ := slices.BinarySearch(lanes, lo)
+	j, match := slices.BinarySearch(lanes, hi)
+	if match {
+		j++
+	}
+	n := copy(lanes, lanes[i:j])
+	return lanes[:n]
 }
 
 // Perimeter lanes are added after the visibility graph intersects the
@@ -330,7 +332,7 @@ func shortenGridTurns(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles
 			if len(candidate) < 2 || shortcutLength(candidate) >= shortcutLength(e.Points) || !gridEndsFit(e, candidate) {
 				continue
 			}
-			clear, err := gridShortcutClear(g, e, gridShortcut{points: candidate}, guard.limit, guard)
+			clear, err := gridShortcutClear(g, gridShortcut{edge: e, points: candidate}, guard.limit, guard)
 			if err != nil {
 				return err
 			}

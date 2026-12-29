@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
@@ -43,12 +44,12 @@ func TestGridShortcutAcceptance(t *testing.T) {
 				g.Edges[1].Style.StrokeWidth = &layoutgraph.StyleScalar{Value: "10"}
 			}
 			g.Edges[1].Points = tc.other
-			paths := map[*layoutgraph.Edge]gridShortcut{e: {points: tc.candidate}}
+			paths := []gridShortcut{{edge: e, points: tc.candidate}}
 			guard, err := newRouteWorkGuard(t.Context(), "grid", maxRouteStageWorkUnits)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := applyGridShortcuts(g, g.Edges[:1], paths, guard); err != nil {
+			if err := applyGridShortcuts(g, paths, guard); err != nil {
 				t.Fatal(err)
 			}
 			if accepted := e.Points[0] == tc.candidate[0]; accepted != tc.accept {
@@ -97,7 +98,7 @@ func TestGridShortcutSearchLimits(t *testing.T) {
 	if err := r.findGridShortcuts(routes); err != nil {
 		t.Fatal(err)
 	}
-	if len(ovg.gridShortcuts[e].points) < 2 {
+	if len(ovg.gridShortcuts) != 1 || ovg.gridShortcuts[0].edge != e || len(ovg.gridShortcuts[0].points) < 2 {
 		t.Fatal("no shortcut through the clear gap")
 	}
 	cancel()
@@ -238,5 +239,28 @@ func TestShortenGridTurns(t *testing.T) {
 				before.assertRestored(t)
 			}
 		})
+	}
+}
+
+// The coordinates are sorted and deduplicated by detourLanes. A route
+// can use a lane exactly at the clearance limit on either side.
+func TestInnerGridLanes(t *testing.T) {
+	for _, tc := range []struct {
+		from, to, size float64
+		want           []float64
+	}{
+		{12, 28, 20, []float64{12, 15, 28}},
+		{28, 12, 20, []float64{12, 15, 28}},
+		{12, 15, 19, []float64{12, 15}},
+		{11, 28, 20, nil},
+		{12, 29, 20, nil},
+		{12, 12, 3, nil},
+		{12, 12, 4, []float64{12}},
+	} {
+		lanes := []float64{-40, 11, 12, 15, 28, 29, 50}
+		got := innerGridLanes(lanes, 10, tc.size, tc.from, tc.to)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("centers (%g, %g), size %g: got %v, want %v", tc.from, tc.to, tc.size, got, tc.want)
+		}
 	}
 }

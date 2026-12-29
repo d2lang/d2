@@ -290,8 +290,8 @@ func nodeOverlapArea(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta floa
 			// A caption can fit inside its grid but still paint over the
 			// border when rounded. Prefer a small gap if space permits.
 			if otherNode.GridFrame {
-				frame := layoutgraph.NewRouteBounds()
-				frame.IncludeBox(otherNode.Box)
+				x, y := otherNode.TopLeft.X, otherNode.TopLeft.Y
+				frame := layoutgraph.RouteBounds{Left: x, Top: y, Right: x + otherNode.Width, Bottom: y + otherNode.Height}
 				if !frame.Contains(node.Box, 1+border) {
 					overlaps.count++
 				}

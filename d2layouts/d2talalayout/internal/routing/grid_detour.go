@@ -348,12 +348,11 @@ func (grid *detourGrid) routeLane(e *layoutgraph.Edge, ovg *OVG, turn float64, g
 		grid.ys = localDetourLanes(grid.ys, from.Y, to.Y, max(side, maxPoints/len(grid.xs)))
 	}
 	if n := grid.within; n != nil {
-		// The search indexes both centers in the compacted lane lists.
-		if !n.ContainsPoint(from.Point, -detourClearance) || !n.ContainsPoint(to.Point, -detourClearance) {
+		grid.xs = innerGridLanes(grid.xs, n.TopLeft.X, n.Width, from.X, to.X)
+		grid.ys = innerGridLanes(grid.ys, n.TopLeft.Y, n.Height, from.Y, to.Y)
+		if len(grid.xs) == 0 || len(grid.ys) == 0 {
 			return nil, nil
 		}
-		grid.xs = innerGridLanes(grid.xs, n.TopLeft.X, n.Width)
-		grid.ys = innerGridLanes(grid.ys, n.TopLeft.Y, n.Height)
 	}
 	if err := grid.mark(e, guard); err != nil {
 		return nil, err

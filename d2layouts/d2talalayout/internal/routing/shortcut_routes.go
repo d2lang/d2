@@ -404,8 +404,12 @@ func shortcutPointOnSegment(p, a, b *geo.Point) bool {
 // For orthogonal segments, overlapping closed bounding boxes mean contact.
 // Unlike line intersection, this also includes positive collinear overlaps.
 func shortcutSegmentsMeet(a, b, c, d *geo.Point) bool {
-	return math.Max(math.Min(a.X, b.X), math.Min(c.X, d.X)) <= math.Min(math.Max(a.X, b.X), math.Max(c.X, d.X)) &&
-		math.Max(math.Min(a.Y, b.Y), math.Min(c.Y, d.Y)) <= math.Min(math.Max(a.Y, b.Y), math.Max(c.Y, d.Y))
+	return shortcutSegmentsWithin(a, b, c, d, 0)
+}
+
+func shortcutSegmentsWithin(a, b, c, d *geo.Point, gap float64) bool {
+	return math.Min(a.X, b.X)-gap <= math.Max(c.X, d.X) && math.Min(c.X, d.X)-gap <= math.Max(a.X, b.X) &&
+		math.Min(a.Y, b.Y)-gap <= math.Max(c.Y, d.Y) && math.Min(c.Y, d.Y)-gap <= math.Max(a.Y, b.Y)
 }
 
 // Classify the whole route at a contact. Joining the two rays is equivalent

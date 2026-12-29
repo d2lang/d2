@@ -7,7 +7,6 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts/talapaint"
-	"github.com/d2lang/d2/internal/geomath"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
 )
@@ -87,13 +86,17 @@ func (p *Placement) PlaceHeadings(g *d2graph.Graph, cross []*d2graph.Edge) {
 	// occupied area. The cross-cell links have no routes yet.
 	for _, e := range g.Edges {
 		if len(e.Route) >= 2 {
-			l, t, r, b := routeBounds(e)
-			fixed = append(fixed, geo.Box{TopLeft: geo.NewPoint(l, t), Width: r - l, Height: b - t})
+			fixed = append(fixed, routeBox(e))
 		}
 	}
 	for frame, lanes := range entries {
 		moveHeading(frame, lanes, fixed)
 	}
+}
+
+func routeBox(e *d2graph.Edge) geo.Box {
+	l, t, r, b := routeBounds(e)
+	return geo.Box{TopLeft: geo.NewPoint(l, t), Width: r - l, Height: b - t}
 }
 
 // ClearEndpointHeadings handles links into deeper grids. The side and
@@ -102,7 +105,7 @@ func ClearEndpointHeadings(g *d2graph.Graph, links []*d2graph.Edge) {
 	hasText := func(e *d2graph.Edge) bool {
 		return e.SrcArrowhead != nil && e.SrcArrowhead.Label.Value != "" || e.DstArrowhead != nil && e.DstArrowhead.Label.Value != ""
 	}
-	if !slices.ContainsFunc(links, hasText) || !canInspectRoutePairs(len(g.Objects), len(g.Edges)) {
+	if !canInspectRoutePairs(len(g.Objects), len(g.Edges)) || !slices.ContainsFunc(links, hasText) {
 		return
 	}
 	plan := loopPlan{edges: g.Edges}
@@ -110,17 +113,20 @@ func ClearEndpointHeadings(g *d2graph.Graph, links []*d2graph.Edge) {
 		return
 	}
 	var text []geo.Box
+	var c d2target.Connection
 	for _, e := range links {
 		if !hasText(e) || talapaint.InvisibleEdge(e) {
 			continue
 		}
-		var c d2target.Connection
 		exportRoute(&c, e)
 		for end, l := range [...]*d2target.Text{c.SrcLabel, c.DstLabel} {
 			if l != nil && l.Label != "" {
 				text = append(text, geo.Box{TopLeft: c.GetArrowheadLabelPosition(end == 1), Width: float64(l.LabelWidth), Height: float64(l.LabelHeight)})
 			}
 		}
+	}
+	if len(text) == 0 {
+		return
 	}
 	var fixed []geo.Box
 	for _, frame := range g.Objects {
@@ -137,13 +143,12 @@ func ClearEndpointHeadings(g *d2graph.Graph, links []*d2graph.Edge) {
 				// Keep complete decorated routes clear. For the crossing
 				// itself, leave the empty space beside its last turn usable.
 				if e.Label.Value != "" || e.HasIcon() || hasText(e) && !slices.Contains(links, e) {
-					l, t, r, b := routeBounds(e)
-					fixed = append(fixed, geo.Box{TopLeft: geo.NewPoint(l, t), Width: r - l, Height: b - t})
+					fixed = append(fixed, routeBox(e))
 					continue
 				}
+				pad := e.StrokeWidth()/2 + 1
 				for i, q := range e.Route[1:] {
-					x, y, w, h := geomath.SegmentBounds(e.Route[i], q, e.StrokeWidth()/2+1)
-					fixed = append(fixed, geo.Box{TopLeft: geo.NewPoint(x, y), Width: w, Height: h})
+					fixed = append(fixed, loopStrip(e.Route[i], q, pad))
 				}
 			}
 		}
