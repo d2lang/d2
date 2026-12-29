@@ -258,10 +258,13 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		for i := range containerTitles {
 			balanceObstacles = append(balanceObstacles, containerTitles[i].box)
 		}
+		if err := shortenGridTurns(g, regularEdges, balanceObstacles, guard); err != nil {
+			return err
+		}
 		if err := balanceRegularEdgesGuarded(g, lockedEdges, regularEdges, balanceObstacles, guard); err != nil {
 			return err
 		}
-		if err := applyGridShortcuts(g, regularEdges, ovg.gridShortcuts, guard); err != nil {
+		if err := applyGridShortcuts(g, edges, ovg.gridShortcuts, guard); err != nil {
 			return err
 		}
 		if err := separateGridLinks(g, edges, unselectedEdges, existingLabelBoxes.edgeLabelBoxes(), guard); err != nil {

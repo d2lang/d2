@@ -114,3 +114,128 @@ func TestGridSyncStaysNearItsRow(t *testing.T) {
 		t.Fatalf("expected two bends in the gap below the middle region, got %v", c.Route)
 	}
 }
+
+// The vertical exit from x crosses a lane supplied by a different
+// connection. The visibility graph has no turn at that intersection.
+func TestGridClearTurn(t *testing.T) {
+	const panels = `classes: {
+  col.layout: grid {columns: 1; gap: 6; padding: 20}
+  floor: {layout: grid {rows: 1; gap: 20; padding: 5}; label.near: top-left}
+}
+upper: Upper {
+  class: floor
+  a: {class: col; a-wide-shape-name; x; a3}
+  b: {class: col; medium-shape}
+}
+lower: Lower {
+  class: floor
+  left-box: {
+    g: "" {
+      layout: grid {
+        gap: 8
+        map: |
+          p1  two2  thre3
+          p4  hub   hub
+        |
+      }
+      [two2; thre3; p4] -> hub
+    }
+    h: "" {}
+  }
+  d: {
+    class: col
+    e: "" {class: col; layout.padding: 8}
+    k: "" {}
+  }
+}
+%s
+upper.c.n.hub -> lower.d.e.hub
+lower.left-box.g.hub -> lower.d.e.hub`
+	for _, link := range []string{"upper.a.x -> lower.d.e.y", "lower.d.e.y -> upper.a.x", "upper.a.x <-> lower.d.e.y: msg"} {
+		t.Run(link, func(t *testing.T) {
+			_, g := compileSizedGrid(t, fmt.Sprintf(panels, link))
+			checkGridRoutes(t, g)
+			checkGridHeadingClear(t, g.Root.Children["lower"], g.Edges)
+			for _, e := range g.Edges {
+				if e.Src.ID != "x" && e.Dst.ID != "x" {
+					continue
+				}
+				p := e.Route
+				if len(p) != 5 {
+					t.Fatalf("want one turn between the two approaches, got %s", geo.Points(p).ToString())
+				}
+				for i, b := range p[1:] {
+					a := p[i]
+					if (b.X-a.X)*(p[4].X-p[0].X) < 0 || (b.Y-a.Y)*(p[4].Y-p[0].Y) < 0 || a.X != b.X && a.Y != b.Y {
+						t.Fatalf("expected a direct orthogonal route, got %s", geo.Points(p).ToString())
+					}
+				}
+				return
+			}
+			t.Fatal("missing connection to x")
+		})
+	}
+}
+
+// After the outer grid stretches its cells, the second routing pass
+// sees the inner frame in addition to the rows it originally routed.
+func TestGridSharedGutter(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, last, link          string
+		frameGap, padding, rowGap, inset int
+	}{
+		{"forward", "target", "c; source", "row3.source -> row1.target", 40, 20, 40, 8},
+		{"reverse", "target", "c; source", "row1.target -> row3.source", 40, 20, 40, 8},
+		{"caption", "target", "c; source", "row3.source -> row1.target: msg", 40, 20, 40, 8},
+		{"two grids", "layout: grid {rows: 1; padding: 8}; target; extra", "c; source", "row3.source -> row1.target", 40, 20, 40, 8},
+		{"one pixel offset", "layout: grid {rows: 1; padding: 8}; target; extra", "source", "row3.source <-> row1.target", 0, 16, 48, 7},
+		{"extra turn", "target; b", "c; source", "row1.target -> row3.source", 20, 16, 26, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, g := compileSizedGrid(t, fmt.Sprintf(`outer: {
+  layout: grid {rows: 1}
+  inner: {
+    layout: grid {columns: 1; gap: %d; padding: %d}
+    row1: {%s}
+    row2: {layout: grid {rows: 1; gap: %d; padding: %d}; a; b}
+    row3: {layout: grid {rows: 1; gap: %d; padding: %d}; %s}
+    %s
+  }
+}`, tc.frameGap, tc.padding, tc.first, tc.rowGap, tc.inset, tc.rowGap, tc.inset, tc.last, tc.link))
+			checkGridRoutes(t, g)
+			inner := g.Root.Children["outer"].Children["inner"]
+			checkGridHeadingClear(t, inner, g.Edges)
+			middle := inner.Children["row2"].Box
+			p := g.Edges[0].Route
+			for i, b := range p[1:] {
+				a := p[i]
+				if !inner.Box.Contains(b) || middle.Intersects(geo.Segment{Start: a, End: b}, 1) || middle.Contains(b) {
+					t.Fatalf("expected a clear gutter inside inner, got %s", geo.Points(p).ToString())
+				}
+			}
+		})
+	}
+}
+
+// The shortest vertical gutter is wide enough for the line but not
+// the label. Its old position along the longer route no longer fits.
+func TestGridSharedGutterCaption(t *testing.T) {
+	d, g := compileSizedGrid(t, `outer: {
+  layout: grid {rows: 1}
+  inner: {
+    layout: grid {columns: 1; padding: 16}
+    row1: {target}
+    row2: {layout: grid {columns: 1; padding: 16}; a; b}
+    row3: {layout: grid {columns: 1; padding: 16}; source; c}
+    row3.source -> row1.target: msg
+  }
+}`)
+	checkGridRoutes(t, g)
+	inner := g.Root.Children["outer"].Children["inner"]
+	c := d.Connections[0]
+	p := c.GetLabelTopLeft()
+	x, y, w, h := c.LabelFillBounds(math.Round(p.X), math.Round(p.Y))
+	if !inner.Box.Contains(geo.NewPoint(x, y)) || !inner.Box.Contains(geo.NewPoint(x+w, y+h)) {
+		t.Fatalf("caption at (%g, %g) to (%g, %g) extends beyond %s", x, y, x+w, y+h, inner.Box.ToString())
+	}
+}

@@ -17,6 +17,7 @@ func TestGridShortcutAcceptance(t *testing.T) {
 		accept           bool
 	}{
 		{"clear", shortcut, shortcutTestPoints(10, 40, 140, 40), true},
+		{"fixed caption", shortcut, nil, true},
 		{"crossing", shortcut, shortcutTestPoints(80, 0, 80, 60), false},
 		{"coincident", shortcut, shortcutTestPoints(10, 26, 160, 26), false},
 		{"crowded", shortcut, shortcutTestPoints(10, 26.5, 160, 26.5), false},
@@ -28,8 +29,12 @@ func TestGridShortcutAcceptance(t *testing.T) {
 			g := linkedGridPanels()
 			e := g.Edges[0]
 			e.Points = shortcutTestPoints(0, 0, 0, 100, 300, 100, 300, 0)
+			e.LabelPercentage = .375
+			if tc.name == "fixed caption" {
+				e.Label.FixPosition()
+			}
 			g.Edges[1].Points = tc.other
-			paths := map[*layoutgraph.Edge][]*geo.Point{e: tc.candidate}
+			paths := map[*layoutgraph.Edge]gridShortcut{e: {points: tc.candidate}}
 			guard, err := newRouteWorkGuard(t.Context(), "grid", maxRouteStageWorkUnits)
 			if err != nil {
 				t.Fatal(err)
@@ -39,6 +44,13 @@ func TestGridShortcutAcceptance(t *testing.T) {
 			}
 			if accepted := e.Points[0] == tc.candidate[0]; accepted != tc.accept {
 				t.Fatalf("shortcut accepted = %v, want %v", accepted, tc.accept)
+			}
+			want := .375
+			if tc.accept && !e.Label.PositionFixed() {
+				want = 0
+			}
+			if e.LabelPercentage != want {
+				t.Fatalf("caption fraction %g, want %g", e.LabelPercentage, want)
 			}
 		})
 	}
@@ -76,7 +88,7 @@ func TestGridShortcutSearchLimits(t *testing.T) {
 	if err := r.findGridShortcuts(routes); err != nil {
 		t.Fatal(err)
 	}
-	if len(ovg.gridShortcuts[e]) < 2 {
+	if len(ovg.gridShortcuts[e].points) < 2 {
 		t.Fatal("no shortcut through the clear gap")
 	}
 	cancel()
@@ -162,5 +174,55 @@ func TestGridCaptionSplitsOccupiedLane(t *testing.T) {
 		if found == busy || busy && side != 2 || !busy && side != 1 {
 			t.Errorf("occupied=%v lanes=%v", busy, lanes)
 		}
+	}
+}
+
+func TestShortenGridTurns(t *testing.T) {
+	for _, tc := range []string{"clear", "blocked", "label", "crossing", "explicit", "budget", "canceled"} {
+		t.Run(tc, func(t *testing.T) {
+			g, e := shortcutTestGraph()
+			e.From.GridCell = true
+			e.Points = shortcutTestPoints(100, 250, 300, 250, 300, 350, 550, 350, 550, 100)
+			before := captureExactRouteTest(e)
+			var labels []geo.Box
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			limit := maxRouteStageWorkUnits
+			if tc == "budget" {
+				limit = 128
+			}
+			guard, err := newRouteWorkGuard(ctx, "grid", limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch tc {
+			case "blocked":
+				n := g.AddNode(layoutgraph.NewNode(3, 40, 40))
+				n.TopLeft = geo.NewPoint(380, 230)
+			case "label":
+				labels = append(labels, geo.Box{TopLeft: geo.NewPoint(380, 230), Width: 40, Height: 40})
+			case "crossing":
+				a, b := g.AddNode(layoutgraph.NewNode(3, 20, 20)), g.AddNode(layoutgraph.NewNode(4, 20, 20))
+				a.TopLeft, b.TopLeft = geo.NewPoint(390, 150), geo.NewPoint(390, 310)
+				fixed := g.Connect(a, b)
+				fixed.Points = shortcutTestPoints(400, 170, 400, 310)
+				defer captureExactRouteTest(fixed).assertRestored(t)
+			case "explicit":
+				e.KeepExplicit = true
+			case "canceled":
+				cancel()
+			}
+			err = shortenGridTurns(g, g.Edges[:1], labels, guard)
+			if !errors.Is(err, ctx.Err()) || guard.limit != limit {
+				t.Fatalf("error %v, limit %d", err, guard.limit)
+			}
+			if tc == "clear" {
+				if len(e.Points) != 3 || *e.Points[1] != (geo.Point{X: 550, Y: 250}) {
+					t.Fatalf("expected one direct turn, got %s", geo.Points(e.Points).ToString())
+				}
+			} else {
+				before.assertRestored(t)
+			}
+		})
 	}
 }

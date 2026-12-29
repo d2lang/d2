@@ -165,14 +165,18 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 			continue
 		}
 		e := r.GEdge
-		if _, ok := selected[e]; !ok || e.From == nil || e.To == nil || !e.From.GridCell || !e.To.GridCell {
+		if _, ok := selected[e]; !ok || e.From == nil || e.To == nil {
 			continue
 		}
-		// Touching faces can have a single common port between the
-		// two centers. There is no visible shaft to keep in that case.
-		path, err := router.gridDetour(e, r.OVGNodes, r.blind || len(r.OVGNodes) == 3, blocks)
-		if err != nil {
-			return err
+		var path []*OVGNode
+		if e.From.GridCell && e.To.GridCell {
+			// Touching faces can have a single common port between the
+			// two centers. There is no visible shaft to keep in that case.
+			var err error
+			path, err = router.gridDetour(e, r.OVGNodes, r.blind || len(r.OVGNodes) == 3, blocks)
+			if err != nil {
+				return err
+			}
 		}
 		if len(path) != 0 {
 			// A wide cell directly above a title can often reach the
@@ -240,6 +244,16 @@ func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, b
 
 func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGrid) ([]*OVGNode, error) {
 	guard := router.work
+	if grid.avoidPanels {
+		if err := grid.openFrames(e, guard); err != nil {
+			return nil, err
+		}
+		// Extend the shortcut search to ordinary descendants only
+		// when both ends belong to the same grid.
+		if grid.within == nil && (!e.From.GridCell || !e.To.GridCell) {
+			return nil, nil
+		}
+	}
 	grid.walls = grid.walls[:0]
 	grid.xs, grid.ys = grid.xs[:0], grid.ys[:0]
 	if grid.walls == nil {
@@ -326,6 +340,14 @@ func (grid *detourGrid) routeLane(e *layoutgraph.Edge, ovg *OVG, turn float64, g
 		grid.xs = localDetourLanes(grid.xs, from.X, to.X, max(side, maxPoints/len(grid.ys)))
 		grid.ys = localDetourLanes(grid.ys, from.Y, to.Y, max(side, maxPoints/len(grid.xs)))
 	}
+	if n := grid.within; n != nil {
+		// The search indexes both centers in the compacted lane lists.
+		if !n.ContainsPoint(from.Point, -detourClearance) || !n.ContainsPoint(to.Point, -detourClearance) {
+			return nil, nil
+		}
+		grid.xs = innerGridLanes(grid.xs, n.TopLeft.X, n.Width)
+		grid.ys = innerGridLanes(grid.ys, n.TopLeft.Y, n.Height)
+	}
 	if err := grid.mark(e, guard); err != nil {
 		return nil, err
 	}
@@ -365,6 +387,8 @@ type detourGrid struct {
 	busyX, busyY map[float64]bool // occupied midpoints during caption repair
 	avoidPanels  bool             // Alternative routes stay outside unrelated panels.
 	cramped      bool
+	open         map[*layoutgraph.Node]bool // Grid frames containing an endpoint.
+	within       *layoutgraph.Node          // Innermost shared grid for an optional shortcut.
 	xs, ys       []float64
 	walls        []detourWall
 	// Cost per unit distance for the step to the right and down.
@@ -381,7 +405,11 @@ func (g *detourGrid) add(n *layoutgraph.Node, box geo.Box) {
 	bounds.IncludeBox(box)
 	g.xs = append(g.xs, bounds.Left, bounds.Right)
 	g.ys = append(g.ys, bounds.Top, bounds.Bottom)
-	g.walls = append(g.walls, detourWall{bounds, n})
+	// Retain the sides of enclosing grids to generate gutter midpoints.
+	// Their headings are separate obstacles, even when the frame is open.
+	if !g.open[n] {
+		g.walls = append(g.walls, detourWall{bounds, n})
+	}
 }
 
 func detourLanes(sides []float64, from, to float64, busy map[float64]bool) []float64 {
