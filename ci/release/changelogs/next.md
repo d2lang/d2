@@ -21,6 +21,8 @@
 
 #### Bugfixes ⛑️
 
+- **Nested grids.** Connections can turn directly instead of doubling back at a clear corner. When two shapes share a grid, TALA can use an open gutter inside it instead of going around the frame. [#3605](https://github.com/d2lang/d2/issues/3605) [#3604](https://github.com/d2lang/d2/issues/3604)
+
 - **Grid connections.** Container titles move aside for incoming connections when there’s room. Arrows from one cell to a row of nested shapes can now share a centered branch. [#1995](https://github.com/d2lang/d2/issues/1995)
 
 - **Imports.** Shapes and connections imported into a container now link to the correct board. Importing another file preserves existing links and image paths. [#3600](https://github.com/d2lang/d2/issues/3600)

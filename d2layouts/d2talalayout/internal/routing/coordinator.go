@@ -1152,7 +1152,9 @@ func routeAdditionalEdgesWithResourceLimits(
 
 	// Repair only the chosen routes. Comparing a repaired partial layout
 	// to an ordinary one skews the crossing costs of the remaining edges.
-	if gridLinks {
+	// A link between descendants of a nested grid can have ordinary
+	// containers at both ends, even when neither endpoint is a grid cell.
+	if gridLinks || slices.ContainsFunc(g.Nodes, func(n *layoutgraph.Node) bool { return n.GridFrame }) {
 		for _, router := range routers {
 			if router.work == bestWork {
 				if err := router.repairGridRoutes(ctx, bestRoutes, newEdges); err != nil {

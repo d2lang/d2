@@ -86,32 +86,97 @@ func (p *Placement) PlaceHeadings(g *d2graph.Graph, cross []*d2graph.Edge) {
 	// occupied area. The cross-cell links have no routes yet.
 	for _, e := range g.Edges {
 		if len(e.Route) >= 2 {
-			l, t, r, b := routeBounds(e)
-			fixed = append(fixed, geo.Box{TopLeft: geo.NewPoint(l, t), Width: r - l, Height: b - t})
+			fixed = append(fixed, routeBox(e))
 		}
 	}
 	for frame, lanes := range entries {
-		b := panelHeading(frame)
-		blocksEntry := func(x float64) bool {
-			return x >= b.TopLeft.X-label.PADDING && x <= b.TopLeft.X+b.Width+label.PADDING
-		}
-		if b.TopLeft == nil || !slices.ContainsFunc(lanes, blocksEntry) {
+		moveHeading(frame, lanes, fixed)
+	}
+}
+
+func routeBox(e *d2graph.Edge) geo.Box {
+	l, t, r, b := routeBounds(e)
+	return geo.Box{TopLeft: geo.NewPoint(l, t), Width: r - l, Height: b - t}
+}
+
+// ClearEndpointHeadings handles links into deeper grids. The side and
+// position of a label at the arrowhead are known only after routing.
+func ClearEndpointHeadings(g *d2graph.Graph, links []*d2graph.Edge) {
+	hasText := func(e *d2graph.Edge) bool {
+		return e.SrcArrowhead != nil && e.SrcArrowhead.Label.Value != "" || e.DstArrowhead != nil && e.DstArrowhead.Label.Value != ""
+	}
+	if !canInspectRoutePairs(len(g.Objects), len(g.Edges)) || !slices.ContainsFunc(links, hasText) {
+		return
+	}
+	plan := loopPlan{edges: g.Edges}
+	if !plan.bounded() {
+		return
+	}
+	var text []geo.Box
+	var c d2target.Connection
+	for _, e := range links {
+		if !hasText(e) || talapaint.InvisibleEdge(e) {
 			continue
 		}
-		// Keep the title in the measured band, above every child
-		// (including its outside decorations).
-		bottom := b.TopLeft.Y + b.Height + label.PADDING
-		if slices.ContainsFunc(frame.ChildrenArray, func(child *d2graph.Object) bool {
-			return child.TopLeft.Y-child.GetMargin().Top < bottom
-		}) {
-			continue
-		}
-		for _, pos := range [...]label.Position{label.InsideTopLeft, label.InsideTopRight} {
-			b.TopLeft = pos.GetPointOnBox(frame.Box, label.PADDING, b.Width, b.Height)
-			if !slices.ContainsFunc(lanes, blocksEntry) && !slices.ContainsFunc(fixed, b.Overlaps) {
-				frame.LabelPosition = new(pos.String())
-				break
+		exportRoute(&c, e)
+		for end, l := range [...]*d2target.Text{c.SrcLabel, c.DstLabel} {
+			if l != nil && l.Label != "" {
+				text = append(text, geo.Box{TopLeft: c.GetArrowheadLabelPosition(end == 1), Width: float64(l.LabelWidth), Height: float64(l.LabelHeight)})
 			}
+		}
+	}
+	if len(text) == 0 {
+		return
+	}
+	var fixed []geo.Box
+	for _, frame := range g.Objects {
+		if !frame.IsGridDiagram() || !movableTopHeading(frame) {
+			continue
+		}
+		b := panelHeading(frame)
+		if b.TopLeft == nil || !slices.ContainsFunc(text, b.Overlaps) {
+			continue
+		}
+		if fixed == nil {
+			fixed = append(captionObstacles(nil, g.Edges, nil, len(text)), text...)
+			for _, e := range g.Edges {
+				// Keep complete decorated routes clear. For the crossing
+				// itself, leave the empty space beside its last turn usable.
+				if e.Label.Value != "" || e.HasIcon() || hasText(e) && !slices.Contains(links, e) {
+					fixed = append(fixed, routeBox(e))
+					continue
+				}
+				pad := e.StrokeWidth()/2 + 1
+				for i, q := range e.Route[1:] {
+					fixed = append(fixed, loopStrip(e.Route[i], q, pad))
+				}
+			}
+		}
+		moveHeading(frame, nil, fixed)
+	}
+}
+
+func moveHeading(frame *d2graph.Object, lanes []float64, fixed []geo.Box) {
+	b := panelHeading(frame)
+	blocksEntry := func(x float64) bool {
+		return x >= b.TopLeft.X-label.PADDING && x <= b.TopLeft.X+b.Width+label.PADDING
+	}
+	if b.TopLeft == nil || len(lanes) != 0 && !slices.ContainsFunc(lanes, blocksEntry) {
+		return
+	}
+	// Keep the title in the measured band, above every child
+	// (including its outside decorations).
+	bottom := b.TopLeft.Y + b.Height + label.PADDING
+	if slices.ContainsFunc(frame.ChildrenArray, func(child *d2graph.Object) bool {
+		return child.TopLeft.Y-child.GetMargin().Top < bottom
+	}) {
+		return
+	}
+	for _, pos := range [...]label.Position{label.InsideTopLeft, label.InsideTopRight} {
+		b.TopLeft = pos.GetPointOnBox(frame.Box, label.PADDING, b.Width, b.Height)
+		if !slices.ContainsFunc(lanes, blocksEntry) && !slices.ContainsFunc(fixed, b.Overlaps) {
+			frame.LabelPosition = new(pos.String())
+			break
 		}
 	}
 }

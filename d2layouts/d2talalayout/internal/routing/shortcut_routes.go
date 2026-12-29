@@ -135,15 +135,7 @@ func shortcutRoutesGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 			continue
 		}
 		if !inventoryChecked {
-			// Direct graph slices define the modeled obstacles. Route-stage
-			// ownership may reach other nodes/edges, so conservatively decline
-			// these inputs before committing any uninspected geometry.
-			snapshot, err := captureRouteMutations(g, nil, guard)
-			if err != nil {
-				return err
-			}
-			defer snapshot.release()
-			closed, err := channelInventoryIsClosed(g, snapshot, guard)
+			closed, err := shortcutInventoryClosed(g, guard)
 			if err != nil {
 				return err
 			}
@@ -170,6 +162,17 @@ func shortcutRoutesGuarded(g *layoutgraph.Graph, guard *routeWorkGuard) error {
 		}
 	}
 	return nil
+}
+
+// Direct graph slices define the modeled obstacles. Route-stage ownership
+// may reach other nodes or edges. Do not shortcut past uninspected geometry.
+func shortcutInventoryClosed(g *layoutgraph.Graph, guard *routeWorkGuard) (bool, error) {
+	snapshot, err := captureRouteMutations(g, nil, guard)
+	if err != nil {
+		return false, err
+	}
+	defer snapshot.release()
+	return channelInventoryIsClosed(g, snapshot, guard)
 }
 
 func shortcutOrthogonal(points []*geo.Point) bool {
@@ -401,8 +404,12 @@ func shortcutPointOnSegment(p, a, b *geo.Point) bool {
 // For orthogonal segments, overlapping closed bounding boxes mean contact.
 // Unlike line intersection, this also includes positive collinear overlaps.
 func shortcutSegmentsMeet(a, b, c, d *geo.Point) bool {
-	return math.Max(math.Min(a.X, b.X), math.Min(c.X, d.X)) <= math.Min(math.Max(a.X, b.X), math.Max(c.X, d.X)) &&
-		math.Max(math.Min(a.Y, b.Y), math.Min(c.Y, d.Y)) <= math.Min(math.Max(a.Y, b.Y), math.Max(c.Y, d.Y))
+	return shortcutSegmentsWithin(a, b, c, d, 0)
+}
+
+func shortcutSegmentsWithin(a, b, c, d *geo.Point, gap float64) bool {
+	return math.Min(a.X, b.X)-gap <= math.Max(c.X, d.X) && math.Min(c.X, d.X)-gap <= math.Max(a.X, b.X) &&
+		math.Min(a.Y, b.Y)-gap <= math.Max(c.Y, d.Y) && math.Min(c.Y, d.Y)-gap <= math.Max(a.Y, b.Y)
 }
 
 // Classify the whole route at a contact. Joining the two rays is equivalent
