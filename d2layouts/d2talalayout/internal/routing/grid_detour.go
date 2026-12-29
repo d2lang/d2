@@ -246,10 +246,10 @@ func (router *ovgEdgeRouter) gridDetour(e *layoutgraph.Edge, nodes []*OVGNode, b
 			}
 		}
 	}
-	return router.searchGridLanes(e, &grid)
+	return router.searchGridLanes(e, &grid, nil)
 }
 
-func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGrid) ([]*OVGNode, error) {
+func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGrid, original []*OVGNode) ([]*OVGNode, error) {
 	guard := router.work
 	if grid.avoidPanels {
 		if err := grid.openFrames(e, guard); err != nil {
@@ -290,8 +290,7 @@ func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGr
 		// A label inside a solid obstacle cannot block another passage.
 		// Including its sides would multiply the number of search points.
 		if n := labels.nodes[i]; n != nil && !n.IsContainer() && !n.IsInvisible {
-			bounds := layoutgraph.NewRouteBounds()
-			bounds.IncludeBox(n.Box)
+			bounds := layoutgraph.BoxRouteBounds(n.Box)
 			if bounds.Contains(box, 0) {
 				continue
 			}
@@ -303,6 +302,24 @@ func (router *ovgEdgeRouter) searchGridLanes(e *layoutgraph.Edge, grid *detourGr
 			return nil, err
 		}
 		grid.add(nil, l.Box)
+	}
+
+	// Two routes leaving the same frame can both choose the same
+	// gutter. Reserve earlier proposals while looking for another
+	// way inside. Recheck against the actual wires after balancing.
+	if n := grid.within; n != nil && len(router.ovg.gridShortcuts) > 0 && slices.ContainsFunc(original, func(p *OVGNode) bool {
+		return !n.ContainsPointOnBox(p.Point)
+	}) {
+		for _, other := range router.ovg.gridShortcuts {
+			if err := guard.add(uint64(len(other.points))); err != nil {
+				return nil, err
+			}
+			if other.within == n {
+				for i, q := range other.points[1:] {
+					grid.add(nil, panelStrip(other.points[i], q))
+				}
+			}
+		}
 	}
 
 	return grid.routeLane(e, router.ovg, router.turnCost, guard)
@@ -407,8 +424,7 @@ func (g *detourGrid) add(n *layoutgraph.Node, box geo.Box) {
 	if box.TopLeft == nil {
 		return
 	}
-	bounds := layoutgraph.NewRouteBounds()
-	bounds.IncludeBox(box)
+	bounds := layoutgraph.BoxRouteBounds(box)
 	g.xs = append(g.xs, bounds.Left, bounds.Right)
 	g.ys = append(g.ys, bounds.Top, bounds.Bottom)
 	// Retain the sides of enclosing grids to generate gutter midpoints.

@@ -38,10 +38,12 @@ func (router *ovgEdgeRouter) findGridShortcuts(routes []*Route) error {
 	grid := detourGrid{avoidPanels: true}
 	for _, r := range routes {
 		nodes := r.OVGNodes
-		if uint64(len(nodes)) > guard.limit-guard.used {
+		// Measure the route and allow one more scan for a frame exit.
+		units := 2 * uint64(len(nodes))
+		if units > guard.limit-guard.used {
 			break
 		}
-		if err := guard.add(uint64(len(nodes))); err != nil {
+		if err := guard.add(units); err != nil {
 			return err
 		}
 		// Two turns are needed to leave the rectangle between the
@@ -56,7 +58,7 @@ func (router *ovgEdgeRouter) findGridShortcuts(routes []*Route) error {
 			continue
 		}
 		e := r.GEdge
-		path, err := router.searchGridLanes(e, &grid)
+		path, err := router.searchGridLanes(e, &grid, nodes)
 		var shortcut gridShortcut
 		if err == nil && len(path) != 0 {
 			shortcut, err = grid.shortcut(e, path, guard)

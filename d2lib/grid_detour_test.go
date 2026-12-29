@@ -218,6 +218,8 @@ func TestGridSharedGutter(t *testing.T) {
 		{"ordinary descendants", "target", "source", "row3.source -> row1.target: {target-arrowhead.shape: diamond}", 40, 10, 40, 8},
 		{"opposite gutter", "target", "source", "row3.source -> row1.target: {target-arrowhead.label: dest}", 40, 10, 40, 8},
 		{"two grids", firstGrid, lastGrid, "row3.source -> row1.target", 40, 20, 40, 8},
+		{"opposite corners", firstGrid, "layout: grid {rows: 1; padding: 8}; source; spare", "row3.source -> row1.extra; row3.spare -> row1.target", 40, 20, 40, 8},
+		{"two calls", "target; extra", "layout: grid {rows: 1; padding: 8}; source; spare", "row3.source -> row1.target; row3.source -> row1.target", 40, 20, 40, 8},
 		{"one pixel offset", firstGrid, "layout: grid {rows: 1; gap: 48; padding: 7}; source", "row3.source <-> row1.target", 0, 16, 48, 7},
 		{"extra turn", "target; b", "layout: grid {rows: 1; gap: 26; padding: 0}; c; source", "row1.target -> row3.source", 20, 16, 26, 0},
 	} {
@@ -249,12 +251,23 @@ func TestGridSharedGutter(t *testing.T) {
 					t.Fatalf("marker label no longer fits beside the target: %s", box.ToString())
 				}
 			}
+			if len(g.Edges) != strings.Count(tc.link, "->") {
+				t.Fatalf("missing connection in %q", tc.link)
+			}
 			middle := inner.Children["row2"].Box
-			p := g.Edges[0].Route
-			for i, b := range p[1:] {
-				a := p[i]
-				if !inner.Box.Contains(b) || middle.Intersects(geo.Segment{Start: a, End: b}, 1) || middle.Contains(b) {
-					t.Fatalf("expected a clear gutter inside inner, got %s", geo.Points(p).ToString())
+			for j, e := range g.Edges {
+				for i, b := range e.Route[1:] {
+					leg := geo.Segment{Start: e.Route[i], End: b}
+					if !inner.Box.Contains(b) || middle.Intersects(leg, 1) || middle.Contains(b) {
+						t.Fatalf("expected a clear gutter inside inner, got %s", geo.Points(e.Route).ToString())
+					}
+					for _, other := range g.Edges[:j] {
+						for k, q := range other.Route[1:] {
+							if leg.Intersects(geo.Segment{Start: other.Route[k], End: q}) {
+								t.Fatalf("routes cross in the gutter: %v and %v", e.Route, other.Route)
+							}
+						}
+					}
 				}
 			}
 		})

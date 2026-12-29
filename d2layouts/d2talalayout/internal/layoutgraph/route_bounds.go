@@ -20,17 +20,28 @@ func NewRouteBounds() RouteBounds {
 	return RouteBounds{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
 }
 
+// BoxRouteBounds starts a search window with a single obstacle.
+// Always include the top-left point, even with a negative extent.
+func BoxRouteBounds(box geo.Box) RouteBounds {
+	if box.TopLeft == nil {
+		return NewRouteBounds()
+	}
+	x, y := box.TopLeft.X, box.TopLeft.Y
+	return RouteBounds{x, y, max(x, x+box.Width), max(y, y+box.Height)}
+}
+
 func (b *RouteBounds) Include(p *geo.Point) {
 	b.Left, b.Top = min(b.Left, p.X), min(b.Top, p.Y)
 	b.Right, b.Bottom = max(b.Right, p.X), max(b.Bottom, p.Y)
 }
 
 func (b *RouteBounds) IncludeBox(box geo.Box) {
-	if box.TopLeft != nil {
-		b.Include(box.TopLeft)
-		b.Right = max(b.Right, box.TopLeft.X+box.Width)
-		b.Bottom = max(b.Bottom, box.TopLeft.Y+box.Height)
-	}
+	b.Extend(BoxRouteBounds(box))
+}
+
+func (b *RouteBounds) Extend(other RouteBounds) {
+	b.Left, b.Top = min(b.Left, other.Left), min(b.Top, other.Top)
+	b.Right, b.Bottom = max(b.Right, other.Right), max(b.Bottom, other.Bottom)
 }
 
 func (b RouteBounds) Intersects(box geo.Box) bool {
