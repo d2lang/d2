@@ -300,16 +300,17 @@ func (w *branchWire) project(point geo.Point) float64 {
 	return best
 }
 
-// The closest point on a curve need not line up with the opposite
-// endpoint. Also try the nearest intersection along a cardinal normal.
+// The nearest point may be a bend or an endpoint. Also try the
+// nearest intersection along a cardinal normal, even on straight
+// runs farther away that project didn't pick.
 // Return a distance on the painted path so the junction moves with it.
 func (w *branchWire) alignedProjection(point geo.Point) float64 {
 	best, distance := 0., math.Inf(1)
 	for i, b := range w.path.Points[1:] {
 		a := w.path.Points[i]
 		dx, dy := b.X-a.X, b.Y-a.Y
-		if dx == 0 || dy == 0 {
-			continue // project already handles axis-aligned runs
+		if dx == 0 && dy == 0 {
+			continue
 		}
 		// Intersect along the same dominant axis used to choose the tap's faces.
 		x, y := point.X-a.X, point.Y-a.Y
@@ -389,7 +390,7 @@ func (end *branchEnd) distances(peer *branchEnd, guide *geo.Point) []float64 {
 		distances = append(distances, w.project(other.path.PointAt(peer.preferred)),
 			w.approach(anchor), w.project(other.path.PointAt(other.approach(end.center()))))
 	}
-	// For a bridge, either curved host can provide the aligned tap.
+	// For a bridge, either host can provide the aligned tap.
 	if d := w.alignedProjection(anchor); d > 0 {
 		distances = append(distances, d)
 	}
@@ -493,6 +494,11 @@ func (board *branchBoard) sites(p *plan, end, peer *branchEnd, guide *geo.Point)
 		for _, side := range faces {
 			point := branchOffset(pt, side, gap)
 			lead := branchOffset(point, side, max(20, end.run))
+			// A short straight branch can end on its peer before the
+			// preferred lead has run out. Still reserve the entire marker.
+			if peer.wire == nil && peer.node.Contains(&lead) {
+				lead = branchOffset(point, side, end.run)
+			}
 			c := cost
 			c += board.obstructions(pt, lead, 2)
 			choices = append(choices, branchSite{point: point, side: side, fraction: d / length, cost: c})
@@ -574,8 +580,9 @@ func (b *branchBoard) proximity(w *branchWire, pt *geo.Point) float64 {
 }
 
 // detour estimates what obstacles add to the straight run from a to b. One
-// that lies across it costs two bends. Close to a wall the router keeps its
-// distance with a kink, so such a run loses to an equal one that stays clear.
+// that blocks two aligned, opposing faces needs four bends to get off
+// the line, go around it and return to the original line of travel.
+// Prefer a clear path over one that needs a slight kink beside a wall.
 func (board *branchBoard) detour(g *d2graph.Graph, a, b branchSite) float64 {
 	from, to, boxes := a.point, b.point, board.boxes
 	if lateral(a.side) {
@@ -592,7 +599,7 @@ func (board *branchBoard) detour(g *d2graph.Graph, a, b branchSite) float64 {
 		return 0
 	}
 	if (&branchBoard{boxes: boxes}).obstructions(from, to, 0) > 0 {
-		return 72
+		return 4 * bendCost
 	}
 	return .01
 }
@@ -606,9 +613,9 @@ func (board *branchBoard) chooseBranchPair(g *d2graph.Graph, left, right []branc
 			dx, dy := b.point.X-a.point.X, b.point.Y-a.point.Y
 			bends := 0.
 			if lateral(a.side) != lateral(b.side) {
-				bends = 36
+				bends = bendCost
 			} else if lateral(a.side) && math.Abs(dy) > .001 || !lateral(a.side) && math.Abs(dx) > .001 {
-				bends = 72
+				bends = 2 * bendCost
 			}
 			cost := a.cost + b.cost + math.Abs(dx) + math.Abs(dy) + bends
 			// A face closer than the marker depth forces an immediate

@@ -55,6 +55,65 @@ func TestBranchPaintedPath(t *testing.T) {
 	}
 }
 
+// The start of the host is closer to the center of the wide cell
+// than its vertical leg. The latter offers a straight branch.
+func TestBranchBeyondNearestEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		gap   float64
+		arrow bool
+	}{
+		{"arrow", 29, true},
+		{"short", 17, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := d2graph.NewGraph()
+			x := branchNode(g, "x", 25, 200)
+			peer := branchNode(g, "peer", 25, 270)
+			x.Width, peer.Width = 210, 210
+			y := branchNode(g, "y", 580, 495)
+			lane := 210 + tc.gap
+			h := branchHost(g, x, y, geo.NewPoint(210, 200), geo.NewPoint(lane, 200), geo.NewPoint(lane, 390), geo.NewPoint(580, 390), geo.NewPoint(580, 480))
+			h.SrcArrow = tc.arrow
+			e := &d2graph.Edge{Src: peer, DstEdge: h, DstArrow: tc.arrow}
+			g.Edges = append(g.Edges, e)
+			p := plan{branches: []*d2graph.Edge{e}, junctions: true}
+			if err := p.routeBranches(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			if len(e.Route) != 2 || math.Abs(e.Route[0].Y-peer.Center().Y) > .001 || e.Route[0].Y != e.Route[1].Y {
+				t.Fatalf("expected a direct horizontal branch, got %s", geo.Points(e.Route).ToString())
+			}
+			_, arrow := e.Arrowheads()
+			want := lane - JunctionGap(arrow, h.StrokeWidth())
+			if math.Abs(e.Route[1].X-want) > .001 {
+				t.Fatalf("expected tap at x=%g with marker clearance, got %g", want, e.Route[1].X)
+			}
+		})
+	}
+}
+
+// A tap directly across from the peer would need four bends to go
+// around the box. A tap above or below the box needs only one.
+func TestBranchBlockedAlignment(t *testing.T) {
+	g := d2graph.NewGraph()
+	a := branchNode(g, "a", 120, -515)
+	b := branchNode(g, "b", 120, 515)
+	h := branchHost(g, a, b, geo.NewPoint(120, -500), geo.NewPoint(120, 500))
+	h.SrcArrow = true
+	peer := branchNode(g, "peer", -25, 0)
+	branchNode(g, "block", 60, 0)
+	e := &d2graph.Edge{Src: peer, DstEdge: h}
+	g.Edges = append(g.Edges, e)
+	p := plan{branches: []*d2graph.Edge{e}, junctions: true}
+	if err := p.routeBranches(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Route) != 3 || e.Route[2].X != 120 || math.Abs(e.Route[2].Y) <= 15 {
+		t.Fatalf("expected one turn past the box, got %s", geo.Points(e.Route).ToString())
+	}
+}
+
 func TestBranchToBranch(t *testing.T) {
 	g := d2graph.NewGraph()
 	line := func(name string, x, y float64) *d2graph.Edge {

@@ -11,6 +11,7 @@ import (
 const (
 	shapeGap = 12
 	wireGap  = 12
+	bendCost = 36
 )
 
 // straightRoute avoids building a visibility grid when both endpoints
@@ -160,7 +161,7 @@ func searchRoute(start, end *geo.Point, from, to int, obstacles, sockets []*geo.
 			}
 			cost := item.cost + math.Abs(b.X-a.X) + math.Abs(b.Y-a.Y) + prices[k]
 			if d != dir {
-				cost += 36
+				cost += bendCost
 				if head > 0 && dir == from && (dir < 2 && a.Y == start.Y || dir >= 2 && a.X == start.X) {
 					cost += 1e5 * max(0, head-math.Abs(a.X-start.X)-math.Abs(a.Y-start.Y))
 				}
