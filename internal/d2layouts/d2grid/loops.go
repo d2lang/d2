@@ -15,10 +15,14 @@ import (
 // checks as a smaller, busier one. Always consider every obstacle.
 // Limit even a single scan, since a detour can try many ports.
 func (gd *gridDiagram) canInspectRoutes(links int) bool {
+	return canInspectRoutePairs(len(gd.objects), links)
+}
+
+func canInspectRoutePairs(objects, links int) bool {
 	const maxPairs = 1 << 15 // 128 links against 128 links and 128 cells
 	const maxObstacles = 1 << 10
 	// Divide first to avoid overflow on 32-bit targets.
-	return links > 0 && len(gd.objects) <= min(maxObstacles, maxPairs/links)-links
+	return links > 0 && objects <= min(maxObstacles, maxPairs/links)-links
 }
 
 // Only adjust automatic links. Port projections and cross-grid routes

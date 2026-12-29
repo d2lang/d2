@@ -151,17 +151,28 @@ lower: Lower {
 %s
 upper.c.n.hub -> lower.d.e.hub
 lower.left-box.g.hub -> lower.d.e.hub`
+	const markerLabel = "upper.a.x -> lower.d.e.y: {target-arrowhead.label: dest}"
 	for _, link := range []string{
 		"upper.a.x -> lower.d.e.y",
 		"lower.d.e.y -> upper.a.x",
 		"upper.a.x <-> lower.d.e.y: msg",
 		"upper.a.x -> lower.d.e.y: {style.stroke-width: 4; target-arrowhead.shape: diamond}",
-		"upper.a.x -> lower.d.e.y: {target-arrowhead.label: dest}",
+		markerLabel,
 	} {
 		t.Run(link, func(t *testing.T) {
-			_, g := compileSizedGrid(t, fmt.Sprintf(panels, link))
+			d, g := compileSizedGrid(t, fmt.Sprintf(panels, link))
 			checkGridRoutes(t, g)
 			checkGridHeadingClear(t, g.Root.Children["lower"], g.Edges)
+			frame := g.Root.Children["lower"].Children["d"]
+			title := geo.NewBox(frame.GetLabelTopLeft(), float64(frame.LabelDimensions.Width), float64(frame.LabelDimensions.Height))
+			for _, c := range d.Connections {
+				if l := c.DstLabel; l != nil && l.Label != "" {
+					box := geo.NewBox(c.GetArrowheadLabelPosition(true), float64(l.LabelWidth), float64(l.LabelHeight))
+					if title.Overlaps(*box) {
+						t.Errorf("marker label %s covers the title of d at %s", box.ToString(), title.ToString())
+					}
+				}
+			}
 			for _, e := range g.Edges {
 				if e.Src.ID != "x" && e.Dst.ID != "x" {
 					continue
@@ -181,6 +192,13 @@ lower.left-box.g.hub -> lower.d.e.hub`
 			t.Fatal("missing connection to x")
 		})
 	}
+	t.Run("explicit heading", func(t *testing.T) {
+		_, g := compileSizedGrid(t, fmt.Sprintf(panels, markerLabel)+"\nlower.d.label.near: top-center")
+		frame := g.Root.Children["lower"].Children["d"]
+		if *frame.LabelPosition != label.InsideTopCenter.String() {
+			t.Fatal("moved an explicitly positioned heading")
+		}
+	})
 }
 
 // After the outer grid stretches its cells, the second routing pass

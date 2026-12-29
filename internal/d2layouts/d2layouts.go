@@ -310,6 +310,9 @@ func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, co
 		if err := reconnectEdges(extractedEdges, extractedEdgeIDs, idToObj, "routing"); err != nil {
 			return err
 		}
+		if graphInfo.isDefault() && strings.EqualFold(graphInfo.LayoutEngine, "tala") {
+			d2grid.ClearEndpointHeadings(g, extractedEdges)
+		}
 	}
 
 	if grid != nil {
