@@ -30,7 +30,7 @@ func fanReflectionError(hub *layoutgraph.Node, ordered []*layoutgraph.Edge, rout
 			along := channelCoordinate(a, !vertical) - channelCoordinate(b, !vertical)
 			across := channelCoordinate(a, vertical) + channelCoordinate(b, vertical) - 2*mid
 			worst = max(worst, math.Abs(along), math.Abs(across))
-			l, r = nextFanVertex(left, l, 1), nextFanVertex(right, r, step)
+			l, r = nextRouteVertex(left, l, 1), nextRouteVertex(right, r, step)
 		}
 		if l < len(left) || (r >= 0 && r < len(right)) {
 			return math.Inf(1)
@@ -39,8 +39,8 @@ func fanReflectionError(hub *layoutgraph.Node, ordered []*layoutgraph.Edge, rout
 	return worst
 }
 
-// A waypoint along a straight run does not add a turn to its reflection.
-func nextFanVertex(points []*geo.Point, i, step int) int {
+// Skip subdivisions of a straight run on an orthogonal route.
+func nextRouteVertex(points []*geo.Point, i, step int) int {
 	i += step
 	for i > 0 && i+1 < len(points) && (points[i-1].X == points[i+1].X || points[i-1].Y == points[i+1].Y) {
 		i += step

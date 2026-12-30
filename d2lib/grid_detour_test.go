@@ -157,6 +157,7 @@ lower.left-box.g.hub -> lower.d.e.hub`
 		"lower.d.e.y -> upper.a.x",
 		"upper.a.x <-> lower.d.e.y: msg",
 		"upper.a.x -> lower.d.e.y: {style.stroke-width: 4; target-arrowhead.shape: diamond}",
+		"upper.a.x <-> lower.d.e.y: {style.stroke-width: 6; source-arrowhead.label: x; source-arrowhead.shape: diamond}",
 		markerLabel,
 	} {
 		t.Run(link, func(t *testing.T) {
@@ -190,6 +191,43 @@ lower.left-box.g.hub -> lower.d.e.hub`
 				return
 			}
 			t.Fatal("missing connection to x")
+		})
+	}
+	// The second link crosses the host before balancing. A branch
+	// initially routes all the way to y, then attaches to the host.
+	for _, tc := range []struct{ name, layout, link string }{
+		{"shared target", "", "upper.a.a3 -> lower.d.e.y"},
+		{"branch", "layout: grid {columns: 1; gap: 0}\n", "upper.a.a3 -- (upper.a.x -> lower.d.e.y)[0]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := tc.layout + fmt.Sprintf(panels, "upper.a.x -> lower.d.e.y") + "\n" + tc.link
+			d, g := compileSizedGrid(t, src)
+			checkGridHeadingClear(t, g.Root.Children["lower"], g.Edges)
+			var host, other d2target.Connection
+			for _, c := range d.Connections {
+				switch c.Src {
+				case "upper.a.x":
+					host = c
+				case "upper.a.a3":
+					other = c
+				}
+			}
+			p := host.Route
+			if len(p) != 5 || p[1].X != p[2].X || p[2].Y != p[3].Y || p[2].X >= p[3].X {
+				t.Fatalf("want one direct turn below Lower, got %s", geo.Points(p).ToString())
+			}
+			q := other.Route
+			if len(q) < 2 {
+				t.Fatal("missing route from a3")
+			}
+			end := q[len(q)-1]
+			if tc.name == "branch" {
+				if other.Dst != host.ID || end.X != p[1].X || end.Y <= p[1].Y || end.Y >= p[2].Y {
+					t.Fatalf("branch %v detached from %v", q, p)
+				}
+			} else {
+				checkGridRoutes(t, g)
+			}
 		})
 	}
 	t.Run("explicit heading", func(t *testing.T) {
