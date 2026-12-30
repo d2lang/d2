@@ -252,7 +252,7 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 		for i := range containerTitles {
 			balanceObstacles = append(balanceObstacles, containerTitles[i].box)
 		}
-		if err := shortenGridTurns(g, regularEdges, balanceObstacles, guard); err != nil {
+		if err := shortenGridTurns(g, regularEdges, balanceObstacles, false, guard); err != nil {
 			return err
 		}
 		if err := balanceRegularEdgesGuarded(g, lockedEdges, regularEdges, balanceObstacles, guard); err != nil {
@@ -262,6 +262,11 @@ func routeEdgesWithBudgets(ctx context.Context, g *layoutgraph.Graph, edges []*l
 			return err
 		}
 		if err := separateGridLinks(g, edges, unselectedEdges, existingLabelBoxes.edgeLabelBoxes(), guard); err != nil {
+			return err
+		}
+		// Spacing can shift one bend past the next, even on a path
+		// that was monotone when it left the visibility graph.
+		if err := shortenGridTurns(g, regularEdges, balanceObstacles, true, guard); err != nil {
 			return err
 		}
 		return finishStandaloneRoutes(ctx, g, edges, ovg, guard)

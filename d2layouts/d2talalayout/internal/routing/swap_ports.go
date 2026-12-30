@@ -166,6 +166,8 @@ func swapEdgesOnSameSide(n *layoutgraph.Node, orientationToEdges map[geo.Orienta
 // . ┌──────────────┤   n  │
 // . │              └──────┘
 // . │ segment 2
+//
+//go:noinline
 func pointsAt(e *layoutgraph.Edge, n *layoutgraph.Node) (*geo.Point, *geo.Point, *geo.Point) {
 	if e.From == n {
 		return e.Points[0], e.Points[1], e.Points[2]

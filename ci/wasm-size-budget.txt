@@ -286,5 +286,9 @@
 # Removing Dagre and then ELK brings TinyGo d2.3 / Binaryen 133 builds
 # to 13,817,799 / 4,677,010 and 12,713,925 / 4,310,995, respectively.
 # Allow for migration diagnostics and variation in version metadata.
-raw 12730000
-brotli 4320000
+# Keep TALA grid turns clear after spacing and branch attachment.
+# Paired TinyGo d2.3 / Binaryen 133 builds with identical linked versions
+# measure 12,729,921 / 4,317,379 on 1012f9f6e and 12,742,150 / 4,325,407 here.
+# Leave room for version metadata.
+raw 12744000
+brotli 4328000

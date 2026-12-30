@@ -230,6 +230,119 @@ lower.left-box.g.hub -> lower.d.e.hub`
 			}
 		})
 	}
+	// Spacing can move one bend past another on any of these links.
+	// Vary both endpoints, the panel dimensions and the other wires.
+	// Check the final geometry independently of how many points the
+	// router used, including every second and third connection.
+	const toY = "upper.a.a3 -> lower.d.e.y"
+	const toHub = "upper.a.a3 -> lower.d.e.hub"
+	for _, size := range []struct{ width, gap, pad int }{
+		{112, 5, 0}, {112, 12, 12}, {112, 20, 0},
+		{120, 12, 5}, {120, 12, 12},
+		{126, 12, 12}, {142, 20, 5}, {168, 5, 5}, {180, 12, 12},
+	} {
+		src := gridTurnPanels(panels, size.width, size.gap, size.pad)
+		for _, root := range []struct{ name, layout string }{
+			{"auto", ""}, {"flush", "layout: grid {columns: 1; gap: 0}\n"}, {"gutter", "layout: grid {columns: 1; gap: 40}\n"},
+		} {
+			for _, link := range []string{"upper.a.x -> lower.d.e.y", "lower.d.e.y -> upper.a.x"} {
+				tap := "(" + link + ")[0]"
+				for _, extra := range []struct{ name, links string }{
+					{"target", toY}, {"hub", toHub}, {"both", toHub + "\n" + toY},
+					{"parallel", toY + "\n" + toY}, {"tap", "upper.a.a3 -- " + tap}, {"reverse tap", tap + " -- upper.a.a3"},
+				} {
+					name := fmt.Sprintf("spacing/%d-%d-%d/%s/%s/%s", size.width, size.gap, size.pad, root.name, link, extra.name)
+					t.Run(name, func(t *testing.T) {
+						d, g := compileSizedGrid(t, root.layout+fmt.Sprintf(src, link)+"\n"+extra.links)
+						checkGridHeadingClear(t, g.Root.Children["upper"], g.Edges)
+						checkGridHeadingClear(t, g.Root.Children["lower"], g.Edges)
+						if got, want := len(d.Connections), 7+strings.Count(extra.links, "\n"); got != want {
+							t.Fatalf("got %d connections, want %d", got, want)
+						}
+						host, other := checkGridTurnPair(t, d, tap, extra.name == "parallel")
+						if (other.Src == host.ID || other.Dst == host.ID) && len(other.Route) != 2 {
+							t.Errorf("expected straight tap, got %s", geo.Points(other.Route).ToString())
+						}
+					})
+				}
+			}
+		}
+	}
+
+	// Changing the host length must not move an otherwise usable tap
+	// onto a blocked approach or force it around a new corner.
+	for _, tc := range []struct {
+		name, root, style, extra string
+		width, gap, inset        int
+	}{
+		{"crossing and tap", "layout: grid {columns: 1; gap: 55}\n", ": {style.stroke-dash: 3}", toY + "\nupper.a.a1 -- (upper.a.x -> lower.d.e.y)[0]", 130, 11, 24},
+		{"taps at both ends", "", "", "upper.a.a3 -- (upper.a.x -> lower.d.e.y)[0]\n(upper.a.x -> lower.d.e.y)[0] -- lower.d.k", 117, 9, 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := gridTurnPanels(panels, tc.width, tc.gap, 6)
+			src = strings.Replace(src, "padding: 20", fmt.Sprintf("padding: %d", tc.inset), 1)
+			d, g := compileSizedGrid(t, tc.root+fmt.Sprintf(src, "upper.a.x -> lower.d.e.y"+tc.style)+"\n"+tc.extra)
+			checkGridHeadingClear(t, g.Root.Children["lower"], g.Edges)
+			checkGridTurnPair(t, d, "(upper.a.x -> lower.d.e.y)[0]", false)
+		})
+	}
+	// There are two equally short tracks before balancing. The branch
+	// used to pass through its host on the way to a more distant tap.
+	t.Run("join at the first clear crossing", func(t *testing.T) {
+		src := gridTurnPanels(panels, 261, 8, 28)
+		src = strings.Replace(src, "gap: 6; padding: 20", "gap: 12; padding: 7", 1)
+		link := "upper.a.x -> lower.d.e.y: {source-arrowhead.label: now}"
+		_, g := compileSizedGrid(t, "layout: grid {columns: 1; gap: 0}\n"+fmt.Sprintf(src, link)+"\n(upper.a.x -> lower.d.e.y)[0] -> upper.a.a1")
+		for _, e := range g.Edges {
+			if e.SrcEdge == nil {
+				continue
+			}
+			p, host := e.Route, e.SrcEdge.Route
+			if len(p) != 3 || len(host) < 2 || p[0].Y != host[0].Y ||
+				(p[0].X-host[0].X)*(p[0].X-host[1].X) >= 0 || p[0].X != p[1].X || p[1].Y != p[2].Y {
+				t.Fatalf("wanted a single turn from the near side of %s, got %s", geo.Points(host).ToString(), geo.Points(p).ToString())
+			}
+			return
+		}
+		t.Fatal("missing branch")
+	})
+
+	// Both connections fit in the gutter, but the first choice of ports
+	// would send one of them around the outside of both panels.
+	for _, link := range []string{"upper.a.x -> lower.d.e.y", "lower.d.e.y -> upper.a.x"} {
+		t.Run("opposite face/"+link, func(t *testing.T) {
+			src := gridTurnPanels(panels, 112, 12, 0)
+			d, g := compileSizedGrid(t, "layout: grid {columns: 1; gap: 40}\n"+fmt.Sprintf(src, link)+"\nupper.a.a3 -> lower.d.e.y")
+			checkGridRoutes(t, g)
+			checkGridHeadingClear(t, g.Root.Children["lower"], g.Edges)
+			host, other := checkGridTurnPair(t, d, "("+link+")[0]", false)
+			for i, p := range host.Route[1:] {
+				for j, q := range other.Route[1:] {
+					if geo.NewSegment(host.Route[i], p).Intersects(*geo.NewSegment(other.Route[j], q)) {
+						t.Fatal("return crosses the neighboring connection")
+					}
+				}
+			}
+			tip := host.Route[0]
+			if host.Dst == other.Dst {
+				tip = host.Route[len(host.Route)-1]
+			}
+			if q := other.Route[len(other.Route)-1]; math.Hypot(tip.X-q.X, tip.Y-q.Y) < 16 {
+				t.Fatal("crowded ports on the shared cell")
+			}
+		})
+	}
+
+	// The arrowhead label displaces the centered title. The new
+	// position has to clear the wire entering the neighboring cell.
+	t.Run("relocated heading", func(t *testing.T) {
+		src := gridTurnPanels(panels, 150, 12, 6)
+		src = strings.Replace(src, "padding: 20", "padding: 24", 1)
+		link := "upper.a.x <-> lower.d.e.y: {target-arrowhead.label: dest}"
+		_, g := compileSizedGrid(t, fmt.Sprintf(src, link)+"\n"+toHub+"\n"+toHub)
+		checkGridHeadingClear(t, g.Root.Children["lower"].Children["d"], g.Edges)
+	})
+
 	t.Run("explicit heading", func(t *testing.T) {
 		_, g := compileSizedGrid(t, fmt.Sprintf(panels, markerLabel)+"\nlower.d.label.near: top-center")
 		frame := g.Root.Children["lower"].Children["d"]
@@ -237,6 +350,60 @@ lower.left-box.g.hub -> lower.d.e.hub`
 			t.Fatal("moved an explicitly positioned heading")
 		}
 	})
+}
+
+func gridTurnPanels(panels string, width, gap, pad int) string {
+	src := strings.Replace(panels, "a-wide-shape-name", fmt.Sprintf(`a1: "" {width: %d}`, width), 1)
+	return strings.Replace(src, "gap: 20; padding: 5", fmt.Sprintf("gap: %d; padding: %d", gap, pad), 1)
+}
+
+// Any reversal adds distance to an orthogonal path between these ports.
+func checkGridTurnPair(t *testing.T, d *d2target.Diagram, tap string, crowded bool) (host, other d2target.Connection) {
+	t.Helper()
+	for _, c := range d.Connections {
+		switch {
+		case c.ID == tap:
+			host = c
+		case c.Src == "upper.a.a3" || c.Dst == "upper.a.a3":
+			other = c
+		case c.Src == tap || c.Dst == tap:
+			// Check the other taps on this host too.
+		default:
+			continue
+		}
+		if len(c.Route) < 2 {
+			t.Fatalf("missing route on %s", c.ID)
+		}
+		var length float64
+		for i, q := range c.Route[1:] {
+			p := c.Route[i]
+			if p.X != q.X && p.Y != q.Y {
+				t.Fatalf("diagonal on %s", c.ID)
+			}
+			length += math.Abs(q.X-p.X) + math.Abs(q.Y-p.Y)
+		}
+		a, b := c.Route[0], c.Route[len(c.Route)-1]
+		extra := length - math.Abs(a.X-b.X) - math.Abs(a.Y-b.Y)
+		if crowded && c.ID == tap && extra > 1e-6 {
+			// Two parallel arrows fill the facing side of y. Permit
+			// just the last short leg that enters its other face.
+			i, j := len(c.Route)-1, len(c.Route)-2
+			if c.Src == "lower.d.e.y" {
+				i, j = 0, 1
+			}
+			lead := math.Abs(c.Route[i].X - c.Route[j].X)
+			if lead <= 16 && c.Route[i].Y == c.Route[j].Y {
+				extra -= 2 * lead
+			}
+		}
+		if math.Abs(extra) > 1e-6 {
+			t.Errorf("%s backtracks after spacing: %s", c.ID, geo.Points(c.Route).ToString())
+		}
+	}
+	if host.ID == "" || other.ID == "" {
+		t.Fatal("missing connection from x or a3")
+	}
+	return host, other
 }
 
 // After the outer grid stretches its cells, the second routing pass

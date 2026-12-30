@@ -1,18 +1,31 @@
 package routing
 
 import (
+	"context"
 	"errors"
 	"math"
 	"slices"
+	"sync/atomic"
 
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/internal/d2layouts/gridspacing"
 	"github.com/d2lang/d2/lib/geo"
+)
+
+type gridShortcutKind uint8
+
+const (
+	gridLaneShortcut gridShortcutKind = iota
+	gridLocalTurn
+	gridSettledTurn
+	gridMovedPorts
 )
 
 type gridShortcut struct {
 	edge         *layoutgraph.Edge
 	points       []*geo.Point
 	within       *layoutgraph.Node
+	kind         gridShortcutKind
 	markerMargin float64 // Space for a repositioned endpoint label, if verified.
 }
 
@@ -83,7 +96,7 @@ func (g *detourGrid) shortcut(e *layoutgraph.Edge, path []*OVGNode, guard *route
 			return gridShortcut{}, err
 		}
 	}
-	s := gridShortcut{edge: e, points: (&Route{OVGNodes: path}).createSegmentEndpoints(), within: g.within}
+	s := gridShortcut{kind: gridLaneShortcut, edge: e, points: (&Route{OVGNodes: path}).createSegmentEndpoints(), within: g.within}
 	if g.within == nil {
 		return s, nil
 	}
@@ -142,7 +155,7 @@ func applyGridShortcuts(g *layoutgraph.Graph, paths []gridShortcut, guard *route
 				continue
 			}
 		}
-		clear, err := gridShortcutClear(g, shortcut, stop, false, guard)
+		clear, err := gridShortcutClear(g, shortcut, stop, guard)
 		if err != nil {
 			return err
 		}
@@ -156,7 +169,7 @@ func applyGridShortcuts(g *layoutgraph.Graph, paths []gridShortcut, guard *route
 
 // Check other wires at their actual marker sizes. A custom stroke or
 // corner radius elsewhere in the drawing need not veto a clear turn.
-func gridShortcutClear(g *layoutgraph.Graph, shortcut gridShortcut, stop uint64, turn bool, guard *routeWorkGuard) (bool, error) {
+func gridShortcutClear(g *layoutgraph.Graph, shortcut gridShortcut, stop uint64, guard *routeWorkGuard) (bool, error) {
 	e, points := shortcut.edge, shortcut.points
 	// Only the shared-grid search checked new marker label positions
 	// against the panels. Reserve room for moved text on nearby wires.
@@ -194,9 +207,24 @@ func gridShortcutClear(g *layoutgraph.Graph, shortcut gridShortcut, stop uint64,
 		// Keep at least the usual six pixels between centerlines.
 		src, dst, otherPitch := other.GridLinkSize()
 		gap := (max(pitch, otherPitch)-4)/2 + margin
-		// Only local turns can keep existing contacts. Use the
-		// conservative bounds check for diagonal routes and new lanes.
-		if turn && shortcutOrthogonal(other.Points) {
+		// A local turn can keep existing contacts. Check the full
+		// bounds for diagonal routes and new lanes.
+		if (shortcut.kind == gridLocalTurn || shortcut.kind == gridSettledTurn) && shortcutOrthogonal(other.Points) {
+			// The fan planner still needs the shared approach
+			// to split coincident ports. Do not peel one arm off its lane.
+			a, b := points[0], points[len(points)-1]
+			c, d := other.Points[0], other.Points[len(other.Points)-1]
+			if shortcut.kind == gridSettledTurn && (*a == *c || *a == *d || *b == *c || *b == *d) {
+				// The caption may depend on the unshared part of the route.
+				if e.Label != nil {
+					return false, nil
+				}
+				if !e.From.GridCell || !e.To.GridCell {
+					if ok, err := shortcutContactsPreserved(points, e.Points, other.Points, guard); err != nil || !ok {
+						return false, err
+					}
+				}
+			}
 			if ok, err := shortcutContacts(e.Points, points, other.Points, gap, max(gap, src, dst), guard); err != nil || !ok {
 				return false, err
 			}
@@ -204,7 +232,13 @@ func gridShortcutClear(g *layoutgraph.Graph, shortcut gridShortcut, stop uint64,
 		}
 		for i, b := range points[1:] {
 			for j, d := range other.Points[1:] {
-				if shortcutSegmentsWithin(points[i], b, other.Points[j], d, gap) {
+				space := gap
+				// The caption may be placed after the route changes.
+				// Leave space on either side of its prospective track.
+				if shortcut.kind == gridMovedPorts {
+					space += gridCaptionExtent(other, d.Y == other.Points[j].Y) - shortcutEpsilon
+				}
+				if shortcutSegmentsWithin(points[i], b, other.Points[j], d, space) {
 					return false, nil
 				}
 			}
@@ -302,17 +336,32 @@ func innerGridLanes(lanes []float64, start, size, from, to float64) []float64 {
 	return lanes[:n]
 }
 
+// A GridTurnTrial lets the junction planner compare a complete drawing with
+// and without grid shortcuts. The first layout records opportunities from
+// potentially concurrent routing jobs. Only the second layout applies them.
+type GridTurnTrial struct {
+	Available atomic.Bool
+	Apply     bool
+}
+
+type turnTrialKey struct{}
+
+func WithGridTurnTrial(ctx context.Context, trial *GridTurnTrial) context.Context {
+	return context.WithValue(ctx, turnTrialKey{}, trial)
+}
+
 // Perimeter lanes are added after the visibility graph intersects the
 // port coordinates. Two clear lanes can therefore cross without a turn.
-// Remove backtracking before balancing spreads the extra bends apart.
-func shortenGridTurns(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles []geo.Box, guard *routeWorkGuard) (err error) {
+// Remove backtracking before balancing spreads the extra bends apart,
+// then check the settled tracks for reversals introduced by spacing.
+func shortenGridTurns(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles []geo.Box, settled bool, guard *routeWorkGuard) (err error) {
 	if guard.used >= guard.limit/2 {
-		return nil
+		return guard.check()
 	}
 	// Give this optional pass a fraction of the post-routing budget.
 	// Retain completed shortcuts if it runs out during another trial.
 	limit := guard.limit
-	guard.limit = guard.used + limit/16
+	guard.limit = guard.used + limit/32
 	defer func() {
 		guard.limit = limit
 		if errors.Is(err, errRouteStageWorkLimit) {
@@ -320,61 +369,98 @@ func shortenGridTurns(g *layoutgraph.Graph, edges []*layoutgraph.Edge, obstacles
 		}
 	}()
 
+	trial, _ := guard.ctx.Value(turnTrialKey{}).(*GridTurnTrial)
+	deferred := settled && trial != nil && !trial.Apply
+	if deferred && trial.Available.Load() {
+		return nil
+	}
+	movePorts := settled && !shortcutInputTooLarge(g)
 	var labels []geo.Box
 	ready := false
 	for _, e := range edges {
 		if err := guard.step(); err != nil {
 			return err
 		}
-		if len(e.Points) < 5 || len(e.Points) > maxShortcutRoute || !canShortcutGridEdge(e) ||
+		if len(e.Points) < 5 || len(e.Points) > maxShortcutRoute || !canShortcutGridEdge(e, settled) ||
 			!e.From.GridCell && !e.To.GridCell || !shortcutOrthogonal(e.Points) {
 			continue
 		}
-		for i := 0; i+4 < len(e.Points); i++ {
-			p := e.Points[i : i+5]
-			if err := guard.add(uint64(len(e.Points))); err != nil {
+		first, last := e.Points[0], e.Points[len(e.Points)-1]
+		if shortcutLength(e.Points) <= math.Abs(first.X-last.X)+math.Abs(first.Y-last.Y)+shortcutEpsilon {
+			continue
+		}
+		if !ready {
+			closed, err := shortcutInventoryClosed(g, guard)
+			if err != nil || !closed {
 				return err
 			}
-			if !oppositeRouteDirection(p[0], p[1], p[2], p[3]) && !oppositeRouteDirection(p[1], p[2], p[3], p[4]) {
-				continue
-			}
-			candidate := shortcutCandidate(e.Points, i, i+4, p[0].Y == p[1].Y)
-			if len(candidate) < 2 || shortcutLength(candidate) >= shortcutLength(e.Points) {
-				continue
-			}
-			// A marker can already reach past its first bend. Keep both
-			// terminal legs intact in that case. The ports are fixed below.
-			if !gridEndsFit(e, candidate) && (len(candidate) < 4 || *candidate[1] != *e.Points[1] ||
-				*candidate[len(candidate)-2] != *e.Points[len(e.Points)-2]) {
-				continue
-			}
-			clear, err := gridShortcutClear(g, gridShortcut{edge: e, points: candidate}, guard.limit, true, guard)
+			labels, err = shortcutLabelBoxes(g, guard, true, nil)
 			if err != nil {
 				return err
 			}
-			if !clear {
-				continue
-			}
-			if !ready {
-				closed, err := shortcutInventoryClosed(g, guard)
-				if err != nil || !closed {
-					return err
+			// Reserve the stroke around the painted text. The obstacle
+			// inventory below includes separately padded container titles.
+			if settled {
+				const pad = detourClearance + .001
+				for i := range labels {
+					box := &labels[i]
+					box.TopLeft = geo.NewPoint(box.TopLeft.X-pad, box.TopLeft.Y-pad)
+					box.Width += 2 * pad
+					box.Height += 2 * pad
 				}
-				labels, err = shortcutLabelBoxes(g, guard, true, nil)
-				if err != nil {
-					return err
-				}
-				labels = append(labels, obstacles...)
-				ready = true
 			}
-			clear, err = shortcutPathClear(g, e, candidate, labels, true, guard)
+			labels = append(labels, obstacles...)
+			ready = true
+		}
+
+		mode, kind := gridspacing.FirstLocal, gridLocalTurn
+		if settled {
+			mode, kind = gridspacing.Shortest, gridSettledTurn
+		}
+		trimmed := false
+		for {
+			if err := guard.add(uint64(len(e.Points) * len(e.Points))); err != nil {
+				return err
+			}
+			best, err := gridspacing.ShorterTurn(e.Points, mode, func(candidate geo.Route, _, _ int) (bool, error) {
+				if err := guard.add(uint64(len(e.Points))); err != nil {
+					return false, err
+				}
+				// A marker can already reach past its first bend. Keep both
+				// terminal legs intact in that case. The ports are fixed below.
+				if !gridEndsFit(e, candidate) && (len(candidate) < 4 || *candidate[1] != *e.Points[1] ||
+					*candidate[len(candidate)-2] != *e.Points[len(e.Points)-2]) {
+					return false, nil
+				}
+
+				shortcut := gridShortcut{edge: e, points: candidate, kind: kind}
+				if ok, err := gridShortcutClear(g, shortcut, guard.limit, guard); err != nil || !ok {
+					return false, err
+				}
+				return shortcutPathClear(g, e, candidate, labels, true, settled, guard)
+			})
+			// On a projected layout, keep a successful fixed-port
+			// change. Trying new ports as well can cost the host a
+			// usable tap and cause the entire trial to be discarded.
+			moved := best == nil && movePorts && (!trimmed || trial == nil)
+			if err == nil && moved {
+				best, err = gridReturn(g, e, labels, guard)
+			}
 			if err != nil {
 				return err
 			}
-			if clear {
-				setGridShortcut(e, candidate)
-				i = -1
+			if best == nil {
+				break
 			}
+			if deferred {
+				trial.Available.Store(true)
+				return nil
+			}
+			setGridShortcut(e, best)
+			if moved {
+				break
+			}
+			trimmed = true
 		}
 	}
 	return guard.check()
