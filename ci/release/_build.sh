@@ -220,7 +220,9 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # After removing Dagre, then ELK, the largest of the six CI binaries
 # (macOS/amd64) measures 49,860,768 and 46,179,408 bytes respectively.
 # Leave room for migration diagnostics and variation in build metadata.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46200000}
+# Recursive d2 fmt takes paired macOS/amd64 builds from 46,196,560 bytes
+# on 1a0d741e5 to 46,204,752. Keep about 20 KB for build variation.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46225000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's

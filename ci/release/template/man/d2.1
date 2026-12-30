@@ -19,7 +19,7 @@
 .Cm fmt
 .Op Fl -check
 .Op Fl -diff
-.Ar file.d2 | file.md | - ...
+.Ar file.d2 | file.md | dir | - ...
 .Nm d2
 .Ar play Ar file.d2
 .Nm d2
@@ -487,8 +487,13 @@ Display long help for a particular layout engine, including its configuration op
 .It Ar themes
 Lists available themes
 .Ns .
-.It Ar fmt Ar file.d2 | file.md | - ...
+.It Ar fmt Ar file.d2 | file.md | dir | - ...
 Format D2 source files in place.
+For a directory, recursively format regular .d2 files in name order.
+Skip hidden entries and symbolic links found during traversal.
+Explicitly named links and hidden paths are followed.
+Use . for the current directory.
+An empty path is an error.
 For .md and .markdown files, format only fenced code blocks marked d2.
 Pass - to read D2 from stdin and always print the formatted source on success.
 .It Ar play Ar file.d2
