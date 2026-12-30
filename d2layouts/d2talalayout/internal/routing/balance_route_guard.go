@@ -19,10 +19,14 @@ func removeDuplicatePointsGuarded(points []*geo.Point, guard *routeWorkGuard) ([
 		if err := guard.step(); err != nil {
 			return nil, err
 		}
-		previous := points[index-1]
-		current := points[index]
-		if previous.X != current.X || previous.Y != current.Y {
+		n := len(result)
+		previous, current := result[n-1], points[index]
+		if *previous != *current {
 			result = append(result, current)
+		} else if n >= 3 && index+2 < len(points) && oppositeRouteDirection(result[n-2], previous, current, points[index+1]) {
+			// Two bends collapsed onto each other. Drop the out-and-back
+			// portion of the line as well, keeping both terminal legs.
+			result = result[:n-1]
 		}
 	}
 

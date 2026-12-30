@@ -36,6 +36,9 @@ type pin struct {
 
 var sides = [...]string{"left", "right", "top", "bottom"}
 
+// Share the side tests across port placement and branch routing.
+//
+//go:noinline
 func opposite(side string) string {
 	switch side {
 	case "right":
@@ -49,6 +52,7 @@ func opposite(side string) string {
 	}
 }
 
+//go:noinline
 func lateral(side string) bool { return side == "left" || side == "right" }
 
 func (p *plan) collect(g *d2graph.Graph) {

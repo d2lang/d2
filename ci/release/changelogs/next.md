@@ -21,7 +21,7 @@
 
 #### Bugfixes ⛑️
 
-- **Nested grids.** Connections can turn directly even when another line crosses them. A branch can join a straight section of a connection without an extra bend. When two shapes share a grid, TALA can use an open gutter inside it. [#3605](https://github.com/d2lang/d2/issues/3605) [#3604](https://github.com/d2lang/d2/issues/3604)
+- **Nested grids.** TALA removes unnecessary bends after spacing the lines, even when another connection crosses them. A branch can join the first clear stretch of its host. Connections can take an open gap between panels or stay in a gutter inside a shared grid. [#3605](https://github.com/d2lang/d2/issues/3605) [#3604](https://github.com/d2lang/d2/issues/3604)
 
 - **Grid connections.** Container titles move aside for incoming connections when there’s room. Arrows from one cell to a row of nested shapes can now share a centered branch. [#1995](https://github.com/d2lang/d2/issues/1995)
 

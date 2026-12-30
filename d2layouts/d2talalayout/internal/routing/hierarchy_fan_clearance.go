@@ -199,6 +199,9 @@ func freeFanEdge(e *layoutgraph.Edge) bool {
 		e.SourceArrowheadLabel == nil && e.TargetArrowheadLabel == nil && e.From.Hierarchy != nil && e.From.Hierarchy == e.To.Hierarchy
 }
 
+// Keep the node-to-end selection out of each fan and grid check.
+//
+//go:noinline
 func fanEndpoint(e *layoutgraph.Edge, n *layoutgraph.Node) (*geo.Point, *geo.Point) {
 	return routeEndpoint(e.Points, e.From == n)
 }

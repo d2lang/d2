@@ -2,12 +2,14 @@ package d2talalayout
 
 import (
 	"context"
+	"math"
 	"slices"
 
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/internal/d2layouts"
 	"github.com/d2lang/d2/internal/d2layouts/d2ports"
 	"github.com/d2lang/d2/lib/geo"
@@ -121,20 +123,33 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			leaves = nil
 		}
 	}
-	if !search {
-		return run(nil, nil, junctionTrial)
-	}
-	spans := junctionSpans(g)
-	if len(spans) == 0 {
-		return run(nil, nil, junctionTrial)
+	var spans [][2]string
+	var turns *routing.GridTurnTrial
+	if search {
+		spans = junctionSpans(g)
+		if len(spans) == 0 {
+			return run(nil, nil, junctionTrial)
+		}
+	} else {
+		// A branch is still a full wire during grid layout. Shortening
+		// its host may send the real tap across the drawing. Only retry
+		// boards with a clear shortcut and score both after attaching taps.
+		turns = new(routing.GridTurnTrial)
+		ctx = routing.WithGridTurnTrial(ctx, turns)
+		if !canScoreJunctions(g) {
+			return run(nil, nil, junctionTrial)
+		}
 	}
 	saved := saveJunctionBoard(g)
 	if err := run(nil, nil, junctionTrial); err != nil {
 		saved.swap(g)
 		return err
 	}
-	if !branchDetour(g.Edges) {
+	if search && !branchDetour(g.Edges) || turns != nil && !turns.Available.Load() {
 		return nil
+	}
+	if turns != nil {
+		ctx = routing.WithGridTurnTrial(d2ports.WithBranchTaps(ctx, g), &routing.GridTurnTrial{Apply: true})
 	}
 	base, err := scoreJunctions(ctx, g)
 	if err != nil {
@@ -159,7 +174,11 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 		return ctx.Err()
 	}
 	trial, err := scoreJunctions(ctx, g)
-	if err != nil || !trial.betterThan(base) {
+	// A grid shortcut should still save wire after attaching the taps.
+	// Keep the original for new reversals, longer overlaps or near misses.
+	worseTaps := turns != nil && (trial.wire > base.wire+.001 || !saved.keepsGridTaps() ||
+		trial.shared > base.shared+.001 || trial.nearMisses > base.nearMisses)
+	if err != nil || worseTaps || !trial.betterThan(base) {
 		saved.swap(g)
 	}
 	return err
@@ -401,8 +420,12 @@ func crossedJunctionLane(branch, host, peer *d2graph.Edge) bool {
 // Extra placements and the pairwise quality comparison are for small and
 // medium boards. Leave nested diagrams that can add actors or lifelines
 // to a single pass so snapshots always have the same inventory.
+func canScoreJunctions(g *d2graph.Graph) bool {
+	return len(g.Objects) <= 80 && len(g.Edges) <= 128 && g.IsWholeLayout() && !g.Root.IsSequenceDiagram()
+}
+
 func canRefineJunctions(g *d2graph.Graph) bool {
-	if len(g.Objects) > 80 || len(g.Edges) > 128 || !g.IsWholeLayout() || g.Root.IsGridDiagram() || g.Root.IsSequenceDiagram() {
+	if !canScoreJunctions(g) || g.Root.IsGridDiagram() {
 		return false
 	}
 	for _, o := range g.Objects {
@@ -490,4 +513,27 @@ func (s *junctionBoard) swap(g *d2graph.Graph) {
 		*e, s.edges[i] = s.edges[i], *e
 	}
 	g.Edges, s.list = s.list, g.Edges
+}
+
+// The host can save a long detour while one of its branches picks
+// up a new one. Compare each tap with its own completed route.
+func (s *junctionBoard) keepsGridTaps() bool {
+	excess := func(r geo.Route, length float64) float64 {
+		a, b := r[0], r[len(r)-1]
+		return length - math.Abs(a.X-b.X) - math.Abs(a.Y-b.Y)
+	}
+	for i, e := range s.refs {
+		if !e.IsBranch() || len(s.edges[i].Route) < 2 {
+			continue
+		}
+		before, after := geo.Route(s.edges[i].Route), geo.Route(e.Route)
+		if len(after) < 2 {
+			return false
+		}
+		old, next := before.Length(), after.Length()
+		if excess(after, next) > excess(before, old)+.001 || len(after) > len(before) && next > old+.001 {
+			return false
+		}
+	}
+	return true
 }

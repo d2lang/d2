@@ -208,6 +208,9 @@ func (p *panelPlan) clearLanes(e *layoutgraph.Edge, path []*geo.Point, pitch flo
 	return true
 }
 
+// Share point construction across the grid track searches.
+//
+//go:noinline
 func panelXY(along, across float64, horizontal bool) *geo.Point {
 	if horizontal {
 		return geo.NewPoint(along, across)

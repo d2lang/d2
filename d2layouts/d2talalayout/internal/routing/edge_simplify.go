@@ -418,14 +418,15 @@ func isVerticalSegment(p1, p2 *geo.Point) bool {
 
 // sameRouteDirection preserves the signed departure/approach direction, not
 // merely the axis. A zero-length replacement cannot preserve a port approach.
+//
+//go:noinline
 func sameRouteDirection(a, b, c, d *geo.Point) bool {
 	return (b.X-a.X)*(d.X-c.X)+(b.Y-a.Y)*(d.Y-c.Y) > 0 &&
 		(b.X-a.X)*(d.Y-c.Y) == (b.Y-a.Y)*(d.X-c.X)
 }
 
 func oppositeRouteDirection(a, b, c, d *geo.Point) bool {
-	return (b.X-a.X)*(d.X-c.X)+(b.Y-a.Y)*(d.Y-c.Y) < 0 &&
-		(b.X-a.X)*(d.Y-c.Y) == (b.Y-a.Y)*(d.X-c.X)
+	return sameRouteDirection(a, b, d, c)
 }
 
 // lineIntersectsUnrelatedNode checks every obstacle's open interior. Contact at

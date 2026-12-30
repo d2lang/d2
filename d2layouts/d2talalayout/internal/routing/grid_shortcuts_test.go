@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -189,6 +190,11 @@ func TestGridCaptionSplitsOccupiedLane(t *testing.T) {
 }
 
 func TestShortenGridTurns(t *testing.T) {
+	t.Run("before spacing", func(t *testing.T) { testShortenGridTurns(t, false) })
+	t.Run("after spacing", func(t *testing.T) { testShortenGridTurns(t, true) })
+}
+
+func testShortenGridTurns(t *testing.T, settled bool) {
 	for _, tc := range []string{
 		"clear", "distant stroke", "blocked", "label", "crossing", "existing crossing",
 		"shifted crossing", "shared corner", "explicit", "budget", "canceled",
@@ -241,7 +247,7 @@ func TestShortenGridTurns(t *testing.T) {
 			case "canceled":
 				cancel()
 			}
-			err = shortenGridTurns(g, g.Edges[:1], labels, guard)
+			err = shortenGridTurns(g, g.Edges[:1], labels, settled, guard)
 			if !errors.Is(err, ctx.Err()) || guard.limit != limit {
 				t.Fatalf("error %v, limit %d", err, guard.limit)
 			}
@@ -253,6 +259,64 @@ func TestShortenGridTurns(t *testing.T) {
 				before.assertRestored(t)
 			}
 		})
+	}
+}
+
+// A crossing may slide along one straight run, including across
+// subdivisions. A crossing elsewhere on the same edge is no substitute.
+// Exercise both axes and travel directions. A turn can be clear of a
+// nearby panel even though the ordinary 40px channel would not fit.
+func TestSettledGridTurns(t *testing.T) {
+	for _, gap := range []int{2, 6, 12, 39, 40} {
+		for _, transpose := range []bool{false, true} {
+			for _, reverse := range []bool{false, true} {
+				t.Run(fmt.Sprintf("gap=%d/transpose=%t/reverse=%t", gap, transpose, reverse), func(t *testing.T) {
+					g, e := shortcutTestGraph()
+					n := g.AddNode(layoutgraph.NewNode(3, 40, 25))
+					n.TopLeft = geo.NewPoint(380, 250+float64(gap))
+					e.From.GridCell = true
+					e.Points = shortcutTestPoints(100, 250, 200, 250, 200, 350, 550, 350, 550, 100)
+					want := geo.Point{X: 550, Y: 250}
+					if transpose {
+						for _, n := range g.Nodes {
+							n.TopLeft.X, n.TopLeft.Y = n.TopLeft.Y, n.TopLeft.X
+							n.Width, n.Height = n.Height, n.Width
+						}
+						for _, p := range e.Points {
+							p.X, p.Y = p.Y, p.X
+						}
+						want.X, want.Y = want.Y, want.X
+					}
+					if reverse {
+						e.From, e.To = e.To, e.From
+						slices.Reverse(e.Points)
+					}
+					guard, _ := newRouteWorkGuard(t.Context(), "grid", maxRouteStageWorkUnits)
+					original := captureExactRouteTest(e)
+					if err := shortenGridTurns(g, g.Edges, nil, true, guard); err != nil {
+						t.Fatal(err)
+					}
+					if gap < 6 {
+						original.assertRestored(t)
+					} else if len(e.Points) != 3 || *e.Points[1] != want {
+						t.Fatalf("expected one turn at %v, got %s", want, geo.Points(e.Points).ToString())
+					}
+				})
+			}
+		}
+	}
+}
+
+// Spacing can collapse the middle leg of two neighboring bends.
+func TestCollapsedGridTurns(t *testing.T) {
+	path := shortcutTestPoints(550, 450, 550, 360, 210, 360, 210, 365, 210, 365, 210, 230, 170, 230)
+	guard, _ := newRouteWorkGuard(t.Context(), "grid", maxRouteStageWorkUnits)
+	got, err := removeDuplicatePointsGuarded(path, guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []*geo.Point{path[0], path[1], path[2], path[5], path[6]}) {
+		t.Fatalf("left a folded segment: %s", geo.Points(got).ToString())
 	}
 }
 
@@ -308,6 +372,53 @@ func TestInnerGridLanes(t *testing.T) {
 		got := innerGridLanes(lanes, 10, tc.size, tc.from, tc.to)
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("centers (%g, %g), size %g: got %v, want %v", tc.from, tc.to, tc.size, got, tc.want)
+		}
+	}
+}
+
+// A projected branch can disappear when it attaches to its real host.
+// The first pass reports the opportunity without altering the host.
+func TestGridTurnTrial(t *testing.T) {
+	g, e := shortcutTestGraph()
+	e.From.GridCell = true
+	e.Points = shortcutTestPoints(100, 250, 300, 250, 300, 350, 550, 350, 550, 100)
+	before := captureExactRouteTest(e)
+	run := func(trial *GridTurnTrial) {
+		ctx := WithGridTurnTrial(t.Context(), trial)
+		guard, err := newRouteWorkGuard(ctx, "grid", maxRouteStageWorkUnits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := shortenGridTurns(g, g.Edges, nil, true, guard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trial := new(GridTurnTrial)
+	run(trial)
+	before.assertRestored(t)
+	if !trial.Available.Load() {
+		t.Fatal("missed a safe trial")
+	}
+	run(&GridTurnTrial{Apply: true})
+	if len(e.Points) != 3 {
+		t.Fatal("did not apply the trial")
+	}
+}
+
+func TestGridReturnCaption(t *testing.T) {
+	g, e := shortcutTestGraph()
+	a, b := g.AddNode(layoutgraph.NewNode(3, 20, 20)), g.AddNode(layoutgraph.NewNode(4, 20, 20))
+	other := g.Connect(a, b)
+	other.Points = shortcutTestPoints(200, 268, 300, 268)
+	shortcut := gridShortcut{edge: e, points: shortcutTestPoints(100, 250, 550, 250, 550, 100), kind: gridMovedPorts}
+	guard, _ := newRouteWorkGuard(t.Context(), "grid", maxRouteStageWorkUnits)
+	for _, caption := range []bool{false, true} {
+		if caption {
+			other.Label = &layoutgraph.Label{Text: "sync", Width: 40, Height: 20}
+		}
+		ok, err := gridShortcutClear(g, shortcut, guard.limit, guard)
+		if err != nil || ok == caption {
+			t.Fatalf("caption=%t: clear=%t, err=%v", caption, ok, err)
 		}
 	}
 }

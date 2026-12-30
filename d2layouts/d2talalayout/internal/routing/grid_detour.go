@@ -93,7 +93,7 @@ func gridMarkersClear(e *layoutgraph.Edge, a, b, c, d *geo.Point, nodes layoutgr
 					continue
 				}
 			}
-			if labels.appliesTo(i, e) && (src.Intersects(labels.boxes[i]) || dst.Intersects(labels.boxes[i])) {
+			if (len(labels.nodes) == 0 || labels.appliesTo(i, e)) && (src.Intersects(labels.boxes[i]) || dst.Intersects(labels.boxes[i])) {
 				return false, nil
 			}
 		}
@@ -191,7 +191,7 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 			}
 			r.OVGNodes = path
 			r.FromPort, r.ToPort = *path[1].Point, *path[len(path)-2].Point
-		} else if !r.blind && len(r.OVGNodes) >= 6 && canShortcutGridEdge(e) &&
+		} else if !r.blind && len(r.OVGNodes) >= 6 && canShortcutGridEdge(e, false) &&
 			e.From.Container != nil && e.To.Container != nil && e.From.Container != e.To.Container {
 			pending = append(pending, r)
 		}
@@ -200,16 +200,18 @@ func (router *ovgEdgeRouter) repairGridRoutes(ctx context.Context, routes []*Rou
 }
 
 func canDetourGridEdge(e *layoutgraph.Edge) bool {
-	return !e.KeepExplicit && gridDetourEndpoints(e)
+	return !e.KeepExplicit && gridDetourEndpoints(e, false)
 }
 
-func canShortcutGridEdge(e *layoutgraph.Edge) bool {
-	return (!e.KeepExplicit || e.GridStyleOnly) && gridDetourEndpoints(e)
+func canShortcutGridEdge(e *layoutgraph.Edge, fixedPorts bool) bool {
+	return (!e.KeepExplicit || e.GridStyleOnly) && gridDetourEndpoints(e, fixedPorts)
 }
 
-func gridDetourEndpoints(e *layoutgraph.Edge) bool {
+// A lane search can choose a different side. Only a shortcut that
+// preserves the ports and their directions may end on a panel.
+func gridDetourEndpoints(e *layoutgraph.Edge, fixedPorts bool) bool {
 	a, b := e.From, e.To
-	return !(a == b || a.IsContainer() || b.IsContainer() || a.Hierarchy != nil || b.Hierarchy != nil ||
+	return !(a == b || !fixedPorts && (a.IsContainer() || b.IsContainer()) || a.Hierarchy != nil || b.Hierarchy != nil ||
 		a.IsTable() || b.IsTable() || a.IsInvisible || b.IsInvisible ||
 		e.IsInvisible || e.IsCurve || e.HasTableColumn() || e.IsNestedProxy || e.HasNestedAnchor())
 }

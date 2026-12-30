@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/d2lang/d2/d2compiler"
+	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/lib/geo"
 	"github.com/d2lang/d2/lib/label"
@@ -33,7 +34,7 @@ func TestJunctionScore(t *testing.T) {
 		return s
 	}
 	clean := score()
-	if clean.collisions != 0 || clean.crossings != 0 || clean.crowded != 0 || clean.bends != 0 || clean.branches < 110 {
+	if clean.shared != 0 || clean.collisions != 0 || clean.crossings != 0 || clean.crowded != 0 || clean.bends != 0 || clean.branches < 110 {
 		t.Fatalf("two intentional junctions: %+v", clean)
 	}
 	g.Edges[0], g.Edges[2] = branch, top
@@ -48,6 +49,10 @@ func TestJunctionScore(t *testing.T) {
 	}
 	top.Route[0].Y, top.Route[1].Y = 0, 0
 	straight := branch.Route
+	branch.Route = []*geo.Point{straight[0], {X: 150, Y: 0}, {X: 150, Y: 80}, {X: 100, Y: 80}, straight[1]}
+	if s := score(); s.shared <= 0 {
+		t.Fatalf("missed branch following its host: %+v", s)
+	}
 	branch.Route = []*geo.Point{straight[0], {X: 100, Y: 40}, {X: 150, Y: 40}, {X: 150, Y: 80}, {X: 100, Y: 80}, straight[1]}
 	detour := score()
 	if detour.bends != 4 || detour.branches < clean.branches+70 || !clean.betterThan(detour) {
@@ -90,5 +95,28 @@ func TestJunctionScoreTradeoffs(t *testing.T) {
 		if s.betterThan(base) {
 			t.Errorf("accepted %+v over %+v", s, base)
 		}
+	}
+}
+
+// Two taps trade routes. Looking only at the number of backtracking
+// branches would accept a new detour on a previously straight line.
+func TestGridTurnKeepsEachTap(t *testing.T) {
+	host := &d2graph.Edge{}
+	straight := geo.Route{{}, {X: 100}}
+	loop := geo.Route{{}, {Y: 70}, {X: 100, Y: 70}, {X: 100}}
+	a := &d2graph.Edge{SrcEdge: host, Route: straight}
+	b := &d2graph.Edge{DstEdge: host, Route: loop}
+	s := saveJunctionBoard(&d2graph.Graph{Edges: []*d2graph.Edge{a, b}})
+	b.Route = straight
+	if !s.keepsGridTaps() {
+		t.Fatal("rejected a straight tap")
+	}
+	a.Route = loop
+	if s.keepsGridTaps() {
+		t.Fatal("transferred a detour between branches")
+	}
+	a.Route = geo.Route{{}, {Y: 40}, {X: 100, Y: 40}}
+	if s.keepsGridTaps() {
+		t.Fatal("made one branch both longer and more winding")
 	}
 }

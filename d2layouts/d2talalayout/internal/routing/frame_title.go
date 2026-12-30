@@ -234,7 +234,7 @@ func (env fanObstacles) titleLaneClear(route []*geo.Point, e *layoutgraph.Edge, 
 		}
 	}
 	for j := 1; j < len(route); j++ {
-		ok, err := shortcutWallClearance(env.g, e.Points, route[j-1], route[j], fanCornerRadius, env.guard)
+		ok, err := shortcutWallClearance(env.g, e.Points, route[j-1], route[j], fanCornerRadius, false, env.guard)
 		if err != nil || !ok {
 			return false, err
 		}

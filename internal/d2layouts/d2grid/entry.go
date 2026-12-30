@@ -146,7 +146,9 @@ func ClearEndpointHeadings(g *d2graph.Graph, links []*d2graph.Edge) {
 					fixed = append(fixed, routeBox(e))
 					continue
 				}
-				pad := e.StrokeWidth()/2 + 1
+				// Leave two pixels beyond the stroke when choosing
+				// between the two ends of a title band.
+				pad := e.StrokeWidth()/2 + 2
 				for i, q := range e.Route[1:] {
 					fixed = append(fixed, loopStrip(e.Route[i], q, pad))
 				}
