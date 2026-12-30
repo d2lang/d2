@@ -508,3 +508,130 @@ func TestFmtExplicitDirectorySymlink(t *testing.T) {
 		}
 	}
 }
+
+// A ".." that follows a symlink must be resolved by the filesystem, so it
+// means the parent of the link's target. Cleaning it away lexically would
+// format a different directory from the one the argument names.
+func TestFmtDirectoryDotDotAfterSymlink(t *testing.T) {
+	const (
+		intended  = "project/docs/a.d2"
+		unrelated = "docs/a.d2"
+	)
+
+	for _, arg := range []struct {
+		name     string
+		absolute bool
+		dir      string
+	}{
+		{name: "relative argument", dir: "alias/../docs"},
+		{name: "absolute argument", absolute: true, dir: "alias/../docs"},
+	} {
+		for _, mode := range []struct {
+			name  string
+			flags []string
+			// unrelated is what docs/a.d2 starts as. --check needs it already
+			// formatted so that checking the wrong directory would pass.
+			unrelated string
+			verify    func(t *testing.T, root, stdout string, err error)
+		}{
+			{
+				name:      "check",
+				flags:     []string{"--check"},
+				unrelated: fmtFormatted,
+				verify: func(t *testing.T, root, stdout string, err error) {
+					want := "found 1 unformatted file"
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Fatalf("error = %v, want %q", err, want)
+					}
+					if stdout != "" {
+						t.Fatalf("stdout = %q, want no output", stdout)
+					}
+					got := readFmtTree(t, root, []string{intended, unrelated})
+					if got[intended] != fmtUnformatted || got[unrelated] != fmtFormatted {
+						t.Errorf("files = %q, --check must not write", got)
+					}
+				},
+			},
+			{
+				name:      "diff",
+				flags:     []string{"--diff"},
+				unrelated: fmtUnformatted,
+				verify: func(t *testing.T, root, stdout string, err error) {
+					if err != nil {
+						t.Fatal(err)
+					}
+					var headers []string
+					for _, line := range strings.Split(stdout, "\n") {
+						if strings.HasPrefix(line, "--- a/") {
+							headers = append(headers, filepath.ToSlash(strings.TrimPrefix(line, "--- a/")))
+						}
+					}
+					// Exactly one file is diffed and it is the intended one. Its header
+					// must not name the unrelated docs/a.d2.
+					if len(headers) != 1 || !strings.HasSuffix(headers[0], intended) {
+						t.Fatalf("diffed files = %v, want only %s", headers, intended)
+					}
+					got := readFmtTree(t, root, []string{intended, unrelated})
+					if got[intended] != fmtUnformatted || got[unrelated] != fmtUnformatted {
+						t.Errorf("files = %q, --diff must not write", got)
+					}
+				},
+			},
+			{
+				name:      "write",
+				unrelated: fmtUnformatted,
+				verify: func(t *testing.T, root, stdout string, err error) {
+					if err != nil || stdout != "" {
+						t.Fatalf("result = (%q, %v), want no output or error", stdout, err)
+					}
+					got := readFmtTree(t, root, []string{intended, unrelated})
+					if got[intended] != fmtFormatted {
+						t.Errorf("%s = %q, want it formatted", intended, got[intended])
+					}
+					if got[unrelated] != fmtUnformatted {
+						t.Errorf("%s = %q, want it left alone", unrelated, got[unrelated])
+					}
+				},
+			},
+		} {
+			t.Run(arg.name+"/"+mode.name, func(t *testing.T) {
+				root := t.TempDir()
+				writeFmtTree(t, root, map[string]string{
+					intended:  fmtUnformatted,
+					unrelated: mode.unrelated,
+				})
+				if err := os.MkdirAll(filepath.Join(root, "project", "child"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join("project", "child"), filepath.Join(root, "alias")); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+
+				dir := arg.dir
+				if arg.absolute {
+					// Not filepath.Join, which would clean the ".." away.
+					dir = root + string(filepath.Separator) + filepath.FromSlash(dir)
+				}
+				stdout, err := runFmt(t, root, "", append(mode.flags, dir)...)
+				mode.verify(t, root, stdout, err)
+			})
+		}
+	}
+
+	// Without a symlink, ".." is the same lexically and on disk, so the path
+	// that was typed is still the one shown.
+	t.Run("plain directory keeps the typed name", func(t *testing.T) {
+		root := t.TempDir()
+		writeFmtTree(t, root, map[string]string{
+			"project/child/keep.txt": "",
+			intended:                 fmtUnformatted,
+		})
+		stdout, err := runFmt(t, root, "", "--diff", "project/child/../docs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(stdout, "--- a/project/docs/a.d2\n") {
+			t.Fatalf("stdout = %q, want the header to use the typed path", stdout)
+		}
+	})
+}

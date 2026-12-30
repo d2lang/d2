@@ -30,22 +30,22 @@ func fmtCmd(ctx context.Context, ms *xmain.State, check, showDiff bool) (err err
 
 	unformattedCount := 0
 
-	inputPaths, err := expandFmtPaths(ctx, ms, paths)
+	inputs, err := expandFmtPaths(ctx, ms, paths)
 	if err != nil {
 		return err
 	}
 
-	for _, inputPath := range inputPaths {
+	for _, in := range inputs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
-		input, err := ms.ReadPath(inputPath)
+		input, err := ms.ReadPath(in.path)
 		if err != nil {
 			return err
 		}
 
-		output, err := formatSource(ctx, inputPath, input)
+		output, err := formatSource(ctx, in.name, input)
 		if err != nil {
 			return err
 		}
@@ -59,24 +59,24 @@ func fmtCmd(ctx context.Context, ms *xmain.State, check, showDiff bool) (err err
 				continue
 			}
 			if showDiff {
-				if err := writeFormatDiff(ms, inputPath, input, output); err != nil {
+				if err := writeFormatDiff(ms, in.name, input, output); err != nil {
 					return err
 				}
 			}
 			if check {
 				unformattedCount++
 				if !showDiff {
-					log.Warn(ctx, inputPath)
+					log.Warn(ctx, in.name)
 				}
 			}
 			continue
 		}
-		if inputPath == "-" {
+		if in.path == "-" {
 			if _, err := ms.Stdout.Write(output); err != nil {
 				return err
 			}
 		} else if changed {
-			if err := ms.WritePath(inputPath, output); err != nil {
+			if err := ms.WritePath(in.path, output); err != nil {
 				return err
 			}
 		}
@@ -94,6 +94,15 @@ func fmtCmd(ctx context.Context, ms *xmain.State, check, showDiff bool) (err err
 	return nil
 }
 
+// fmtInput is one file to format. path is where it is read from and written
+// to. name is what diffs and diagnostics call it, which is the same as path
+// unless the file was found through a directory symlink named on the command
+// line.
+type fmtInput struct {
+	path string
+	name string
+}
+
 // expandFmtPaths resolves the arguments of d2 fmt into the files to format.
 //
 // "-" (stdin) and plain files are passed through unchanged. A directory is
@@ -105,25 +114,44 @@ func fmtCmd(ctx context.Context, ms *xmain.State, check, showDiff bool) (err err
 //
 // A symlink to a directory that is named on the command line is followed,
 // because filepath.WalkDir does not descend into a root that is itself a
-// symlink. The files found are still reported under the name that was given,
-// so diagnostics and diffs show the path the user typed.
-func expandFmtPaths(ctx context.Context, ms *xmain.State, paths []string) ([]string, error) {
-	var files []string
-	for _, p := range paths {
-		if p == "-" {
-			files = append(files, p)
+// symlink. The argument is resolved exactly as the operating system would
+// resolve it, so ".." after a symlink means the parent of the link's target,
+// not the parent of the link. Files are always read and written at the
+// location the walk found them. They are shown under the name that was typed
+// only when that name still leads to the same directory once it is cleaned up
+// lexically. Otherwise the resolved path is shown, so a diff never names one
+// directory while changing another.
+func expandFmtPaths(ctx context.Context, ms *xmain.State, paths []string) ([]fmtInput, error) {
+	var files []fmtInput
+	for _, arg := range paths {
+		if arg == "-" {
+			files = append(files, fmtInput{path: arg, name: arg})
 			continue
 		}
-		p = ms.AbsPath(p)
-		info, err := os.Stat(p)
+		// Do not clean the argument before resolving it. filepath.Clean
+		// removes "dir/.." lexically, which is wrong when dir is a symlink.
+		raw := arg
+		if !filepath.IsAbs(raw) {
+			raw = ms.PWD + string(filepath.Separator) + raw
+		}
+		info, err := os.Stat(raw)
 		if err != nil || !info.IsDir() {
 			// Let ReadPath report a missing or unreadable file.
-			files = append(files, p)
+			p := ms.AbsPath(arg)
+			files = append(files, fmtInput{path: p, name: p})
 			continue
 		}
-		root, err := filepath.EvalSymlinks(p)
+		root, err := filepath.EvalSymlinks(raw)
 		if err != nil {
 			return nil, err
+		}
+		// The name to show for files under root: what the user typed if it
+		// resolves to the same place after lexical cleaning, else root.
+		base := root
+		if typed := filepath.Clean(raw); typed != root {
+			if resolved, err := filepath.EvalSymlinks(typed); err == nil && resolved == root {
+				base = typed
+			}
 		}
 		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -143,7 +171,7 @@ func expandFmtPaths(ctx context.Context, ms *xmain.State, paths []string) ([]str
 				if err != nil {
 					return err
 				}
-				files = append(files, filepath.Join(p, rel))
+				files = append(files, fmtInput{path: path, name: filepath.Join(base, rel)})
 			}
 			return nil
 		})
