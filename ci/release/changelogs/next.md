@@ -17,6 +17,8 @@
 
 #### Improvements 🧹
 
+- **Recursive formatting.** `d2 fmt diagrams/` formats all `.d2` files under `diagrams/`, skipping hidden entries and symlinks. Use `d2 fmt --check --diff .` to preview changes in the current directory. Thanks @AkshitaJ0904 for the original contribution. [#1526](https://github.com/d2lang/d2/issues/1526)
+
 - **Large diagrams.** More layers and scenarios can share a stylesheet, inherit shapes and apply wildcard styles before hitting the compiler’s expansion limits. [#3198](https://github.com/d2lang/d2/issues/3198)
 
 #### Bugfixes ⛑️
