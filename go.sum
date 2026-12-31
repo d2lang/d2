@@ -24,8 +24,8 @@ github.com/d2lang/rough-go v0.2.0 h1:fnzL4gUub7JcZ6OzQ9I0HfQ4pSmQoX79rwg3br7XK2o
 github.com/d2lang/rough-go v0.2.0/go.mod h1:YUpv4DsD//vHWis/7IBAoaIbcQLf3hBVGuxDzgx7aUg=
 github.com/d2lang/util-go v0.2.0 h1:X9+F4j2S0453cG3EpA5bm9KBEV4ZAanxH+5ELA2yPDk=
 github.com/d2lang/util-go v0.2.0/go.mod h1:9t8cKlmsQw6UlChU4HQE9tZr8efjKIGDHkDdDYUeJy0=
-github.com/dlclark/regexp2/v2 v2.16.2 h1:P1XnX0qIUaqkMW/qq+FQG38AYC6jrqsYmHmRrlZq36A=
-github.com/dlclark/regexp2/v2 v2.16.2/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
+github.com/dlclark/regexp2/v2 v2.19.0 h1:I3BdKLtIdMOgUrGX5MWmUzTtLeZJBYVQUdHTB6m+ArE=
+github.com/dlclark/regexp2/v2 v2.19.0/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/ericpauley/go-quantize v0.0.0-20200331213906-ae555eb2afa4 h1:BBade+JlV/f7JstZ4pitd4tHhpN+w+6I+LyOS7B4fyU=
 github.com/ericpauley/go-quantize v0.0.0-20200331213906-ae555eb2afa4/go.mod h1:H7chHJglrhPPzetLdzBleF8d22WYOv7UM/lEKYiwlKM=
 github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=
