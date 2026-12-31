@@ -27,10 +27,9 @@ func withinMaxSize(graph *layoutgraph.Graph) bool {
 	return width <= limits.MaxGraphSize && height <= limits.MaxGraphSize
 }
 
-// intersectsOtherNode reports whether the center-to-center segment crosses an
-// unrelated graph node.
-func intersectsOtherNode(graph *layoutgraph.Graph, first, second *layoutgraph.Node) bool {
-	firstCenter := first.Center()
+// intersectsOtherNode tests the line from the first endpoint (possibly a
+// cell inside a rigid panel) to the second node's center.
+func intersectsOtherNode(graph *layoutgraph.Graph, first, second *layoutgraph.Node, firstCenter *geo.Point) bool {
 	secondCenter := second.Center()
 	for _, other := range graph.Nodes {
 		if other == first || other == second {

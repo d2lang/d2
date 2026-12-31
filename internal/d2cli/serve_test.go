@@ -339,6 +339,29 @@ func TestServeHandlerRenderFormatsAndOptions(t *testing.T) {
 	})
 }
 
+func TestServeExpansionLimit(t *testing.T) {
+	t.Parallel()
+	// The source is small. The logical size of the shared labels exceeds
+	// the default allowance but would fit with the CLI's local flag.
+	var source strings.Builder
+	fmt.Fprintf(&source, "vars: {card: {label: %s}}\n", strings.Repeat("x", 4096))
+	for i := range 257 {
+		fmt.Fprintf(&source, "item%d: ${card}\n", i)
+	}
+	h := newTestServerHandler(t, false)
+	for _, query := range []string{"", "?large-diagram=true"} {
+		req := httptest.NewRequest(http.MethodPost, "/render/svg"+query, strings.NewReader(source.String()))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "expansion exceeds limit of 1048576") {
+			t.Fatalf("query %q returned HTTP %d: %.200s", query, rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "--large-diagram") {
+			t.Fatal("server returned a CLI-only hint")
+		}
+	}
+}
+
 func TestServeHandlerErrorsAndSecurity(t *testing.T) {
 	t.Parallel()
 	h := newTestServerHandler(t, false)

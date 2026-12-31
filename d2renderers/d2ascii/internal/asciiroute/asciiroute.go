@@ -48,6 +48,7 @@ func NewBoundary(tl, br Point) *Boundary {
 
 type RouteDrawer interface {
 	GetCanvas() *asciicanvas.Canvas
+	QueueWireLabel(x, y int, text string, insert bool)
 	GetChars() charset.Set
 	GetDiagram() *d2target.Diagram
 	GetFontWidth() float64
@@ -103,8 +104,7 @@ func (g *Grid) DrawRoute(rd RouteDrawer, conn d2target.Connection) {
 				// A vertical or short span has no caption space. Inserting
 				// a row also keeps parallel captions out of one another.
 				y := int(math.Round((grid[i].Y + grid[i+1].Y) / 2))
-				x := max(0, min(labelPos.X, rd.GetCanvas().Width()-width))
-				rd.GetCanvas().DrawLabelAbove(x, y, label)
+				rd.QueueWireLabel(labelPos.X+width/2, y, label, true)
 				labelPos = nil
 			}
 		}

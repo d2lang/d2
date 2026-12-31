@@ -60,6 +60,9 @@ func newRouteWorkGuard(ctx context.Context, location string, limit uint64) (*rou
 	return guard, nil
 }
 
+// Share the unit charge across the many obstacle and route scans.
+//
+//go:noinline
 func (guard *routeWorkGuard) step() error {
 	return guard.add(1)
 }

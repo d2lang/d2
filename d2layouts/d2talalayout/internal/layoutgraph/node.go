@@ -796,6 +796,9 @@ func (n *Node) Level() int {
 	return 1 + n.Container.Level()
 }
 
+// Share the endpoint lookup across routing and placement passes.
+//
+//go:noinline
 func (n *Node) adjacent(e *Edge) *Node {
 	if n == e.From {
 		return e.To

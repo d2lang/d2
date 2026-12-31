@@ -1903,11 +1903,13 @@ type Edge struct {
 	Route   []*geo.Point `json:"route,omitempty"`
 
 	Src *Object `json:"-"`
-	// Deprecated: use SrcArrowhead instead.
+	// SrcArrow records whether the authored operator has a source arrow.
+	// SrcArrowhead holds optional attributes. Use Arrowheads for the rendered markers.
 	SrcArrow     bool        `json:"src_arrow"`
 	SrcArrowhead *Attributes `json:"srcArrowhead,omitempty"`
 	Dst          *Object     `json:"-"`
-	// Deprecated: use DstArrowhead instead.
+	// DstArrow records whether the authored operator has a destination arrow.
+	// DstArrowhead holds optional attributes. Use Arrowheads for the rendered markers.
 	DstArrow     bool        `json:"dst_arrow"`
 	DstArrowhead *Attributes `json:"dstArrowhead,omitempty"`
 	// FlipEndpointLabels uses the opposite side of the route when the

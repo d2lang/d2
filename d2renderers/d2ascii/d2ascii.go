@@ -178,6 +178,7 @@ type routeDrawer struct {
 	a                *ASCIIartist
 	xOffset, yOffset int
 	skipHeaders      bool
+	wireLabels       []wireLabel
 }
 
 func (r routeDrawer) GetCanvas() *asciicanvas.Canvas { return r.a.canvas }
@@ -732,6 +733,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 	// Paint arrowless guides before messages, then place sequence captions on
 	// top so spaces and punctuation remain legible where a lifeline crosses.
 	var wireGrid asciiroute.Grid
+	drawer := routeDrawer{a: a, xOffset: xOffset, yOffset: yOffset}
 	for pass := range wireGrid.Passes(diagram) {
 		for i, conn := range diagram.Connections {
 			if err := ctx.Err(); err != nil {
@@ -757,7 +759,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 					}
 				}
 			}
-			drawer := routeDrawer{a: a, skipHeaders: bends[i].track != 0, xOffset: xOffset, yOffset: yOffset}
+			drawer.skipHeaders = bends[i].track != 0
 			src, dst := portCenters[conn.Src], portCenters[conn.Dst]
 			if len(route) >= 2 && (src != nil || dst != nil) {
 				// Clip at the terminal marker's grid boundary, even if the
@@ -771,7 +773,7 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 				}
 			}
 			conn.Route = route
-			wireGrid.DrawRoute(drawer, conn)
+			wireGrid.DrawRoute(&drawer, conn)
 		}
 	}
 	// A host can be drawn after a branch (in particular an arrowless
@@ -942,6 +944,13 @@ func (a *ASCIIartist) Render(ctx context.Context, diagram *d2target.Diagram, opt
 		} else {
 			a.canvas.DrawCaption(x, y, caption)
 		}
+	}
+	// A caption painted during routing could hide the next wire's midpoint.
+	for _, label := range drawer.wireLabels {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		a.drawWireLabel(label)
 	}
 	return a.canvas.ToByteArrayContext(ctx, a.chars, opts.MaxCells)
 }

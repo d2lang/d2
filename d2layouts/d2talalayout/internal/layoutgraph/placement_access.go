@@ -71,9 +71,14 @@ func (node *Node) PositionContainerChildren(withPadding bool) {
 func (node *Node) NearestSharedAncestor(other *Node) *Node {
 	return node.nearestSharedAncestor(other)
 }
-func (node *Node) ContainerLevel() int                { return node.containerLevel() }
+func (node *Node) ContainerLevel() int { return node.containerLevel() }
+
+// Keep the many frame checks in routing and placement on one call path.
+//
+//go:noinline
 func (node *Node) IsDescendantOf(ancestor *Node) bool { return node.isDescendantOf(ancestor) }
-func (node *Node) IDValue() EntityID                  { return node.entityID() }
+
+func (node *Node) IDValue() EntityID { return node.entityID() }
 func (node *Node) IsAdjacentTo(other *Node, includeSizes bool) bool {
 	return node.isAdjacentTo(other, includeSizes)
 }

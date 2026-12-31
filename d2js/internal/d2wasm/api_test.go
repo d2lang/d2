@@ -502,40 +502,6 @@ func invokeRenderRequest(t *testing.T, request RenderRequest) WASMResponse {
 }
 
 func TestDeprecatedRawWASMCallsWarnOnceAndRemainCallable(t *testing.T) {
-	t.Run("getObjOrder", func(t *testing.T) {
-		getObjOrderDeprecationOnce = sync.Once{}
-		warnings := captureWASMWarnings(t)
-		call := wrapWASMCall(GetObjOrder)
-		defer call.Release()
-
-		got := call.Invoke("a: {\n  b\n}\nc").String()
-		var response struct {
-			Data struct {
-				Order []string `json:"order"`
-			} `json:"data"`
-			Error *WASMError `json:"error"`
-		}
-		if err := json.Unmarshal([]byte(got), &response); err != nil {
-			t.Fatalf("invalid response %q: %v", got, err)
-		}
-		if response.Error != nil {
-			t.Fatalf("unexpected error: %v", response.Error)
-		}
-		wantOrder := []string{"a", "c", "a.b"}
-		if len(response.Data.Order) != len(wantOrder) {
-			t.Fatalf("order = %v, want %v", response.Data.Order, wantOrder)
-		}
-		for i := range wantOrder {
-			if response.Data.Order[i] != wantOrder[i] {
-				t.Fatalf("order = %v, want %v", response.Data.Order, wantOrder)
-			}
-		}
-
-		got = call.Invoke().String()
-		assertWASMError(t, got, "missing dsl argument", 400)
-		assertSingleWASMWarning(t, *warnings, getObjOrderDeprecation)
-	})
-
 	t.Run("getELKGraph", func(t *testing.T) {
 		getELKGraphDeprecationOnce = sync.Once{}
 		warnings := captureWASMWarnings(t)

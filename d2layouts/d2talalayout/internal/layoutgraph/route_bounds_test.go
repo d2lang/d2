@@ -12,6 +12,12 @@ func TestGridRouteBounds(t *testing.T) {
 	b := NewRouteBounds()
 	b.Include(geo.NewPoint(40, 10))
 	b.Include(geo.NewPoint(10, 30))
+	merged := BoxRouteBounds(geo.Box{TopLeft: geo.NewPoint(10, 20), Width: 12, Height: 10})
+	merged.IncludeBox(geo.Box{})
+	merged.Extend(BoxRouteBounds(geo.Box{TopLeft: geo.NewPoint(20, 10), Width: 20, Height: 5}))
+	if merged != b {
+		t.Fatalf("combined obstacle bounds %v, want %v", merged, b)
+	}
 	touch, distant, inside := NewNode(1, 10, 10), NewNode(2, 10, 10), NewNode(3, 20, 10)
 	touch.TopLeft, distant.TopLeft, inside.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(41, 20), geo.NewPoint(15, 15)
 	step := func() error { return nil }

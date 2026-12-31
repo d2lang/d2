@@ -283,7 +283,18 @@ func nodeOverlapArea(node *layoutgraph.Node, nodes layoutgraph.Nodes, delta floa
 		if border <= 1 {
 			border = 0
 		}
-		if !node.LabelBoxesOverlap(otherNode, delta+border) || (partial && otherNode.Covers(node)) {
+		if !node.LabelBoxesOverlap(otherNode, delta+border) {
+			continue
+		}
+		if partial && otherNode.Covers(node) {
+			// A caption can fit inside its grid but still paint over the
+			// border when rounded. Prefer a small gap if space permits.
+			if otherNode.GridFrame {
+				frame := layoutgraph.BoxRouteBounds(otherNode.Box)
+				if !frame.Contains(node.Box, 1+border) {
+					overlaps.count++
+				}
+			}
 			continue
 		}
 		if node.DoesOverlapExact(otherNode) {

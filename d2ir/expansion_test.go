@@ -14,6 +14,8 @@ import (
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/compilepolicy"
 )
 
 func TestVariableExpansionBudget(t *testing.T) {
@@ -44,6 +46,149 @@ func TestVariableExpansionBudget(t *testing.T) {
 	if err := ReserveVariableExpansionCopy(context.Background(), nil); err == nil {
 		t.Fatal("nil IR map copy reservation succeeded")
 	}
+}
+
+func TestVariableTraversalBudget(t *testing.T) {
+	t.Parallel()
+	b := defaultVariableExpansionBudget()
+	if err := b.reserve(b.limit); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.visit(b.limit); err != nil {
+		t.Fatalf("expansion consumed the traversal allowance: %v", err)
+	}
+	for _, n := range []int64{1, -1} {
+		if err := b.visit(n); err == nil || !strings.Contains(err.Error(), "variable traversal") {
+			t.Fatalf("visit(%d) = %v", n, err)
+		}
+	}
+	if b.visits != b.limit || b.used != b.limit {
+		t.Fatal("unsuccessful reservation changed accounting")
+	}
+	explicit, err := newVariableExpansionBudget(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := explicit.visit(1); err != nil {
+		t.Fatal(err)
+	}
+	if err := explicit.reserve(2); err == nil {
+		t.Fatal("explicit limit did not include traversal")
+	}
+}
+
+func TestLargeDiagramBudgets(t *testing.T) {
+	t.Parallel()
+	ctx := compilepolicy.WithLargeDiagram(t.Context())
+	compile := func(limit int64) *Map {
+		t.Helper()
+		ast, err := d2parser.Parse("local.d2", strings.NewReader("visible"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := Compile(ast, &CompileOptions{Context: ctx, MaxVariableExpansion: limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	m := compile(0)
+	b := variableExpansionBudgetFor(m)
+	if b.limit != 4*DefaultMaxVariableExpansion || b.visit(b.limit) != nil || b.visit(1) == nil {
+		t.Fatalf("unexpected local traversal budget: %+v", b)
+	}
+	if b.reserveImportAndClass(defaultMaxImportAndClassWork) != nil || b.reserveImportAndClass(1) == nil {
+		t.Fatal("local flag changed import and class limits")
+	}
+	if explicit := variableExpansionBudgetFor(compile(42)); explicit.limit != 42 || explicit.splitLimits {
+		t.Fatalf("local flag overrode an explicit budget: %+v", explicit)
+	}
+	c := &compiler{ctx: ctx, variableExpansion: b}
+	c.initCompilation()
+	frame := c.sampleTween(m, nil, nil, 0.5)
+	if frame == nil {
+		t.Fatalf("sampling failed: %v, %v", c.err, c.expansionErr)
+	}
+	sample := variableExpansionBudgetFor(frame)
+	if sample.limit != DefaultMaxVariableExpansion || sample.splitLimits || c.tweenExpansion.limit != DefaultMaxVariableExpansion*d2target.MaxTweenFrames {
+		t.Fatal("local flag multiplied the per-frame or cumulative tween limit")
+	}
+}
+
+func TestAliasExpansionRecheck(t *testing.T) {
+	t.Parallel()
+	const src = "vars: {card: {style.fill: blue}}\na: ${card}\nb\n"
+	compile := func(t *testing.T) *Map {
+		t.Helper()
+		ast, err := d2parser.Parse("aliases.d2", strings.NewReader(src), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, err := Compile(ast, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	for _, grow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("grow=%t", grow), func(t *testing.T) {
+			m := compile(t)
+			b := variableExpansionBudgetFor(m)
+			first, visits := b.used, b.visits
+			if first == 0 || visits == 0 {
+				t.Fatal("missing initial alias accounting")
+			}
+			want := first
+			if grow {
+				m.GetField(d2ast.FlatUnquotedString("b")).setComposite(m.GetField(d2ast.FlatUnquotedString("a")).Map())
+				want += first
+			}
+			if err := ReserveVariableExpansionAliases(t.Context(), m); err != nil {
+				t.Fatal(err)
+			}
+			if b.used != want || b.visits <= visits {
+				t.Fatalf("recheck used %d units and %d visits, want %d units and more than %d visits", b.used, b.visits, want, visits)
+			}
+			if err := ReserveVariableExpansionAliases(t.Context(), m); err != nil || b.used != 2*want {
+				t.Fatalf("reused a reservation twice: used %d, error %v", b.used, err)
+			}
+		})
+	}
+	t.Run("different root", func(t *testing.T) {
+		m, other := compile(t), compile(t)
+		b := variableExpansionBudgetFor(m)
+		other.variableExpansion = b
+		first := b.used
+		if err := ReserveVariableExpansionAliases(t.Context(), other); err != nil || b.used != 2*first {
+			t.Fatalf("a different root spent the first reservation: used %d, error %v", b.used, err)
+		}
+	})
+	t.Run("traversal limit", func(t *testing.T) {
+		m := compile(t)
+		b := variableExpansionBudgetFor(m)
+		b.visits = b.limit
+		if err := ReserveVariableExpansionAliases(t.Context(), m); err == nil || !strings.Contains(err.Error(), "variable traversal") {
+			t.Fatalf("unchanged recheck ignored visit limit: %v", err)
+		}
+	})
+	t.Run("growth exceeds remaining space", func(t *testing.T) {
+		m := compile(t)
+		b := variableExpansionBudgetFor(m)
+		b.limit = 2*b.used - 1
+		m.GetField(d2ast.FlatUnquotedString("b")).setComposite(m.GetField(d2ast.FlatUnquotedString("a")).Map())
+		var limit *variableExpansionLimitError
+		if err := ReserveVariableExpansionAliases(t.Context(), m); !errors.As(err, &limit) {
+			t.Fatalf("expected growth to exceed the limit by one unit, got %v", err)
+		}
+	})
+	t.Run("canceled", func(t *testing.T) {
+		m := compile(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := ReserveVariableExpansionAliases(ctx, m); !errors.Is(err, context.Canceled) {
+			t.Fatalf("unchanged recheck ignored cancellation: %v", err)
+		}
+	})
 }
 
 func TestVariableExpansionCopyUnitsIncludeSlices(t *testing.T) {

@@ -8,9 +8,6 @@ func Resolve[T any](board *T, path []string, fields func(*T) (name string, layer
 	var resolved []string
 	for len(path) > 0 {
 		name, layers, scenarios, steps := fields(board)
-		if len(path) == 1 && name == path[0] {
-			break
-		}
 		child := func(kind, name string) (*T, string) {
 			for _, group := range [...]struct {
 				kind   string
@@ -30,19 +27,22 @@ func Resolve[T any](board *T, path []string, fields func(*T) (name string, layer
 		var next *T
 		var kind string
 		consumed := 1
-		switch path[0] {
-		case "layers", "scenarios", "steps":
-			if len(path) < 2 {
-				return nil, nil
+		if len(path) >= 2 {
+			switch path[0] {
+			case "layers", "scenarios", "steps":
+				next, kind = child(path[0], path[1])
+				consumed = 2
 			}
-			next, kind = child(path[0], path[1])
-			consumed = 2
 		}
 		if next == nil {
 			next, kind = child("", path[0])
 			consumed = 1
 		}
 		if next == nil {
+			// Accept a redundant final name only if it cannot select a child.
+			if len(path) == 1 && name == path[0] {
+				break
+			}
 			return nil, nil
 		}
 		resolved = append(resolved, kind, path[consumed-1])

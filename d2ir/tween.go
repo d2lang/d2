@@ -444,19 +444,24 @@ func sampledTemplateVars(template, frame, declaration *Map, outer []*Map) []*Map
 	return append(tweenVarScopes(ParentMap(m)), outer...)
 }
 
-// Each sampled board obeys the same expansion limit as an authored board.
+// Each sampled board obeys the ordinary expansion limit. The local CLI's
+// extra allowance for authored boards must not multiply across sampled frames.
 // An additional shared budget limits the sum across the entire animation to
 // one full-length tween's worth of that work, even for many short tweens.
 func (c *compiler) sampleTween(template *Map, changes []tweenChange, outerVars []*Map, fraction float64) *Map {
 	base := c.variableExpansion
+	frameLimit := base.limit
+	if base.splitLimits {
+		frameLimit = DefaultMaxVariableExpansion
+	}
 	if c.tweenExpansion == nil {
 		limit := int64(math.MaxInt64)
-		if base.limit <= math.MaxInt64/d2target.MaxTweenFrames {
-			limit = base.limit * d2target.MaxTweenFrames
+		if frameLimit <= math.MaxInt64/d2target.MaxTweenFrames {
+			limit = frameLimit * d2target.MaxTweenFrames
 		}
 		c.tweenExpansion = &variableExpansionBudget{limit: limit}
 	}
-	c.variableExpansion = &variableExpansionBudget{limit: min(base.limit, c.tweenExpansion.remaining())}
+	c.variableExpansion = &variableExpansionBudget{limit: min(frameLimit, c.tweenExpansion.remaining())}
 	defer func() {
 		c.tweenExpansion.used += c.variableExpansion.used
 		c.variableExpansion = base

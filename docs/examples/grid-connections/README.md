@@ -1,5 +1,15 @@
 # Grid connections
 
+## Connect to cells from outside the grid
+
+Name the cell at the end of a connection. Here, `Gateway -> *.API` connects the gateway to the API in each region. D2 can shift a grid with a single connection to line up its cell with the gateway.
+
+![Four straight arrows connect the gateway to regional APIs](gateway.svg)
+
+[View the source](gateway.d2)
+
+The London grid puts its title below the cell to keep the arrow from above clear. To keep a title at the top, set `London.label.near: top-center`. The arrow can then bend around it.
+
 ## Leave room for labels
 
 In a rectangular grid, D2 measures the captions on horizontal and vertical connections before routing. If a caption needs more room, D2 widens the gap it uses. Connections that skip a cell can go around the intervening boxes.

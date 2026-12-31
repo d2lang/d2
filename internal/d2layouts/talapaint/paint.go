@@ -87,6 +87,16 @@ func solidOpaqueRGBA(paint *d2graph.Scalar) (imagecolor.NRGBA, bool) {
 	return rgba, true
 }
 
+// InvisibleEdge matches the connections TALA treats as spacing constraints.
+func InvisibleEdge(e *d2graph.Edge) bool {
+	if e.Style.Opacity != nil {
+		if opacity, err := strconv.ParseFloat(e.Style.Opacity.Value, 64); err == nil && opacity == 0 {
+			return true
+		}
+	}
+	return e.Style.Stroke != nil && strings.EqualFold(e.Style.Stroke.Value, "transparent")
+}
+
 // InvisibleOutline reports whether a stroke has zero width or no visible paint.
 func InvisibleOutline(obj *d2graph.Object) bool {
 	if obj.Style.StrokeWidth != nil {

@@ -65,7 +65,7 @@ func runMotionReview(ctx context.Context, ms *xmain.State, command, inputPath, o
 	applyRenderOptsToCompile(opts, &renderOpts)
 	diagram, graph, err := d2lib.Compile(ctx, string(input), opts)
 	if err != nil {
-		return err
+		return withLargeDiagramHint(ctx, err)
 	}
 	syncRenderOptsFromConfig(&renderOpts, diagram.Config)
 	if err := d2layoutfeatures.Check(*opts.Layout, graph); err != nil {

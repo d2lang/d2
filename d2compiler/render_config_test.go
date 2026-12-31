@@ -211,3 +211,46 @@ func TestDeprecatedThemeConfigKeys(t *testing.T) {
 		}
 	})
 }
+
+func TestRetiringEngineConfigWarnings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		settings string
+		want     []string
+	}{
+		{"dagre", "layout-engine: dagre; data: {dagre-nodesep: 12; dagre-edgesep: 10}", []string{"dagre", "dagre-nodesep", "dagre-edgesep"}},
+		{"elk", "layout-engine: elk; data: {elk-algorithm: layered; elk-edgeRouting: ORTHOGONAL}", []string{"elk", "elk-algorithm", "elk-edgeRouting"}},
+		{"spacing alone", "data: {dagre-nodesep: 16}", []string{"dagre-nodesep"}},
+		{"ELK option alone", "data: {elk-padding: 12}", []string{"elk-padding"}},
+		{"authored layout", "layout-engine: ELK", []string{"ELK"}},
+		{"TALA", "layout-engine: tala; data: {elk-trace: abc; dagre-sample: yes; theme-id: 300}", nil},
+		{"application data", "data: {layout-engine: elk; saved: {elk-algorithm: stress}}", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "vars.d2-config: {" + tc.settings + "}\na -> b"
+			var warnings []d2ast.Error
+			ctx := d2compiler.WithWarningHandler(t.Context(), func(w d2ast.Error) { warnings = append(warnings, w) })
+			_, config, err := d2compiler.Compile("main.d2", strings.NewReader(input), &d2compiler.CompileOptions{Context: ctx})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(warnings) != len(tc.want) {
+				t.Fatalf("got %v, want warnings for %v", warnings, tc.want)
+			}
+			for i, token := range tc.want {
+				w := warnings[i]
+				code := "deprecated-config-key"
+				if strings.EqualFold(token, "dagre") || strings.EqualFold(token, "elk") {
+					code = "deprecated-layout-engine"
+					if config.LayoutEngine == nil || *config.LayoutEngine != token {
+						t.Fatalf("layout was changed: %+v", config.LayoutEngine)
+					}
+				}
+				if w.Code != code || input[w.Range.Start.Byte:w.Range.End.Byte] != token || !strings.Contains(w.Message, "D2 1.0") {
+					t.Errorf("got %+v, want %s on %q", w, code, token)
+				}
+			}
+		})
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2target"
+	"github.com/d2lang/d2/internal/d2layouts/gridspacing"
 	"github.com/d2lang/d2/internal/xsort"
 	"github.com/d2lang/d2/lib/geo"
 )
@@ -44,11 +45,26 @@ type branchBoard struct {
 	used  []geo.Point
 }
 
+type branchTapsKey struct{}
+
+// WithBranchTaps lets a retry reuse a tap on a stretch that stayed in
+// place. Sampling the new wire by length alone would move every tap.
+func WithBranchTaps(ctx context.Context, g *d2graph.Graph) context.Context {
+	prev := make(map[*d2graph.Edge]geo.Route)
+	for _, e := range g.Edges {
+		if e.IsBranch() {
+			prev[e] = e.Route
+		}
+	}
+	return context.WithValue(ctx, branchTapsKey{}, prev)
+}
+
 func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 	if len(p.branches) == 0 {
 		return nil
 	}
 	var board branchBoard
+	taps, _ := ctx.Value(branchTapsKey{}).(map[*d2graph.Edge]geo.Route)
 	hosts := make(map[*d2graph.Edge]*branchWire)
 	for _, e := range g.Edges {
 		if err := ctx.Err(); err != nil {
@@ -135,6 +151,23 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 			return err
 		}
 		a, b := &ends[i][0], &ends[i][1]
+		if prev := taps[e]; len(prev) >= 2 {
+			// A shorter host changes distances along it. Prefer the
+			// original attachment if it still lies on the painted line,
+			// clear of the ends. Keep the slot order on crowded hosts.
+			for j, end := range [2]*branchEnd{a, b} {
+				w := end.wire
+				if w == nil || w.tight {
+					continue
+				}
+				pt := prev[j*(len(prev)-1)]
+				d := w.project(*pt)
+				q := w.path.PointAt(d)
+				if d > w.start+10 && d < w.path.Length()-w.end-10 && math.Hypot(pt.X-q.X, pt.Y-q.Y) <= JunctionGap(end.arrow, w.stroke)+.001 {
+					end.preferred = d
+				}
+			}
+		}
 		var guide *geo.Point
 		if p.guide != nil {
 			view := BranchGeometry{Edge: e, Obstacles: board.boxes, Lines: board.lines}
@@ -200,6 +233,10 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 				}
 			}
 		}
+		if p.junctions && len(e.Route) >= 5 && e.StrokeWidth() <= shapeGap/2 {
+			tracks := branchBoard{boxes: boxes, lines: board.lines}
+			e.Route = tracks.shortenBranch(e.Route, a.run, b.run)
+		}
 		e.IsCurve = false
 		for j, site := range [2]branchSite{from, to} {
 			if end := &ends[i][j]; end.wire == nil {
@@ -210,6 +247,30 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 			}
 		}
 		board.lines = append(board.lines, e.Route)
+	}
+	// Wait for all branches before moving any tap. A shorter first
+	// branch must not displace a neighboring one onto a longer route.
+	if p.junctions && p.guide == nil {
+		for i, e := range p.branches {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if e.SrcEdge != nil && e.DstEdge != nil || len(e.Route) > 32 ||
+				e.HasIcon() || e.SrcArrowhead != nil || e.DstArrowhead != nil || e.StrokeWidth() > shapeGap/2 {
+				continue
+			}
+			// Exclude this branch from its own clearance check.
+			k := len(board.lines) - len(p.branches) + i
+			board.lines[k] = nil
+			if e.SrcEdge != nil {
+				slices.Reverse(e.Route)
+				e.Route = board.trimToHost(e.Route, &ends[i][0], &ends[i][1], &e.SrcEdgePosition)
+				slices.Reverse(e.Route)
+			} else {
+				e.Route = board.trimToHost(e.Route, &ends[i][1], &ends[i][0], &e.DstEdgePosition)
+			}
+			board.lines[k] = e.Route
+		}
 	}
 	return (&plan{wires: p.branches, junctions: p.junctions}).placeWireLabels(ctx, g)
 }
@@ -300,16 +361,17 @@ func (w *branchWire) project(point geo.Point) float64 {
 	return best
 }
 
-// The closest point on a curve need not line up with the opposite
-// endpoint. Also try the nearest intersection along a cardinal normal.
+// The nearest point may be a bend or an endpoint. Also try the
+// nearest intersection along a cardinal normal, even on straight
+// runs farther away that project didn't pick.
 // Return a distance on the painted path so the junction moves with it.
 func (w *branchWire) alignedProjection(point geo.Point) float64 {
 	best, distance := 0., math.Inf(1)
 	for i, b := range w.path.Points[1:] {
 		a := w.path.Points[i]
 		dx, dy := b.X-a.X, b.Y-a.Y
-		if dx == 0 || dy == 0 {
-			continue // project already handles axis-aligned runs
+		if dx == 0 && dy == 0 {
+			continue
 		}
 		// Intersect along the same dominant axis used to choose the tap's faces.
 		x, y := point.X-a.X, point.Y-a.Y
@@ -369,6 +431,13 @@ type branchSite struct {
 	fraction, cost float64
 }
 
+func alignedTap(point geo.Point, side string, center geo.Point) bool {
+	if lateral(side) {
+		return math.Abs(point.Y-center.Y) < .001
+	}
+	return math.Abs(point.X-center.X) < .001
+}
+
 // A guided trial needs a projection strictly inside a straight run.
 func (end *branchEnd) distances(peer *branchEnd, guide *geo.Point) []float64 {
 	w := end.wire
@@ -389,7 +458,7 @@ func (end *branchEnd) distances(peer *branchEnd, guide *geo.Point) []float64 {
 		distances = append(distances, w.project(other.path.PointAt(peer.preferred)),
 			w.approach(anchor), w.project(other.path.PointAt(other.approach(end.center()))))
 	}
-	// For a bridge, either curved host can provide the aligned tap.
+	// For a bridge, either host can provide the aligned tap.
 	if d := w.alignedProjection(anchor); d > 0 {
 		distances = append(distances, d)
 	}
@@ -493,12 +562,73 @@ func (board *branchBoard) sites(p *plan, end, peer *branchEnd, guide *geo.Point)
 		for _, side := range faces {
 			point := branchOffset(pt, side, gap)
 			lead := branchOffset(point, side, max(20, end.run))
+			// A short straight branch can end on its peer before the
+			// preferred lead has run out. Still reserve the entire marker.
+			padded := branchOffset(lead, side, 2)
+			if peer.wire == nil && (peer.node.Contains(&lead) ||
+				p.junctions && peer.node.Contains(&padded) && alignedTap(point, side, peer.center())) {
+				lead = branchOffset(point, side, end.run)
+			}
 			c := cost
 			c += board.obstructions(pt, lead, 2)
 			choices = append(choices, branchSite{point: point, side: side, fraction: d / length, cost: c})
 		}
 	}
 	return choices
+}
+
+// A* prefers a full lane of clearance beside every shape. In a narrow
+// gutter that preference can outweigh the cost of going around a whole
+// panel. Keep a shorter elbow if the added track is clear of obstacles,
+// the rest of the route and every other wire, including the host.
+func (board *branchBoard) shortenBranch(route geo.Route, head, tail float64) geo.Route {
+	for {
+		best, _ := gridspacing.ShorterTurn(route, gridspacing.Simplify, func(trial geo.Route, i, j int) (bool, error) {
+			a, b, c := route[i], route[j], trial[i+1]
+			if c == b || !board.branchLegClear(a, route[i+1], c, i == 0, head) || !board.branchLegClear(b, route[j-1], c, j == len(route)-1, tail) {
+				return false, nil
+			}
+			for k, p := range route[1:] {
+				if i <= k && k < j {
+					continue
+				}
+				other := geo.Segment{Start: route[k], End: p}
+				if k != i-1 && other.Intersects(geo.Segment{Start: a, End: c}) || k != j && other.Intersects(geo.Segment{Start: b, End: c}) {
+					return false, nil
+				}
+			}
+			return true, nil
+		})
+		if best == nil {
+			return route
+		}
+		route = best
+	}
+}
+
+// The retained part of an old leg may already cross a wire. Check only
+// the extension, keeping the direction and marker depth at both ends.
+func (board *branchBoard) branchLegClear(a, old, c *geo.Point, terminal bool, run float64) bool {
+	dx, dy := c.X-a.X, c.Y-a.Y
+	length := math.Abs(dx) + math.Abs(dy)
+	if length < shapeGap/2 || terminal && length < run {
+		return false
+	}
+	if dx*(old.X-a.X)+dy*(old.Y-a.Y) > 0 {
+		if length <= math.Abs(old.X-a.X)+math.Abs(old.Y-a.Y) {
+			return true
+		}
+		a = old
+	} else if terminal {
+		return false
+	}
+	if board.obstructions(*a, *c, shapeGap/2) != 0 {
+		return false
+	}
+	if dx == 0 {
+		return clearTrack(a.Y, c.Y, a.X, true, nil, nil, board.lines)
+	}
+	return clearTrack(a.X, c.X, a.Y, false, nil, nil, board.lines)
 }
 
 // flip moves a tap to the other side of its host if there is room.
@@ -534,6 +664,9 @@ func (board *branchBoard) obstructions(a, b geo.Point, pad float64) float64 {
 	return cost
 }
 
+// Share the four side offsets across site scoring and routing.
+//
+//go:noinline
 func branchOffset(p geo.Point, side string, gap float64) geo.Point {
 	switch side {
 	case "left":
@@ -556,7 +689,7 @@ func (b *branchBoard) proximity(w *branchWire, pt *geo.Point) float64 {
 	// A mark at an ordinary crossing or on a run shared by several wires
 	// would imply a join with all of them.
 	for _, line := range b.lines {
-		if w != nil && line[0] == &w.path.Points[0] {
+		if len(line) == 0 || w != nil && line[0] == &w.path.Points[0] {
 			continue
 		}
 		for i, v := range line[1:] {
@@ -574,8 +707,9 @@ func (b *branchBoard) proximity(w *branchWire, pt *geo.Point) float64 {
 }
 
 // detour estimates what obstacles add to the straight run from a to b. One
-// that lies across it costs two bends. Close to a wall the router keeps its
-// distance with a kink, so such a run loses to an equal one that stays clear.
+// that blocks two aligned, opposing faces needs four bends to get off
+// the line, go around it and return to the original line of travel.
+// Prefer a clear path over one that needs a slight kink beside a wall.
 func (board *branchBoard) detour(g *d2graph.Graph, a, b branchSite) float64 {
 	from, to, boxes := a.point, b.point, board.boxes
 	if lateral(a.side) {
@@ -592,7 +726,7 @@ func (board *branchBoard) detour(g *d2graph.Graph, a, b branchSite) float64 {
 		return 0
 	}
 	if (&branchBoard{boxes: boxes}).obstructions(from, to, 0) > 0 {
-		return 72
+		return 4 * bendCost
 	}
 	return .01
 }
@@ -606,9 +740,9 @@ func (board *branchBoard) chooseBranchPair(g *d2graph.Graph, left, right []branc
 			dx, dy := b.point.X-a.point.X, b.point.Y-a.point.Y
 			bends := 0.
 			if lateral(a.side) != lateral(b.side) {
-				bends = 36
+				bends = bendCost
 			} else if lateral(a.side) && math.Abs(dy) > .001 || !lateral(a.side) && math.Abs(dx) > .001 {
-				bends = 72
+				bends = 2 * bendCost
 			}
 			cost := a.cost + b.cost + math.Abs(dx) + math.Abs(dy) + bends
 			// A face closer than the marker depth forces an immediate
@@ -616,7 +750,15 @@ func (board *branchBoard) chooseBranchPair(g *d2graph.Graph, left, right []branc
 			for i, end := range [2]branchSite{a, b} {
 				step := branchOffset(geo.Point{}, end.side, 1)
 				forward := step.X*dx + step.Y*dy
-				if forward < max(16, runs[i]) {
+				minimum := max(16, runs[i])
+				// A straight tap needs room for the two markers, with no
+				// lead for a turn. MarkerRuns includes two pixels at
+				// each end. Keep one pixel between the painted markers
+				// and the full lead for either marker on its own.
+				if span := runs[0] + runs[1]; bends == 0 && span > 0 {
+					minimum = max(runs[0], runs[1], span-3)
+				}
+				if forward < minimum {
 					cost += 150 + max(0, -forward)
 				}
 				dx, dy = -dx, -dy
@@ -634,4 +776,52 @@ func (board *branchBoard) chooseBranchPair(g *d2graph.Graph, left, right []branc
 		}
 	}
 	return from, to
+}
+
+// If a branch crosses its own host, end it at the first usable contact.
+// Only discard track. The new tap must be on the painted straight run,
+// clear of bends, arrowheads, other wires and labels.
+func (board *branchBoard) trimToHost(route geo.Route, end, peer *branchEnd, fraction *float64) geo.Route {
+	w := end.wire
+	if w == nil || w.tight || len(route) < 2 {
+		return route
+	}
+	length := w.path.Length()
+	gap := JunctionGap(end.arrow, w.stroke)
+	for i, b := range route[1:] {
+		a := route[i]
+		need := max(wireGap, end.run) + gap
+		if i == 0 {
+			need += peer.run
+		}
+		best := math.Inf(1)
+		for j, q := range w.path.Points[1:] {
+			p := w.path.Points[j]
+			var c geo.Point
+			switch {
+			case a.Y == b.Y && p.X == q.X && (a.X-p.X)*(b.X-p.X) < 0 && (p.Y-a.Y)*(q.Y-a.Y) < 0:
+				c.X, c.Y = p.X, a.Y
+			case a.X == b.X && p.Y == q.Y && (a.Y-p.Y)*(b.Y-p.Y) < 0 && (p.X-a.X)*(q.X-a.X) < 0:
+				c.X, c.Y = a.X, p.Y
+			default:
+				continue
+			}
+			run := math.Hypot(c.X-a.X, c.Y-a.Y)
+			d := w.path.Distances[j] + math.Hypot(c.X-p.X, c.Y-p.Y)
+			if run < need || run >= best || math.Hypot(c.X-b.X, c.Y-b.Y) < 1 ||
+				d < max(w.start, w.path.Distances[j])+10 || d > min(length-w.end, w.path.Distances[j+1])-10 ||
+				board.obstructions(c, c, 10) != 0 || board.proximity(w, &c) != 0 {
+				continue
+			}
+			best, *fraction = run, d/length
+			c.X += (a.X - c.X) * gap / run
+			c.Y += (a.Y - c.Y) * gap / run
+			route[i+1] = &c
+		}
+		if best < math.Inf(1) {
+			board.used = append(board.used, w.path.PointAt(*fraction*length))
+			return route[:i+2]
+		}
+	}
+	return route
 }

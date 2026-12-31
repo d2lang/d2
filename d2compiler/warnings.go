@@ -151,7 +151,7 @@ func (c *compiler) emitWarnings(graphErrors []d2ast.Error) {
 		if len(graphErrors) > 0 {
 			switch loc.code {
 			case "contradictory-glob-filters", "overwritten-style", "deprecated-sequence-diagram",
-				"deprecated-layout-shape", "deprecated-shape-name", "deprecated-constraint-name", "deprecated-config-key", "deprecated-grid-key":
+				"deprecated-layout-shape", "deprecated-shape-name", "deprecated-constraint-name", "deprecated-config-key", "deprecated-grid-key", "deprecated-layout-engine":
 			default:
 				continue
 			}
