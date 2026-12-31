@@ -1,6 +1,6 @@
 module github.com/d2lang/d2
 
-go 1.27.4
+go 1.27.5
 
 require (
 	codeberg.org/go-pdf/fpdf v0.12.0
@@ -32,7 +32,7 @@ require (
 
 require (
 	github.com/andybalholm/cascadia v1.3.5 // indirect
-	github.com/dlclark/regexp2/v2 v2.16.2 // indirect
+	github.com/dlclark/regexp2/v2 v2.19.0 // indirect
 	github.com/google/jsonschema-go v0.4.4 // indirect
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c // indirect
 	github.com/segmentio/asm v1.2.1 // indirect

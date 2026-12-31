@@ -289,6 +289,8 @@
 # Keep TALA grid turns clear after spacing and branch attachment.
 # Paired TinyGo d2.3 / Binaryen 133 builds with identical linked versions
 # measure 12,729,921 / 4,317,379 on 1012f9f6e and 12,742,150 / 4,325,407 here.
-# Leave room for version metadata.
-raw 12744000
-brotli 4328000
+# The Go 1.27.5 and regexp2 v2.19.0 update takes the TinyGo d2.3 /
+# Binaryen 133 CI build from 12,742,150 / 4,325,520 on 5a91ba51
+# to 12,771,625 / 4,333,839. Leave room for version metadata.
+raw 12774000
+brotli 4337000

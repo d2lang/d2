@@ -222,7 +222,10 @@ sh_c GOOS="$GOOS" GOARCH="$GOARCH" go build -mod=readonly -pgo=off -tags=d2relea
 # Leave room for migration diagnostics and variation in build metadata.
 # Recursive d2 fmt takes paired macOS/amd64 builds from 46,196,560 bytes
 # on 1a0d741e5 to 46,204,752. Keep about 20 KB for build variation.
-MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46225000}
+# Paired macOS/amd64 builds of v0.0.0-pr.3611 measure 46,204,752 bytes
+# on 5a91ba51, 46,221,456 with Go 1.27.5 and 46,251,632 with regexp2
+# v2.19.0 as well. Keep about 20 KB for build variation.
+MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46275000}
 # The v0.10.0 archive budget of 19,000,000 bytes plus 50,000 for TALA's
 # default-mode layout fixes, 50,000 for endpoint label pills, direct
 # cross-node handoffs, and union-reserved layout reuse, 100,000 for TALA's
@@ -353,7 +356,9 @@ MAX_RELEASE_BINARY_BYTES=${MAX_RELEASE_BINARY_BYTES:-46225000}
 # to 20,984,999 bytes. Keep room for variation between builds.
 # Corresponding CI archive maxima after removing Dagre and then ELK
 # are 20,699,874 and 19,197,736 bytes across all six targets.
-MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19220000}
+# The matching macOS/amd64 libdeflate-gzip 1.26 archives measure
+# 19,203,542, 19,209,261 and 19,227,004 bytes respectively.
+MAX_RELEASE_ARCHIVE_BYTES=${MAX_RELEASE_ARCHIVE_BYTES:-19250000}
 sh_c "$RELEASE_TOOL" verify-binary \
   --path "'$BINARY'" \
   --goos "$GOOS" \
