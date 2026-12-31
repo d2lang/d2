@@ -18,8 +18,8 @@ import (
 )
 
 type junctionScore struct {
-	collisions, crowded, crossings, bends int
-	wire, branches, area                  float64
+	collisions, crowded, crossings, bends, nearMisses int
+	wire, branches, area, shared                      float64
 }
 
 func (s junctionScore) clear() bool {
@@ -199,7 +199,17 @@ func scoreJunctions(ctx context.Context, g *d2graph.Graph) (junctionScore, error
 			rect := finishBox(a, 0, 0).union(finishBox(b, 0, 0))
 			bounds = bounds.union(rect)
 			for _, other := range lines[:start] {
-				if rect.gap(other.rect) < 0 && junctionStraddles(a, b, other.a, other.b) &&
+				// A common endpoint is intentional. Count only the
+				// distance that the two painted tracks run together.
+				gap := rect.gap(other.rect)
+				if gap == 0 {
+					if a.X == b.X && other.a.X == other.b.X {
+						s.shared += min(rect[3], other.rect[3]) - max(rect[1], other.rect[1])
+					} else if a.Y == b.Y && other.a.Y == other.b.Y {
+						s.shared += min(rect[2], other.rect[2]) - max(rect[0], other.rect[0])
+					}
+				}
+				if gap < 0 && junctionStraddles(a, b, other.a, other.b) &&
 					junctionStraddles(other.a, other.b, a, b) {
 					s.crossings++
 				}
@@ -211,7 +221,12 @@ func scoreJunctions(ctx context.Context, g *d2graph.Graph) (junctionScore, error
 				continue
 			}
 			for _, l := range lines[start:] {
-				if box.rect.gap(l.rect) >= 0 {
+				if gap := box.rect.gap(l.rect); gap >= 0 {
+					// The centerline can miss a label while the
+					// branch stroke still touches it.
+					if gap <= 2 && e.IsBranch() {
+						s.nearMisses++
+					}
 					continue
 				}
 				// For a diagonal, overlapping axis-aligned bounds alone

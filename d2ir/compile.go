@@ -21,6 +21,7 @@ import (
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
+	"github.com/d2lang/d2/internal/compilepolicy"
 	"github.com/d2lang/d2/internal/d2key"
 	"github.com/d2lang/d2/internal/gridmap"
 	"github.com/d2lang/d2/internal/htmlentity"
@@ -162,9 +163,10 @@ type CompileOptions struct {
 	// FixedPositionEncoding applies UTF16Pos to imports in all supported encodings.
 	FixedPositionEncoding bool
 	// MaxVariableExpansion bounds substitutions and automatic copies. Zero
-	// uses DefaultMaxVariableExpansion for substitutions and board copies,
-	// with a separate allowance for imports, classes and arrays. A positive
-	// value sets one shared limit for all these operations.
+	// uses DefaultMaxVariableExpansion for expanded values and board copies,
+	// the same allowance separately for repeated visits, and another budget
+	// for imports, classes and arrays. A positive value keeps a single
+	// cumulative limit, including the full cost of each alias check.
 	MaxVariableExpansion int64
 	// MaxGlobExpansion bounds glob matching and materialization. The default
 	// replenishes the allowance at each declared board up to a fixed ceiling.
@@ -219,6 +221,9 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	variableExpansion, err := newVariableExpansionBudget(opts.MaxVariableExpansion)
 	if err != nil {
 		return nil, nil, err
+	}
+	if opts.MaxVariableExpansion == 0 && compilepolicy.LargeDiagram(ctx) {
+		variableExpansion.limit = 4 * DefaultMaxVariableExpansion
 	}
 	globExpansion, err := newGlobExpansionBudget(opts.MaxGlobExpansion)
 	if err != nil {
@@ -290,8 +295,13 @@ func Compile(ast *d2ast.Map, opts *CompileOptions) (*Map, []string, error) {
 	// Substitutions can grow shared nodes after an earlier alias inserted them
 	// (for example through a forward scalar chain in an array spread). Recheck
 	// the fully resolved IR before cleanup or any public caller can observe it.
+	beforeAliases := variableExpansion.used
 	if err := ReserveVariableExpansionAliases(ctx, m); err != nil {
 		return nil, nil, err
+	}
+	if variableExpansion.splitLimits && variableExpansion.used > beforeAliases {
+		variableExpansion.aliasRoot = m
+		variableExpansion.aliasUnits = variableExpansion.used - beforeAliases
 	}
 	c.removeSuspendedFields(m)
 	if c.err.Empty() && !c.stopped() {
@@ -573,7 +583,16 @@ func (c *compiler) visitSubstitutionNode(node Node, source d2ast.Node, seen map[
 		return true
 	}
 	if _, ok := seen[node]; ok {
-		return c.reserveVariableExpansion(source, variableExpansionNodeUnits(node))
+		if c.stopped() {
+			return false
+		}
+		// Revisiting a shared style does not copy its strings or slices.
+		// Positive limits still charge the original weighted cost per visit.
+		cost := int64(1)
+		if !c.variableExpansion.splitLimits {
+			cost = variableExpansionNodeUnits(node)
+		}
+		return c.recordExpansionError(source, c.variableExpansion.visit(cost))
 	}
 	seen[node] = struct{}{}
 	return true
@@ -681,6 +700,14 @@ func (c *compiler) validateConfigs(configs *Field) {
 				c.errorf(f.LastRef().AST(), `"%s" needs a map`, f.Name.ScalarString())
 				continue
 			}
+			if name == "data" && c.reportDeprecation != nil {
+				for _, option := range f.Map().Fields {
+					key := option.Name.ScalarString()
+					if strings.EqualFold(key, "dagre-nodesep") || strings.EqualFold(key, "dagre-edgesep") || retiredELKOption(key) {
+						c.warnConfigKey(option, fmt.Sprintf(`TALA ignores %q. Remove it from vars.d2-config.data before upgrading to D2 1.0.`, key))
+					}
+				}
+			}
 		case "theme", "dark-theme":
 			if _, err := d2themescatalog.Resolve(val); err != nil {
 				c.errorf(f.LastRef().AST(), "%s: %v", f.Name.ScalarString(), err)
@@ -698,6 +725,10 @@ func (c *compiler) validateConfigs(configs *Field) {
 				continue
 			}
 		case "layout-engine":
+			if c.reportDeprecation != nil && (strings.EqualFold(val, "dagre") || strings.EqualFold(val, "elk")) {
+				c.reportDeprecation("deprecated-layout-engine", f.Primary().Value.GetRange(),
+					fmt.Sprintf(`D2 1.0 will remove the %q engine. Set "layout-engine: tala" and review the rendering.`, val))
+			}
 		case "background":
 			if f.Composite != nil {
 				c.errorf(f.LastRef().AST(), `"background" needs a single value`)
@@ -714,11 +745,30 @@ func (c *compiler) validateConfigs(configs *Field) {
 	}
 }
 
+// The ELK adapter reads these exact keys. Other metadata with an elk-
+// prefix can belong to a custom resolver and stays untouched.
+func retiredELKOption(key string) bool {
+	switch key {
+	case "elk-algorithm", "elk-forceModel", "elk-forceRepulsion", "elk-stressDesiredEdgeLength",
+		"elk-mrtreeSearchOrder", "elk-mrtreeWeighting", "elk-radialRadius", "elk-radialWedgeCriteria", "elk-radialCompactor",
+		"elk-nodeNode", "elk-edgeNode", "elk-edgeEdge", "elk-edgeRouting",
+		"elk-wrappingStrategy", "elk-forceNodeModelOrder", "elk-feedbackEdges", "elk-mergeEdges",
+		"elk-nodeNodeBetweenLayers", "elk-edgeNodeBetweenLayers", "elk-edgeEdgeBetweenLayers",
+		"elk-nodeSelfLoop", "elk-padding":
+		return true
+	}
+	return false
+}
+
 func (c *compiler) warnDeprecatedConfigKey(f *Field, replacement string) {
 	if c.reportDeprecation == nil {
 		return
 	}
 	msg := fmt.Sprintf(`config key %q is deprecated and will be removed in D2 1.0. Use %q instead.`, f.Name.ScalarString(), replacement)
+	c.warnConfigKey(f, msg)
+}
+
+func (c *compiler) warnConfigKey(f *Field, msg string) {
 	warned := false
 	for _, ref := range f.References {
 		if ref.String == nil || ref.DueToGlob() {
@@ -873,7 +923,7 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 							continue
 						}
 						if _, visited := c.substitutionVisits[resolvedArr]; !visited {
-							if !c.reserveVariableExpansion(box.Substitution, 1) {
+							if !c.reserveVariableVisits(box.Substitution, 1) {
 								return
 							}
 							c.compileArraySubstitutions(resolvedArr, compositeDeclarationScopes(resolvedField, varsStack), box.Substitution)
@@ -1078,15 +1128,17 @@ func (c *compiler) resolveSubstitutions(varsStack []*Map, node Node) (removedFie
 		}
 	}
 	if f, ok := node.(*Field); ok && !missing && f.Primary() != nil {
-		switch d2ast.Keyword(f.Name) {
-		case "link":
-			if ref := f.LastPrimaryRef(); ref != nil {
-				c.compileLink(f, ref.Context())
+		if scope := f.primary.pendingLink; scope != nil {
+			f.primary.pendingLink = nil
+			if scope.imageDir != "" {
+				if isImagePath(ParentMap(f), f, d2ast.Keyword(f.Name)) {
+					f.primary.extendImagePath(scope.imageDir)
+				}
+			} else {
+				scope.resolveBoardLink(f.primary)
 			}
-		default:
-			if _, ok := f.primary.Value.(*d2ast.BlockString); ok {
-				c.resolveGridAreas(f, gridAreaScope(f), f.primary, false)
-			}
+		} else if _, ok := f.primary.Value.(*d2ast.BlockString); ok {
+			c.resolveGridAreas(f, gridAreaScope(f), f.primary, false)
 		}
 	}
 	return removedField
@@ -1281,7 +1333,7 @@ func (c *compiler) resolveVariableField(scopes []*Map, node Node, f *Field, sour
 		c.errorf(source, `cyclic variable reference "%s"`, f.Name.ScalarString())
 	case 0:
 		if hasSubstitution(primary.Value) {
-			if !c.reserveVariableExpansion(source, 1) {
+			if !c.reserveVariableVisits(source, 1) {
 				return false
 			}
 			c.resolveSubstitutions(declarationScopes(f, scopes), f)
@@ -1878,6 +1930,8 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 				c.ensureGlobContext(gctx2.refctx)
 			}
 
+			c.extendLinks(impn.Map(), n.Import, dst.Parent())
+
 			// Only actual board groups inherit the destination. An imported
 			// shape can have ordinary children named scenarios and steps.
 			scenariosField := impn.Map().lookupField(d2ast.FlatUnquotedString("scenarios"))
@@ -1952,8 +2006,6 @@ func (c *compiler) compileMapWithChecks(dst *Map, ast, scopeAST *d2ast.Map, chec
 			}
 			overlayMapIndexed(dst, impn.Map())
 			c.recordImport(dst, impn.Map())
-			impDir := n.Import.Dir()
-			c.extendLinks(dst, ParentField(dst), impDir)
 		}
 	}
 }
@@ -1992,6 +2044,20 @@ func (c *compiler) ensureGlobContext(refctx *RefContext) *globContext {
 // independently, as if it had been declared on its own.
 // A wildcard in one item must not replay its literal siblings.
 func (c *compiler) compileMapKey(refctx *RefContext) {
+	// Literal filters belong to the selector, even when the selector has
+	// no matches. Variable operands need their scope during evaluation.
+	if k := refctx.Key; c.reportDeprecation != nil && k.Value.Map != nil && k.SupportsGlobFilters() {
+		for _, n := range k.Value.Map.Nodes {
+			filter := n.MapKey
+			if filter == nil || (!filter.Ampersand && !filter.NotAmpersand) || len(filter.Edges) != 0 ||
+				filter.Key == nil || len(filter.Key.Path) == 0 {
+				continue
+			}
+			if value := filter.Value.ScalarBox().Unbox(); value != nil && !hasSubstitution(value) {
+				c.warnDeprecatedFilter(filter.Key, value)
+			}
+		}
+	}
 	if c.globWarnings != nil && refctx.Key.Range.Path == c.globWarnings.entry.Range.Path && len(c.globRefContextStack) == 0 && refctx.Key.HasGlob() {
 		c.globWarnings.register(refctx.Key, refctx.ScopeMap)
 	}
@@ -2464,8 +2530,8 @@ func (evaluation *globFilter) ampersandFilter(refctx *RefContext) bool {
 		if filter == nil {
 			return false
 		}
+		c.warnDeprecatedFilter(keyPath, filter)
 	}
-	c.warnDeprecatedFilter(keyPath, filter)
 
 	owner := refctx.ScopeMap.Parent()
 	scope := refctx.ScopeMap
@@ -2629,8 +2695,10 @@ func (c *compiler) warnDeprecatedFilter(keyPath *d2ast.KeyPath, filter d2ast.Sca
 	val := filter.ScalarString()
 	switch globFilterKey(keyPath.Last().Unbox()) {
 	case "shape":
-		if mode, ok := d2target.DeprecatedLayoutShape(val); ok {
-			c.reportDeprecation("deprecated-layout-shape", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "layout: %s" instead.`, val, mode))
+		if strings.EqualFold(val, d2target.ShapeSequenceDiagram) {
+			c.reportDeprecation("deprecated-sequence-diagram", filter.GetRange(), `The sequence_diagram shape will be removed in D2 1.0. Review the filter and use "&layout: sequence" to match sequence layouts.`)
+		} else if mode, ok := d2target.DeprecatedLayoutShape(val); ok {
+			c.reportDeprecation("deprecated-layout-shape", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use "&layout: %s" instead.`, val, mode))
 		} else if canonical, ok := d2target.DeprecatedShapeName(val); ok {
 			c.reportDeprecation("deprecated-shape-name", filter.GetRange(), fmt.Sprintf(`shape %q is deprecated and will be removed in D2 1.0. Use %q instead.`, val, canonical))
 		}
@@ -3065,6 +3133,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 		case *Field:
 			if n.primary != nil {
 				f.primary = n.primary.Copy(f).(*Scalar)
+				f.importAttribute(refctx)
 			}
 			if isTypedOptionField(f) {
 				f.shapeStart = n.shapeStart
@@ -3079,6 +3148,7 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 					return
 				}
 				c.extendNearKeys(n.Map(), refctx.Key.Value.Import, f)
+				c.extendLinks(n.Map(), refctx.Key.Value.Import, f)
 				beforeFields, beforeEdges := structureCounts(f.Map())
 				f.setComposite(n.Composite.Copy(f).(Composite))
 				if !isTypedOptionField(f) && !IsVar(f) && f.Map() != nil {
@@ -3101,9 +3171,8 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 				return
 			}
 			c.extendNearKeys(n, refctx.Key.Value.Import, f)
+			c.extendLinks(n, refctx.Key.Value.Import, f)
 			overlayMapIndexed(f.Map(), n)
-			impDir := refctx.Key.Value.Import.Dir()
-			c.extendLinks(f.Map(), f, impDir)
 			switch NodeBoardKind(f) {
 			case BoardScenario, BoardStep:
 				c.overlayClasses(f.Map())
@@ -3142,9 +3211,8 @@ func (c *compiler) _compileField(f *Field, refctx *RefContext) {
 			return
 		}
 		c.setFieldPrimary(f, refctx.Key.Value.ScalarBox().Unbox())
-		// If the link is a board, we need to transform it into an absolute path.
-		if d2ast.Keyword(f.Name) == "link" && !hasSubstitution(f.primary.Value) {
-			c.compileLink(f, refctx)
+		if d2ast.Keyword(f.Name) == "link" {
+			f.compileLink(refctx)
 		}
 	}
 }
@@ -3202,73 +3270,157 @@ func (c *compiler) ignoreGlobPrimary(n Node) bool {
 	return false
 }
 
-// When importing a file, all of its board and icon links need to be extended to reflect their new path
-func (c *compiler) extendLinks(m *Map, importF *Field, importDir string) {
-	nodeBoardKind := NodeBoardKind(m)
-	var importBase []d2ast.String
-	for _, f := range m.Fields {
-		// A substitute or such
-		if f.Name == nil {
-			continue
+// Selecting a single attribute, as in x.link: @lib.item.link, bypasses
+// the map walk. A plain scalar used as a link gets its meaning here.
+func (f *Field) importAttribute(ref *RefContext) {
+	imp := ref.Key.Value.Import
+	keyword := d2ast.Keyword(f.Name)
+	s := f.primary
+	if keyword == "link" {
+		if s.BoardLinkSource == "" && (s.pendingLink == nil || s.pendingLink.imageDir != "") {
+			f.compileLink(ref)
+			return
 		}
-		keyword := d2ast.Keyword(f.Name)
-		if keyword == "link" {
-			if nodeBoardKind != "" {
-				c.errorf(f.LastRef().AST(), "a board itself cannot be linked; only objects within a board can be linked")
-				continue
-			}
-			if f.Primary() == nil || f.Primary().BoardLinkSource == "" {
-				continue
-			}
-			link, err := d2parser.ParseKey(f.Primary().Value.ScalarString())
-			if err != nil {
-				continue
-			}
-			linkIDA := link.IDA()
-			if importBase == nil {
-				importBase = IDA(importF)
-			}
-			importIDA := importBase
+		selected, _ := splitBoardPath(imp.IDA())
+		s.importLink(IDA(ParentBoard(f)), selected)
+	} else if isImagePath(ParentMap(f), f, keyword) {
+		s.extendImagePath(imp.Dir())
+	} else {
+		s.pendingLink = nil
+	}
+}
 
-			for _, id := range linkIDA[1:] {
-				if id.ScalarString() == "_" && id.IsUnquoted() {
-					if len(linkIDA) < 2 || len(importIDA) < 2 {
-						break
-					}
-					linkIDA = append([]d2ast.String{linkIDA[0]}, linkIDA[2:]...)
-					importIDA = importIDA[:len(importIDA)-2]
-				} else {
-					break
+// Resolve only the imported values, before the destination contributes any
+// declarations of its own (including inherited shapes in scenarios and steps).
+func (c *compiler) extendLinks(m *Map, imp *d2ast.Import, parent Node) {
+	if m == nil {
+		return
+	}
+	// Temporarily attach this private import copy so that the usual board
+	// and shape option checks see its destination, even for a partial import.
+	fromGroup := isBoardGroup(m)
+	old := m.parent
+	m.parent = parent
+	defer func() { m.parent = old }()
+
+	// In "layers: @file" each entry becomes a board at the import site.
+	// When selecting an existing group its links already include those names.
+	if isBoardGroup(m) && !fromGroup {
+		for _, f := range m.Fields {
+			if f.Map() != nil {
+				c.extendMapLinks(f.Map(), imp)
+			}
+		}
+		return
+	}
+	c.extendMapLinks(m, imp)
+}
+
+func (c *compiler) extendMapLinks(m *Map, imp *d2ast.Import) {
+	var dir string
+	var base, selected []d2ast.String
+	// Multiple shapes may refer to the same map variable. Extend it once.
+	seen := make(map[*Map]bool)
+	var visit func(*Map)
+	visit = func(current *Map) {
+		if current == nil || seen[current] || c.stopped() {
+			return
+		}
+		seen[current] = true
+		for _, f := range current.Fields {
+			if f.Name == nil {
+				continue
+			}
+			keyword := d2ast.Keyword(f.Name)
+			if keyword == "link" {
+				if NodeBoardKind(current) != "" {
+					c.errorf(f.LastRef().AST(), "a board itself cannot be linked; only objects within a board can be linked")
+					continue
 				}
+				if f.primary == nil {
+					continue
+				}
+				if base == nil {
+					base = IDA(enclosingBoardMap(m))
+					selected, _ = splitBoardPath(imp.IDA())
+				}
+				f.primary.importLink(base, selected)
+			} else if f.primary != nil && isImagePath(current, f, keyword) {
+				if dir == "" {
+					dir = imp.Dir()
+				}
+				f.primary.extendImagePath(dir)
 			}
+			visit(f.Map())
+		}
+		for _, edge := range current.Edges {
+			visit(edge.Map())
+		}
+	}
+	visit(m)
+}
 
-			extendedIDA := append(importIDA[:len(importIDA):len(importIDA)], linkIDA[1:]...)
-			s := formatBoardPath(extendedIDA)
-			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(s)).ScalarBox().Unbox()
+func (s *Scalar) importLink(base, selected []d2ast.String) {
+	if scope := s.pendingLink; scope != nil && scope.board != nil {
+		// A caller variable may supply either a relative link or an explicit
+		// reference to the imported file's root. Retain both until it resolves.
+		s.pendingLink = &linkScope{
+			board: importBoardPath(base, selected, scope.board),
+			root:  importBoardPath(base, selected, scope.root),
 		}
-		if f.Primary() != nil && isImagePath(m, f, keyword) {
-			val := f.Primary().Value.ScalarString()
-			// It's likely a substitution
-			if val == "" {
-				continue
-			}
-			u, err := url.Parse(htmlentity.Unescape(val))
-			isRemoteImg := err == nil && (u.Scheme != "" || strings.HasPrefix(u.Path, "/"))
-			if isRemoteImg {
-				continue
-			}
-			val = path.Join(importDir, val)
-			f.primary.Value = d2ast.MakeValueBox(d2ast.FlatUnquotedString(val)).ScalarBox().Unbox()
-		}
-		if f.Map() != nil {
-			c.extendLinks(f.Map(), importF, importDir)
+	} else if s.BoardLinkSource != "" {
+		if link, err := d2parser.ParseKey(s.Value.ScalarString()); err == nil {
+			s.Value = d2ast.FlatUnquotedString(formatBoardPath(importBoardPath(base, selected, link.IDA())))
 		}
 	}
-	for _, edge := range m.Edges {
-		if edge.Map() != nil {
-			c.extendLinks(edge.Map(), importF, importDir)
-		}
+}
+
+// A selected board takes the place of the destination board. For a link to
+// a sibling, walk up from the selection before following the target path.
+func importBoardPath(base, selected, target []d2ast.String) []d2ast.String {
+	target = target[1:] // Drop the source file's root.
+	for len(selected) >= 2 && len(target) >= 2 && sameFilterPath(selected[:2], target[:2]) {
+		selected, target = selected[2:], target[2:]
 	}
+	if up := len(selected) / 2; up > 0 {
+		parents := make([]d2ast.String, up, up+len(target))
+		for i := range parents {
+			parents[i] = d2ast.FlatUnquotedString("_")
+		}
+		target = append(parents, target...)
+	}
+	return resolveBoardPath(base, target)
+}
+
+func splitBoardPath(path []d2ast.String) (boards, rest []d2ast.String) {
+	i := 0
+	for i+1 < len(path) {
+		if _, ok := d2ast.BoardKeywords[d2ast.Keyword(path[i])]; !ok {
+			break
+		}
+		i += 2
+	}
+	return path[:i], path[i:]
+}
+
+func (s *Scalar) extendImagePath(dir string) {
+	if hasSubstitution(s.Value) {
+		// Wait for the caller to finish the path. It may even be a URL.
+		if s.pendingLink != nil {
+			dir = path.Join(dir, s.pendingLink.imageDir)
+		}
+		s.pendingLink = &linkScope{imageDir: dir}
+		return
+	}
+	val := s.Value.ScalarString()
+	if val == "" {
+		return
+	}
+	u, err := url.Parse(htmlentity.Unescape(val))
+	if err == nil && (u.Scheme != "" || strings.HasPrefix(u.Path, "/")) {
+		return
+	}
+	s.Value = d2ast.FlatUnquotedString(path.Join(dir, val))
 }
 
 func isImagePath(m *Map, f *Field, keyword string) bool {
@@ -3311,13 +3463,7 @@ func (c *compiler) extendNearKeys(m *Map, imp *d2ast.Import, dst *Field) {
 			return
 		}
 	}
-	selected := imp.IDA()
-	for len(selected) > 1 {
-		if _, ok := d2ast.BoardKeywords[d2ast.Keyword(selected[0])]; !ok {
-			break
-		}
-		selected = selected[2:]
-	}
+	_, selected := splitBoardPath(imp.IDA())
 	if len(prefix) != 0 || len(selected) != 0 {
 		m.replaceNearPrefix(m, selected, prefix)
 	}
@@ -3359,76 +3505,65 @@ func (m *Map) replaceNearPrefix(importM *Map, old, prefix []d2ast.String) {
 	}
 }
 
-func (c *compiler) compileLink(f *Field, refctx *RefContext) {
-	val := f.Primary().Value.ScalarString()
+// A substituted link needs its original board or image directory even if
+// its variable only resolves after an import has cleared the source scope.
+type linkScope struct {
+	board, root []d2ast.String
+	imageDir    string
+}
+
+func (f *Field) compileLink(refctx *RefContext) {
+	board := ParentBoard(f)
+	if f.primary.implicit&implicitGlob != 0 && refctx.ScopeMap != nil {
+		board = enclosingBoardMap(refctx.ScopeMap)
+	}
+	if board == nil {
+		return
+	}
+	base := IDA(board)
+	scope := linkScope{board: base, root: base[:1]}
+	if hasSubstitution(f.primary.Value) {
+		f.primary.pendingLink = &scope
+	} else {
+		scope.resolveBoardLink(f.primary)
+	}
+}
+
+func (scope linkScope) resolveBoardLink(s *Scalar) {
+	val := s.Value.ScalarString()
 	link, err := d2parser.ParseKey(val)
 	if err != nil {
 		return
 	}
-
-	scopeIDA := IDA(refctx.ScopeMap)
-
-	if len(scopeIDA) == 0 {
+	target := link.IDA()
+	if len(target) == 0 || !target[0].IsUnquoted() {
 		return
 	}
-
-	linkIDA := link.IDA()
-	if len(linkIDA) == 0 {
-		return
-	}
-
-	if !linkIDA[0].IsUnquoted() {
-		return
-	}
-
-	head := linkIDA[0].ScalarString()
+	base := scope.board
+	head := target[0].ScalarString()
 	if head == "root" {
 		// root.html is a file, while root.layers.html explicitly addresses a board.
-		explicit := len(linkIDA) == 1
-		if !explicit {
-			_, explicit = d2ast.BoardKeywords[d2ast.Keyword(linkIDA[1])]
+		if len(target) > 1 {
+			if _, board := d2ast.BoardKeywords[d2ast.Keyword(target[1])]; !board {
+				return
+			}
 		}
-		if explicit {
-			f.primary.BoardLinkSource = val
-			f.primary.Value = d2ast.FlatUnquotedString(formatBoardPath(linkIDA))
-		}
+		base, target = scope.root, target[1:]
+	} else if _, board := d2ast.BoardKeywords[strings.ToLower(head)]; !board && head != "_" {
 		return
 	}
-	if _, board := d2ast.BoardKeywords[strings.ToLower(head)]; !board && head != "_" {
-		return
-	}
-	f.primary.BoardLinkSource = val
+	s.BoardLinkSource = val
+	s.Value = d2ast.FlatUnquotedString(formatBoardPath(resolveBoardPath(base, target)))
+}
 
-	// Chop off the non-board portion of the scope, like if this is being defined on a nested object (e.g. `x.y.z`)
-	for i := len(scopeIDA) - 1; i > 0; i-- {
-		if scopeIDA[i-1].IsUnquoted() && (strings.EqualFold(scopeIDA[i-1].ScalarString(), "layers") || strings.EqualFold(scopeIDA[i-1].ScalarString(), "scenarios") || strings.EqualFold(scopeIDA[i-1].ScalarString(), "steps")) {
-			scopeIDA = scopeIDA[:i+1]
-			break
-		}
-		if scopeIDA[i-1].ScalarString() == "root" && scopeIDA[i-1].IsUnquoted() {
-			scopeIDA = scopeIDA[:i]
-			break
-		}
+// A leading underscore moves up one board (namespace and name). Keep
+// unresolved parents for a later import into a deeper board.
+func resolveBoardPath(base, target []d2ast.String) []d2ast.String {
+	for len(base) >= 3 && len(target) > 0 && target[0].IsUnquoted() && target[0].ScalarString() == "_" {
+		base = base[:len(base)-2]
+		target = target[1:]
 	}
-
-	// Resolve underscores
-	for len(linkIDA) > 0 && linkIDA[0].ScalarString() == "_" && linkIDA[0].IsUnquoted() {
-		if len(scopeIDA) < 2 {
-			// Leave the underscore. It will fail in compiler as a standalone board,
-			// but if imported, will get further resolved in extendLinks
-			break
-		}
-		// pop 2 off path per one underscore
-		scopeIDA = scopeIDA[:len(scopeIDA)-2]
-		linkIDA = linkIDA[1:]
-	}
-	if len(scopeIDA) == 0 {
-		scopeIDA = []d2ast.String{d2ast.FlatUnquotedString("root")}
-	}
-
-	// Create the absolute path by appending scope path with value specified
-	scopeIDA = append(scopeIDA, linkIDA...)
-	f.primary.Value = d2ast.FlatUnquotedString(formatBoardPath(scopeIDA))
+	return append(slices.Clip(base), target...)
 }
 
 // Format a board path like a dotted declaration so a board named WIDTH keeps

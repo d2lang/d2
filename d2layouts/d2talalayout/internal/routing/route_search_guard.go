@@ -113,6 +113,9 @@ func (guard *routeSearchWorkGuard) canFastAdd(maxUnits uint64) bool {
 		guard.used < guard.nextCheck-maxUnits
 }
 
+// Share the work limit check across visibility and grid searches.
+//
+//go:noinline
 func (guard *routeSearchWorkGuard) fastLimit() uint64 {
 	if guard.done == nil || (!guard.deferAggregate && guard.aggregate != nil) {
 		return 0

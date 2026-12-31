@@ -35,14 +35,14 @@ func ordinaryArrival(e *layoutgraph.Edge) (arrivalTrack, bool) {
 	return arrivalTrack{e.To, face, channelCoordinate(p[1], !axis), channelCoordinate(p[2], axis) > channelCoordinate(p[1], axis)}, true
 }
 
-// RefineOrdinaryFanLanes splits coincident two-bend arrivals without moving any
-// shape. Only selected routes can move; other routes remain obstacles, including
-// existing connections restored by a nested layout.
+// RefineOrdinaryFanLanes separates coincident arrivals and aligns branches
+// entering the same grid cell. Only selected routes can move. Other routes
+// remain obstacles, including connections restored by a nested layout.
 func RefineOrdinaryFanLanes(ctx context.Context, g *layoutgraph.Graph, selected []*layoutgraph.Edge) error {
 	if ctx == nil || g == nil {
 		return layoutgraph.Validate(ctx, "RefineOrdinaryFanLanes", g)
 	}
-	if len(selected) < 2 || len(selected) > len(g.Edges) || shortcutInputTooLarge(g) || g.IsRootHierarchy ||
+	if len(selected) == 0 || len(selected) > len(g.Edges) || shortcutInputTooLarge(g) || g.IsRootHierarchy ||
 		slices.ContainsFunc(g.Nodes, func(n *layoutgraph.Node) bool { return n != nil && (n.ForceHierarchy || n.Hierarchy != nil) }) {
 		return ctx.Err()
 	}
@@ -76,16 +76,26 @@ func RefineOrdinaryFanLanes(ctx context.Context, g *layoutgraph.Graph, selected 
 		}
 		return hi-lo < 2*fanCornerRadius
 	})
-	if len(groups) == 0 {
+	fans := gridFans(selected)
+	if len(groups) == 0 && len(fans) == 0 {
 		return ctx.Err()
 	}
 	err := runAtomicRouteStage(ctx, "RefineOrdinaryFanLanes", g, selected, maxRouteStageWorkUnits, func(guard *routeWorkGuard) error {
-		env, err := hierarchyRouteObstacles(g, guard)
-		if err != nil || env == nil {
-			return err
+		if len(groups) > 0 {
+			env, err := hierarchyRouteObstacles(g, guard)
+			if err != nil {
+				return err
+			}
+			if env != nil {
+				for _, es := range groups {
+					if err := env.splitArrivalTrack(es); err != nil {
+						return err
+					}
+				}
+			}
 		}
-		for _, es := range groups {
-			if err := env.splitArrivalTrack(es); err != nil {
+		for _, fan := range fans {
+			if err := fan.route(g, guard); err != nil {
 				return err
 			}
 		}

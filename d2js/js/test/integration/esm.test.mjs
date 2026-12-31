@@ -107,6 +107,15 @@ test("renderSVG preserves imports, source configuration, and option precedence",
   assert.match(svg, /café/);
 });
 
+test("renderSVG selects a child with the same name as its parent", async (t) => {
+  const d2 = new D2();
+  t.after(() => d2.dispose());
+  const input = "layers.x: {outer; layers.x: {inner}}";
+  const svg = await d2.renderSVG(input, { target: "x.x" });
+  assert.match(svg, />inner</);
+  assert.doesNotMatch(svg, />outer</);
+});
+
 test("renderSVG propagates compile and render errors and rejects ASCII output", async (t) => {
   const d2 = new D2();
   t.after(() => d2.dispose());

@@ -21,7 +21,6 @@ import (
 	"github.com/d2lang/d2/d2layouts/d2talalayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2lsp"
-	"github.com/d2lang/d2/d2oracle"
 	"github.com/d2lang/d2/d2parser"
 	"github.com/d2lang/d2/d2renderers/d2animate"
 	"github.com/d2lang/d2/d2renderers/d2ascii"
@@ -39,15 +38,9 @@ import (
 
 const DEFAULT_INPUT_PATH = "index"
 
-const (
-	getObjOrderDeprecation = "d2.getObjOrder is deprecated and will be removed after one compatibility release; use d2oracle.GetObjOrder in Go integrations."
-	getELKGraphDeprecation = `d2.getELKGraph is deprecated and will be removed after one compatibility release; use d2.compile with options.layout set to "elk".`
-)
+const getELKGraphDeprecation = `d2.getELKGraph is deprecated and will be removed after one compatibility release; use d2.compile with options.layout set to "elk".`
 
-var (
-	getObjOrderDeprecationOnce sync.Once
-	getELKGraphDeprecationOnce sync.Once
-)
+var getELKGraphDeprecationOnce sync.Once
 
 func GetParentID(args []js.Value) (interface{}, error) {
 	if len(args) < 1 {
@@ -73,36 +66,6 @@ func GetParentID(args []js.Value) (interface{}, error) {
 	}
 
 	return "", nil
-}
-
-// GetObjOrder returns the breadth-first object order for D2 source passed by a
-// raw WASM caller.
-//
-// Deprecated: use d2oracle.GetObjOrder in Go integrations. The raw WASM export
-// will be removed after one compatibility release.
-func GetObjOrder(args []js.Value) (interface{}, error) {
-	warnDeprecatedWASMCall(&getObjOrderDeprecationOnce, getObjOrderDeprecation)
-
-	if len(args) < 1 {
-		return nil, &WASMError{Message: "missing dsl argument", Code: 400}
-	}
-
-	dsl := args[0].String()
-	g, _, err := d2compiler.Compile("", strings.NewReader(dsl), &d2compiler.CompileOptions{
-		UTF16Pos: true,
-	})
-	if err != nil {
-		return nil, &WASMError{Message: err.Error(), Code: 400}
-	}
-
-	objOrder, err := d2oracle.GetObjOrder(g, nil)
-	if err != nil {
-		return nil, &WASMError{Message: err.Error(), Code: 500}
-	}
-
-	return map[string]interface{}{
-		"order": objOrder,
-	}, nil
 }
 
 func GetRefRanges(args []js.Value) (interface{}, error) {

@@ -412,7 +412,7 @@ seq: {
 		compileImplicitErr(t, `a: { b: { near: top-center } }`, "constant near keys can only be set on root level shapes")
 		compileImplicitErr(t, `a: { near: missing }`, `near key "missing" must be the absolute path`)
 		compileImplicitErr(t, `g: { grid-columns: 2; a: { top: 10 } }`, `position keywords cannot be used with grids`)
-		compileImplicitErr(t, `seq: { shape: sequence-diagram; a: { top: 10 }; a -> b }`, `position keywords cannot be used inside shape "sequence-diagram"`)
+		compileImplicitErr(t, `seq: { shape: sequence-diagram; a: { top: 10 }; a -> b }`, `position keywords cannot be used inside a sequence diagram`)
 		compileImplicitErr(t, "*.top: -5\na", "top must be a non-negative integer")
 	})
 

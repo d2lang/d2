@@ -255,7 +255,7 @@ You can always install from source:
 go install github.com/d2lang/d2@latest
 ```
 
-D2 requires Go 1.27.4 or newer.
+D2 requires Go 1.27.5 or newer.
 
 ### Source Release
 

@@ -41,7 +41,7 @@ type Edge struct {
 	ReversedForLayout bool
 	// KeepExplicit retains decorations and interactions omitted from the geometry model.
 	KeepExplicit         bool
-	GridStyleOnly        bool // Only the class or an unlabeled marker requires KeepExplicit.
+	GridStyleOnly        bool // Only the class or arrowhead requires KeepExplicit.
 	SourceArrowhead      Arrowhead
 	TargetArrowhead      Arrowhead
 	SourceArrowheadLabel *Label
@@ -164,14 +164,20 @@ func (edge *Edge) isLoop() bool {
 	return edge.From == edge.To
 }
 
+// Keep one copy of the two string checks. Inlining them throughout
+// routing and placement costs about 28 KiB in the amd64 Mac binary.
+//
+//go:noinline
+func (arrow Arrowhead) present() bool {
+	return arrow != "" && arrow != NoArrowhead
+}
+
 func (edge *Edge) HasSourceArrow() bool {
-	return edge.SourceArrowhead != "" &&
-		edge.SourceArrowhead != NoArrowhead
+	return edge.SourceArrowhead.present()
 }
 
 func (edge *Edge) HasTargetArrow() bool {
-	return edge.TargetArrowhead != "" &&
-		edge.TargetArrowhead != NoArrowhead
+	return edge.TargetArrowhead.present()
 }
 
 func (edge *Edge) isDirected() bool {

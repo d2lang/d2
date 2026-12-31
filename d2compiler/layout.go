@@ -57,10 +57,15 @@ func (c *compiler) resolveLayout(obj *d2graph.Object, entries []shapeOptionEntry
 		// Keys such as grid-rows, compiled later, tell whether these matter.
 		return entries
 	}
-	if obj.OuterSequenceDiagram() != nil || cannotHaveChildren(obj) ||
+	sequence := obj.OuterSequenceDiagram()
+	inSequence := sequence != nil
+	if mode == d2target.LayoutGrid && sequence.IsSequenceDiagramV2() && obj.SequenceTimelineOwner() == nil {
+		inSequence = false
+	}
+	if inSequence || cannotHaveChildren(obj) ||
 		obj.Shape.Value == d2target.ShapeSQLTable || obj.Shape.Value == d2target.ShapeClass {
 		if !implicit && mode != d2target.LayoutAuto {
-			if obj.OuterSequenceDiagram() != nil {
+			if inSequence {
 				c.errorf(layout.MapKey, "layout cannot be set inside a sequence diagram")
 			} else {
 				c.errorf(layout.MapKey, "layout cannot be set on shape %q", obj.Shape.Value)
@@ -293,12 +298,20 @@ func (c *compiler) warnLegacyGrid(obj *d2graph.Object) {
 		default:
 			continue
 		}
-		msg := fmt.Sprintf(`%q is deprecated and will be removed in D2 1.0. Use %q inside "layout: grid" instead.`, key.ScalarString(), strings.TrimPrefix(name, "grid-"))
-		if name == "grid-columns" && obj.Layout == nil && obj.GridRowsFirst != nil && !*obj.GridRowsFirst {
-			msg += ` Add "flow: column" to keep the current order.`
-		}
-		c.warnAt("deprecated-grid-key", key.GetRange(), msg)
+		c.warnGridKey(key, obj.Layout == nil && (obj.GridRows == nil || obj.GridRowsFirst != nil && !*obj.GridRowsFirst))
 	}
+}
+
+func (c *compiler) warnGridKey(key d2ast.String, columnsFirst bool) {
+	if c.warn == nil {
+		return
+	}
+	name := d2ast.Keyword(key)
+	msg := fmt.Sprintf(`%q is deprecated and will be removed in D2 1.0. Use %q inside "layout: grid" instead.`, key.ScalarString(), strings.TrimPrefix(name, "grid-"))
+	if name == "grid-columns" && columnsFirst {
+		msg += ` Add "flow: column" to keep the current order.`
+	}
+	c.warnAt("deprecated-grid-key", key.GetRange(), msg)
 }
 
 func gridSetting(attrs *d2graph.Attributes, name string) **d2graph.Scalar {

@@ -32,7 +32,7 @@ func TestHelpWithPrivateNetworkEnvironment(t *testing.T) {
 		t.Fatalf("help does not document private-network opt-in:\n%s", output)
 	}
 	for _, want := range []string{
-		"validate [--warn rule] [--max-warnings count] [--json] file.d2|-",
+		"validate [--large-diagram] [--warn rule] [--max-warnings count] [--json] file.d2|-",
 		"--animate-progress",
 		"--animate-progress-color",
 	} {

@@ -197,7 +197,7 @@ func TestMCPCheckWarningOptions(t *testing.T) {
 		for _, d := range mcpFields(t, res)["diagnostics"].([]any) {
 			codes = append(codes, d.(map[string]any)["code"])
 		}
-		require.Equal(t, []any{"overwritten-style", "unmatched-glob", "elk-constraint-with-dagre"}, codes)
+		require.Equal(t, []any{"overwritten-style", "unmatched-glob", "deprecated-layout-engine", "elk-constraint-with-dagre"}, codes)
 	} else {
 		require.True(t, res.IsError)
 		require.Contains(t, res.Content[0].(*mcp.TextContent).Text, `D2_LAYOUT "dagre" is not a supported built-in layout engine`)
@@ -219,5 +219,10 @@ func TestMCPCheckWarningOptions(t *testing.T) {
 	require.Contains(t, directRes.Content[0].(*mcp.TextContent).Text, `D2_LAYOUT "dagree" is not a supported built-in layout engine`)
 	res = callMCP(t, session, "check", map[string]any{"source": source})
 	require.False(t, res.IsError)
-	require.Empty(t, mcpFields(t, res)["diagnostics"])
+	diagnostics := mcpFields(t, res)["diagnostics"].([]any)
+	require.Len(t, diagnostics, 1)
+	d := diagnostics[0].(map[string]any)
+	require.Equal(t, "deprecated-layout-engine", d["code"])
+	require.Equal(t, float64(4), d["line"])
+	require.Equal(t, float64(31), d["column"])
 }

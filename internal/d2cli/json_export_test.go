@@ -83,3 +83,15 @@ func TestJSONWatchPreviewBoard(t *testing.T) {
 	root.IsFolderOnly = false
 	require.Same(t, root, firstPreviewBoard(root))
 }
+
+func TestJSONNestedRepeatedBoardName(t *testing.T) {
+	const source = `layers.x: {outer; layers.x: {inner}}`
+	for _, target := range []string{"x.x", "layers.x.x", "layers.x.layers.x"} {
+		data, err := imageCLI(t, t.TempDir(), source, "--target="+target, "--stdout-format=json", "-")
+		require.NoError(t, err)
+		var diagram d2target.Diagram
+		require.NoError(t, json.Unmarshal(data, &diagram))
+		require.Len(t, diagram.Shapes, 1)
+		require.Equal(t, "inner", diagram.Shapes[0].ID)
+	}
+}

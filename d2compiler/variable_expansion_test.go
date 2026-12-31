@@ -63,6 +63,46 @@ func TestVariableExpansionLimits(t *testing.T) {
 	}
 }
 
+func TestSharedStyleAcrossLayers(t *testing.T) {
+	t.Parallel()
+	// Discussion #3589. A small nonrecursive style should fit both the
+	// reported 17 layers and a larger document that needs separate budgets.
+	for _, layers := range []int{17, 40} {
+		var source strings.Builder
+		source.WriteString("vars: {card: {shape: rectangle; style: {fill: lightblue; stroke: blue; opacity: 0.9; border-radius: 3; stroke-width: 2}}}\nlayers: {\n")
+		for j := range layers {
+			fmt.Fprintf(&source, "view%d: {\n", j)
+			for i := range 100 {
+				fmt.Fprintf(&source, "item%d: ${card}\n", i)
+			}
+			source.WriteString("}\n")
+		}
+		source.WriteString("}\n")
+		g, _, err := d2compiler.Compile("styles.d2", strings.NewReader(source.String()), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Layers) != layers {
+			t.Fatalf("got %d layers, want %d", len(g.Layers), layers)
+		}
+		for _, layer := range g.Layers {
+			if len(layer.Objects) != 100 {
+				t.Fatalf("got %d objects, want 100", len(layer.Objects))
+			}
+			for _, obj := range layer.Objects {
+				if obj.Style.Fill == nil || obj.Style.Fill.Value != "lightblue" {
+					t.Fatalf("missing shared fill on %s", obj.ID)
+				}
+			}
+		}
+		// Positive Go limits still combine all costs, including both checks.
+		opts := &d2compiler.CompileOptions{MaxVariableExpansion: d2ir.DefaultMaxVariableExpansion}
+		if _, _, err := d2compiler.Compile("styles.d2", strings.NewReader(source.String()), opts); err == nil || !strings.Contains(err.Error(), "expansion exceeds limit") {
+			t.Fatalf("explicit combined limit error = %v", err)
+		}
+	}
+}
+
 func TestVariableExpansionDefaultLimit(t *testing.T) {
 	t.Parallel()
 

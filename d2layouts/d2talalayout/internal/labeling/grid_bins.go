@@ -29,17 +29,13 @@ func binRange(b layoutgraph.RouteBounds) bool {
 }
 
 func (idx *labelBins) addNode(n *layoutgraph.Node) {
-	b := layoutgraph.NewRouteBounds()
-	b.IncludeBox(n.Box)
-	idx.add(b)
+	idx.add(layoutgraph.BoxRouteBounds(n.Box))
 }
 
 func (idx *labelBins) add(b layoutgraph.RouteBounds) {
 	i := len(idx.bounds)
 	idx.bounds = append(idx.bounds, b)
-	block := nextLabelBlock(&idx.blocks, i)
-	block.Left, block.Top = min(block.Left, b.Left), min(block.Top, b.Top)
-	block.Right, block.Bottom = max(block.Right, b.Right), max(block.Bottom, b.Bottom)
+	nextLabelBlock(&idx.blocks, i).Extend(b)
 	if idx.blocksOnly || b.Left > b.Right || b.Top > b.Bottom {
 		return
 	}

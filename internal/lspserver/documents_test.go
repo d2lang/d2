@@ -236,10 +236,13 @@ func TestDiagnosticInitializationOptions(t *testing.T) {
 		assert.Equal(t, 2, d.Severity)
 		codes = append(codes, d.Code)
 	}
-	assert.JSON(t, []string{"overwritten-style", "unmatched-glob", "elk-constraint-with-dagre"}, codes)
+	assert.JSON(t, []string{"overwritten-style", "unmatched-glob", "deprecated-layout-engine", "elk-constraint-with-dagre"}, codes)
 	defaultClient := newTestClient(t)
 	defaultClient.open(uri, source)
-	assert.JSON(t, []diagnostic{}, defaultClient.waitDiagnostics(uri))
+	got := defaultClient.waitDiagnostics(uri)
+	assert.Equal(t, 1, len(got))
+	assert.Equal(t, 2, got[0].Severity)
+	assert.Equal(t, "deprecated-layout-engine", got[0].Code)
 }
 
 // Wait beyond the debounce period to catch duplicate or stale publications.

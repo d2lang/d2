@@ -37,6 +37,7 @@ import (
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
 	"github.com/d2lang/d2/internal/background"
+	"github.com/d2lang/d2/internal/compilepolicy"
 	"github.com/d2lang/d2/internal/d2layoutfeatures"
 	"github.com/d2lang/d2/internal/d2renderers/appendix"
 	"github.com/d2lang/d2/internal/imgbundler"
@@ -164,6 +165,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	videoDuration := ms.Opts.Flags.Duration("video-duration", 0, "total MP4, WebM, or APNG playback duration (e.g. 10s or 250ms). By default a video plays the board sequence once. A shorter duration cuts it, and a longer duration repeats it.")
 	videoSizeFlag := ms.Opts.Flags.String("video-size", "", "MP4, WebM, or APNG canvas in pixels, e.g. 1920x1080. Fits and centers the diagram at this resolution.")
 	videoQualityFlag := ms.Opts.Flags.String("video-quality", "high", "video encoding quality: low, medium, high, or best.")
+	largeDiagram := ms.Opts.Flags.Bool("large-diagram", false, "for trusted local diagrams, quadruple the limits on variable expansion, board copies and repeated visits. May use more memory")
 	timeoutFlag, err := ms.Opts.Int64("D2_TIMEOUT", "timeout", "", 120, "the maximum number of seconds that D2 runs for before timing out and exiting. Set this option to apply a timeout to video exports.")
 	if err != nil {
 		return err
@@ -265,20 +267,28 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 	}
 
 	args := ms.Opts.Flags.Args()
-	if (ms.Opts.Flags.Changed("json") || ms.Opts.Flags.Changed("max-warnings") || ms.Opts.Flags.Changed("warn")) && (len(args) == 0 || args[0] != "validate") {
+	command := ms.Opts.Flags.Arg(0)
+	if *largeDiagram {
+		switch command {
+		case "serve", "mcp", "lsp", "play", "fmt", "layout", "themes", "version":
+			return xmain.UsageErrorf("--large-diagram is only for trusted local compilation")
+		}
+		ctx = compilepolicy.WithLargeDiagram(ctx)
+	}
+	if (ms.Opts.Flags.Changed("json") || ms.Opts.Flags.Changed("max-warnings") || ms.Opts.Flags.Changed("warn")) && command != "validate" {
 		return xmain.UsageErrorf("--json, --max-warnings and --warn are validate options")
 	}
 	if ms.Opts.Flags.Changed("max-warnings") && *maxWarnings < 0 {
 		return xmain.UsageErrorf("--max-warnings requires a nonnegative integer")
 	}
 	review := ""
-	if *motionFlag && (len(args) == 0 || args[0] != "lint") {
+	if *motionFlag && command != "lint" {
 		return xmain.UsageErrorf("--motion is used with d2 lint")
 	}
 	if len(args) > 0 {
-		switch args[0] {
+		switch command {
 		case "storyboard", "lint":
-			review = args[0]
+			review = command
 			args, err = motionReviewArgs(review, args[1:], *motionFlag)
 			if err != nil {
 				return err
@@ -325,7 +335,7 @@ func Run(ctx context.Context, ms *xmain.State) (err error) {
 		ctx = log.Leveled(ctx, slog.LevelDebug)
 		ms.Env.Setenv("DEBUG", "1")
 	}
-	isServe := len(args) > 0 && args[0] == "serve"
+	isServe := command == "serve"
 	imgCacheExplicit := ms.Opts.Flags.Changed("img-cache") || ms.Env.Getenv("IMG_CACHE") != ""
 	if isServe && !imgCacheExplicit {
 		ms.Env.Setenv("IMG_CACHE", "0")
@@ -810,7 +820,7 @@ func compile(ctx context.Context, ms *xmain.State, fs fs.FS, layout *string, ren
 	}
 	rootDiagram, g, err := d2lib.Compile(ctx, string(input), opts)
 	if err != nil {
-		return nil, false, err
+		return nil, false, withLargeDiagramHint(ctx, err)
 	}
 	syncRenderOptsFromConfig(renderOptions, rootDiagram.Config)
 	var animateInterval int64

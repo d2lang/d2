@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,7 +76,7 @@ func TestValidateWarningChannel(t *testing.T) {
 		{"deprecated_theme_config_keys", []string{"--json"}, "vars: {d2-config: {theme-id: Terminal; dark-theme-id: 200}}\na -> b", 0, 2, 0},
 		{"strict_deprecated_theme_config_key", []string{"--json", "--max-warnings=0"}, "vars.d2-config.theme-id: 200\na -> b", 1, 1, 0},
 		{"strict_canonical_theme_config_keys", []string{"--json", "--max-warnings=0"}, "vars: {d2-config: {theme: Terminal; dark-theme: 200}}\na -> b", 0, 0, 0},
-		{"cli_layout_override", []string{"--json", "--layout=elk"}, "vars.d2-config.layout-engine: dagre\na.elk-layer-constraint: first\na -> b", 0, 0, 0},
+		{"cli_layout_override", []string{"--json", "--layout=elk"}, "vars.d2-config.layout-engine: dagre\na.elk-layer-constraint: first\na -> b", 0, 1, 0},
 		{"cli_layout_only", []string{"--json", "--layout=dagre"}, "a.elk-layer-constraint: first\na -> b", 0, 1, 0},
 		{"source_error", []string{"--json"}, "a.style.opacity: 7", 1, 0, 1},
 		{"annotation_html_error", []string{"--json"}, `a: Box { annotation: "hello <script>alert(1)</script> world" }`, 1, 0, 1},
@@ -171,28 +172,28 @@ func TestValidateLayoutOptions(t *testing.T) {
 		plainSource = "a.elk-layer-constraint: first\na -> b"
 	)
 	for _, tc := range []struct {
-		name     string
-		args     []string
-		env      []string
-		input    string
-		wantWarn int
-		enabled  bool
-		wantBad  string
+		name           string
+		args           []string
+		env            []string
+		input          string
+		wantConstraint bool
+		enabled        bool
+		wantBad        string
 	}{
-		{"flag_dagre", []string{"validate", "--json", "--layout=dagre"}, nil, elkSource, 1, dagreEnabled, "dagre"},
-		{"flag_dagre_upper", []string{"validate", "--json", "--layout=DAGRE"}, nil, elkSource, 1, dagreEnabled, "DAGRE"},
-		{"flag_elk", []string{"validate", "--json", "--layout=elk"}, nil, dagreSource, 0, elkEnabled, "elk"},
-		{"flag_elk_upper", []string{"validate", "--json", "--layout=ELK"}, nil, dagreSource, 0, elkEnabled, "ELK"},
-		{"flag_tala", []string{"validate", "--json", "--layout=tala"}, nil, dagreSource, 0, true, ""},
-		{"flag_tala_mixed", []string{"validate", "--json", "--layout=TaLa"}, nil, dagreSource, 0, true, ""},
-		{"flag_before_validate_tala", []string{"--layout=tala", "validate", "--json"}, nil, dagreSource, 0, true, ""},
-		{"env_dagre", []string{"validate", "--json"}, []string{"D2_LAYOUT=dagre"}, elkSource, 1, dagreEnabled, "dagre"},
-		{"env_dagre_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=DAGRE"}, elkSource, 1, dagreEnabled, "DAGRE"},
-		{"env_elk_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=ELK"}, dagreSource, 0, elkEnabled, "ELK"},
-		{"env_tala", []string{"validate", "--json"}, []string{"D2_LAYOUT=tala"}, dagreSource, 0, true, ""},
-		{"flag_overrides_invalid_env", []string{"validate", "--json", "--layout=tala"}, []string{"D2_LAYOUT=dagree"}, dagreSource, 0, true, ""},
-		{"empty_env_uses_source_dagre", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, dagreSource, 1, true, ""},
-		{"empty_env_omitted_source", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, plainSource, 0, true, ""},
+		{"flag_dagre", []string{"validate", "--json", "--layout=dagre"}, nil, elkSource, true, dagreEnabled, "dagre"},
+		{"flag_dagre_upper", []string{"validate", "--json", "--layout=DAGRE"}, nil, elkSource, true, dagreEnabled, "DAGRE"},
+		{"flag_elk", []string{"validate", "--json", "--layout=elk"}, nil, dagreSource, false, elkEnabled, "elk"},
+		{"flag_elk_upper", []string{"validate", "--json", "--layout=ELK"}, nil, dagreSource, false, elkEnabled, "ELK"},
+		{"flag_tala", []string{"validate", "--json", "--layout=tala"}, nil, dagreSource, false, true, ""},
+		{"flag_tala_mixed", []string{"validate", "--json", "--layout=TaLa"}, nil, dagreSource, false, true, ""},
+		{"flag_before_validate_tala", []string{"--layout=tala", "validate", "--json"}, nil, dagreSource, false, true, ""},
+		{"env_dagre", []string{"validate", "--json"}, []string{"D2_LAYOUT=dagre"}, elkSource, true, dagreEnabled, "dagre"},
+		{"env_dagre_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=DAGRE"}, elkSource, true, dagreEnabled, "DAGRE"},
+		{"env_elk_upper", []string{"validate", "--json"}, []string{"D2_LAYOUT=ELK"}, dagreSource, false, elkEnabled, "ELK"},
+		{"env_tala", []string{"validate", "--json"}, []string{"D2_LAYOUT=tala"}, dagreSource, false, true, ""},
+		{"flag_overrides_invalid_env", []string{"validate", "--json", "--layout=tala"}, []string{"D2_LAYOUT=dagree"}, dagreSource, false, true, ""},
+		{"empty_env_uses_source_dagre", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, dagreSource, true, true, ""},
+		{"empty_env_omitted_source", []string{"validate", "--json"}, []string{"D2_LAYOUT="}, plainSource, false, true, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout bytes.Buffer
@@ -229,11 +230,20 @@ func TestValidateLayoutOptions(t *testing.T) {
 			if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
 				t.Fatal(err)
 			}
-			if !report.Valid || report.WarningCount != tc.wantWarn {
-				t.Fatalf("got valid=%v warnings=%d, want valid=true warnings=%d (report: %s)", report.Valid, report.WarningCount, tc.wantWarn, stdout.Bytes())
+			// A CLI override changes the effective layout, but the
+			// selected engine in the source still needs to be migrated.
+			var want, got []string
+			if tc.input != plainSource {
+				want = append(want, "deprecated-layout-engine")
 			}
-			if tc.wantWarn == 1 && (len(report.Diagnostics) != 1 || report.Diagnostics[0].Code != "elk-constraint-with-dagre") {
-				t.Fatalf("expected elk-constraint-with-dagre diagnostic, got %+v", report.Diagnostics)
+			if tc.wantConstraint {
+				want = append(want, "elk-constraint-with-dagre")
+			}
+			for _, d := range report.Diagnostics {
+				got = append(got, d.Code)
+			}
+			if !report.Valid || report.WarningCount != len(want) || !slices.Equal(got, want) {
+				t.Fatalf("got %s, want valid diagram with warnings %v", stdout.Bytes(), want)
 			}
 		})
 	}

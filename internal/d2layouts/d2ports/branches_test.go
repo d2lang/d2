@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/d2lang/d2/d2ast"
@@ -52,6 +53,174 @@ func TestBranchPaintedPath(t *testing.T) {
 		if len(h.Route) != 4 || h.IsCurve != curve {
 			t.Fatal("branch modified its host")
 		}
+	}
+}
+
+// The start of the host is closer to the center of the wide cell
+// than its vertical leg. The latter offers a straight branch.
+func TestBranchBeyondNearestEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		gap   float64
+		arrow bool
+	}{
+		{"arrow", 29, true},
+		{"short", 17, false},
+		{"inside preferred lead", 14, false},
+		{"padding beyond lead", 26, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := d2graph.NewGraph()
+			x := branchNode(g, "x", 25, 200)
+			peer := branchNode(g, "peer", 25, 270)
+			x.Width, peer.Width = 210, 210
+			y := branchNode(g, "y", 580, 495)
+			lane := 210 + tc.gap
+			h := branchHost(g, x, y, geo.NewPoint(210, 200), geo.NewPoint(lane, 200), geo.NewPoint(lane, 390), geo.NewPoint(580, 390), geo.NewPoint(580, 480))
+			h.SrcArrow = tc.arrow
+			e := &d2graph.Edge{Src: peer, DstEdge: h, DstArrow: tc.arrow}
+			g.Edges = append(g.Edges, e)
+			p := plan{branches: []*d2graph.Edge{e}, junctions: true}
+			if err := p.routeBranches(t.Context(), g); err != nil {
+				t.Fatal(err)
+			}
+			if len(e.Route) != 2 || math.Abs(e.Route[0].Y-peer.Center().Y) > .001 || e.Route[0].Y != e.Route[1].Y {
+				t.Fatalf("expected a direct horizontal branch, got %s", geo.Points(e.Route).ToString())
+			}
+			_, arrow := e.Arrowheads()
+			want := lane - JunctionGap(arrow, h.StrokeWidth())
+			if math.Abs(e.Route[1].X-want) > .001 {
+				t.Fatalf("expected tap at x=%g with marker clearance, got %g", want, e.Route[1].X)
+			}
+		})
+	}
+}
+
+// The junction dot and the arrowhead fit with a small shared gap. The
+// preferred lead for a bend must not displace an aligned straight tap.
+func TestBranchMarkerGap(t *testing.T) {
+	for _, gap := range []float64{16, 17, 20, 21} {
+		g := d2graph.NewGraph()
+		x := branchNode(g, "x", 0, 0)
+		y := branchNode(g, "y", 0, 300)
+		peer := branchNode(g, "peer", 25+gap, 105)
+		host := branchHost(g, x, y, geo.NewPoint(0, 15), geo.NewPoint(0, 285))
+		e := &d2graph.Edge{SrcEdge: host, Dst: peer, DstArrow: true}
+		g.Edges = append(g.Edges, e)
+		p := plan{branches: []*d2graph.Edge{e}, junctions: true}
+		if err := p.routeBranches(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		if len(e.Route) != 2 || math.Abs(e.Route[0].Y-105) > .001 || e.Route[0].Y != e.Route[1].Y {
+			t.Errorf("gap %g: expected straight tap, got %s", gap, geo.Points(e.Route).ToString())
+		}
+	}
+}
+
+// A clear lane between two panels is cheaper than going around them,
+// even when it is narrower than twice the preferred shape clearance.
+func TestBranchClearTurn(t *testing.T) {
+	for _, tc := range []string{"clear", "reversed", "shape", "wire", "too close"} {
+		t.Run(tc, func(t *testing.T) {
+			board := branchBoard{boxes: []*geo.Box{
+				geo.NewBox(geo.NewPoint(-50, 10), 50, 230),
+				geo.NewBox(geo.NewPoint(14, 10), 40, 230),
+			}}
+			path := geo.Route{
+				{X: 0, Y: 200}, {X: 7, Y: 200}, {X: 7, Y: 260}, {X: -60, Y: 260},
+				{X: -60, Y: -10}, {X: 70, Y: -10}, {X: 70, Y: -50},
+			}
+			switch tc {
+			case "reversed":
+				slices.Reverse(path)
+			case "shape":
+				board.boxes = append(board.boxes, geo.NewBox(geo.NewPoint(3, 50), 8, 20))
+			case "wire":
+				board.lines = [][]*geo.Point{{geo.NewPoint(0, 50), geo.NewPoint(14, 50)}}
+			case "too close":
+				board.boxes[1].TopLeft.X = 12
+			}
+			if tc != "clear" && tc != "reversed" {
+				// Close the longer alternative around the right side too.
+				board.boxes[1].Width = 80
+			}
+			original := slices.Clone(path)
+			got := board.shortenBranch(path, 0, 0)
+			if tc == "clear" || tc == "reversed" {
+				if len(got) != 5 || *got[2] != (geo.Point{X: 7, Y: -10}) || got[0] != original[0] || got[4] != original[6] {
+					t.Fatalf("wanted the clear gutter, got %s", geo.Points(got).ToString())
+				}
+			} else if !slices.Equal(got, original) {
+				t.Fatalf("used a blocked lane: %s", geo.Points(got).ToString())
+			}
+		})
+	}
+}
+
+func TestBranchFirstContact(t *testing.T) {
+	for _, tc := range []string{"clear", "arrow", "peer marker", "near bend", "label", "wire", "tap", "two crossings"} {
+		t.Run(tc, func(t *testing.T) {
+			var board branchBoard
+			path := d2target.IconMotionPath{
+				Points:    []geo.Point{{X: 0, Y: 100}, {X: 200, Y: 100}},
+				Distances: []float64{0, 200},
+			}
+			w := &branchWire{path: path, stroke: 2}
+			end, peer := branchEnd{wire: w, arrow: d2target.NoArrowhead}, branchEnd{}
+			route := geo.Route{{X: 100, Y: 200}, {X: 100, Y: 50}, {X: 180, Y: 50}, {X: 180, Y: 100}}
+			frac := .9
+			switch tc {
+			case "arrow":
+				end.arrow, end.run = d2target.TriangleArrowhead, 14
+			case "peer marker":
+				peer.run = 90
+			case "near bend":
+				route[0].X, route[1].X = 5, 5
+			case "label":
+				board.boxes = []*geo.Box{geo.NewBox(geo.NewPoint(105, 96), 25, 12)}
+			case "wire":
+				board.lines = [][]*geo.Point{{geo.NewPoint(95, 0), geo.NewPoint(95, 300)}}
+			case "tap":
+				board.used = []geo.Point{{X: 118, Y: 100}}
+			case "two crossings":
+				w.path.Points = []geo.Point{{}, {X: 200}, {X: 200, Y: 100}, {Y: 100}}
+				w.path.Distances = []float64{0, 200, 300, 500}
+				route[1].Y, route[2].Y = -40, -40
+			}
+			before := slices.Clone(route)
+			got := board.trimToHost(route, &end, &peer, &frac)
+			if tc != "clear" && tc != "arrow" && tc != "two crossings" {
+				if !slices.Equal(before, got) || frac != .9 {
+					t.Fatalf("moved tap onto a blocked crossing: %v at %g", got, frac)
+				}
+				return
+			}
+			tap := w.path.PointAt(frac * w.path.Length())
+			if len(got) != 2 || tap.X != 100 || tap.Y != 100 || got[1].X != tap.X || got[1].Y != tap.Y+JunctionGap(end.arrow, w.stroke) {
+				t.Fatalf("expected a straight tap at (100,100), got %v at %v", got, tap)
+			}
+		})
+	}
+}
+
+// A tap directly across from the peer would need four bends to go
+// around the box. A tap above or below the box needs only one.
+func TestBranchBlockedAlignment(t *testing.T) {
+	g := d2graph.NewGraph()
+	a := branchNode(g, "a", 120, -515)
+	b := branchNode(g, "b", 120, 515)
+	h := branchHost(g, a, b, geo.NewPoint(120, -500), geo.NewPoint(120, 500))
+	h.SrcArrow = true
+	peer := branchNode(g, "peer", -25, 0)
+	branchNode(g, "block", 60, 0)
+	e := &d2graph.Edge{Src: peer, DstEdge: h}
+	g.Edges = append(g.Edges, e)
+	p := plan{branches: []*d2graph.Edge{e}, junctions: true}
+	if err := p.routeBranches(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.Route) != 3 || e.Route[2].X != 120 || math.Abs(e.Route[2].Y) <= 15 {
+		t.Fatalf("expected one turn past the box, got %s", geo.Points(e.Route).ToString())
 	}
 }
 
