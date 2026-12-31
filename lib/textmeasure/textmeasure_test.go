@@ -243,3 +243,27 @@ func TestMarkdownZeroWidthCharactersDoNotAddWidth(t *testing.T) {
 	}
 	assert.Equal(t, visibleWidth, mixedWidth)
 }
+
+func TestCircledDigitMeasurement(t *testing.T) {
+	t.Parallel()
+
+	ruler, err := textmeasure.NewRuler()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	font := d2fonts.SourceSansPro.Font(d2fonts.FONT_SIZE_M, d2fonts.FONT_STYLE_REGULAR)
+	asciiW, _ := ruler.Measure(font, "7 consumes")
+	circledW, _ := ruler.Measure(font, "⑦ consumes")
+	if circledW <= asciiW {
+		t.Fatalf("expected circled digit label to be wider than ASCII label: circled=%d, ascii=%d", circledW, asciiW)
+	}
+
+	// Verify ⓪ and ⑳ are also padded beyond plain ASCII digits.
+	for _, label := range []string{"⓪ consumes", "① consumes", "⑳ consumes"} {
+		w, _ := ruler.Measure(font, label)
+		if w <= asciiW {
+			t.Fatalf("expected %q to be wider than %q: got=%d, ascii=%d", label, "7 consumes", w, asciiW)
+		}
+	}
+}
