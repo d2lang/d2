@@ -96,7 +96,8 @@ type Metrics struct {
 // URL, or performs network I/O. On every error it returns a nil result.
 // Supported icon content includes vector geometry, positioned text in bundled
 // fonts, local linear and radial gradients, clips, masks, Gaussian blur, and
-// embedded static PNG, JPEG, GIF and WebP images. Nested viewports require a
+// embedded static PNG, JPEG, GIF and WebP images. Root width and height may
+// use em units relative to the root font size. Nested viewports require a
 // viewBox and finite absolute dimensions. The importer validates simple class
 // stylesheets and non-painting editor metadata before emitting the scene.
 // Frozen MathJax uses its own text outline and ex measurement rules.
@@ -388,6 +389,7 @@ type svgImporter struct {
 	stylesheetBytes    int
 	mathJaxRoot        *svgElement
 	rootCurrentColor   color.NRGBA
+	rootFontSize       float64
 	rasterBytes        int
 	rasterDecodedBytes int64
 }
