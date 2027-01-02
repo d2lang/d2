@@ -90,6 +90,11 @@ func (p *plan) order(short bool) error {
 	if len(rows) == 0 || len(rows) == 1 && !p.rowPorts && !p.dock && p.fanColumns(p.root).parallel() {
 		return p.guard.Add(members)
 	}
+	// Only rows with three or more positions can separate the
+	// neighbours of a fork with an unrelated member.
+	if width >= 3 && p.pathOrder(rows) {
+		return p.guard.Add(members)
+	}
 	if ok, err := p.spineOrder(rows); err != nil || ok {
 		return err
 	}
@@ -588,4 +593,49 @@ func exchangeLanes(a, b *wire, incoming bool) {
 		}
 		return
 	}
+}
+
+// A chain can turn back on itself at a source or sink. Following
+// the undirected path puts each pair of neighbours side by side,
+// with no crossings and no need for barycenter sweeps.
+func (p *plan) pathOrder(rows []*row) bool {
+	vertices := p.root.children
+	if p.slots != 0 || p.rowPorts || p.dock || len(vertices)+1 != len(p.cells) || len(p.wires)+1 != len(vertices) {
+		return false
+	}
+	var v, prev *cell
+	for _, c := range vertices {
+		degree := len(c.before) + len(c.after)
+		if degree == 0 || degree > 2 {
+			return false
+		}
+		if degree == 1 && v == nil {
+			v = c
+		}
+	}
+	n := 0
+	for ; v != nil && n < len(vertices); n++ {
+		v.target = float64(n)
+		var next *cell
+		for _, l := range v.before {
+			if l.a != prev {
+				next = l.a
+			}
+		}
+		for _, l := range v.after {
+			if l.b != prev {
+				next = l.b
+			}
+		}
+		prev, v = v, next
+	}
+	// A disconnected cycle also passes the degree check above.
+	if v != nil || n != len(vertices) {
+		return false
+	}
+	for _, r := range rows {
+		xsort.Func(r.cells, func(a, b *cell) int { return cmp.Compare(a.target, b.target) })
+	}
+	p.root.index(0, 1)
+	return true
 }

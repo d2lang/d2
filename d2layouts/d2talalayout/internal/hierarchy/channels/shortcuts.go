@@ -9,7 +9,10 @@ import (
 	"github.com/d2lang/d2/lib/geo"
 )
 
-const shortcutLimit = 384
+const (
+	shortcutLimit      = 384
+	minShortcutSegment = 15.0
+)
 
 type cellObstacle struct {
 	rect
@@ -108,17 +111,26 @@ func (p *plan) shortcuts() error {
 		lines[i] = p.line(&p.wires[i], segments[:0])
 		segments = segments[len(lines[i].path):]
 	}
-	for i := range p.wires {
-		w := &p.wires[i]
-		if !p.canShorten(w) {
-			continue
-		}
-		c := shortcutSearch{
-			p: p, w: w, i: i, lines: lines, blocks: blocks,
-			best: len(lines[i].path) + 1,
-		}
-		if err := c.improve(labels, points); err != nil {
-			return err
+	// First give every wire a chance at a direct route. Once those
+	// paths are fixed, simplify the detours between sibling frames.
+	// Doing both in one pass can block a later straight connection.
+	for pass := range 2 {
+		for i := range p.wires {
+			w := &p.wires[i]
+			if pass == 1 && (len(lines[i].path) < 4 || w.start == w.from || w.end == w.to ||
+				w.edge.HasTableColumn() || w.edge.MovingIcon.Footprint != 0) {
+				continue
+			}
+			if !p.canShorten(w) {
+				continue
+			}
+			c := shortcutSearch{
+				p: p, w: w, i: i, lines: lines, blocks: blocks,
+				best: len(lines[i].path) + 1, extend: pass == 1,
+			}
+			if err := c.improve(labels, points); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -141,7 +153,7 @@ type shortcutSearch struct {
 	blocks          []cellObstacle
 	best, crossings int
 	candidate       [5]geo.Point
-	changed         bool
+	changed, extend bool
 	err             error
 }
 
@@ -186,7 +198,12 @@ func (c *shortcutSearch) improve(labels, points int) error {
 	if reserved && c.crossings < 2 && !sideLane {
 		return nil
 	}
-	if e.HasTableColumn() {
+	if c.extend {
+		c.direct(overlap)
+		if c.best > 3 {
+			c.extendLane()
+		}
+	} else if e.HasTableColumn() {
 		c.table()
 	} else {
 		c.direct(overlap)
@@ -242,7 +259,7 @@ func (c *shortcutSearch) try(path ...geo.Point) {
 		bounds.y = min(bounds.y, s.y)
 		bounds.r = max(bounds.r, s.r)
 		bounds.b = max(bounds.b, s.b)
-		if s.r-s.x+s.b-s.y < 15 {
+		if s.r-s.x+s.b-s.y < minShortcutSegment {
 			return
 		}
 		for _, o := range blocks {
@@ -285,6 +302,11 @@ func (c *shortcutSearch) try(path ...geo.Point) {
 					return
 				}
 				if s.crosses(v) {
+					// Preserve the order of branches at a shared endpoint.
+					t := &p.wires[j]
+					if c.extend && (t.start == a || t.end == a || t.start == b || t.end == b) {
+						return
+					}
 					count++
 					if count > c.crossings {
 						return
@@ -499,4 +521,50 @@ func (c *shortcutSearch) around() {
 			c.try(xy(a.x, a.y), xy(a.x, -52), xy(x, -52), xy(x, b.y+b.h/2), xy(b.x-b.w/2, b.y+b.h/2))
 		}
 	}
+}
+
+// The lane between two frames can run straight to the side of a box.
+// Preserve the far end of the path when only the near end can move.
+func (c *shortcutSearch) extendLane() {
+	a, b := c.w.start, c.w.end
+	line := c.lines[c.i]
+	top, bottom := a.y+a.h, b.y
+	al, bl := faceSpan(a), faceSpan(b)
+	for _, s := range line.path {
+		if s.x != s.r || s.y >= bottom || s.b <= top {
+			continue
+		}
+		if port, bend, ok := sideExit(a, s.x); ok {
+			if math.Abs(bend.X-b.x) <= bl {
+				c.try(port, bend, xy(bend.X, bottom))
+			}
+			if s.b <= bottom-minShortcutSegment && math.Abs(line.last.X-b.x) <= bl {
+				c.try(port, bend, xy(bend.X, s.b), xy(line.last.X, s.b), xy(line.last.X, bottom))
+			}
+		}
+		if port, bend, ok := sideExit(b, s.x); ok {
+			if math.Abs(bend.X-a.x) <= al {
+				c.try(xy(bend.X, top), bend, port)
+			}
+			if s.y >= top+minShortcutSegment && math.Abs(line.first.X-a.x) <= al {
+				c.try(xy(line.first.X, top), xy(line.first.X, s.y), xy(bend.X, s.y), bend, port)
+			}
+		}
+		if c.best <= 3 && c.crossings == 0 {
+			break
+		}
+	}
+}
+
+// Move a close lane just enough to clear the marker. The caller still
+// tests the entire replacement against the other paths and obstacles.
+func sideExit(v *cell, lane float64) (port, bend geo.Point, ok bool) {
+	if !v.node.Shape.IsRectangular() || math.Abs(lane-v.x) <= v.w/2 {
+		return port, bend, false
+	}
+	port = xy(v.x+math.Copysign(v.w/2, lane-v.x), v.y+v.h/2)
+	if math.Abs(lane-port.X) < minShortcutSegment {
+		lane = port.X + math.Copysign(minShortcutSegment, lane-port.X)
+	}
+	return port, xy(lane, port.Y), true
 }

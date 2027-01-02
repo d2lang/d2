@@ -294,6 +294,7 @@
 # to 12,771,625 / 4,333,839. Leave room for version metadata.
 # Explicit hierarchy ranking and routing add the channels package.
 # Paired TinyGo d2.3 / Binaryen 133 builds with identical linked versions
-# measure 12,771,625 / 4,334,019 on dcbda5ced and 13,014,959 / 4,422,486 here.
-raw 13018000
-brotli 4426000
+# measure 12,771,625 / 4,334,019 on dcbda5ced and 13,017,144 / 4,425,051 here.
+# Allow for changes in the linked version and compressed size.
+raw 13020000
+brotli 4428000

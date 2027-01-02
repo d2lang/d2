@@ -12,10 +12,10 @@ import (
 
 func TestForcedHierarchySite(t *testing.T) {
 	// Allow better drawings without pinning particular coordinates.
-	// The first three have 7, 248 and 1013 crossings with v0.12.2
-	// ELK. The last exercises the wide-row path with 1,023 edges.
+	// ELK v0.12.2 gives the first four sites 7, 45, 248 and 1013
+	// crossings. The last exercises the wide-row path with 1,023 edges.
 	for _, tc := range []struct{ hosts, crossings, bends int }{
-		{3, 4, 32}, {16, 180, 144}, {32, 750, 280}, {204, 32000, 1850},
+		{3, 4, 32}, {7, 30, 70}, {16, 180, 144}, {32, 750, 280}, {204, 32000, 1850},
 	} {
 		size := tc.hosts
 		d := compileWithDefaults(t, hierarchicalSite(size))
@@ -70,6 +70,12 @@ func TestForcedHierarchyGeometry(t *testing.T) {
 B -> D -> F
 C -> E
 C -> F`, 0, 0},
+		{"chain with alternating forks", `A; B; C; D; E; F
+A -> C
+A -> D
+B -> C
+D -> F
+E -> F`, 0, 0},
 		{"mixed directions", `Client -> Router.Public
 Router.direction: right
 Router.Public -> Router.Private
@@ -130,6 +136,18 @@ Host2.App -> Inside.Database
 Host0.App -> Inside.Database: send ack
 Inside.Switch -> Inside.Database
 Inside.Database.shape: cylinder`, 0, 36},
+		// The two links from Site0 can share the space between
+		// sites without bending back to the top of each box.
+		{"side exits between sites", `Site2.GW -> Site2.NAT -> Site2.Pod -> Site2.DB
+Site0.GW -> Site0.NAT -> Site0.Pod -> Site0.DB
+Site1.DB.shape: cylinder
+Site0.GW <-> Site1.GW: replication lag
+Site2.DB.shape: cylinder
+Site1.GW -> Site1.NAT -> Site1.Pod -> Site1.DB
+Site0.DB.shape: cylinder
+Site1.Pod -> Site2.DB: git
+Site0.Pod -> Site1.DB
+Site1.GW <-> Site2.GW: auth`, 0, 11},
 		{"site replication", `Site0.GW -> Site0.NAT -> Site0.Pod -> Site0.DB
 Site1.GW -> Site1.NAT -> Site1.Pod -> Site1.DB
 Site2.GW -> Site2.NAT -> Site2.Pod -> Site2.DB
