@@ -2,7 +2,19 @@
 
 A container’s `shape` draws its outline. Its `layout` controls the contents.
 Each of these examples is a single D2 file. Render one with
-`d2 --pad 22 one-model.d2 one-model.svg`.
+`d2 --omit-version --pad 22 one-model.d2 one-model.svg`.
+
+## One gateway, three hosts
+
+[Open the source](hosts.d2). The load balancer sends requests to the three
+web servers. Each API writes to shared storage in green and sends logs in
+orange. The monitor also checks the database.
+
+Add `Host D: {class: host; Web -> API}` after Host C. The four connections
+that use `Host*` pick up the new host, and the hierarchy makes space for
+its connections to the shared services.
+
+![Three hosts share a cache, database and log collector](hosts.svg)
 
 ## One checkout, two views
 

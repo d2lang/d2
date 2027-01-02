@@ -167,6 +167,30 @@ service, a retrieval pipeline, a packet header and a rollout table.
 right-angle connections by default. Use `layout: hierarchical {orthogonal: false}`
 to allow direct or curved connections while keeping the ranks.
 
+With `layout: hierarchical` on the board, TALA orders the nodes in each
+rank and makes room for turns and labels between ranks. Connections can
+pass through several containers on their way to a shared service.
+[Try adding a fourth host to this example](examples/layout/#one-gateway-three-hosts).
+
+Each layer is a separate board. To request hierarchical layout on the
+overview and all its immediate layers, set the layout on both.
+
+```d2
+layout: hierarchical
+West <-> East
+
+layers: {
+  West: {Gateway -> API -> Cache}
+  East: {Gateway -> Worker -> Database}
+}
+layers.*.layout: hierarchical
+```
+
+The wildcard matches one level. If a layer has its own layers, add
+`layers.*.layers.*.layout: hierarchical` for those boards. To rank steps
+inside each layer, add `layers.*.steps.*.layout: hierarchical` as well.
+Place these lines after the board definitions.
+
 ## Cycles and hubs
 
 With TALA, `layout: cycle` places direct children clockwise on a circle.
