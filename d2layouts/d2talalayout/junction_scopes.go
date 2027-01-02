@@ -46,7 +46,7 @@ func junctionEndLabels(e *d2graph.Edge) bool {
 func canPlaceJunctionRows(g *d2graph.Graph, leaves []junctionLeaf) bool {
 	h := leaves[0].host
 	scope := h.Src.Parent
-	if g.Root.Layout != nil || g.Root.Shape.Value != "" {
+	if g.Root.Layout != nil && !rankedJunctions(g) || g.Root.Shape.Value != "" {
 		return false
 	}
 	outside := 0

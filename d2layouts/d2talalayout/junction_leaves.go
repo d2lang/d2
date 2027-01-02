@@ -438,7 +438,7 @@ func placeAlongHost(g *d2graph.Graph, r junctionRow, horizontal bool, side float
 			for i, p := range e.Route[1:] {
 				// A parallel lane can trade places with this host during
 				// routing. A different wire blocks this side of the row.
-				if e.Src != h.Src || e.Dst != h.Dst {
+				if e.Src != h.Src || e.Dst != h.Dst || e != h && rankedJunctions(g) {
 					tapX, tapY := axes(cursor-l.pitch/2, across)
 					at := geo.Point{X: tapX, Y: tapY}
 					if junctionStraddles(e.Route[i], p, &at, o.Center()) && junctionStraddles(&at, o.Center(), e.Route[i], p) {

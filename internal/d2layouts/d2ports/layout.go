@@ -49,6 +49,29 @@ type scope struct {
 	grid    *d2grid.PortLayout
 }
 
+type projectionScopeKey struct{}
+
+// PlacementOnly reports whether restoration discards every requested path.
+// A branch projects onto one end of its host for ranking. It gets a new
+// route to the actual tap only after all nested contents have been restored.
+func PlacementOnly(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) bool {
+	s, _ := ctx.Value(projectionScopeKey{}).(*scope)
+	if s == nil || g != s.graph {
+		return false
+	}
+	// Only edges recorded in s.edges are copied back. Missing keys
+	// are temporary wires between owners that get routed separately.
+	for _, e := range edges {
+		if e == nil {
+			return false
+		}
+		if orig := s.edges[e.AbsID()]; orig != nil && !orig.IsBranch() {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *scope) gridLayout() *d2grid.PortLayout {
 	if s.grid == nil {
 		s.grid = &d2grid.PortLayout{}
@@ -66,6 +89,7 @@ type plan struct {
 	curves    map[*d2graph.Edge][]*geo.Point
 	branches  []*d2graph.Edge
 	guide     BranchGuide
+	ranked    bool // Preserve clear sockets and tap runs on explicitly ranked TALA boards.
 	junctions bool // TALA can reserve marker space on tapped boards.
 	refine    bool // TALA can adjust the port placement and try direct routes.
 	solePeer  map[*d2graph.Object]*d2graph.Object
@@ -148,6 +172,7 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 	tala := strings.EqualFold(engine, "tala")
 	p.connect(g, tala && p.fixedPortBoard(g))
 	p.junctions = tala && len(p.branches) != 0
+	p.ranked = tala && g.Root.IsHierarchical() && !g.Root.IsNonOrthogonalHierarchy()
 	p.refine = taps != nil || cycles == nil && tala && p.canRefine(g)
 	for i := len(p.scopes) - 1; i >= 0; i-- {
 		s := p.scopes[i]
@@ -189,7 +214,11 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 		if h := p.owners[s.owner]; h.gridFrame() && len(h.sides) > 0 {
 			h.prepareGrid()
 		}
-		if err := layout(s.grid.WithContext(ctx), s.graph); err != nil {
+		layoutCtx := s.grid.WithContext(ctx)
+		if p.ranked && p.junctions {
+			layoutCtx = context.WithValue(layoutCtx, projectionScopeKey{}, s)
+		}
+		if err := layout(layoutCtx, s.graph); err != nil {
 			return err
 		}
 		if p.owners[s.owner].gridFrame() {
@@ -229,7 +258,7 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 			continue
 		}
 		a, b := e.Route[0], e.Route[n-1]
-		if p.socketSide(e.Src, a)+p.socketSide(e.Dst, b) == "" {
+		if p.socketSide(e.Src, a, e.Route[1])+p.socketSide(e.Dst, b, e.Route[n-2]) == "" {
 			continue
 		}
 		crossed := shapesCrossed(g, e)
@@ -238,7 +267,7 @@ func layoutWithBranches(ctx context.Context, g *d2graph.Graph, engine string, la
 			p.slideContact(e.Src, a, e.Route[1], e.Route[min(2, n-1)])
 			p.slideContact(e.Dst, b, e.Route[n-2], e.Route[max(0, n-3)])
 		}
-		if e.Src != e.Dst && (p.socketSide(e.Src, a)+p.socketSide(e.Dst, b) != "" || shapesCrossed(g, e) > crossed) {
+		if e.Src != e.Dst && (p.socketSide(e.Src, a, e.Route[1])+p.socketSide(e.Dst, b, e.Route[n-2]) != "" || shapesCrossed(g, e) > crossed) {
 			e.Route = nil
 			p.wires = append(p.wires, e)
 		}

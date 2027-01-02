@@ -1437,12 +1437,17 @@ sink.k1 -> src.s1: feedback 2
 sink.k1 -> src.s1: feedback 3
 sink.k1 -> src.s1: feedback 4
 `
-	d := compileRoutingDiagram(t, testLogCtx(t), source, 1, nil)
-	shapes := shapeMap(d)
-	_, srcY := shapeCenter(shapes["src"])
-	_, midY := shapeCenter(shapes["mid"])
-	_, sinkY := shapeCenter(shapes["sink"])
-	if !(srcY < midY && midY < sinkY) {
-		t.Fatalf("expected src (%.0f) < mid (%.0f) < sink (%.0f) for weighted 3-edge forward flow", srcY, midY, sinkY)
+	for _, prefix := range []string{"", "layout: hierarchical\n"} {
+		d := compileRoutingDiagram(t, testLogCtx(t), prefix+source, 1, nil)
+		shapes := shapeMap(d)
+		_, srcY := shapeCenter(shapes["src"])
+		_, midY := shapeCenter(shapes["mid"])
+		_, sinkY := shapeCenter(shapes["sink"])
+		if !(srcY < midY && midY < sinkY) {
+			t.Fatalf("%sexpected src (%.0f) < mid (%.0f) < sink (%.0f) for weighted 3-edge forward flow", prefix, srcY, midY, sinkY)
+		}
+		if prefix != "" && fanRouteCrossings(d.Connections) > 0 {
+			t.Fatal("parallel feedback edges should be able to pass outside the forward bundles")
+		}
 	}
 }

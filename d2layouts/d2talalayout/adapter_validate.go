@@ -135,8 +135,8 @@ func validateD2Objects(ctx context.Context, visits []d2ObjectVisit, requirePosit
 		if err := validateD2TextDimensions("label", object.LabelDimensions); err != nil {
 			return fmt.Errorf("D2 object %q: %w", object.ID, err)
 		}
-		if err := validateD2Style("D2 object "+fmt.Sprintf("%q", object.ID), object.Style); err != nil {
-			return err
+		if err := validateD2Style(object.Style); err != nil {
+			return fmt.Errorf("D2 object %q %w", object.ID, err)
 		}
 		if object.LabelPosition != nil && !label.FromString(*object.LabelPosition).IsShapePosition() {
 			return fmt.Errorf("D2 object %q has invalid label position %q", object.ID, *object.LabelPosition)
@@ -190,17 +190,17 @@ func validateD2Objects(ctx context.Context, visits []d2ObjectVisit, requirePosit
 	return nil
 }
 
-func validateD2Style(owner string, style d2graph.Style) error {
+func validateD2Style(style d2graph.Style) error {
 	if style.Opacity != nil {
 		value, err := strconv.ParseFloat(style.Opacity.Value, 64)
 		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 1 {
-			return fmt.Errorf("%s has invalid opacity %q", owner, style.Opacity.Value)
+			return fmt.Errorf("has invalid opacity %q", style.Opacity.Value)
 		}
 	}
 	if style.StrokeWidth != nil {
 		value, err := strconv.ParseFloat(style.StrokeWidth.Value, 64)
 		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || strings.ContainsAny(style.StrokeWidth.Value, "_xXpP") || value < 0 || value > maxResultCoordinate {
-			return fmt.Errorf("%s has invalid stroke-width %q", owner, style.StrokeWidth.Value)
+			return fmt.Errorf("has invalid stroke-width %q", style.StrokeWidth.Value)
 		}
 	}
 	for _, attribute := range []struct {
@@ -215,7 +215,7 @@ func validateD2Style(owner string, style d2graph.Style) error {
 		}
 		value, err := strconv.Atoi(attribute.value.Value)
 		if err != nil || value < attribute.min || value > maxResultCoordinate {
-			return fmt.Errorf("%s has invalid %s %q", owner, attribute.name, attribute.value.Value)
+			return fmt.Errorf("has invalid %s %q", attribute.name, attribute.value.Value)
 		}
 	}
 	for _, attribute := range []struct {
@@ -236,7 +236,7 @@ func validateD2Style(owner string, style d2graph.Style) error {
 			continue
 		}
 		if _, err := strconv.ParseBool(attribute.value.Value); err != nil {
-			return fmt.Errorf("%s has invalid %s boolean %q", owner, attribute.name, attribute.value.Value)
+			return fmt.Errorf("has invalid %s boolean %q", attribute.name, attribute.value.Value)
 		}
 	}
 	return nil
@@ -416,8 +416,8 @@ func validateD2Edges(ctx context.Context, edges []*d2graph.Edge, objects map[*d2
 		if err := validateD2TextDimensions("label", edge.LabelDimensions); err != nil {
 			return fmt.Errorf("D2 edge %d: %w", edgeIndex, err)
 		}
-		if err := validateD2Style(fmt.Sprintf("D2 edge %d", edgeIndex), edge.Style); err != nil {
-			return err
+		if err := validateD2Style(edge.Style); err != nil {
+			return fmt.Errorf("D2 edge %d %w", edgeIndex, err)
 		}
 		if edge.LabelPosition != nil && !label.FromString(*edge.LabelPosition).IsEdgePosition() {
 			return fmt.Errorf("D2 edge %d has invalid label position %q", edgeIndex, *edge.LabelPosition)
@@ -492,7 +492,10 @@ func validateD2Arrowhead(edgeIndex int, endpoint string, attributes *d2graph.Att
 			return fmt.Errorf("D2 edge %d has unsupported %s arrowhead %q", edgeIndex, endpoint, attributes.Shape.Value)
 		}
 	}
-	return validateD2Style(fmt.Sprintf("D2 edge %d %s arrowhead", edgeIndex, endpoint), attributes.Style)
+	if err := validateD2Style(attributes.Style); err != nil {
+		return fmt.Errorf("D2 edge %d %s arrowhead %w", edgeIndex, endpoint, err)
+	}
+	return nil
 }
 
 func validateD2TableColumnIndex(edgeIndex int, endpointName string, object *d2graph.Object, index *int) error {

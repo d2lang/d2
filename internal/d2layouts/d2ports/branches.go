@@ -64,6 +64,7 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 		return nil
 	}
 	var board branchBoard
+	ranked := p.ranked
 	taps, _ := ctx.Value(branchTapsKey{}).(map[*d2graph.Edge]geo.Route)
 	hosts := make(map[*d2graph.Edge]*branchWire)
 	for _, e := range g.Edges {
@@ -102,6 +103,9 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 		}
 		board.lines = append(board.lines, line)
 		board.reserveLabels(&c)
+	}
+	if ranked && len(p.branches) == 1 && len(g.Root.ChildrenArray) == 2 {
+		p.alignGridTap(g, p.branches[0], hosts)
 	}
 	for _, o := range g.Objects {
 		if !o.IsContainer() {
@@ -143,8 +147,8 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 			}
 		}
 	}
-	for _, host := range hosts {
-		host.assignSlots(p.junctions)
+	for e, host := range hosts {
+		host.assignSlots(p.junctions, ranked && len(e.Route) <= 3)
 	}
 	for i, e := range p.branches {
 		if err := ctx.Err(); err != nil {
@@ -189,7 +193,7 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 		if guide != nil && (len(left) == 0 || len(right) == 0) {
 			return ErrBranchDetour
 		}
-		from, to := board.chooseBranchPair(g, left, right, [2]float64{a.run, b.run})
+		from, to := board.chooseBranchPair(g, left, right, [2]float64{a.run, b.run}, ranked && guide == nil)
 		// Projection on the rendered path can round a straight run to
 		// two coordinates a few ulps apart. Don't add two bends for that,
 		// or a turn from one to the other.
@@ -223,7 +227,13 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 				if flip&1 != 0 && !board.flip(&from, a) || flip&2 != 0 && !board.flip(&to, b) {
 					continue
 				}
-				route := routeWithMarkers(&from.point, &to.point, from.side, to.side, boxes, nil, board.lines, nil, nil, [2]float64{a.run, b.run})
+				var route []*geo.Point
+				if ranked {
+					route = branchElbow(&from, &to, boxes, board.lines, a.run, b.run)
+				}
+				if route == nil {
+					route = routeWithMarkers(&from.point, &to.point, from.side, to.side, boxes, nil, board.lines, nil, nil, [2]float64{a.run, b.run})
+				}
 				direct := !doublesBack(route)
 				if direct || flip == 0 {
 					e.Route = route
@@ -277,7 +287,7 @@ func (p *plan) routeBranches(ctx context.Context, g *d2graph.Graph) error {
 
 // Prefer equal intervals. On a short straight run, distribute all the
 // taps together in the space left between the two painted markers.
-func (host *branchWire) assignSlots(markers bool) {
+func (host *branchWire) assignSlots(markers, ranked bool) {
 	xsort.StableFunc(host.ends, func(a, b *branchEnd) int { return cmp.Compare(a.preferred, b.preferred) })
 	n := len(host.ends)
 	length := host.path.Length()
@@ -303,10 +313,19 @@ func (host *branchWire) assignSlots(markers bool) {
 	for i := 1; i < n && ordered; i++ {
 		ordered = host.ends[i].preferred > host.ends[i-1].preferred
 	}
+	// Two peers opposite the same point must not collapse onto a
+	// single tap. Let each choose a site in its own half of the host.
+	paired := ranked && n == 2 && host.ends[0].preferred == host.ends[1].preferred && hi-lo >= branchSpacing
 	for i, end := range host.ends {
 		end.preferred = length * (float64(i) + .5) / float64(n)
 		if host.tight {
 			end.preferred = lo + (hi-lo)*float64(i)/float64(n-1)
+		} else if paired {
+			if i == 0 {
+				end.low, end.high = lo, (lo+hi-branchSpacing)/2
+			} else {
+				end.low, end.high = (lo+hi+branchSpacing)/2, hi
+			}
 		} else if ordered {
 			// Don't consume the last available slot for a later tap.
 			end.low, end.high = lo+branchSpacing*float64(i), hi-branchSpacing*float64(n-1-i)
@@ -577,6 +596,31 @@ func (board *branchBoard) sites(p *plan, end, peer *branchEnd, guide *geo.Point)
 	return choices
 }
 
+// A branch from a ranked host to the next stage often has one
+// possible elbow. If both legs are clear and long enough to fit the
+// markers, it already minimizes length, turns and crossings. Avoid
+// constructing the visibility grid just to rediscover this route.
+func branchElbow(from, to *branchSite, boxes []*geo.Box, lines [][]*geo.Point, head, tail float64) []*geo.Point {
+	a, b := routeDirection(from.side), routeDirection(to.side)^1
+	if a/2 == b/2 {
+		return nil
+	}
+	start, end := &from.point, &to.point
+	bend := geo.NewPoint(end.X, start.Y)
+	if a >= 2 {
+		bend.X, bend.Y = start.X, end.Y
+	}
+	// Use the grid router's port and marker penalties and the same
+	// small inset as a guided tap to exclude the host contact.
+	if math.Abs(start.X-bend.X)+math.Abs(start.Y-bend.Y) < max(16, head) ||
+		math.Abs(end.X-bend.X)+math.Abs(end.Y-bend.Y) < max(16, tail) ||
+		straightRoute(start, bend, a, a, .001, boxes, nil, lines) == nil ||
+		straightRoute(bend, end, b, b, .001, boxes, nil, lines) == nil {
+		return nil
+	}
+	return []*geo.Point{start, bend, end}
+}
+
 // A* prefers a full lane of clearance beside every shape. In a narrow
 // gutter that preference can outweigh the cost of going around a whole
 // panel. Keep a shorter elbow if the added track is clear of obstacles,
@@ -733,7 +777,7 @@ func (board *branchBoard) detour(g *d2graph.Graph, a, b branchSite) float64 {
 
 // Choose both ends together so parallel hosts can connect in a single
 // perpendicular run. Estimate bends before invoking the obstacle router.
-func (board *branchBoard) chooseBranchPair(g *d2graph.Graph, left, right []branchSite, runs [2]float64) (from, to branchSite) {
+func (board *branchBoard) chooseBranchPair(g *d2graph.Graph, left, right []branchSite, runs [2]float64, ranked bool) (from, to branchSite) {
 	best := math.Inf(1)
 	for _, a := range left {
 		for _, b := range right {
@@ -768,6 +812,8 @@ func (board *branchBoard) chooseBranchPair(g *d2graph.Graph, left, right []branc
 			// obstacles only where they can change the choice.
 			if bends == 0 && cost < best-1e-6 {
 				cost += board.detour(g, a, b)
+			} else if ranked && bends == bendCost && cost < best-1e-6 && branchElbow(&a, &b, board.boxes, board.lines, runs[0], runs[1]) == nil {
+				cost += 2 * bendCost
 			}
 			if cost < best-1e-6 {
 				best = cost

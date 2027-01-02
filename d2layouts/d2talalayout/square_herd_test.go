@@ -2,8 +2,7 @@ package d2talalayout_test
 
 import "testing"
 
-func TestSquareContainerSkipsSingleWallHerding(t *testing.T) {
-	source := `
+const squareHubSource = `
 hub: Square Hub {
   shape: square
   a; b; c; d; e; core
@@ -19,7 +18,9 @@ hub.c -> ext.x
 hub.d -> ext.y
 hub.e -> ext.y
 `
-	d := compileRoutingDiagram(t, testLogCtx(t), source, 1, nil)
+
+func TestSquareContainerSkipsSingleWallHerding(t *testing.T) {
+	d := compileRoutingDiagram(t, testLogCtx(t), squareHubSource, 1, nil)
 	shapes := shapeMap(d)
 	hub, ok := shapes["hub"]
 	if !ok {
@@ -32,5 +33,20 @@ hub.e -> ext.y
 	}
 	if hub.Width > 700 || hub.Height > 700 {
 		t.Fatalf("square container bloated to %dx%d (want <= 700x700 without 1D herding)", hub.Width, hub.Height)
+	}
+}
+
+func TestForcedHierarchySquareHub(t *testing.T) {
+	d := compileWithDefaults(t, "layout: hierarchical\n"+squareHubSource)
+	assertInsideContainers(t, d)
+	assertNoOverlaps(t, d)
+	hub := shapeMap(d)["hub"]
+	if hub.Width != hub.Height || hub.Width > 700 {
+		t.Fatalf("expected a compact square, got %dx%d", hub.Width, hub.Height)
+	}
+	for _, edge := range d.Connections {
+		if len(edge.Route) != 2 {
+			t.Errorf("expected a straight line on %s", edge.ID)
+		}
 	}
 }

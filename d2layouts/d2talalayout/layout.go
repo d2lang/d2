@@ -273,7 +273,8 @@ func runLocalSeeds(ctx context.Context, input seedInput, seeds []int64, concurre
 	})
 }
 
-// Layout starts every configured seed locally and atomically applies the
+// Layout uses a deterministic draw for explicit hierarchies. The general
+// placement search evaluates seeds locally and atomically applies the
 // best complete result. A later seed can stop after placement when the
 // first two layouts give strong evidence against it. The decision depends
 // only on configured order and geometry, never on worker timing. The
@@ -299,6 +300,9 @@ func Layout(ctx context.Context, graph *d2graph.Graph, opts *Options) (err error
 	}
 	if graph.HasEdgeEndpoints() {
 		return layoutJunctions(ctx, graph, opts)
+	}
+	if handled, err := layoutForcedHierarchy(ctx, graph, seeds[0], nil); handled || err != nil {
+		return err
 	}
 	input, err := newSeedInput(ctx, graph)
 	if err != nil {

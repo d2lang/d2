@@ -12,6 +12,22 @@ import (
 	"github.com/d2lang/d2/lib/textmeasure"
 )
 
+// One of the independently laid out data centers in the five-board
+// reproduction of #3617. Each host has three shared destinations.
+func hierarchicalSite(hosts int) string {
+	var src strings.Builder
+	src.WriteString("layout: hierarchical\nSite.Edge.VPN -> Site.Edge.LB\n")
+	for i := 1; i <= hosts; i++ {
+		host := "Site.Host" + strconv.Itoa(i)
+		fmt.Fprintf(&src, "Site.Edge.LB -> %s.Web -> %s.API\n", host, host)
+		for _, dst := range []string{"Data.DB", "Data.Cache", "Ops.Logs"} {
+			fmt.Fprintf(&src, "%s.API -> Site.%s\n", host, dst)
+		}
+	}
+	src.WriteString("Site.Data.DB -> Site.Data.Backup: nightly\nSite.Ops.Monitor -> Site.Data.DB\n")
+	return src.String()
+}
+
 // BenchmarkLayoutLatency measures the public TALA layout call, including
 // routing, seed selection and refinement. Each iteration uses a fresh graph.
 // Parsing and measuring the input and rendering the output are excluded.
@@ -33,6 +49,9 @@ func BenchmarkLayoutLatency(b *testing.B) {
 		{"chain-10", chain(10)},
 		{"chain-100", chain(100)},
 		{"nested-services", nested.String()},
+		{"hierarchical-site-3", hierarchicalSite(3)},
+		{"hierarchical-site-16", hierarchicalSite(16)},
+		{"hierarchical-site-204", hierarchicalSite(204)},
 	} {
 		for _, mode := range []struct {
 			name string

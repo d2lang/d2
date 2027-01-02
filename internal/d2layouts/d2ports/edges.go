@@ -119,6 +119,23 @@ func (p *plan) attachment(o, peer *d2graph.Object, side string, column *int) (*g
 	return pt, side
 }
 
+// A port caption inside its owner cannot meet a connection leaving the
+// owner's face. Reserve space only when the caption projects outside.
+func (p *plan) outsidePortCaption(pin *pin) *geo.Box {
+	if !p.ranked || !pin.node.HasLabel() {
+		return nil
+	}
+	q := pin.node.GetLabelTopLeft()
+	if q == nil {
+		return nil
+	}
+	w, h := float64(pin.node.LabelDimensions.Width), float64(pin.node.LabelDimensions.Height)
+	if pin.node.Parent.Contains(q) && pin.node.Parent.Contains(geo.NewPoint(q.X+w, q.Y+h)) {
+		return nil
+	}
+	return geo.NewBox(q, w, h)
+}
+
 // freeContact returns the place on a face nearest to at which is off its
 // ports and keeps a gap to the connections that the engine has routed. Of
 // two that are as near it takes the one closer to toward. Without such a
@@ -131,7 +148,12 @@ func (p *plan) freeContact(o *d2graph.Object, side string, at, toward, gap float
 	if h := p.owners[o]; h != nil {
 		for _, pin := range h.sides[side] {
 			start := along.get(pin.node.TopLeft)
-			places = append(places, start-10, start+along.size(pin.node.Box)+10)
+			a, b := start-10, start+along.size(pin.node.Box)+10
+			if caption := p.outsidePortCaption(pin); caption != nil {
+				a = min(a, along.get(caption.TopLeft)-8)
+				b = max(b, along.get(caption.TopLeft)+along.size(caption)+8)
+			}
+			places = append(places, a, b)
 		}
 	}
 	if gap > 0 {
@@ -171,7 +193,7 @@ func (p *plan) freeContact(o *d2graph.Object, side string, at, toward, gap float
 // leaves the face at a right angle, give or take the pixel that an engine
 // rounds off, its first turn moves along.
 func (p *plan) slideContact(o *d2graph.Object, end, next, then *geo.Point) {
-	side := p.socketSide(o, end)
+	side := p.socketSide(o, end, next)
 	if side == "" {
 		return
 	}
@@ -566,12 +588,16 @@ func (p *plan) routeEdges(ctx context.Context, g *d2graph.Graph, cycles bool) er
 
 // socketSide returns the side of the port that an ordinary contact of a shape
 // covers, if any.
-func (p *plan) socketSide(o *d2graph.Object, pt *geo.Point) string {
+func (p *plan) socketSide(o *d2graph.Object, pt, next *geo.Point) string {
 	if h := p.owners[o]; h != nil {
 		for _, side := range sides {
 			for _, pin := range h.sides[side] {
 				b := pin.node.Box
 				if math.Abs(pt.X-xAxis.center(b)) < b.Width/2+4 && math.Abs(pt.Y-yAxis.center(b)) < b.Height/2+4 {
+					return side
+				}
+				if area := p.outsidePortCaption(pin); area != nil && !pt.Equals(next) && lateral(side) == (pt.Y == next.Y) &&
+					area.Intersects(geo.Segment{Start: pt, End: next}, 2) {
 					return side
 				}
 			}
