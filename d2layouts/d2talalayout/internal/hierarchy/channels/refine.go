@@ -11,7 +11,7 @@ func (p *plan) refineRanks(nodes []*layoutgraph.Node, edges []*layoutgraph.Edge)
 			return err
 		}
 	}
-	initial := p.crossings
+	initial, initialSlots := p.crossings, p.slots
 	size := len(p.cells) + len(p.wires)
 	small := size <= 32
 	flexible := p.hasBidirectionalEdges()
@@ -53,6 +53,13 @@ func (p *plan) refineRanks(nodes []*layoutgraph.Node, edges []*layoutgraph.Edge)
 		}
 	}
 
+	// Once fan moves have opened enough ranks that most of them
+	// contain just one real node, splitting or sweeping again
+	// mostly adds waypoints to long edges. Keep the narrow order
+	// if only a few crossings remain. Small graphs can try both.
+	if !small && !nested && 2*p.crossings <= initial && p.crossings <= 4 && len(p.root.rows)*3 > len(p.root.children)*2 {
+		return nil
+	}
 	before := p.crossings
 	// For a single scope the fan search can already move any one
 	// vertex. Try additional ranks for a cycle or a nearly planar
@@ -79,6 +86,12 @@ func (p *plan) refineRanks(nodes []*layoutgraph.Node, edges []*layoutgraph.Edge)
 			old := p.crossings
 			if err := p.splitRank(&search); err != nil {
 				return err
+			}
+			// A large gain on a single scope can leave just one
+			// crossing and more waypoints than wires. Only a planar
+			// drawing could repay stretching those paths further.
+			if !nested && old >= 4 && p.crossings == 1 && p.slots > len(p.wires) {
+				return nil
 			}
 			if p.crossings == old || !small && !p.denseEnds() {
 				break
@@ -115,10 +128,10 @@ func (p *plan) refineRanks(nodes []*layoutgraph.Node, edges []*layoutgraph.Edge)
 		}
 	}
 	if p.singleScope() {
-		// With many short local links, an alternate topological
-		// order mostly elongates the drawing. Spend the extra sweep
-		// on near-planar graphs, small ranks, and long detours.
-		if p.crossings > 3 && (p.crossings > 16 || p.crossings*2 < initial || len(p.cells) > 24 && p.slots < len(p.wires)) {
+		// When every link originally connected adjacent ranks, a
+		// sweep mostly stretches the drawing. Keep it for nearly
+		// planar graphs and for branches with long detours.
+		if p.crossings > 3 && (initialSlots == 0 || p.crossings > 16 || p.crossings*2 < initial || len(p.cells) > 24 && p.slots < len(p.wires)) {
 			return nil
 		}
 	} else if flexible || p.crossings > 16 || len(p.root.rows) < 4 || !p.sharedFanIn() && p.crossings > 4 {

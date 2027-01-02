@@ -94,6 +94,7 @@ type wire struct {
 	start, end, from, to *cell
 	path                 []*link
 	crowded, needsStrip  bool
+	boxIndex, inkIndex   int // placed caption and first shaft in the scene
 	pitch, minGap        float64
 }
 
@@ -441,9 +442,11 @@ func storage[T any](prev []T, n int) []T {
 	return prev[:n]
 }
 
+const throughLaneWidth = 12
+
 func (p *plan) lane(frame *cell, rank int) *cell {
 	v := &p.lanes[p.slots]
-	*v = cell{parent: frame, rank: rank, depth: frame.depth + 1, w: 12}
+	*v = cell{parent: frame, rank: rank, depth: frame.depth + 1, w: throughLaneWidth}
 	if p.wrapped {
 		// A single shaft and a real box can share the ordinary node gap.
 		// This still gives both a full 20px clearance from the next item.

@@ -87,7 +87,11 @@ func (p *plan) sweepRanks(search *fanSearch) error {
 		}
 		// A sweep that triples the crossing count and lengthens
 		// already long paths is a poor starting point for a refit.
-		if p.crossings > 8 && q.crossings > 3*p.crossings && q.slots > p.slots {
+		longer := p.crossings > 8 && q.slots > p.slots
+		if !frames && p.slots >= len(p.wires) && 2*q.slots > 3*p.slots {
+			longer = true
+		}
+		if longer && q.crossings > 3*p.crossings {
 			spare = q
 			continue
 		}

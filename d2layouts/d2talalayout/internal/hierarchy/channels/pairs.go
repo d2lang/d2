@@ -91,7 +91,14 @@ func (p *plan) refine(rows []*row, shared int) error {
 					}
 					opposite := preference{src, pairOrder{dst.b, dst.a}, uint16(cost)}
 					cancelled := false
-					for i, r := range rules {
+					// A through lane on this rank belongs to a single
+					// wire. There cannot be a matching pair with the
+					// same sources and the destinations exchanged.
+					peers := rules
+					if !p.rowPorts && (x.from.node == nil || y.from.node == nil || x.to.node == nil || y.to.node == nil) {
+						peers = nil
+					}
+					for i, r := range peers {
 						if r == opposite {
 							fixed++
 							independent -= cost - unit

@@ -215,7 +215,7 @@ func (s *connectorScene) route(g *layoutgraph.Graph, edges []*layoutgraph.Edge, 
 			scene.addEdge(e)
 		}
 		p := plan{guard: guard}
-		if err := p.captions(captions, scene); err != nil {
+		if err := p.captions(captions, &scene); err != nil {
 			return nil, err
 		}
 		if goal != connect && captions[0].crowded {

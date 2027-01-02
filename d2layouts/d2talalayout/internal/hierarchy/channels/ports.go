@@ -12,7 +12,7 @@ import (
 // Adjacent through lanes only need clearance between shafts.
 // Real boxes keep the full node gap on both sides.
 func cellGap(a, b *cell) float64 {
-	if a.node == nil && b.node == nil && a.w == 12 && b.w == 12 {
+	if a.node == nil && b.node == nil && a.w == throughLaneWidth && b.w == throughLaneWidth {
 		return 8
 	}
 	if a.returnGap > 0 {
@@ -412,6 +412,9 @@ func (p *plan) straighten(f *cell) {
 				}
 				l.dx += z - x
 				l.ex += z - y
+				continue
+			}
+			if a == l.from && b == l.to && p.meetAcrossLanes(l) {
 				continue
 			}
 			// With a clear side on the hub, take a single turn over
@@ -915,4 +918,76 @@ func (w *wire) tablePort(v *cell, x float64) *geo.Point {
 		}
 	}
 	return nil
+}
+
+// Through lanes can push the outer ports of two siblings just out
+// of alignment. Borrow at most one lane of unused space in total,
+// keeping the node gap, all other ports and the frame extent fixed.
+func (p *plan) meetAcrossLanes(l *link) bool {
+	a, b := l.a, l.b
+	if a.node == nil || b.node == nil || a.parent != b.parent || l.sideA != 0 || l.sideB != 0 || math.Abs(l.x1()-l.x2()) >= minShortcutSegment {
+		return false
+	}
+	sign := math.Copysign(1, b.x-a.x)
+	extra := math.Ceil(math.Abs(b.x-a.x) - (a.w+b.w)/2 + 2*laneInset)
+	if extra <= 0 || extra > throughLaneWidth {
+		return false
+	}
+	var room [2]float64
+	lane := false
+	for i, v := range []*cell{a, b} {
+		if len(v.children) > 0 || !v.growBand(p.horizontal) || v.node.HasIconDecoration() || v.left != 0 || v.right != 0 {
+			return false
+		}
+		face, toward := v.after, sign
+		if v == b {
+			face, toward = v.before, -sign
+		}
+		j := 0
+		if toward > 0 {
+			j = len(face) - 1
+		}
+		if len(face) < 2 || face[j] != l {
+			return false
+		}
+		row := v.parent.rows[v.rank].cells
+		k := v.order + int(toward)
+		if k < 0 || k >= len(row) {
+			continue
+		}
+		lo, hi := v.slideRange()
+		space := hi - v.x
+		if toward < 0 {
+			space = v.x - lo
+		}
+		// A through lane contains just a shaft. Keep one full
+		// marker width clear between that shaft and the box.
+		if row[k].node == nil && row[k].w == throughLaneWidth {
+			lane = true
+			space += throughLaneWidth/2 + layoutgraph.NodeGap - layoutgraph.FanCornerInset
+		}
+		room[i] = max(0, math.Floor(space))
+	}
+	if !lane || room[0]+room[1] < extra {
+		return false
+	}
+	growA := max(extra-room[1], min(room[0], math.Ceil(extra/2)))
+	x := a.x + sign*(a.w/2+growA-laneInset)
+	for _, v := range []*cell{a, b} {
+		shift := sign * growA / 2
+		if v == b {
+			shift = -sign * (extra - growA) / 2
+		}
+		v.x += shift
+		v.w += 2 * math.Abs(shift)
+		v.node.Width, v.node.Height = p.axes(v.w, v.h)
+		for _, u := range v.before {
+			u.ex -= shift
+		}
+		for _, u := range v.after {
+			u.dx -= shift
+		}
+	}
+	l.dx, l.ex = x-a.x, x-b.x
+	return true
 }

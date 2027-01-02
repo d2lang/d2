@@ -19,10 +19,18 @@ type cellObstacle struct {
 	body *cell
 }
 
+// Shared by the direct-route search and the final pass over consecutive turns.
+type routeScene struct {
+	blocks []cellObstacle
+	lines  []polyline
+	points int
+}
+
 type polyline struct {
-	bounds      rect
-	path        []rect
-	first, last geo.Point
+	bounds                      rect
+	path                        []rect
+	first, last                 geo.Point
+	moving, bareFirst, bareLast bool
 }
 
 func (p *plan) local(q *geo.Point) geo.Point {
@@ -40,7 +48,7 @@ func segmentBox(a, b geo.Point) rect {
 func (p *plan) line(w *wire, segments []rect) polyline {
 	pts := w.edge.Points
 	a := p.local(pts[0])
-	l := polyline{first: a, bounds: segmentBox(a, a)}
+	l := polyline{first: a, bounds: segmentBox(a, a), moving: w.edge.MovingIcon.Footprint != 0}
 	for _, pt := range pts[1:] {
 		b := p.local(pt)
 		segments = append(segments, segmentBox(a, b))
@@ -50,9 +58,11 @@ func (p *plan) line(w *wire, segments []rect) polyline {
 		l.bounds.b = max(l.bounds.b, b.Y)
 		a = b
 	}
+	l.bareFirst, l.bareLast = !w.edge.HasSourceArrow(), !w.edge.HasTargetArrow()
 	l.path, l.last = segments, a
 	if w.reversed {
 		l.first, l.last = l.last, l.first
+		l.bareFirst, l.bareLast = l.bareLast, l.bareFirst
 	}
 	return l
 }
@@ -89,7 +99,7 @@ func (s rect) parallelOverlap(o rect) bool {
 // After fitting all the frames, some connections have a clear line of
 // sight through several different scopes. Remove their detours only when
 // the simplified path clears the actual boxes, titles, ports and shafts.
-func (p *plan) shortcuts() error {
+func (p *plan) shortcuts(routes *routeScene) error {
 	points, labels := 0, 0
 	for i := range p.wires {
 		w := &p.wires[i]
@@ -101,7 +111,7 @@ func (p *plan) shortcuts() error {
 			labels++
 		}
 	}
-	if points == 2*len(p.wires) || len(p.wires) > shortcutLimit {
+	if points == 2*len(p.wires) || len(p.wires) > shortcutLimit && !p.hasShortStep(points) {
 		return nil
 	}
 	blocks := p.blockers()
@@ -110,6 +120,10 @@ func (p *plan) shortcuts() error {
 	for i := range p.wires {
 		lines[i] = p.line(&p.wires[i], segments[:0])
 		segments = segments[len(lines[i].path):]
+	}
+	*routes = routeScene{blocks: blocks, lines: lines, points: points}
+	if len(p.wires) > shortcutLimit {
+		return nil
 	}
 	// First give every wire a chance at a direct route. Once those
 	// paths are fixed, simplify the detours between sibling frames.
@@ -121,7 +135,7 @@ func (p *plan) shortcuts() error {
 				w.edge.HasTableColumn() || w.edge.MovingIcon.Footprint != 0) {
 				continue
 			}
-			if !p.canShorten(w) {
+			if !p.canShorten(w) || len(w.start.node.LoopOffsets) > 0 || len(w.end.node.LoopOffsets) > 0 {
 				continue
 			}
 			c := shortcutSearch{
@@ -138,8 +152,7 @@ func (p *plan) shortcuts() error {
 
 func (p *plan) canShorten(w *wire) bool {
 	e := w.edge
-	return w.enter == nil && w.leave == nil && len(w.start.node.LoopOffsets) == 0 &&
-		len(w.end.node.LoopOffsets) == 0 && !(e.HasTableColumn() && p.horizontal) &&
+	return w.enter == nil && w.leave == nil && !(e.HasTableColumn() && p.horizontal) &&
 		e.SourceArrowheadLabel == nil && e.TargetArrowheadLabel == nil && !e.IsInvisible
 }
 
@@ -217,6 +230,14 @@ func (c *shortcutSearch) improve(labels, points int) error {
 	if c.err != nil || !c.changed || reserved && c.crossings > 0 {
 		return c.err
 	}
+	e.Points = c.points()
+	lines[i] = p.line(w, line.path[:0:len(line.path)])
+	return nil
+}
+
+func (c *shortcutSearch) points() []*geo.Point {
+	p, w := c.p, c.w
+	e, a, b := w.edge, w.start, w.end
 	best := c.best
 	pts := make([]*geo.Point, best)
 	for j, q := range c.candidate[:best] {
@@ -227,9 +248,7 @@ func (c *shortcutSearch) improve(labels, points int) error {
 	if e.From != a.node {
 		slices.Reverse(pts)
 	}
-	e.Points = pts
-	lines[i] = p.line(w, line.path[:0:len(line.path)])
-	return nil
+	return pts
 }
 
 func (c *shortcutSearch) try(path ...geo.Point) {
@@ -418,6 +437,15 @@ func (c *shortcutSearch) direct(overlap bool) {
 func (c *shortcutSearch) side() {
 	line := c.lines[c.i]
 	a, b := c.w.start, c.w.end
+	if len(line.path) == 4 {
+		turn := line.path[1]
+		if turn.y != turn.b {
+			turn = line.path[2]
+		}
+		if turn.y != turn.b || turn.r-turn.x >= minShortcutSegment {
+			return
+		}
+	}
 	// A skip over several ranks may already have a clear lane
 	// to one side of both endpoints. Continue that lane along
 	// the exposed side faces, avoiding two redundant corners.
@@ -429,7 +457,18 @@ func (c *shortcutSearch) side() {
 			x := seg.x
 			dir := math.Copysign(1, x-a.x)
 			aa, bb := a.x+dir*a.w/2, b.x+dir*b.w/2
-			if (x-aa)*dir < 15 || (x-bb)*dir < 15 {
+			if len(line.path) == 4 {
+				// The final pass can let an outside lane move a
+				// little farther out to clear both side ports.
+				if (x-aa)*dir < -minShortcutSegment || (x-bb)*dir < -minShortcutSegment {
+					continue
+				}
+				x = dir * max(x*dir, max(aa*dir, bb*dir)+layoutgraph.MinPortClearance)
+				if dir*x < max(0, dir*c.p.root.w)+12 {
+					continue
+				}
+			}
+			if (x-aa)*dir < minShortcutSegment || (x-bb)*dir < minShortcutSegment {
 				continue
 			}
 			for _, inset := range [...]float64{0, 1, -1} {

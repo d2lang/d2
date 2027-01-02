@@ -1084,6 +1084,18 @@ func routeAdditionalEdgesWithResourceLimits(
 
 		// Only create route if we have at least 2 different points
 		if len(ovgNodes) > 1 {
+			// An inset outline (e.g. the tail of a short callout) can
+			// put a channel port at the node center. addPoint coalesces
+			// those coordinates. Restore the synthetic endpoint outside
+			// the visibility graph so the route keeps both real ports.
+			if g.RootHierarchyKeyword && !e.IsLoop() {
+				if p := ovgNodes[0].Point; *p == *e.Points[0] {
+					ovgNodes = slices.Insert(ovgNodes, 0, NewOVGNode(p))
+				}
+				if p := ovgNodes[len(ovgNodes)-1].Point; *p == *e.Points[len(e.Points)-1] {
+					ovgNodes = append(ovgNodes, NewOVGNode(p))
+				}
+			}
 			route := &Route{
 				GEdge:    e,
 				OVGNodes: ovgNodes,

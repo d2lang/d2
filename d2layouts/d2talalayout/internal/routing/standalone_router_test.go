@@ -114,6 +114,36 @@ func TestRouteEdgesPreservesUnselectedRoutes(t *testing.T) {
 	}
 }
 
+func TestRouteEdgesCenteredCallout(t *testing.T) {
+	// A short callout's lower outline can reach its center. If the
+	// parent is concentric, the two synthetic centers coincide with
+	// the child's port. The two real endpoints are still distinct.
+	for _, reverse := range []bool{false, true} {
+		g := layoutgraph.NewGraph()
+		g.RootHierarchyKeyword = true
+		frame, child := layoutgraph.NewNode(1, 181, 194), layoutgraph.NewNode(2, 61, 74)
+		g.AddNewNodeToContainer(nil, frame)
+		g.AddNewNodeToContainer(frame, child)
+		frame.TopLeft, child.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(60, 60)
+		child.SetShape(shape.CALLOUT_TYPE)
+		from, to := frame, child
+		a, b := geo.NewPoint(90.5, 194), child.Center()
+		if reverse {
+			from, to, a, b = to, from, b, a
+		}
+		existing := g.Connect(from, to)
+		existing.Points = []*geo.Point{a, b}
+		other := g.AddNode(layoutgraph.NewNode(3, 40, 40))
+		other.TopLeft = geo.NewPoint(260, 77)
+		selected := g.Connect(frame, other)
+		if err := RouteEdges(t.Context(), g, []*layoutgraph.Edge{selected}); err != nil {
+			t.Errorf("routing beside %s: %v", existing.DebugID(), err)
+		} else if len(selected.Points) < 2 || len(existing.Points) != 2 || existing.Points[0] != a || existing.Points[1] != b {
+			t.Errorf("missing route or lost ports on %s", existing.DebugID())
+		}
+	}
+}
+
 func newInjectedRouteNodeIndexGraph() (*layoutgraph.Graph, *layoutgraph.Edge, *layoutgraph.Node) {
 	graph := layoutgraph.NewGraph()
 	addNode := func(id layoutgraph.EntityID, x, y, width, height float64, shapeType string) *layoutgraph.Node {

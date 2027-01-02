@@ -18,6 +18,8 @@
 // cells and reserves tracks for turns. Routing converts those tracks into
 // clipped paths and checks the painted labels. A crowded caption can request
 // another fitting pass with space reserved between two sets of tracks.
+// Finally, parallel shafts on the same wire can share a lane when
+// the move clears nearby terminals and leaves each caption readable.
 //
 // The engine owns the input graph and discards it on a declined attempt.
 // No tentative positions or routes reach D2 until the adapter commits them.

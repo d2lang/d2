@@ -323,19 +323,46 @@ func (p *plan) route() error {
 	if p.columnFan {
 		return nil
 	}
-	if err := p.shortcuts(); err != nil {
+	var routes routeScene
+	if err := p.shortcuts(&routes); err != nil {
 		return err
 	}
-	if len(captions) == 0 {
+	if routes.lines == nil && len(captions) == 0 {
 		return nil
 	}
-	scene := captionScene{boxes: make([]rect, 0, len(p.cells)+len(captions)), ink: make([]inkBox, 0, len(p.wires)*2)}
-	for i := 1; i < len(p.cells); i++ {
-		v := &p.cells[i]
-		scene.addNode(v.node, p.dock && len(v.children) == 0)
+	// First fit the captions to the best full routes. Shrinking a step
+	// later must keep those captions clear, including on adjacent wires.
+	var scene captionScene
+	if len(captions) > 0 {
+		scene.boxes = make([]rect, 0, len(p.cells)+len(captions))
+		scene.ink = make([]inkBox, 0, max(len(p.wires)*2, routes.points-len(p.wires)))
+		for i := 1; i < len(p.cells); i++ {
+			v := &p.cells[i]
+			scene.addNode(v.node, p.dock && len(v.children) == 0)
+		}
 	}
+	firstLabel := len(scene.boxes)
 	for i := range p.wires {
-		scene.addEdge(p.wires[i].edge)
+		w := &p.wires[i]
+		if len(captions) > 0 {
+			w.inkIndex = len(scene.ink)
+			scene.addEdge(w.edge)
+		} else if !w.edge.IsInvisible && (w.edge.SourceArrowheadLabel != nil || w.edge.TargetArrowheadLabel != nil) {
+			scene.addHeads(w.edge)
+		}
 	}
-	return p.captions(captions, scene)
+	if len(captions) > 0 {
+		if err := p.captions(captions, &scene); err != nil {
+			return err
+		}
+		for _, w := range captions {
+			if w.crowded || w.boxIndex < 0 {
+				return nil
+			}
+		}
+	}
+	if routes.lines == nil {
+		return nil
+	}
+	return p.trimJogs(&routes, &scene, firstLabel)
 }

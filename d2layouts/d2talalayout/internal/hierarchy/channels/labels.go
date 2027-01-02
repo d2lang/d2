@@ -80,6 +80,14 @@ func (s *captionScene) addEdge(e *layoutgraph.Edge) {
 	if e.IsInvisible || len(e.Points) < 2 {
 		return
 	}
+	s.addHeads(e)
+	for j, b := range e.Points[1:] {
+		a := e.Points[j]
+		s.ink = append(s.ink, inkBox{wireBox(a, b, e), e})
+	}
+}
+
+func (s *captionScene) addHeads(e *layoutgraph.Edge) {
 	for j, h := range []*layoutgraph.Label{e.SourceArrowheadLabel, e.TargetArrowheadLabel} {
 		if h != nil {
 			if tl := e.ArrowheadLabelTopLeft(e.Points, j == 1); tl != nil {
@@ -87,16 +95,11 @@ func (s *captionScene) addEdge(e *layoutgraph.Edge) {
 			}
 		}
 	}
-	for j, b := range e.Points[1:] {
-		a := e.Points[j]
-		s.ink = append(s.ink, inkBox{wireBox(a, b, e), e})
-	}
 }
 
 // Compare each caption with all visible shafts, including unlabeled ones.
 // A frame is hollow, but neither its border nor its title may be covered.
-func (p *plan) captions(wires []*wire, scene captionScene) error {
-	boxes, frames, ink := scene.boxes, scene.frames, scene.ink
+func (p *plan) captions(wires []*wire, scene *captionScene) error {
 	// Place the least flexible captions first. Stable ties preserve
 	// the order of a parallel bundle.
 	xsort.StableFunc(wires, func(a, b *wire) int {
@@ -116,149 +119,165 @@ func (p *plan) captions(wires []*wire, scene captionScene) error {
 		return cmp.Compare(y.Width*y.Height, x.Width*x.Height)
 	})
 	for _, w := range wires {
-		e := w.edge
-		a := e.Label
-		route := geo.Route(e.Points)
-		length := route.Length()
-		if length == 0 {
-			continue
+		w.boxIndex = -1
+		if err := p.placeCaption(w, scene); err != nil {
+			return err
 		}
-		pos, pct := a.Position, e.LabelPercentage
-		best := math.Inf(1)
-		var chosen rect
-		var err error
-		try := func(side label.Position, fraction float64, cost float64) {
-			if err != nil || cost >= best {
-				return
-			}
-			err = p.guard.Add(int64(len(boxes) + len(frames) + len(ink) + len(route)))
-			if err != nil {
-				return
-			}
-			a.Position = side
-			e.LabelPercentage = float64(float32(fraction))
-			var tl *geo.Point
-			if e.MovingIcon.Footprint != 0 {
-				tl = e.LabelTopLeftWithWork(side, a.Width, a.Height, func(n int64) bool {
-					err = p.guard.Add(n)
-					return err == nil
-				})
-			} else {
-				tl = e.RenderedLabelTopLeft()
-			}
-			if tl == nil {
-				return
-			}
-			b := captionBox(tl, a.Width, a.Height)
-			b.x -= float64(a.PadX)
-			b.r += float64(a.PadX)
-			b.y -= float64(a.PadY)
-			b.b += float64(a.PadY)
-			if owner := e.From.NearestSharedAncestor(e.To); owner != nil && !captionBox(owner.TopLeft, owner.Width, owner.Height).contains(b, 4) {
-				cost += 1000
-			}
-			for _, o := range boxes {
-				if b.hits(o, 4) {
-					cost += 2000
-					if cost >= best {
-						return
-					}
-				}
-			}
-			for _, o := range frames {
-				if b.hits(o, 3) && !o.contains(b, 3) {
-					cost += 800
-					if cost >= best {
-						return
-					}
-				}
-			}
-			for _, o := range ink {
-				if o.edge != e && b.hits(o.rect, 3) {
-					cost += 100
-					if cost >= best {
-						return
-					}
-				}
-			}
-			if cost < best {
-				best = cost
-				pos, pct = side, e.LabelPercentage
-				chosen = b
-			}
+	}
+	return nil
+}
+
+// On a retry, exclude this connection's old caption from the obstacles.
+// Keep its slot intact unless a replacement fits.
+func (p *plan) placeCaption(w *wire, scene *captionScene) error {
+	boxes, frames, ink := scene.boxes, scene.frames, scene.ink
+	e := w.edge
+	a := e.Label
+	route := geo.Route(e.Points)
+	length := route.Length()
+	if length == 0 {
+		return nil
+	}
+	pos, pct := a.Position, e.LabelPercentage
+	best := math.Inf(1)
+	var chosen rect
+	var err error
+	try := func(side label.Position, fraction float64, cost float64) {
+		if err != nil || cost >= best {
+			return
 		}
-		if a.PositionFixed() {
-			try(pos, pct, 0)
+		err = p.guard.Add(int64(len(boxes) + len(frames) + len(ink) + len(route)))
+		if err != nil {
+			return
+		}
+		a.Position = side
+		e.LabelPercentage = float64(float32(fraction))
+		var tl *geo.Point
+		if e.MovingIcon.Footprint != 0 {
+			tl = e.LabelTopLeftWithWork(side, a.Width, a.Height, func(n int64) bool {
+				err = p.guard.Add(n)
+				return err == nil
+			})
 		} else {
-			sample := func(t float64, penalty float64) {
-				cost := 10*math.Abs(t-.5) + penalty
-				try(label.UnlockedTop, t, cost)
-				try(label.UnlockedBottom, t, cost)
-				try(label.UnlockedMiddle, t, cost+.5)
+			tl = e.RenderedLabelTopLeft()
+		}
+		if tl == nil {
+			return
+		}
+		b := captionBox(tl, a.Width, a.Height)
+		b.x -= float64(a.PadX)
+		b.r += float64(a.PadX)
+		b.y -= float64(a.PadY)
+		b.b += float64(a.PadY)
+		if owner := e.From.NearestSharedAncestor(e.To); owner != nil && !captionBox(owner.TopLeft, owner.Width, owner.Height).contains(b, 4) {
+			cost += 1000
+		}
+		for i, o := range boxes {
+			if i != w.boxIndex && b.hits(o, 4) {
+				cost += 2000
+				if cost >= best {
+					return
+				}
 			}
-			for _, l := range w.path {
-				if c := w.caption; c != nil && l.a == c {
-					at := 0.
-					for j, q := range route[1:] {
-						u, v := p.local(route[j]), p.local(q)
-						cy := c.y + c.h/2
-						if math.Abs(u.X-c.x) < .1 && math.Abs(v.X-c.x) < .1 && min(u.Y, v.Y) <= cy && max(u.Y, v.Y) >= cy {
-							try(label.UnlockedMiddle, (at+math.Abs(cy-u.Y))/length, 0)
-							break
-						}
-						at += math.Abs(u.X-v.X) + math.Abs(u.Y-v.Y)
-					}
+		}
+		for _, o := range frames {
+			if b.hits(o, 3) && !o.contains(b, 3) {
+				cost += 800
+				if cost >= best {
+					return
 				}
-				if !l.band || l.from.parent != w.from.parent || !w.needsStrip {
-					continue
+			}
+		}
+		for _, o := range ink {
+			if o.edge != nil && o.edge != e && b.hits(o.rect, 3) {
+				cost += 100
+				if cost >= best {
+					return
 				}
-				// Use the actual middle of the reserved strip even when
-				// the shaft extends well beyond one of its boundaries.
+			}
+		}
+		if cost < best {
+			best = cost
+			pos, pct = side, e.LabelPercentage
+			chosen = b
+		}
+	}
+	if a.PositionFixed() {
+		try(pos, pct, 0)
+	} else {
+		sample := func(t float64, penalty float64) {
+			cost := 10*math.Abs(t-.5) + penalty
+			try(label.UnlockedTop, t, cost)
+			try(label.UnlockedBottom, t, cost)
+			try(label.UnlockedMiddle, t, cost+.5)
+		}
+		for _, l := range w.path {
+			if c := w.caption; c != nil && l.a == c {
 				at := 0.
 				for j, q := range route[1:] {
 					u, v := p.local(route[j]), p.local(q)
-					if math.Abs(u.X-l.via) < .1 && math.Abs(v.X-l.via) < .1 && min(u.Y, v.Y) <= l.mid && l.mid <= max(u.Y, v.Y) {
-						t := (at + math.Abs(u.Y-l.mid)) / length
-						side := label.UnlockedMiddle
-						if l.lo != l.hi {
-							side = label.UnlockedTop
-							if (l.lo > l.hi) != (p.horizontal != p.reverse) != w.reversed {
-								side = label.UnlockedBottom
-							}
-						}
-						try(side, t, 0)
+					cy := c.y + c.h/2
+					if math.Abs(u.X-c.x) < .1 && math.Abs(v.X-c.x) < .1 && min(u.Y, v.Y) <= cy && max(u.Y, v.Y) >= cy {
+						try(label.UnlockedMiddle, (at+math.Abs(cy-u.Y))/length, 0)
 						break
 					}
 					at += math.Abs(u.X-v.X) + math.Abs(u.Y-v.Y)
 				}
 			}
-			sample(.5, 0)
-			if best > 0 {
-				at := 0.
-				for j, q := range route[1:] {
-					h := route[j]
-					d := math.Abs(h.X-q.X) + math.Abs(h.Y-q.Y)
-					if d > 12 {
-						sample((at+d/2)/length, .1)
-					}
-					at += d
-				}
+			if !l.band || l.from.parent != w.from.parent || !w.needsStrip {
+				continue
 			}
-			if best >= 100 {
-				for _, s := range [...]float64{.33, .67, .22, .78, .12, .88, .42, .58} {
-					sample(s, 1)
-					if best < 100 {
-						break
+			// Use the actual middle of the reserved strip even when
+			// the shaft extends well beyond one of its boundaries.
+			at := 0.
+			for j, q := range route[1:] {
+				u, v := p.local(route[j]), p.local(q)
+				if math.Abs(u.X-l.via) < .1 && math.Abs(v.X-l.via) < .1 && min(u.Y, v.Y) <= l.mid && l.mid <= max(u.Y, v.Y) {
+					t := (at + math.Abs(u.Y-l.mid)) / length
+					side := label.UnlockedMiddle
+					if l.lo != l.hi {
+						side = label.UnlockedTop
+						if (l.lo > l.hi) != (p.horizontal != p.reverse) != w.reversed {
+							side = label.UnlockedBottom
+						}
 					}
+					try(side, t, 0)
+					break
+				}
+				at += math.Abs(u.X-v.X) + math.Abs(u.Y-v.Y)
+			}
+		}
+		sample(.5, 0)
+		if best > 0 {
+			at := 0.
+			for j, q := range route[1:] {
+				h := route[j]
+				d := math.Abs(h.X-q.X) + math.Abs(h.Y-q.Y)
+				if d > 12 {
+					sample((at+d/2)/length, .1)
+				}
+				at += d
+			}
+		}
+		if best >= 100 {
+			for _, s := range [...]float64{.33, .67, .22, .78, .12, .88, .42, .58} {
+				sample(s, 1)
+				if best < 100 {
+					break
 				}
 			}
 		}
-		if err != nil {
-			return err
-		}
-		a.Position, e.LabelPercentage = pos, pct
-		boxes = append(boxes, chosen)
-		w.crowded = best >= 100
+	}
+	if err != nil {
+		return err
+	}
+	a.Position, e.LabelPercentage = pos, pct
+	w.crowded = best >= 100
+	if w.boxIndex < 0 {
+		w.boxIndex = len(boxes)
+		scene.boxes = append(boxes, chosen)
+	} else if !w.crowded {
+		boxes[w.boxIndex] = chosen
 	}
 	return nil
 }

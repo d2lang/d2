@@ -36,6 +36,133 @@ func TestForcedHierarchySite(t *testing.T) {
 	}
 }
 
+// Individually fitted gaps used to leave a 7 px sideways step on
+// the way from Project3 to Project8 and a 5 px step going to Project7.
+// Keep the paths around the intervening projects clear in every flow.
+func TestForcedHierarchyProjectDependencies(t *testing.T) {
+	const src = `layout: hierarchical
+Project3 -> Project8
+Project8 -> Project12
+Project3 -> Project5: integration tests
+Project2 -> Project3
+Project5 -> Project9
+Project0 -> Project11
+Project0 -> Project2
+Project3 -> Project7
+Project6 -> Project11
+Project7 -> Project10
+Project3 -> Project6
+Project2 -> Project5
+Project0 -> Project10: test helper
+Project0 -> Project6: production dependency
+Project6 -> Project8: production dependency
+Project1 -> Project6
+Project2 -> Project4: publish
+Project9 -> Project11
+Project1 -> Project3: publish
+Project10 -> Project13: production dependency
+Project0 -> Project1: publish
+Project1 -> Project13: test helper
+Project5 -> Project7
+Project7 -> Project8
+Project3 -> Project4
+`
+	for _, dir := range []string{"down", "up", "right", "left"} {
+		t.Run(dir, func(t *testing.T) {
+			d := compileWithDefaults(t, "direction: "+dir+"\n"+src)
+			if len(d.Connections) != 25 {
+				t.Fatalf("got %d connections", len(d.Connections))
+			}
+			assertNoOverlaps(t, d)
+			if collisions := connectionLabelCollisions(d); len(collisions) > 0 {
+				t.Errorf("labels: %v", collisions)
+			}
+			if n := fanRouteCrossings(d.Connections); n > 3 {
+				t.Errorf("got %d crossings, want at most 3", n)
+			}
+			if n := hiddenFanArrivals(d.Connections); n > 0 {
+				t.Errorf("got %d hidden arrivals", n)
+			}
+			bends := 0
+			for _, e := range d.Connections {
+				if len(e.Route) < 2 {
+					t.Fatalf("%s has no route", e.ID)
+				}
+				turns := len(e.Route) - 2
+				bends += turns
+				if e.Src == "Project3" && (e.Dst == "Project8" && turns > 2 || e.Dst == "Project7" && turns > 0) {
+					t.Errorf("%s still has %d bends", e.ID, turns)
+				}
+				for i := 1; i+2 < len(e.Route); i++ {
+					a, b := e.Route[i], e.Route[i+1]
+					if math.Hypot(b.X-a.X, b.Y-a.Y) < 15 {
+						t.Errorf("%s takes a short step at %v -> %v", e.ID, a, b)
+					}
+				}
+			}
+			if bends > 23 {
+				t.Errorf("got %d bends, want at most 23", bends)
+			}
+		})
+	}
+}
+
+func TestForcedHierarchyShortSteps(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		edges, turns int
+	}{
+		// The loop owns the database ports. The login ports can
+		// move instead, removing a one-pixel step in each direction.
+		{"reserved loop", `direction: right
+Browser -> Accounts.Login: request
+Accounts.Login -> Browser: response
+Accounts.Login -> Cluster.DB0
+Cluster.DB0 -> Accounts.Login: read
+Cluster.DB0 -> Cluster.DB0: retry
+`, 5, 2},
+		// B -> D cannot use a straight lane past E. It can reach
+		// the outer face in two turns without the old 8 px step.
+		{"outside lane", `A; B; C; D; E; F
+A -> C
+A -> E
+A -> F
+B -> D
+B -> E
+C -> D
+C -> F
+D -> F
+`, 8, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := compileWithDefaults(t, "layout: hierarchical\n"+tc.source)
+			if len(d.Connections) != tc.edges {
+				t.Fatalf("got %d edges, want %d", len(d.Connections), tc.edges)
+			}
+			assertNoOverlaps(t, d)
+			if collisions := connectionLabelCollisions(d); len(collisions) > 0 {
+				t.Fatal(collisions[0])
+			}
+			if n := fanRouteCrossings(d.Connections); n > 0 {
+				t.Errorf("got %d crossings", n)
+			}
+			turns := 0
+			for _, e := range d.Connections {
+				if len(e.Route) < 2 {
+					t.Fatalf("%s has no route", e.ID)
+				}
+				turns += len(e.Route) - 2
+				if e.Src == e.Dst && len(e.Route) < 4 {
+					t.Fatal("lost the retry loop")
+				}
+			}
+			if turns > tc.turns {
+				t.Errorf("got %d bends, want at most %d", turns, tc.turns)
+			}
+		})
+	}
+}
+
 func TestForcedHierarchyWideStages(t *testing.T) {
 	// On a horizontal board the turns into the first child pass
 	// through the title band. Aim them away from the heading.
