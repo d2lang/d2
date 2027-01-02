@@ -3006,6 +3006,19 @@ func (router *ovgEdgeRouter) addRoute(route *Route) error {
 	if route.GEdge.IsLoop() {
 		// The source and target centers are the same node for a loop.
 		routeNodes = routeNodes[1:]
+	} else if len(routeNodes) >= 4 && router.graph.RootHierarchyKeyword {
+		// A channel route inside its own container may bend at the
+		// container's center or connect to a centered child. Ignore
+		// just the synthetic center, keeping both ports and all bends.
+		atCenter := func(n, other *layoutgraph.Node, p *OVGNode) bool {
+			return n.IsContainer() && other.IsDescendantOf(n) && n.TopLeft != nil && *p.Point == *n.Center()
+		}
+		e := route.GEdge
+		if atCenter(e.From, e.To, routeNodes[0]) {
+			routeNodes = routeNodes[1:]
+		} else if atCenter(e.To, e.From, routeNodes[len(routeNodes)-1]) {
+			routeNodes = routeNodes[:len(routeNodes)-1]
+		}
 	}
 	for i, n := range routeNodes {
 		if err := router.work.step(); err != nil {

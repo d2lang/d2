@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/lib/geo"
 )
 
@@ -34,7 +35,7 @@ func (p *plan) align(g *d2graph.Graph) {
 		record(e.Src, e.Dst)
 		record(e.Dst, e.Src)
 	}
-	if p.refine {
+	if p.refine || p.ranked && len(p.branches) == 1 {
 		p.solePeer = solePeer
 	}
 	nearTarget := map[*d2graph.Object]*d2graph.Object{}
@@ -148,6 +149,63 @@ func (p *plan) align(g *d2graph.Graph) {
 			}
 		}
 	}
+}
+
+// A projected branch to a grid stands in for one endpoint of a
+// wire. Once the grid has been laid out, an isolated neighbor can
+// instead face the actual tap, across the gap between two cells.
+func (p *plan) alignGridTap(g *d2graph.Graph, e *d2graph.Edge, hosts map[*d2graph.Edge]*branchWire) {
+	h, o := e.SrcEdge, e.Dst
+	if h == nil {
+		h, o = e.DstEdge, e.Src
+	}
+	w := hosts[h]
+	if w == nil || e.SrcEdge != nil && e.DstEdge != nil || h.IsCurve || len(h.Route) != 2 || p.solePeer[o] == nil || o.Parent != g.Root || o.Port != nil || o.IsContainer() || o.Top != nil || o.Left != nil || o.NearKey != nil || o.HasIcon() || o.Attributes.LabelPosition != nil {
+		return
+	}
+	grid := h.Src.Parent
+	if grid != h.Dst.Parent || grid.Parent != g.Root || !grid.IsGridDiagram() {
+		return
+	}
+	a, b := h.Route[0], h.Route[1]
+	q := w.path.PointAt((w.path.Length() + w.start - w.end) / 2)
+	center := grid.Center()
+	vertical := a.X == b.X
+	if !vertical && a.Y != b.Y {
+		return
+	}
+	x, y := q.X, q.Y
+	flow := g.Root.Direction.Value
+	if flow != "" {
+		// Keep the chosen side of the grid. Parallel flows need
+		// a turn in the aisle adjoining the tapped cells.
+		dst := o.Center()
+		if flow == "up" || flow == "down" {
+			y = dst.Y
+			if vertical {
+				x += math.Copysign(max(h.Src.Width, h.Dst.Width)/2+18, x-center.X)
+			}
+		} else {
+			x = dst.X
+			if !vertical {
+				room := max(h.Src.Height, h.Dst.Height)/2 + 18
+				if grid.HasLabel() && y-room < grid.TopLeft.Y+float64(grid.LabelDimensions.Height)+16 {
+					y += room
+				} else {
+					y += math.Copysign(room, y-center.Y)
+				}
+			}
+		}
+	} else if vertical {
+		x = center.X + math.Copysign(grid.Width/2+terminalGap+o.Width/2, x-center.X)
+	} else {
+		d := grid.Height/2 + terminalGap + o.Height/2
+		y = center.Y + math.Copysign(d, y-center.Y)
+	}
+	if y < grid.TopLeft.Y && len(g.Edges) == 2 {
+		d2grid.ClearTapEntry(grid, x)
+	}
+	o.TopLeft = geo.NewPoint(x-o.Width/2, y-o.Height/2)
 }
 
 func clearOfNeighbors(moves map[*d2graph.Object]*geo.Box, rigidGroup map[*d2graph.Object]*d2graph.Object, g *d2graph.Graph) bool {

@@ -292,5 +292,9 @@
 # The Go 1.27.5 and regexp2 v2.19.0 update takes the TinyGo d2.3 /
 # Binaryen 133 CI build from 12,742,150 / 4,325,520 on 5a91ba51
 # to 12,771,625 / 4,333,839. Leave room for version metadata.
-raw 12774000
-brotli 4337000
+# Explicit hierarchy ranking and routing add the channels package.
+# Paired TinyGo d2.3 / Binaryen 133 builds with identical linked versions
+# measure 12,771,625 / 4,334,019 on dcbda5ced and 13,026,416 / 4,429,954 here.
+# Allow for changes in the linked version and compressed size.
+raw 13028000
+brotli 4433000

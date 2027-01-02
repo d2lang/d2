@@ -27,6 +27,36 @@ func branchHost(g *d2graph.Graph, a, b *d2graph.Object, points ...*geo.Point) *d
 	return e
 }
 
+func TestBranchElbow(t *testing.T) {
+	from := branchSite{point: geo.Point{X: 20, Y: 30}, side: "bottom"}
+	to := branchSite{point: geo.Point{X: 90, Y: 100}, side: "left"}
+	host := []*geo.Point{geo.NewPoint(0, 30), geo.NewPoint(40, 30)}
+	clear := [][]*geo.Point{host}
+	bend := geo.Point{X: 20, Y: 100}
+	for _, rev := range []bool{false, true} {
+		a, b := from, to
+		if rev {
+			a, b = b, a
+		}
+		path := branchElbow(&a, &b, nil, clear, 16, 16)
+		if len(path) != 3 || *path[0] != a.point || *path[1] != bend || *path[2] != b.point {
+			t.Errorf("wrong elbow %v", path)
+		}
+	}
+	boxes := []*geo.Box{geo.NewBox(geo.NewPoint(10, 60), 20, 10)}
+	lines := [][]*geo.Point{host, {geo.NewPoint(50, 80), geo.NewPoint(50, 120)}}
+	if branchElbow(&from, &to, boxes, clear, 0, 0) != nil || branchElbow(&from, &to, nil, lines, 0, 0) != nil {
+		t.Error("elbow ignored an obstacle")
+	}
+	if branchElbow(&from, &to, nil, clear, 80, 0) != nil || branchElbow(&from, &to, nil, clear, 0, 80) != nil {
+		t.Error("elbow left no room for a marker")
+	}
+	to.side = "right"
+	if branchElbow(&from, &to, nil, clear, 0, 0) != nil {
+		t.Error("elbow approached from the wrong direction")
+	}
+}
+
 func TestBranchPaintedPath(t *testing.T) {
 	for _, curve := range []bool{false, true} {
 		g := d2graph.NewGraph()

@@ -12,10 +12,16 @@ import (
 // Reuse the regular input validation, measurements, font metadata and result
 // commit. Only accept samples whose integer layout is determined by the pins.
 func placePinnedSample(source *d2graph.Graph, input seedInput) bool {
+	return source.IsWholeLayout() && len(input.graph.Edges) == 0 && placePinnedBoxes(source, input, false)
+}
+
+// A projected port scope also supplies complete positions. Its boxes
+// have already been measured, including the free leaves of its branches.
+func placePinnedBoxes(source *d2graph.Graph, input seedInput, projected bool) bool {
 	g := input.graph
 	const maxBoxes = 32 // Bound pairwise checks for overlapping labels.
-	if !source.IsWholeLayout() || source.Root.IsGridDiagram() || source.Root.IsSequenceDiagram() ||
-		len(g.Nodes) == 0 || len(g.Nodes) > maxBoxes || len(g.Edges) != 0 || g.IsRootHierarchy ||
+	if source.Root.IsGridDiagram() || source.Root.IsSequenceDiagram() ||
+		len(g.Nodes) == 0 || len(g.Nodes) > maxBoxes || g.IsRootHierarchy && !projected ||
 		len(g.Nodes) != len(g.Containers[nil]) {
 		return false
 	}
@@ -31,14 +37,20 @@ func placePinnedSample(source *d2graph.Graph, input seedInput) bool {
 		}
 		moving = moving || obj.Left.TweenedPin || obj.Top.TweenedPin
 	}
-	if !moving {
+	if !projected && !moving {
 		return false
 	}
 	for i, n := range g.Nodes {
 		// Leave large canvases to the ordinary stage-by-stage extent checks,
 		// which include intermediate packing and spacing.
-		if n.FixedTopLeft == nil || n.DesiredWidth == nil || n.DesiredHeight == nil ||
-			n.Width != *n.DesiredWidth || n.Height != *n.DesiredHeight || n.Shape.AspectRatio1() && n.Width != n.Height ||
+		matches := func(size float64, desired *float64) bool {
+			if desired == nil {
+				return projected
+			}
+			return *desired == size
+		}
+		if n.FixedTopLeft == nil || !matches(n.Width, n.DesiredWidth) || !matches(n.Height, n.DesiredHeight) ||
+			n.Shape.AspectRatio1() && n.Width != n.Height ||
 			n.Is3D || n.IsMultiple || n.Icon != nil || n.IsInvisible ||
 			n.FixedTopLeft.X < 0 || n.FixedTopLeft.Y < 0 || n.FixedTopLeft.X+n.Width > limits.MaxGraphSize/2 || n.FixedTopLeft.Y+n.Height > limits.MaxGraphSize/2 {
 			return false

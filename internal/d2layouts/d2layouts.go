@@ -110,6 +110,9 @@ type gridChildren struct {
 // been measured. Retain its placement for that parent, local to this layout.
 func layoutNested(ctx context.Context, g *d2graph.Graph, graphInfo GraphInfo, coreLayout d2graph.LayoutGraph, edgeRouter d2graph.RouteEdges, parentGrid *gridChildren) error {
 	g.Root.Box = &geo.Box{}
+	if forced := nestedhints.WantsHierarchy(ctx, g.Root); forced != nestedhints.InHierarchy(ctx) {
+		ctx = nestedhints.WithHierarchy(ctx, forced)
+	}
 	// TALA places and compares complete networks, including their real
 	// connection endpoints. Give it the authored graph before projecting
 	// any ports or extracting child scopes.

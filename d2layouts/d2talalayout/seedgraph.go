@@ -21,6 +21,16 @@ type seedInput struct {
 // newSeedInput translates a D2 graph into an isolated TALA input. It reads but
 // never mutates graph.
 func newSeedInput(ctx context.Context, graph *d2graph.Graph) (seedInput, error) {
+	input, err := newLayoutInput(ctx, graph)
+	if err == nil {
+		input.graph.MarkSharedInput()
+	}
+	return input, err
+}
+
+// newLayoutInput owns a private translation until newSeedInput marks it
+// shared for concurrent validation and cloning by the seed workers.
+func newLayoutInput(ctx context.Context, graph *d2graph.Graph) (seedInput, error) {
 	if err := ctx.Err(); err != nil {
 		return seedInput{}, err
 	}
@@ -35,8 +45,6 @@ func newSeedInput(ctx context.Context, graph *d2graph.Graph) (seedInput, error) 
 		n := internal.Nodes[0]
 		n.DesiredWidth, n.DesiredHeight = new(n.Width), new(n.Height)
 	}
-	// Every seed reads (clones and validates) the input at the same time.
-	internal.MarkSharedInput()
 	return seedInput{graph: internal, bindings: bindings}, nil
 }
 

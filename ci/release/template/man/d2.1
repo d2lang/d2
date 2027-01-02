@@ -351,6 +351,13 @@ and
 .Li cycle
 are TALA placement modes.
 Use
+.Li "layout: hierarchical"
+on a board to arrange nodes in ranks along its direction.
+Each layer has its own layout.
+Add
+.Li "layers.*.layout: hierarchical"
+to rank the immediate layers as well.
+Use
 .Li "layout: cycle"
 to arrange children clockwise on the board or in a container.
 Set
@@ -362,7 +369,8 @@ to keep the first peer on the left.
 .It Fl -tala-seeds Ar list
 Give TALA a comma-separated list of starting seeds, for example
 .Li "7,11" .
-TALA keeps the best completed layout.
+TALA keeps the best completed layout when it searches multiple placements.
+An explicit hierarchy can be drawn in one attempt.
 The diagram setting
 .Li "vars.d2-config.data.tala-seeds: [7; 11]"
 takes precedence over this flag.

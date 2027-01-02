@@ -1,0 +1,36 @@
+# A gateway distributes requests to three copies of one service.
+layout: hierarchical
+direction: right
+
+classes: {
+  host: {
+    style: {fill: "#F1F5FB"; stroke: "#819ABB"; border-radius: 12}
+  }
+  query: {style.stroke: "#0B8069"}
+  report: {style.stroke: "#B56616"}
+}
+
+edge: Entry {
+  style: {fill: "#EDF0FF"; stroke: "#687CBE"; border-radius: 12}
+  VPN -> Load balancer
+}
+Host A: {class: host; Web -> API}
+Host B: {class: host; Web -> API}
+Host C: {class: host; Web -> API}
+data: Storage {
+  style: {fill: "#E8F8F2"; stroke: "#20856A"; border-radius: 12}
+  Cache
+  DB -> Backup: nightly {class: query}
+  DB.shape: cylinder
+}
+ops: Operations {
+  style: {fill: "#FFF5E5"; stroke: "#BA761D"; border-radius: 12}
+  Logs
+  Monitor
+}
+
+edge.Load balancer -> Host*.Web
+Host*.API -> data.Cache: {class: query}
+Host*.API -> data.DB: {class: query}
+Host*.API -> ops.Logs: {class: report}
+ops.Monitor -> data.DB: {class: report}

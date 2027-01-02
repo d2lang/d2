@@ -11,10 +11,11 @@ The runtime is divided by concrete layout-engine responsibilities:
 
 1. `d2talalayout` validates options and translates a D2 graph into TALA's graph
    representation.
-2. Each seed starts placement on an independent graph clone. Candidates
-   that pass the early comparison continue through routing and labeling.
-3. Completed graphs are validated and scored. The adapter applies the selected
-   graph's geometry and routes to the original D2 graph.
+2. An explicit hierarchy can use one private graph for ranking and routing.
+   The general search starts each seed on an independent clone and scores
+   completed candidates after routing and labeling.
+3. The adapter validates the selected graph and commits its geometry
+   and routes to the original D2 graph.
 4. `nodeshape` owns TALA's shape-specific port and label-position policy on top
    of D2's shared geometric shape implementations.
 
@@ -30,6 +31,7 @@ d2layouts/d2talalayout/
   internal/proximity/    near, hub, and herd relationships
   internal/trees/        tree discovery, preprocessing, and placement
   internal/hierarchy/    DAG discovery, ranking, and layered placement
+    channels/            joint rank ordering and routing for explicit hierarchies
   internal/placement/    general node placement and refinement
   internal/placementcost/ candidate-geometry objective functions
   internal/packing/      disconnected-component and container packing
@@ -51,7 +53,8 @@ The layout package may import internal TALA packages. Packages outside
 rejects direct access to internal types.
 
 ```text
-D2 graph -> adapter -> TALA graph -> direct in-memory clone per seed
+D2 graph -> adapter -> TALA graph -> explicit hierarchy -> selected graph
+                                  -> direct in-memory clone per seed
                                      -> discover layout structures
                                      -> place + pack nodes
                                      -> route edges + place labels
@@ -59,6 +62,29 @@ D2 graph -> adapter -> TALA graph -> direct in-memory clone per seed
 
 selected graph -> adapter validation -> patch original D2 graph
 ```
+
+## Explicit hierarchies
+
+When the board requests `layout: hierarchical`, the adapter tries
+`engine.LayoutChannels` before the seed search. A synthetic root used to
+lay out a grid cell or a detached panel inherits the choice through
+`nestedhints`. An explicit local layout can override it. Independent
+boards, including layers, choose their own layout.
+
+The channel solver owns one private translation. It orders siblings using
+the ports of the actual connected children. A long connection has a temporary
+cell at each intermediate rank. Ordering those cells together with the nodes
+lets a connection pass between containers. The solver reserves the space
+for turns and captions before it places the next rank. Different directions
+use separate drawings joined at the enclosing frame. See
+[`hierarchy/channels`](internal/hierarchy/channels/doc.go) for the stages.
+
+The first configured seed supplies step grouping. The adapter checks any
+consumed step edges against the original measurements. Competing handoff
+and parallel stage layouts still go through candidate scoring. The selected
+drawing uses the usual validation and atomic patch. A declined placement
+discards all private geometry and uses the general search on the original
+input. Cancellation and work limit errors propagate to the caller.
 
 ## Package rules
 
@@ -163,8 +189,8 @@ This is a heuristic. A skipped seed cannot win the later comparison or be
 chosen for a second placement. The reference pair is fixed by configuration
 order, so a single worker and a parallel search use the same evidence.
 
-Hierarchy ranking is deterministic and does not consume the placement random
-stream. `hierarchy/rank_graph.go` validates and indexes a connected simple DAG,
+In the general engine, hierarchy ranking is deterministic and uses no
+placement randomness. `hierarchy/rank_graph.go` validates and indexes a connected simple DAG,
 `hierarchy/rank_simplex.go` solves its ranking objective, and `hierarchy/rank.go`
 owns the contract and final primal/dual comparison. Keeping those
 responsibilities separate makes the mathematical solver replaceable without

@@ -174,6 +174,39 @@ func TestAddRouteAllowsLoopCenterAtBothEnds(t *testing.T) {
 	}
 }
 
+func TestAddRouteCenteredChild(t *testing.T) {
+	g := layoutgraph.NewGraph()
+	g.RootHierarchyKeyword = true
+	frame, child := layoutgraph.NewNode(1, 200, 200), layoutgraph.NewNode(2, 40, 40)
+	g.AddNewNodeToContainer(nil, frame)
+	g.AddNewNodeToContainer(frame, child)
+	frame.TopLeft, child.TopLeft = geo.NewPoint(0, 0), geo.NewPoint(80, 80)
+	center := NewOVGNode(frame.Center())
+	a, b := NewOVGNode(geo.NewPoint(100, 200)), NewOVGNode(geo.NewPoint(100, 120))
+	route := &Route{GEdge: g.Connect(frame, child), OVGNodes: []*OVGNode{center, a, b, center}}
+	router, err := newOVGEdgeRouter(t.Context(), ShortestToLongest, NewOVG(nil), g, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := router.addRoute(route); err != nil {
+		t.Fatalf("existing route to a centered child: %v", err)
+	}
+	// A perpendicular child-to-parent route can bend at the center.
+	child.TopLeft.Y = 40
+	reverse := &Route{GEdge: g.Connect(child, frame), OVGNodes: []*OVGNode{
+		NewOVGNode(child.Center()), NewOVGNode(geo.NewPoint(100, 80)), center, NewOVGNode(geo.NewPoint(200, 100)), center,
+	}}
+	if err := router.addRoute(reverse); err != nil {
+		t.Fatalf("elbow at the container center: %v", err)
+	}
+	child.TopLeft.Y = 80
+	// A repeated port is still a cycle, even for a centered child.
+	route.OVGNodes = []*OVGNode{center, a, b, a, center}
+	if err := router.addRoute(route); err == nil || !strings.Contains(err.Error(), "duplicate OVGNode") {
+		t.Fatalf("addRoute error = %v, want duplicate OVGNode", err)
+	}
+}
+
 func TestSortEdgesTopDownLeftRight(t *testing.T) {
 	// ┌──────────┐                    ┌──────────┐
 	// │          │                    │          │

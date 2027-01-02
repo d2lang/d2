@@ -14,6 +14,8 @@
 
 #### Improvements 🧹
 
+- **Hierarchical layout.** TALA now lays out explicitly ranked boards in a single pass through the engine when possible. It orders branches across containers and reserves room for turns and labels between ranks. This speeds up diagrams where many hosts connect to the same services.
+
 #### Bugfixes ⛑️
 
 - **SVG icons.** PNG, GIF, PDF and PPTX exports now accept icons with `em` units on the outer SVG's width or height, including Iconify's `1em` icons. [#3616](https://github.com/d2lang/d2/issues/3616)

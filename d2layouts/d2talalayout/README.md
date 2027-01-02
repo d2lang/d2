@@ -15,11 +15,16 @@ Independent seed attempts use direct in-memory `layoutgraph` clones.
 The adapter exposes local, in-process entry points:
 
 - `DefaultLayout` and `Layout` place a D2 graph.
-- `Layout` starts every configured seed locally with bounded concurrency and
+- For a board with `layout: hierarchical`, TALA can assign ranks, make room
+  for labels and route the connections in one deterministic drawing. It uses
+  the first configured seed for step grouping. Constraints that need the
+  general engine, such as a mixture of pinned and free nodes, retain the
+  ordinary search. Automatic layout uses the existing selection of layouts.
+- The general placement search starts each seed locally with bounded concurrency and
   selects the best completed result deterministically. On eligible orthogonal
   layouts with 40–200 edges, TALA may skip routing a weak placement after
   comparing it with the first two completed layouts in configuration order.
-  Put a seed first or second to guarantee it gets a full attempt.
+  Put a seed first or second to give it a full attempt in this search.
 - `RouteEdges` routes selected D2 edges.
 - `ContinueBoard` uses the rendered geometry of the preceding step, or the
   parent of a scenario, to keep familiar objects in place. Each layer starts a

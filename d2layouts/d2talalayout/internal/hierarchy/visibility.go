@@ -13,13 +13,14 @@ import (
 	"github.com/d2lang/d2/lib/shape"
 )
 
-// A bar-visibility drawing represents each box by its interval perpendicular
+// VisibilityBound constrains the separation of two positions in a
+// bar-visibility drawing. It represents each box by its interval perpendicular
 // to flow. A straight wire is possible wherever both endpoint faces contain
 // its coordinate. Solve for the boxes AND the wires: aligning box centers
 // first can needlessly rule out an entire face's worth of straight ports.
-type visibilityBound struct {
-	from, to int
-	gap      float64 // position[to] >= position[from] + gap
+type VisibilityBound struct {
+	From, To int
+	Gap      float64 // position[To] >= position[From] + Gap
 }
 
 type visibilityNode struct {
@@ -82,11 +83,11 @@ func visibilityPitch(face []int, position int, edges []*layoutgraph.Edge, horizo
 	return max(layoutgraph.MinArrowheadClearance, math.Ceil(width)+2*label.PADDING+2)
 }
 
-// visibilityCoordinates finds the minimum extent satisfying all separation
+// VisibilityCoordinates finds the minimum extent satisfying all separation
 // constraints. Longest distances in the forward and reversed constraint
 // graphs give the earliest and latest feasible coordinates in that extent.
 // Their midpoint is feasible too, and centers unconstrained ports and boxes.
-func visibilityCoordinates(guard *limits.WorkGuard, count int, bounds []visibilityBound) ([]float64, error) {
+func VisibilityCoordinates(guard *limits.WorkGuard, count int, bounds []VisibilityBound) ([]float64, error) {
 	extremum := func(reverse bool) ([]float64, error) {
 		dist := make([]float64, count)
 		for range count {
@@ -95,11 +96,11 @@ func visibilityCoordinates(guard *limits.WorkGuard, count int, bounds []visibili
 			}
 			changed := false
 			for _, b := range bounds {
-				a, z := b.from, b.to
+				a, z := b.From, b.To
 				if reverse {
 					a, z = z, a
 				}
-				if next := dist[a] + b.gap; next > dist[z] {
+				if next := dist[a] + b.Gap; next > dist[z] {
 					dist[z] = next
 					changed = true
 				}
@@ -243,7 +244,7 @@ func StraightVisibility(ctx context.Context, g, measured *layoutgraph.Graph, cor
 			break
 		}
 		enlarged := false
-		var bounds []visibilityBound
+		var bounds []VisibilityBound
 		for l, row := range rows {
 			if pass >= 1 || throughOrder[l] != nil {
 				xsort.SharedStableFunc(row, func(a, b visibilityItem) int { return cmp.Compare(a.center, b.center) })
@@ -332,9 +333,9 @@ func StraightVisibility(ctx context.Context, g, measured *layoutgraph.Graph, cor
 				}
 				for p, e := range face {
 					v := len(nodes) + e
-					bounds = append(bounds, visibilityBound{i, v, lo}, visibilityBound{v, i, -hi})
+					bounds = append(bounds, VisibilityBound{i, v, lo}, VisibilityBound{v, i, -hi})
 					if p > 0 {
-						bounds = append(bounds, visibilityBound{len(nodes) + face[p-1], v, visibilityPitch(face, p, g.Edges, horizontal)})
+						bounds = append(bounds, VisibilityBound{len(nodes) + face[p-1], v, visibilityPitch(face, p, g.Edges, horizontal)})
 					}
 				}
 			}
@@ -346,9 +347,9 @@ func StraightVisibility(ctx context.Context, g, measured *layoutgraph.Graph, cor
 				if item.variable < len(nodes) {
 					width = math.Ceil(nodes[item.variable].cross)
 				}
-				bounds = append(bounds, visibilityBound{left, item.variable, 0}, visibilityBound{item.variable, right, width})
+				bounds = append(bounds, VisibilityBound{left, item.variable, 0}, VisibilityBound{item.variable, right, width})
 				if order > 0 {
-					bounds = append(bounds, visibilityBound{row[order-1].variable, item.variable, prevWidth + layoutgraph.NodeGap})
+					bounds = append(bounds, VisibilityBound{row[order-1].variable, item.variable, prevWidth + layoutgraph.NodeGap})
 				}
 				prevWidth = width
 			}
@@ -356,7 +357,7 @@ func StraightVisibility(ctx context.Context, g, measured *layoutgraph.Graph, cor
 		if stretch && !enlarged {
 			break
 		}
-		pos, err := visibilityCoordinates(guard, nv, bounds)
+		pos, err := VisibilityCoordinates(guard, nv, bounds)
 		if err != nil {
 			return nil, err
 		}

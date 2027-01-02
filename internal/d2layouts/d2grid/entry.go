@@ -158,6 +158,14 @@ func ClearEndpointHeadings(g *d2graph.Graph, links []*d2graph.Edge) {
 	}
 }
 
+// ClearTapEntry keeps a single vertical tap on an inner wire free of
+// an automatic grid title. The caller has ruled out other connections.
+func ClearTapEntry(frame *d2graph.Object, x float64) {
+	if movableTopHeading(frame) {
+		moveHeading(frame, []float64{x}, nil)
+	}
+}
+
 func moveHeading(frame *d2graph.Object, lanes []float64, fixed []geo.Box) {
 	b := panelHeading(frame)
 	blocksEntry := func(x float64) bool {

@@ -1090,8 +1090,8 @@ func routeCompoundDenseEdges(
 
 		_, rTop, _, rsTop := denseNodeCenter(topN, horizontal)
 		_, rBot, _, rsBot := denseNodeCenter(botN, horizontal)
-		topPort := clipToNodeShape(topN, makePt(ce.topCross, rTop+flowSign*rsTop/2), makePt(ce.topCross, rTop))
-		botPort := clipToNodeShape(botN, makePt(ce.botCross, rBot-flowSign*rsBot/2), makePt(ce.botCross, rBot))
+		topPort := ClipToNodeShape(topN, makePt(ce.topCross, rTop+flowSign*rsTop/2), makePt(ce.topCross, rTop))
+		botPort := ClipToNodeShape(botN, makePt(ce.botCross, rBot-flowSign*rsBot/2), makePt(ce.botCross, rBot))
 		start, end := toCU(topPort), toCU(botPort)
 
 		var pts []*geo.Point
@@ -1210,7 +1210,7 @@ func routeCompoundDenseEdges(
 		}
 		p0 := geo.NewPoint(e.From.TopLeft.X+e.From.Width/2, e.From.TopLeft.Y+e.From.Height/2)
 		p1 := geo.NewPoint(e.To.TopLeft.X+e.To.Width/2, e.To.TopLeft.Y+e.To.Height/2)
-		e.Points = []*geo.Point{clipToNodeShape(e.From, p0, p1), clipToNodeShape(e.To, p1, p0)}
+		e.Points = []*geo.Point{ClipToNodeShape(e.From, p0, p1), ClipToNodeShape(e.To, p1, p0)}
 		e.IsCurve = false
 		if e.Label != nil && e.Label.Position == label.Unset {
 			e.Label.Position = label.UnlockedMiddle

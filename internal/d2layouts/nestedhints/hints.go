@@ -65,3 +65,29 @@ func LayoutHintsFromContext(ctx context.Context, g *d2graph.Graph) *LayoutHints 
 	}
 	return hints
 }
+
+// Grid cells and constant-near panels use temporary graphs. Their
+// synthetic roots can carry the extracted panel's layout keyword.
+// Keep the enclosing request local to this board.
+type hierarchyKey struct{}
+
+// WithHierarchy records the enclosing board's explicit ranking choice.
+func WithHierarchy(ctx context.Context, forced bool) context.Context {
+	return context.WithValue(ctx, hierarchyKey{}, forced)
+}
+
+// InHierarchy reports the inherited choice before applying a local override.
+func InHierarchy(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	forced, _ := ctx.Value(hierarchyKey{}).(bool)
+	return forced
+}
+
+// WantsHierarchy keeps the parent's choice on synthetic roots and
+// through grids and sequences. A local auto or orthogonal layout starts a
+// new scope. Each independent board starts with a fresh context.
+func WantsHierarchy(ctx context.Context, root *d2graph.Object) bool {
+	return root != nil && (root.IsHierarchical() || InHierarchy(ctx) && (root.Layout == nil || root.IsGridDiagram() || root.IsSequenceDiagram()))
+}

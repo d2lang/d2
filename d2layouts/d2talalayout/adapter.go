@@ -5,19 +5,18 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
-
 	"math"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labelgeom"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
-	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
-
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2exporter"
 	"github.com/d2lang/d2/d2graph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy/channels"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/labelgeom"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/internal/d2layouts/d2grid"
 	"github.com/d2lang/d2/internal/d2layouts/nestedhints"
@@ -123,8 +122,6 @@ func d2TALAEdgeAbsID(edge *d2graph.Edge) string {
 
 func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgraph.Graph, loadExistingLayout bool) (translation, error) {
 	bindings := translation{
-		objectIDs:        make(map[*d2graph.Object]layoutgraph.EntityID),
-		edgeIDs:          make(map[*d2graph.Edge]layoutgraph.EntityID),
 		edgeDestinations: make(map[*d2graph.Edge]*d2graph.Object),
 	}
 	if err := ctx.Err(); err != nil {
@@ -161,7 +158,6 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		return bindings, err
 	}
 	edgeIdentities := make([]d2EntityIdentity[*d2graph.Edge], len(g.Edges))
-	edgeAbsIDs := make(map[*d2graph.Edge]string, len(g.Edges))
 	loops := make(map[string]struct{})
 	for _, edge := range g.Edges {
 		if edge.Src == edge.Dst {
@@ -174,20 +170,22 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			// A wait written as a -- a has the ID that the lifeline of a would get.
 			absID += " lifeline"
 		}
-		edgeAbsIDs[edge] = absID
 		edgeIdentities[i] = d2EntityIdentity[*d2graph.Edge]{entity: edge, absID: absID}
 	}
 	edgeIDs, err := allocateD2EntityIDs(ctx, "edge", edgeIdentities)
 	if err != nil {
 		return bindings, err
 	}
+	// The allocation maps are the bindings. Keep the absolute IDs in
+	// input order so a nested reroute need not compute them again.
+	bindings.objectIDs, bindings.edgeIDs = objectIDs, edgeIDs
 	visibility := talapaint.New(g)
 
 	// LayoutNested clears a detached panel's near while laying it out,
 	// but the synthetic root retains the original placement attribute.
 	talaGraph.HasRootNear = g.Root.NearKey != nil
 	talaGraph.IsTweenSample = g.Parent != nil && slices.Contains(g.Parent.TweenFrames, g)
-	toNode := make(map[*d2graph.Object]*layoutgraph.Node)
+	toNode := make(map[*d2graph.Object]*layoutgraph.Node, len(visits))
 	var hints *nestedhints.LayoutHints
 	var nodesByAbsID map[string]*layoutgraph.Node
 	if !loadExistingLayout {
@@ -206,13 +204,12 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 	talaGraph.IsRootOrthogonal = g.Root.IsOrthogonal()
 	talaGraph.RootKeepsDirection = talaGraph.RootHierarchyKeyword || g.Root.Direction.Value != ""
 
-	for _, visit := range visits {
+	for i, visit := range visits {
 		if err := ctx.Err(); err != nil {
 			return bindings, err
 		}
 		obj, parent := visit.object, visit.parent
 		intID := objectIDs[obj]
-		bindings.objectIDs[obj] = intID
 		n := layoutgraph.NewNode(intID, obj.Width, obj.Height)
 		n.GridCell = loadExistingLayout && obj.Parent.IsGridDiagram()
 		if n.GridCell {
@@ -302,7 +299,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			n.IsInvisible = true
 		}
 
-		absID := obj.AbsID()
+		absID := objectIdentities[i].absID
 		n.D2ID = new(absID)
 		if nodesByAbsID != nil {
 			nodesByAbsID[absID] = n
@@ -356,7 +353,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		}
 	}
 
-	for _, e := range g.Edges {
+	for i, e := range g.Edges {
 		if err := ctx.Err(); err != nil {
 			return bindings, err
 		}
@@ -364,7 +361,7 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 			return bindings, fmt.Errorf("tala cannot translate an edge with a nil endpoint")
 		}
 
-		edgeID := edgeAbsIDs[e]
+		edgeID := edgeIdentities[i].absID
 		edgeSrc, edgeDst := e.Src, e.Dst
 		srcColumnIndex, dstColumnIndex := e.SrcTableColumnIndex, e.DstTableColumnIndex
 		srcArrow, dstArrow := e.SrcArrow, e.DstArrow
@@ -408,7 +405,6 @@ func translateGraph(ctx context.Context, g *d2graph.Graph, talaGraph *layoutgrap
 		}
 
 		talaEdge.ID = edgeIDs[e]
-		bindings.edgeIDs[e] = talaEdge.ID
 		talaEdge.D2ID = new(edgeID)
 		talaEdge.Style = cloneStyle(e.Style)
 		if talaEdge.From.GridCell && talaEdge.To.GridCell && e.Style.StrokeWidth != nil && e.Style.StrokeWidth.TweenOffset != 0 {
@@ -726,12 +722,24 @@ func RouteEdges(ctx context.Context, g *d2graph.Graph, edges []*d2graph.Edge) (e
 		workCtx, cancelWork = context.WithCancel(ctx)
 	}
 	defer cancelWork()
-	err = routing.RouteEdges(workCtx, talaGraph, talaEdges)
+	pending := talaEdges
+	forced := nestedhints.WantsHierarchy(ctx, g.Root) && !g.Root.IsNonOrthogonalHierarchy()
+	if forced {
+		// A synthetic grid root can inherit its board's layout.
+		talaGraph.RootHierarchyKeyword = true
+		pending, err = channels.Connect(workCtx, talaGraph, talaEdges)
+		if err != nil {
+			return preferContextError(ctx, "edge routing", err)
+		}
+	}
+	if !forced || len(pending) > 0 {
+		err = routing.RouteEdges(workCtx, talaGraph, pending)
+	}
 	if err != nil {
 		return preferContextError(ctx, "edge routing", err)
 	}
 
-	if supportsRouteRefinements(g) {
+	if (!forced || len(pending) > 0) && supportsRouteRefinements(g) {
 		if err := routing.RefineOrdinaryFanLanes(workCtx, talaGraph, talaEdges); err != nil {
 			return preferContextError(ctx, "edge routing", err)
 		}

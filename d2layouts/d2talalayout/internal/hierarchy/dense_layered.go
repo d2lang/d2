@@ -1300,7 +1300,9 @@ func makeObsBox(n *layoutgraph.Node, horizontal bool, flowSign float64) obsBox {
 	return obsBox{node: n, isContainer: n.IsContainer(), cLo: cLo, cHi: cHi, uLo: uLo, uHi: uHi}
 }
 
-func clipToNodeShape(n *layoutgraph.Node, borderPt, peer *geo.Point) *geo.Point {
+// ClipToNodeShape moves a nominal port to the outline facing its
+// neighboring route point. It also accounts for 3D and stacked shapes.
+func ClipToNodeShape(n *layoutgraph.Node, borderPt, peer *geo.Point) *geo.Point {
 	if n == nil || n.Shape == nil || borderPt == nil || peer == nil {
 		return borderPt
 	}
@@ -1344,7 +1346,24 @@ func clipToFace(n *layoutgraph.Node, borderPt, peer *geo.Point) *geo.Point {
 			prev = geo.NewPoint(borderPt.X+dx, borderPt.Y+dy)
 		}
 	}
-	if traced := shape.TraceToShapeBorder(n.Shape, borderPt, prev); traced != nil {
+	// The TALA policy wrapper hides D2's optimized outline tracer.
+	// Ranked diagrams may test many ports on the same curved face.
+	// Trace the actual painted shape without allocating its perimeter.
+	var outline shape.Shape = n.Shape
+	if n.Graph != nil && n.Graph.RootHierarchyKeyword {
+		outline = n.Shape.Shape
+	}
+	if traced := shape.TraceToShapeBorder(outline, borderPt, prev); traced != nil {
+		// The tracer rounds the outline hit to a pixel. Keep a ranked
+		// shaft exactly horizontal or vertical so other wires can tap it.
+		if n.Graph != nil && n.Graph.RootHierarchyKeyword && traced != borderPt {
+			if borderPt.X == prev.X && math.Abs(traced.X-prev.X) <= .5 {
+				traced.X = prev.X
+			}
+			if borderPt.Y == prev.Y && math.Abs(traced.Y-prev.Y) <= .5 {
+				traced.Y = prev.Y
+			}
+		}
 		return traced
 	}
 	return borderPt
@@ -1381,7 +1400,7 @@ func routeDenseTableColumnEdge(e *layoutgraph.Edge, slot int, style DenseRouteSt
 			x = n.TopLeft.X + n.Width
 		}
 		cy := n.TopLeft.Y + n.Height/2
-		return clipToNodeShape(n, geo.NewPoint(x, cy), geo.NewPoint(n.TopLeft.X+n.Width/2, cy)), true
+		return ClipToNodeShape(n, geo.NewPoint(x, cy), geo.NewPoint(n.TopLeft.X+n.Width/2, cy)), true
 	}
 
 	p0, ok := endpointPort(src, e.FromTableColumnIndex, srcSide)
@@ -2164,14 +2183,14 @@ func routeDenseEdges(
 				if total <= 1 {
 					p0 := makePt(u.crossPos+sign*u.crossSize/2, u.rankPos)
 					p1 := makePt(v.crossPos-sign*v.crossSize/2, v.rankPos)
-					e.Points = []*geo.Point{clipToNodeShape(u.real, p0, p1), clipToNodeShape(v.real, p1, p0)}
+					e.Points = []*geo.Point{ClipToNodeShape(u.real, p0, p1), ClipToNodeShape(v.real, p1, p0)}
 					e.IsCurve = false
 				} else {
 					offset := (float64(slot) - float64(total-1)/2) * 14.0
 					midCross := (u.crossPos + v.crossPos) / 2
 					p0 := makePt(u.crossPos+sign*u.crossSize/2, u.rankPos+offset*0.45)
 					p1 := makePt(v.crossPos-sign*v.crossSize/2, v.rankPos+offset*0.45)
-					p0, p1 = clipToNodeShape(u.real, p0, p1), clipToNodeShape(v.real, p1, p0)
+					p0, p1 = ClipToNodeShape(u.real, p0, p1), ClipToNodeShape(v.real, p1, p0)
 					c1 := makePt(midCross-(midCross-u.crossPos)*0.25, u.rankPos+offset*1.25)
 					c2 := makePt(midCross+(v.crossPos-midCross)*0.25, v.rankPos+offset*1.25)
 					e.Points = []*geo.Point{p0, c1, c2, p1}
@@ -2188,8 +2207,8 @@ func routeDenseEdges(
 				flatArchIdx[r] = slot + 1
 				archRank := bandEdge + archSign*(22.0+float64(slot%4)*10.0)
 				uFace, vFace := faceRank(u, outForward), faceRank(v, outForward)
-				p0 := clipToNodeShape(u.real, makePt(u.crossPos, uFace), makePt(u.crossPos, u.rankPos))
-				pEnd := clipToNodeShape(v.real, makePt(v.crossPos, vFace), makePt(v.crossPos, v.rankPos))
+				p0 := ClipToNodeShape(u.real, makePt(u.crossPos, uFace), makePt(u.crossPos, u.rankPos))
+				pEnd := ClipToNodeShape(v.real, makePt(v.crossPos, vFace), makePt(v.crossPos, v.rankPos))
 				uExit, vExit := makePt(u.crossPos, bandEdge), makePt(v.crossPos, bandEdge)
 				pts := []*geo.Point{p0}
 				if math.Abs(uFace-bandEdge) > 1.0 {
@@ -2213,8 +2232,8 @@ func routeDenseEdges(
 		pp := portCross[ch]
 		top, bot := ch.nodes[0], ch.nodes[len(ch.nodes)-1]
 		topFace, botFace := faceRank(top, true), faceRank(bot, false)
-		topPort := clipToNodeShape(top.real, makePt(pp.topCross, topFace), makePt(pp.topCross, top.rankPos))
-		botPort := clipToNodeShape(bot.real, makePt(pp.botCross, botFace), makePt(pp.botCross, bot.rankPos))
+		topPort := ClipToNodeShape(top.real, makePt(pp.topCross, topFace), makePt(pp.topCross, top.rankPos))
+		botPort := ClipToNodeShape(bot.real, makePt(pp.botCross, botFace), makePt(pp.botCross, bot.rankPos))
 
 		var pts []*geo.Point
 		isCurve := false
@@ -2645,8 +2664,8 @@ func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.
 				if cTop > cBot {
 					sign = -1.0
 				}
-				p0 := clipToNodeShape(topN, makePt(cTop+sign*csTop/2, rTop), makePt(cBot-sign*csBot/2, rBot))
-				p1 := clipToNodeShape(botN, makePt(cBot-sign*csBot/2, rBot), p0)
+				p0 := ClipToNodeShape(topN, makePt(cTop+sign*csTop/2, rTop), makePt(cBot-sign*csBot/2, rBot))
+				p1 := ClipToNodeShape(botN, makePt(cBot-sign*csBot/2, rBot), p0)
 				if _, hit := firstHitObs(toCU(p0), toCU(p1), allObs, topN, botN, isAnc, 4.0); hit {
 					// Arch smoothly around intermediate siblings on the same rank.
 					faceRank := max(rTop+flowSign*rsTop/2, rBot+flowSign*rsBot/2)
@@ -2654,8 +2673,8 @@ func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.
 						faceRank = min(rTop+flowSign*rsTop/2, rBot+flowSign*rsBot/2)
 					}
 					archRank := faceRank + flowSign*(28.0+float64(slot)*10.0)
-					a0 := clipToNodeShape(topN, makePt(cTop, rTop+flowSign*rsTop/2), makePt(cTop, rTop))
-					a1 := clipToNodeShape(botN, makePt(cBot, rBot+flowSign*rsBot/2), makePt(cBot, rBot))
+					a0 := ClipToNodeShape(topN, makePt(cTop, rTop+flowSign*rsTop/2), makePt(cTop, rTop))
+					a1 := ClipToNodeShape(botN, makePt(cBot, rBot+flowSign*rsBot/2), makePt(cBot, rBot))
 					pts = []*geo.Point{a0, makePt(cTop, archRank), makePt(cBot, archRank), a1}
 				} else if total <= 1 {
 					pts = []*geo.Point{
@@ -2677,8 +2696,8 @@ func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.
 					pts = []*geo.Point{p0, makePt(midC-(midC-cTop)*0.25, (rTop+rBot)/2+off), makePt(midC+(cBot-midC)*0.25, (rTop+rBot)/2+off), p1}
 				}
 			} else {
-				topPort := clipToNodeShape(topN, makePt(sp.topCross, rTop+flowSign*rsTop/2), makePt(sp.topCross, rTop))
-				botPort := clipToNodeShape(botN, makePt(sp.botCross, rBot-flowSign*rsBot/2), makePt(sp.botCross, rBot))
+				topPort := ClipToNodeShape(topN, makePt(sp.topCross, rTop+flowSign*rsTop/2), makePt(sp.topCross, rTop))
+				botPort := ClipToNodeShape(botN, makePt(sp.botCross, rBot-flowSign*rsBot/2), makePt(sp.botCross, rBot))
 				start, end := toCU(topPort), toCU(botPort)
 				if end.u > start.u+1.0 {
 					if total <= 1 {
@@ -2744,7 +2763,8 @@ func RouteNonOrthogonalSubgraphEdges(g *layoutgraph.Graph, edges []*layoutgraph.
 			if j, ok := index[e]; ok && len(routes[e]) >= 2 && !e.HasTableColumn() {
 				if alt := rounded(e); len(alt) >= 4 && hits(alt, e.From, e.To) <= hits(e.Points, e.From, e.To) {
 					f := flattenRoute(alt, true)
-					if ac, cc := crossings(j, &f), crossings(j, &flats[j]); ac < cc || ac == cc && flat(e.Points, e.From, e.To) {
+					if ac, cc := crossings(j, &f), crossings(j, &flats[j]); ac < cc || ac == cc && (flat(e.Points, e.From, e.To) ||
+						g.RootHierarchyKeyword && len(routes[e]) == 2 && e.Label != nil && e.Label.Position != label.UnlockedMiddle) {
 						e.Points, flats[j], all = alt, f, false
 						continue
 					}

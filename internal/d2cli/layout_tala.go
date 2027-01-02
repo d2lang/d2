@@ -11,6 +11,9 @@ import (
 const talaShortHelp = "TALA is D2's native layout and edge-routing engine."
 const talaLongHelp = `TALA is D2's native layout and edge-routing engine for software architecture diagrams.
 
+Use "layout: hierarchical" on the board to arrange nodes in ranks. Set "direction: right"
+for a left-to-right flow. Use "layers.*.layout: hierarchical" to rank the immediate layers.
+
 Use "layout: cycle" on the board or a container to arrange its children clockwise.
 Set "layout.center: hub" to put the child named hub in the middle. Set "layout.start: left"
 to keep the first peer on the left, or let TALA rotate the ring toward its callers.
@@ -19,7 +22,7 @@ Diagram data under tala-seeds takes precedence over --tala-seeds, which override
 `
 
 func registerTALAFlags(opts *xmain.Opts) {
-	opts.Int64Slice("", "tala-seeds", "", d2talalayout.DefaultOptions().Seeds, "seeds for deterministic TALA layout attempts. The best complete result is selected.")
+	opts.Int64Slice("", "tala-seeds", "", d2talalayout.DefaultOptions().Seeds, "seeds for TALA placement search. Explicit hierarchies can be drawn in one attempt.")
 }
 
 func talaLayout(ms *xmain.State) (d2graph.LayoutGraph, error) {

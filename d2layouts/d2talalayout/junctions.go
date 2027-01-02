@@ -8,6 +8,7 @@ import (
 	"github.com/d2lang/d2/d2graph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/engine"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy"
+	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/hierarchy/channels"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/layoutgraph"
 	"github.com/d2lang/d2/d2layouts/d2talalayout/internal/routing"
 	"github.com/d2lang/d2/internal/d2layouts"
@@ -22,11 +23,17 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 	inner := func(ctx context.Context, part *d2graph.Graph) error {
 		return Layout(ctx, part, opts)
 	}
+	routeProjected := func(ctx context.Context, part *d2graph.Graph, edges []*d2graph.Edge) error {
+		if d2ports.PlacementOnly(ctx, part, edges) {
+			return ctx.Err()
+		}
+		return RouteEdges(ctx, part, edges)
+	}
 	nested := func(ctx context.Context, part *d2graph.Graph) error {
-		return d2layouts.LayoutNested(ctx, part, d2layouts.NestedGraphInfo(part.Root), inner, RouteEdges)
+		return d2layouts.LayoutNested(ctx, part, d2layouts.NestedGraphInfo(part.Root), inner, routeProjected)
 	}
 	search := canRefineJunctions(g)
-	flat := g.Root.Shape.Value == "" && !g.Root.IsHierarchical() && !g.Root.IsOrthogonal()
+	plain := g.Root.Shape.Value == "" && !g.Root.IsOrthogonal() && !g.Root.IsNonOrthogonalHierarchy()
 	ports := false
 	for _, o := range g.Objects {
 		// The projection reserves port space on the owning box. A
@@ -36,8 +43,16 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			continue
 		}
 		if o.Parent != g.Root || o.Top != nil || o.Left != nil || o.NearKey != nil || o.IsContainer() {
-			flat = false
+			plain = false
 			break
+		}
+	}
+	ranked := rankedJunctions(g)
+	flat := plain && !ranked
+	if ranked && search {
+		space := rankedTapSpace(g)
+		if len(space) > 0 {
+			ctx = channels.WithTapSpace(ctx, space)
 		}
 	}
 	run := func(spans [][2]string, rows []junctionRow, mode junctionMode) error {
@@ -72,7 +87,9 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			return nested(ctx, part)
 		}, route)
 	}
-	if flat && search && ports {
+	// Explicit, opposing sockets already define the ranked stages.
+	// The pipeline checks the authored axis and requires straight wires.
+	if plain && search && ports {
 		direct := tryDirectJunctions(ctx, g, func() error {
 			return d2ports.LayoutTappedPipeline(ctx, g, nested, junctionGuide)
 		})
@@ -80,7 +97,7 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 			return ctx.Err()
 		}
 	}
-	if search && (layoutJunctionTracks(ctx, g, flat) || ctx.Err() != nil) {
+	if search && (layoutJunctionTracks(ctx, g, plain) || ctx.Err() != nil) {
 		return ctx.Err()
 	}
 	var leaves []junctionLeaf
@@ -127,7 +144,10 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 	var turns *routing.GridTurnTrial
 	if search {
 		spans = junctionSpans(g)
-		if len(spans) == 0 {
+		// An explicitly ranked board uses the channel ranker. It
+		// has no span hints, so a second placement with only those
+		// hints changed would produce the same routes and labels.
+		if len(spans) == 0 || ranked && len(leaves) == 0 {
 			return run(nil, nil, junctionTrial)
 		}
 	} else {
@@ -165,6 +185,10 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 		if ok || ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if ranked {
+			saved.swap(g)
+			return nil
+		}
 		leaves = nil
 	}
 	// Keep the completed baseline if a placement is infeasible. A canceled
@@ -182,6 +206,45 @@ func layoutJunctions(ctx context.Context, g *d2graph.Graph, opts *Options) error
 		saved.swap(g)
 	}
 	return err
+}
+
+func rankedJunctions(g *d2graph.Graph) bool {
+	return g.Root.IsHierarchical() && !g.Root.IsNonOrthogonalHierarchy()
+}
+
+// Projection removes branch edges before ranking. Reserve a gap
+// at the free end for each tap, or room for its measured caption,
+// so the final branch need not pass through the neighboring cell.
+func rankedTapSpace(g *d2graph.Graph) map[string]geo.Point {
+	space := map[string]geo.Point{}
+	for _, e := range g.Edges {
+		if !e.IsBranch() || e.SrcEdge != nil && e.DstEdge != nil {
+			continue
+		}
+		o := e.Src
+		if e.SrcEdge != nil {
+			o = e.Dst
+		}
+		if o.Port != nil {
+			o = o.Parent
+		}
+		id := o.AbsID()
+		m := space[id]
+		if e.Label.Value == "" {
+			if horizontalJunctions(o.Parent) {
+				m.X += layoutgraph.NodeGap
+				m.Y = max(m.Y, layoutgraph.NodeGap)
+			} else {
+				m.X = max(m.X, layoutgraph.NodeGap)
+				m.Y += layoutgraph.NodeGap
+			}
+		} else {
+			m.X = max(m.X, junctionCaptionSpan(e, true)+12)
+			m.Y = max(m.Y, junctionCaptionSpan(e, false)+12)
+		}
+		space[id] = m
+	}
+	return space
 }
 
 // Direct placements bypass the general solver only when the finished
@@ -207,6 +270,9 @@ func tryJunctionPlacement(ctx context.Context, g *d2graph.Graph, run func() erro
 // directly. Repeating the seed search or compacting the reserved gaps would
 // defeat the purpose of the alternative.
 func directedJunctionLayout(ctx context.Context, g *d2graph.Graph, room map[string]int64) error {
+	if handled, err := layoutForcedHierarchy(ctx, g, 1, room); handled || err != nil {
+		return err
+	}
 	input, err := newSeedInput(ctx, g)
 	if err != nil {
 		return err
@@ -380,6 +446,21 @@ lanes:
 	}
 	if first == 0 || len(branches[first].Route) <= 2 {
 		return nil
+	}
+	// On ranked hosts a clear, single-elbow tap already uses the
+	// nearest face. Changing priority would reroute every branch.
+	if rankedJunctions(g) && len(branches[first].Route) == 3 {
+		if saved == nil {
+			var err error
+			best, err = scoreJunctions(ctx, g)
+			if err != nil {
+				return err
+			}
+			saved = make([]d2graph.Edge, len(branches)+2)
+		}
+		if best.clear() {
+			return nil
+		}
 	}
 	order := make([]*d2graph.Edge, 0, len(branches))
 	order = append(order, branches[first])
