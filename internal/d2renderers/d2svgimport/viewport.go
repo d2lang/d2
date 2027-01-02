@@ -96,7 +96,11 @@ func (i *svgImporter) viewportLength(root *svgElement, name string) (float64, bo
 	if !ok {
 		return 0, false, nil
 	}
-	value, err := parseSVGLength(raw, true)
+	var em *float64
+	if root.isRoot {
+		em = &i.rootFontSize
+	}
+	value, err := parseSVGLengthWithEm(raw, true, em)
 	if i.mathJaxRoot == root {
 		if mathJaxValue, mathJaxErr := parseMathJaxEXLength(raw); mathJaxErr == nil {
 			value, err = mathJaxValue, nil

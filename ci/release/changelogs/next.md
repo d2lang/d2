@@ -16,6 +16,8 @@
 
 #### Bugfixes ⛑️
 
+- **SVG icons.** PNG, GIF, PDF and PPTX exports now accept icons with `em` units on the outer SVG's width or height, including Iconify's `1em` icons. [#3616](https://github.com/d2lang/d2/issues/3616)
+
 - **Keyword casing.** Mixed-case text transforms, fill patterns, boolean styles and named label, icon and tooltip positions now render like their lowercase forms. Filters recognize mixed-case built-in names such as `&Leaf` and `&Src`. Labels, URLs and endpoint IDs keep their original spelling.
 
 #### D2.js 0.6.0

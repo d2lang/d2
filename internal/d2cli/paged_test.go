@@ -31,10 +31,19 @@ import (
 
 // Exercise the SVG icon through the normal CLI in each native export format.
 func TestSVGIconAcrossNativeExports(t *testing.T) {
-	dir := t.TempDir()
-	icon := `<svg viewBox="0 0 40 20"><linearGradient id="g">
+	const artwork = `<linearGradient id="g">
     <stop stop-color="red"/><stop offset="100%" stop-color="blue"/></linearGradient>
     <rect width="40" height="20" fill="url(#g)"/></svg>`
+	t.Run("viewBox", func(t *testing.T) {
+		testSVGIconAcrossNativeExports(t, `<svg viewBox="0 0 40 20">`+artwork)
+	})
+	t.Run("em", func(t *testing.T) {
+		testSVGIconAcrossNativeExports(t, `<svg width="2em" height="1em" viewBox="0 0 40 20">`+artwork)
+	})
+}
+
+func testSVGIconAcrossNativeExports(t *testing.T, icon string) {
+	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(icon), 0600); err != nil {
 		t.Fatal(err)
 	}

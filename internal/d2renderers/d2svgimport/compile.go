@@ -199,6 +199,9 @@ func (i *svgImporter) validateStyleTree(root *svgElement) error {
 		if err != nil {
 			return err
 		}
+		if current.element == root {
+			i.rootFontSize = style.fontSize
+		}
 		if current.element.name == "text" && i.frozenText(current.element) {
 			if err := i.validateFrozenMathJaxTextStyle(current.element, style); err != nil {
 				return err

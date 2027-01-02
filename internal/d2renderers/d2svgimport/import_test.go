@@ -131,6 +131,21 @@ func TestImportNodeEllipseAutoRadius(t *testing.T) {
 	}
 }
 
+func TestImportNodeRootEmDimensions(t *testing.T) {
+	icon := mustImport(t, `<svg width="1em" height="1em" viewBox="0 0 24 24"/>`)
+	if icon.Width != 16 || icon.Height != 16 || icon.ViewBox.Width != 24 || icon.ViewBox.Height != 24 {
+		t.Fatalf("unexpected icon viewport: %+v", icon)
+	}
+	mixed := mustImport(t, `<svg font-size="10" style="font-size: 20px" width="1.5EM" height="12px" viewBox="0 0 24 24"/>`)
+	if mixed.Width != 30 || mixed.Height != 12 {
+		t.Fatalf("mixed viewport = %vx%v, want 30x12", mixed.Width, mixed.Height)
+	}
+	heightOnly := mustImport(t, `<svg height=".5em" viewBox="0 0 40 20"/>`)
+	if heightOnly.Width != 16 || heightOnly.Height != 8 {
+		t.Fatalf("height-only viewport = %vx%v, want 16x8", heightOnly.Width, heightOnly.Height)
+	}
+}
+
 func TestImportNodeConvertsAbsoluteCSSLengthsToPixels(t *testing.T) {
 	result := mustImport(t, `<svg width="360pt" height="2.54cm"><rect id="absolute" x="1in" y="6pc" width="25.4mm" height="101.6q" stroke="black" stroke-width="12pt"/></svg>`)
 	if !nearFloat(result.Width, 480) || !nearFloat(result.Height, 96) {
@@ -254,6 +269,10 @@ func TestImportNodeRejectsUnsupportedAndDangerousInput(t *testing.T) {
 		{"invalid-hidden-style", `<svg width="1" height="1"><g display="none"><rect width="1" height="1" stroke-width="bad"/></g></svg>`, "invalid stroke-width"},
 		{"percentage", `<svg width="1" height="1"><rect width="100%" height="1"/></svg>`, "percentages are unsupported"},
 		{"unit", `<svg width="1" height="1"><circle r="1em"/></svg>`, "unitless number or px"},
+		{"nested-em", `<svg viewBox="0 0 10 10"><svg width="1em" height="1em" viewBox="0 0 1 1"/></svg>`, "invalid width"},
+		{"invalid-em", `<svg width="1 em" height="1em" viewBox="0 0 24 24"/>`, "invalid width"},
+		{"overflow-em", `<svg width="1e308em" height="1em" viewBox="0 0 24 24"/>`, "invalid width"},
+		{"zero-em", `<svg width="0em" height="1em" viewBox="0 0 24 24"/>`, "must be positive"},
 		{"unit-whitespace", `<svg width="1" height="1"><circle r="1 px"/></svg>`, "immediately follow"},
 		{"hex-number", `<svg width="1" height="1"><circle r="0x1p2"/></svg>`, "unitless number or px"},
 		{"underscore-number", `<svg width="1" height="1"><circle r="1_0"/></svg>`, "unitless number or px"},

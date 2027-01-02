@@ -641,6 +641,12 @@ func parseUnitInterval(value string) (float64, error) {
 }
 
 func parseSVGLength(value string, allowPX bool) (float64, error) {
+	return parseSVGLengthWithEm(value, allowPX, nil)
+}
+
+// Only the outer SVG viewport has a computed font size when its dimensions
+// are resolved. A nil em keeps other lengths restricted to absolute units.
+func parseSVGLengthWithEm(value string, allowPX bool, em *float64) (float64, error) {
 	if len(value) > 512 {
 		return 0, fmt.Errorf("number is too long")
 	}
@@ -650,7 +656,10 @@ func parseSVGLength(value string, allowPX bool) (float64, error) {
 	}
 	scale := 1.0
 	unitBytes := 0
-	if allowPX {
+	if em != nil && len(trimmed) >= 2 && equalASCIIEqualFold(trimmed[len(trimmed)-2:], "em") {
+		unitBytes = 2
+		scale = *em
+	} else if allowPX {
 		absoluteUnits := []struct {
 			suffix string
 			scale  float64
@@ -684,7 +693,7 @@ func parseSVGLength(value string, allowPX bool) (float64, error) {
 	}
 	result := number * scale
 	if math.IsNaN(result) || math.IsInf(result, 0) {
-		return 0, fmt.Errorf("absolute length must be finite")
+		return 0, fmt.Errorf("length must be finite")
 	}
 	return result, nil
 }
